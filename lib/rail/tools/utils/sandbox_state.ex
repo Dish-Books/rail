@@ -1,9 +1,11 @@
 defmodule Rail.Tools.Utils.SandboxState do
   @moduledoc false
 
+  alias Rail.Repo
   alias Rail.Tools
   alias Rail.Tools.Clients.Docker
   alias Rail.Tools.Schemas.OsProcess
+  alias Rail.Tools.Schemas.Sandbox
 
   @doc """
   Whether a process is still going: `:running`, `{:exited, exit_code, oom_killed?}`
@@ -19,6 +21,14 @@ defmodule Rail.Tools.Utils.SandboxState do
       {:ok, %{"State" => %{"ExitCode" => code} = state}} -> {:exited, code, state["OOMKilled"] == true}
       {:error, {:docker_api_error, 404, _body}} -> :gone
       {:error, _unreachable} -> :running
+    end
+  end
+
+  # A Mac sandbox's process lives as long as its sandbox does: its host says when its user's runner went.
+  def sandbox_state(%OsProcess{sandbox_id: sandbox_id, container_id: nil}) when is_binary(sandbox_id) do
+    case Repo.get(Sandbox, sandbox_id) do
+      %Sandbox{engine: :mac} = sandbox -> if Sandbox.live?(sandbox), do: :running, else: :gone
+      _docker_or_none -> :gone
     end
   end
 

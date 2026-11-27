@@ -18,6 +18,7 @@ defmodule Rail.Tools.RunnerSocket do
   alias Rail.Tools.SandboxProxy
   alias Rail.Tools.Schemas.OsProcess
   alias Rail.Tools.Schemas.Sandbox
+  alias Rail.Tools.Schemas.SandboxHost
 
   require Logger
 
@@ -108,15 +109,18 @@ defmodule Rail.Tools.RunnerSocket do
 
   @doc """
   The state of a connection whose request carried `headers` (lowercase names, as Plug has them), or `:error` when they
-  name no sandbox that may connect: its token must be one a live sandbox was started with.
+  name no sandbox that may connect: its token must be one a live sandbox was started with, and a sandbox on a host of
+  its own comes relayed by that host, with the host's token beside its own.
   """
   def connect(headers) when is_list(headers) do
     with {_name, token} <- List.keyfind(headers, "x-rail-sandbox-token", 0),
          %Sandbox{} = sandbox <-
            Repo.one(
              from s in Sandbox,
-               where: s.token_hash == ^:crypto.hash(:sha256, token) and s.status in [:starting, :running]
-           ) do
+               where: s.token_hash == ^:crypto.hash(:sha256, token) and s.status in [:starting, :running],
+               preload: :host
+           ),
+         true <- relayed?(sandbox, List.keyfind(headers, "x-rail-host-token", 0)) do
       runner = with {_name, version} <- List.keyfind(headers, "x-rail-runner", 0), do: version
       {:ok, %__MODULE__{sandbox_id: sandbox.id, task_id: sandbox.task_id, runner: runner}}
     else
@@ -644,6 +648,13 @@ defmodule Rail.Tools.RunnerSocket do
   rescue
     ArgumentError -> :ok
   end
+
+  defp relayed?(%Sandbox{host: nil}, _host_token), do: true
+
+  defp relayed?(%Sandbox{host: %SandboxHost{token_hash: hash}}, {_name, token}) when is_binary(hash),
+    do: Plug.Crypto.secure_compare(SandboxHost.hash_token(token), hash)
+
+  defp relayed?(%Sandbox{}, _no_token), do: false
 
   defp json(map), do: {:text, Jason.encode!(map)}
 end
