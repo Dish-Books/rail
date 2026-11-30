@@ -7,7 +7,9 @@ defmodule Rail.Tools.HostSocket do
   @behaviour WebSock
 
   import Ecto.Query
+  import Rail.Tools.Utils.HostCacheParams
 
+  alias Rail.Projects.Schemas.Project
   alias Rail.Repo
   alias Rail.Tools.HostRegistry
   alias Rail.Tools.Schemas.Sandbox
@@ -54,6 +56,19 @@ defmodule Rail.Tools.HostSocket do
     end
   end
 
+  @doc """
+  Calls `method` on host `host_id` without waiting for its reply, when it is connected. Returns `:ok` either way: a host
+  that is not connected settles what it missed when it next says hello.
+  """
+  def tell(host_id, method, params) do
+    case whereis(host_id) do
+      pid when is_pid(pid) -> send(pid, {:tell, method, params})
+      nil -> :ok
+    end
+
+    :ok
+  end
+
   @doc "Closes host `host_id`'s connection, if it has one, as when its token is replaced or it is removed."
   def disconnect(host_id) do
     case whereis(host_id) do
@@ -70,12 +85,23 @@ defmodule Rail.Tools.HostSocket do
   names a host that is not removed and that connects that way.
   """
   def connect(headers, via, address) when is_list(headers) do
+    with {:ok, host} <- authorize(headers, via) do
+      version = with {_name, version} <- List.keyfind(headers, "x-rail-host", 0), do: version
+      {:ok, %__MODULE__{host_id: host.id, version: version, address: address}}
+    end
+  end
+
+  @doc """
+  The host whose token a request carrying `headers` (lowercase names) holds, as `{:ok, host}`, when the host is not
+  removed and the request came `via` the way it connects; `:error` otherwise. What `rail-host` fetches over HTTP, its
+  project archives and the runner, is let out on this.
+  """
+  def authorize(headers, via) when is_list(headers) do
     with {_name, token} <- List.keyfind(headers, "x-rail-host-token", 0),
          %SandboxHost{} = host <-
            Repo.one(from h in SandboxHost, where: h.token_hash == ^SandboxHost.hash_token(token) and is_nil(h.removed_at)),
          true <- came_as?(host, via) do
-      version = with {_name, version} <- List.keyfind(headers, "x-rail-host", 0), do: version
-      {:ok, %__MODULE__{host_id: host.id, version: version, address: address}}
+      {:ok, host}
     else
       _refused -> :error
     end
@@ -110,6 +136,11 @@ defmodule Rail.Tools.HostSocket do
   @impl true
   def handle_info({:call, from, ref, method, params}, state) do
     {frame, state} = start_call(state, {from, ref}, method, params)
+    {:push, [frame], state}
+  end
+
+  def handle_info({:tell, method, params}, state) do
+    {[frame], state} = queue_call({[], state}, method, params)
     {:push, [frame], state}
   end
 
@@ -152,6 +183,9 @@ defmodule Rail.Tools.HostSocket do
     {frames, state} =
       Enum.reduce(held, {[], state}, fn {id, held_state}, acc -> settle(acc, id, held_state, known[id]) end)
 
+    # Each project's cache, which the host builds when it hasn't one at that commit.
+    {frames, state} = Enum.reduce(cache_params(), {frames, state}, &queue_call(&2, "cache", &1))
+
     {:ok, _job} = %{} |> ReconcileOsProcesses.new() |> Oban.insert()
     changed(state)
     {:push, [json(%{t: "welcome", host: state.host_id, ping_ms: @ping_ms}) | Enum.reverse(frames)], state}
@@ -192,17 +226,35 @@ defmodule Rail.Tools.HostSocket do
     {:ok, %{state | calls: calls}}
   end
 
+  defp message(%{"t" => "cached", "project" => project, "commit" => commit} = cached, state) do
+    if cached["ok"],
+      do: Logger.info("Host #{state.host_id} has project #{project}'s cache at #{commit}"),
+      else:
+        Logger.warning(
+          "Host #{state.host_id} could not build project #{project}'s cache at #{commit}: #{cached["error"]}"
+        )
+
+    {:ok, state}
+  end
+
   defp message(%{"t" => _other}, state), do: {:ok, state}
 
-  defp settle({frames, state}, id, _held_state, nil), do: tell({frames, state}, "delete", %{sandbox: id})
+  defp cache_params do
+    from(p in Project, where: p.active and not is_nil(p.mac_setup_command) and p.mac_setup_command != "")
+    |> Repo.all()
+    |> Enum.map(&host_cache_params/1)
+    |> Enum.reject(&is_nil/1)
+  end
+
+  defp settle({frames, state}, id, _held_state, nil), do: queue_call({frames, state}, "delete", %{sandbox: id})
 
   defp settle({frames, state}, id, "running", %Sandbox{status: :stopped}),
-    do: tell({frames, state}, "stop", %{sandbox: id, grace_ms: 10_000})
+    do: queue_call({frames, state}, "stop", %{sandbox: id, grace_ms: 10_000})
 
   defp settle(acc, _id, _held_state, %Sandbox{}), do: acc
 
   # A call whose reply nobody waits for: the next hello settles anything it left undone.
-  defp tell({frames, state}, method, params) do
+  defp queue_call({frames, state}, method, params) do
     {frame, state} = start_call(state, nil, method, params)
     {[frame | frames], state}
   end

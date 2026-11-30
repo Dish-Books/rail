@@ -25,6 +25,9 @@ defmodule Rail.Projects.Schemas.Project do
     field :toolchain_command, :string
     # The image its sandboxes run, built by the project's own CI with its toolchain and build cache; nil for Rail's.
     field :sandbox_image, :string
+    # Run on a Mac host as a user of its own, in a copy of the default branch each time it moves, to build the cache
+    # (deps, _build, DerivedData, CocoaPods, SwiftPM, Gradle) its Mac sandboxes start from. docs/mac-host.md.
+    field :mac_setup_command, :string
     # Run on every commit the engineer finishes, before it is pushed or reviewed.
     field :ci_command, :string
     field :ci_timeout_minutes, :integer, default: 30
@@ -67,6 +70,7 @@ defmodule Rail.Projects.Schemas.Project do
     :worktree_setup_script,
     :toolchain_command,
     :sandbox_image,
+    :mac_setup_command,
     :ci_command,
     :ci_timeout_minutes,
     :ci_reserved_cpus,

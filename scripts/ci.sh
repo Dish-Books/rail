@@ -126,7 +126,17 @@ lane_runner() {
     go test -race ./...'
 }
 
-LANES="dev tests tooling credo runner"
+# No mix: rail-host's Go module, coverage held at 100%. docs/mac-host.md.
+lane_host() {
+  sub_gate "host" bash -c '
+    set -e
+    cd host
+    test -z "$(gofmt -l .)" || { gofmt -l .; exit 1; }
+    go vet ./...
+    ./coverage.sh'
+}
+
+LANES="dev tests tooling credo runner host"
 
 # The gate set, as `receipt id:display label`. The summary, the completeness check
 # and the receipt's gate list all derive from it.
@@ -140,7 +150,8 @@ assets:assets
 tests:tests
 biome:biome
 credo_subproject:credo/ subproject
-runner:runner'
+runner:runner
+host:host'
 
 # ── serial prelude ──────────────────────────────────────────────────────────
 wait_for_postgres

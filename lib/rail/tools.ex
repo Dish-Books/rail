@@ -86,6 +86,8 @@ defmodule Rail.Tools do
   defdelegate list_sandbox_usage(), to: Actions.ListSandboxUsage
   defdelegate list_sandbox_hosts(), to: Actions.ListSandboxHosts
   defdelegate ensure_toolchain(project), to: Actions.EnsureToolchain
+  defdelegate refresh_host_caches(project), to: Actions.RefreshHostCaches
+  defdelegate host_archive_clone(project_id, commit), to: Actions.HostArchiveClone
   defdelegate install_toolchain(install_id), to: Actions.InstallToolchain
   defdelegate list_toolchain_installs(), to: Actions.ListToolchainInstalls
   defdelegate retry_toolchain_install(scope, install), to: Actions.RetryToolchainInstall
