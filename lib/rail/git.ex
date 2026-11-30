@@ -41,6 +41,7 @@ defmodule Rail.Git do
   defdelegate sign_commit(task, payload), to: Actions.SignCommit
   defdelegate check_push_refs(task, ref_updates), to: Actions.CheckPushRefs
   defdelegate git_service(task, service), to: Actions.GitService
+  defdelegate pass_git_service(path, service), to: Actions.PassGitService
   defdelegate credential_env(project), to: Actions.CredentialEnv
   defdelegate ci_env(project, task), to: Actions.CiEnv
   defdelegate fetch_default_branch(project, target), to: Actions.FetchDefaultBranch

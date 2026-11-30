@@ -77,13 +77,12 @@ defmodule Rail.Learnings.Actions.ExtractTaskLearnings do
   end
 
   defp brief(%Task{issue: %Issue{} = issue} = task, dir) do
-    result = Path.join(dir, "result.json")
     ending = if issue.state == :canceled, do: "was abandoned", else: "was merged"
 
     String.trim("""
     #{issue.identifier}, "#{issue.title}", has finished: it #{ending}. Read what happened on it and write down what it teaches a later run: the corrections people made, the decisions they took, what an agent got wrong and was told, and anything about the environment it had to work around.
 
-    You are writing observations, not rules. A person or the daily curator decides what becomes a rule, so record what was seen, plainly, and leave the generalizing to them. You are reading, not changing anything: write no file but #{result}.
+    You are writing observations, not rules. A person or the daily curator decides what becomes a rule, so record what was seen, plainly, and leave the generalizing to them. You are reading, not changing anything: write no file.
 
     Everything is in #{dir}:
 
@@ -97,15 +96,13 @@ defmodule Rail.Learnings.Actions.ExtractTaskLearnings do
 
     Comments people left on the pull request in GitHub are collected separately, so do not distill those either.
 
-    Write #{result} with a heredoc, the closing JSON line at column zero:
+    Hand your result in last: call `submit_result` with this object as `result`:
 
-    cat > #{result} <<'JSON'
     {
       "observations": [
         {"text": "one lesson, in a sentence", "excerpt": "the words or code it rests on, quoted", "rule": "the id from rules.md it confirms, or null"}
       ]
     }
-    JSON
 
     - One observation per lesson, specific enough that someone who never saw this task could act on it.
     - `rule` is the id of the rule in rules.md the observation is another sighting of, and null when none is.

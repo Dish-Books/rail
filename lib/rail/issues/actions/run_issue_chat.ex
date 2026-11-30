@@ -139,11 +139,12 @@ defmodule Rail.Issues.Actions.RunIssueChat do
         work_dir: worktree
       )
 
-    # It reads the ticket and the chat and writes its result in the scratch folder, and only reads the code.
+    # It reads the ticket and the chat, only reads the code, and hands its result in through Rail.
     Tools.run_agent(role, args,
       env: %{"RAIL_MCP_TOKEN" => token},
       cd: worktree,
       mounts: [scratch_path(issue)],
+      result_path: Path.join(scratch_path(issue), "result.json"),
       read_only_mounts: [worktree],
       timeout: @timeout
     )
@@ -313,7 +314,6 @@ defmodule Rail.Issues.Actions.RunIssueChat do
 
   defp brief(%Issue{} = issue, role) do
     dir = scratch_path(issue)
-    file = Path.join(dir, "result.json")
 
     String.trim("""
     A teammate is asking you about #{issue.identifier}, an issue in #{issue.project.name} that nobody has started yet. Read #{Path.join(dir, "issue.md")}, the ticket as it stands with its comments, and #{Path.join(dir, "chat.md")}, your chat with the team so far. Your working directory is a checkout of the project's default branch.
@@ -325,14 +325,12 @@ defmodule Rail.Issues.Actions.RunIssueChat do
 
     You are reading the code, not changing it: write no code and no files outside #{dir}, and never run a git command that writes. Use your MCP tools for evidence only; never post, create or change anything with them.
     #{rules(issue, role)}
-    Write #{file} last, with a heredoc, the body and its closing JSON line at column zero:
+    Hand your result in last: call `submit_result` with this object as `result`:
 
-    cat > #{file} <<'JSON'
     {
       "message": "what you tell the team",
       "ticket": {"title": "the new title", "description": "the new description, in markdown", "priority": "medium", "estimate": 2}
     }
-    JSON
 
     - `message` is for the team, in two to six short sentences: what you found, and what you changed.
     - `ticket` holds only the fields you change, and is null when you change none. Rail applies it to the issue as soon as you finish.

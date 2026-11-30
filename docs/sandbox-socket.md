@@ -14,7 +14,15 @@ A sandbox is a task's **disk** and, while the task has work, its **compute**.
 
 **No account's login** is in a sandbox (RAIL-228). Claude Code runs with `ANTHROPIC_BASE_URL` at the runner, which carries each request over the socket to Rail's Claude proxy (below), and Rail adds the credential of the account the turn was placed on. So turns on different accounts share one container, and only Rail refreshes a login.
 
-**What is no longer mounted:** the checkout (now the volume), the project's clone, the account's login, the task's scratch folder, and the mise folder (a read-only `rail-mise` Docker volume instead, for projects with no image of their own). A task's sandbox binds nothing of Rail's disk. Triage, support and curator passes (`Rail.Tools.run_agent/3`) keep their read-only mounts and their account's login until they move into sandboxes of their own.
+**What is no longer mounted:** the checkout (now the volume), the project's clone, the account's login, the task's scratch folder, and the mise folder (a read-only `rail-mise` Docker volume instead, for projects with no image of their own). No sandbox binds anything of Rail's disk, a pass's included (below).
+
+**A pass's sandbox.** Triage, support, issue chat and curator passes (`Rail.Tools.run_agent/3`) run in a sandbox of their own: a `sandboxes` row of kind `:pass`, owned by no task, with its project, the account it runs on, where its checkout goes and the hash of its MCP token, and a container with the runner that lasts the one run.
+
+- Its runner checks the project's default branch out with `checkout`, through a `git` channel Rail answers with `git upload-pack` on the clone of the default branch it made for the pass, with that clone's own branches hidden so the runner takes `origin`'s (`Git.pass_git_service/2`). It may not push, and Rail signs nothing for it. A pass that reads no code has no checkout, and is ready on its hello.
+- The folders it reads and writes are in-memory folders of the container's own (`tmpfs`), at the paths its brief names. What Rail wrote in them (the thread, the conversation, the draft, the learnings files) goes in with its `exec` as `files`.
+- It reaches Claude through the proxy as a turn does, its `exec` id being its sandbox's, on the account the pass picked.
+- It hands its result in with the MCP tool `submit_result`, which writes it where the pass reads it on Rail's side (`result.json` in its folder there). The pass's token is good for that while the process waiting on it lives (`Mcp.register_pass/3`), and only from its own sandbox.
+- Rail removes its container and ends its row when the run exits, times out or loses its runner. Reconciling, admission and the hosts page count task sandboxes only.
 
 **The scratch folder.** A sandbox's scratch folder is a disk of its own, the Docker volume `rail-<sandbox id>-scratch`, mounted at the task's `scratch_path`, so every path a prompt names is where it was. Rail's scratch folder for the task stays on Rail's disk, never shared:
 
@@ -168,5 +176,5 @@ The runner starts each command with its stdout and stderr going straight to file
 
 ## Left to other tickets
 
-- RAIL-228, still: triage, support and curator passes into sandboxes, with their results handed in through tools; the `devtools` channel.
+- RAIL-228, still: a Postgres and a browser of each sandbox's own, through the `devtools` channel, and sandboxes off host networking.
 - RAIL-229 (docs/sandbox-hosts.md): hosts as rows with their engine and platforms, placement by platform, and Rail's side of `rail-host`'s control socket. RAIL-230 builds `rail-host`; a k8s engine comes later.

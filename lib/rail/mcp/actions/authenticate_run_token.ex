@@ -4,10 +4,12 @@ defmodule Rail.Mcp.Actions.AuthenticateRunToken do
   import Ecto.Query
 
   alias Rail.Issues.Schemas.Issue
+  alias Rail.Mcp.PassRegistry
   alias Rail.Mcp.RunContext
   alias Rail.Pipeline.Schemas.Run
   alias Rail.Repo
   alias Rail.Roles
+  alias Rail.Roles.Schemas.Role
   alias Rail.Support.Schemas.Conversation
   alias Rail.Tools.Schemas.OsProcess
   alias Rail.Triage.Schemas.Thread
@@ -32,13 +34,37 @@ defmodule Rail.Mcp.Actions.AuthenticateRunToken do
         {:ok, %RunContext{os_process: os_process, role: role, user: task.issue.owner_user}}
 
       nil ->
+        pass = pass(hash)
+
         with {:error, :invalid_token} <- triage(hash),
              {:error, :invalid_token} <- support(hash),
-             do: issue_chat(hash)
+             {:error, :invalid_token} <- issue_chat(hash) do
+          registered(pass)
+        else
+          {:ok, context} -> {:ok, %{context | result_path: pass && pass.result_path}}
+        end
     end
   end
 
   def authenticate_run_token(_token), do: {:error, :invalid_token}
+
+  # A pass whose result is handed in through `submit_result` registered its token while it runs.
+  defp pass(hash) do
+    case Registry.lookup(PassRegistry, hash) do
+      [{_owner, %{} = pass}] -> pass
+      [] -> nil
+    end
+  end
+
+  # A curator pass has no row of its own, so its registration is the whole of what it may do.
+  defp registered(%{role_id: role_id, result_path: path}) do
+    case Repo.get(Role, role_id) do
+      %Role{} = role -> {:ok, %RunContext{os_process: nil, role: role, user: nil, result_path: path}}
+      nil -> {:error, :invalid_token}
+    end
+  end
+
+  defp registered(nil), do: {:error, :invalid_token}
 
   defp triage(hash) do
     since = DateTime.shift(DateTime.utc_now(), minute: -@triage_minutes)

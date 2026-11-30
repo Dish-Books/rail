@@ -15,6 +15,7 @@ defmodule Rail.Application do
           {Phoenix.PubSub, name: Rail.PubSub, dispatcher: Application.get_env(:rail, :pubsub_dispatcher, Phoenix.PubSub)},
           {Task.Supervisor, name: Rail.TaskSupervisor},
           (Rail.goth_enabled?() && {Goth, name: Rail.Goth}) || nil,
+          {Registry, keys: :unique, name: Rail.Mcp.PassRegistry},
           Rail.Tools,
           Rail.Triage,
           RailWeb.Endpoint,

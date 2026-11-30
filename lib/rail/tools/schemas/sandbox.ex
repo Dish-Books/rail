@@ -3,20 +3,28 @@ defmodule Rail.Tools.Schemas.Sandbox do
   A task's sandbox: its disk, which outlives any one container, and the container `rail-runner` runs in while the task
   has work. Every command the task runs is an `OsProcess` under it.
 
+  A `:pass` sandbox is a triage, support, issue chat or curator pass's: one container, for one agent run, owned by no
+  task. It has its project, the account it runs on, where its checkout of the default branch goes (or none) and the
+  hash of the token its MCP calls carry, and it ends with the pass.
+
   `:starting` has a container whose runner has not yet said hello and checked the task out; `:running` has one that
   has; `:stopped` has none, its disk kept for the next; `:ended` has neither.
   """
   use Rail.Schema
 
   alias Rail.Pipeline.Schemas.Task
+  alias Rail.Projects.Schemas.Project
+  alias Rail.Tools.Schemas.Backend
   alias Rail.Tools.Schemas.SandboxHost
 
   @statuses [:starting, :running, :stopped, :ended]
+  @kinds [:task, :pass]
   @engines [:docker, :mac]
   @platforms [:web, :ios, :android]
 
   @primary_key {:id, UXID, autogenerate: true, prefix: "sbx"}
   schema "sandboxes" do
+    field :kind, Ecto.Enum, values: @kinds, default: :task
     field :engine, Ecto.Enum, values: @engines
     field :platform, Ecto.Enum, values: @platforms, default: :web
     # Docker's only: a Mac sandbox runs on the Mac itself, with the project's cache.
@@ -33,6 +41,11 @@ defmodule Rail.Tools.Schemas.Sandbox do
     field :stopped_at, :utc_datetime_usec
     field :ended_at, :utc_datetime_usec
     belongs_to :task, Task
+    # A pass's: what no task carries for it.
+    belongs_to :project, Project
+    belongs_to :backend, Backend
+    field :checkout_path, :string
+    field :mcp_token_hash, :binary, redact: true
     # Where its disk is, for life; nil on Rail's own host.
     belongs_to :host, SandboxHost
 
@@ -56,13 +69,22 @@ defmodule Rail.Tools.Schemas.Sandbox do
     :ended_at
   ]
 
-  @doc "Builds a changeset; `task_id` is set from the task, never cast."
+  @doc """
+  Builds a changeset; `task_id`, or a pass's `project_id` and `backend_id`, are set from what it belongs to, never
+  cast.
+  """
   def changeset(sandbox, attrs) do
     sandbox
     |> cast(attrs, @cast_fields)
-    |> validate_required([:task_id, :engine, :platform, :status])
-    |> then(&if(get_field(&1, :engine) == :docker, do: validate_required(&1, [:image, :volume]), else: &1))
-    |> unique_constraint(:task_id, name: :sandboxes_task_id_index)
+    |> common_validations()
+  end
+
+  @doc "Builds a new pass's sandbox: the checkout it fetches and the hash of its MCP token are set once, here."
+  def pass_changeset(sandbox, attrs) do
+    sandbox
+    |> cast(attrs, @cast_fields ++ [:checkout_path, :mcp_token_hash])
+    |> put_change(:kind, :pass)
+    |> common_validations()
   end
 
   @doc "The volume a sandbox keeps its scratch folder on, beside its checkout's: Rail's own scratch is never mounted."
@@ -70,4 +92,20 @@ defmodule Rail.Tools.Schemas.Sandbox do
 
   @doc "True while it has a container."
   def live?(%__MODULE__{status: status}), do: status in [:starting, :running]
+
+  # A task's container keeps its checkout on a volume; a pass's holds its checkout itself, for the one run.
+  defp common_validations(changeset) do
+    owner = if get_field(changeset, :kind) == :pass, do: [:project_id, :backend_id], else: [:task_id]
+
+    disk =
+      case {get_field(changeset, :engine), get_field(changeset, :kind)} do
+        {:docker, :task} -> [:image, :volume]
+        {:docker, :pass} -> [:image]
+        {_mac, _kind} -> []
+      end
+
+    changeset
+    |> validate_required(owner ++ [:engine, :platform, :status] ++ disk)
+    |> unique_constraint(:task_id, name: :sandboxes_task_id_index)
+  end
 end

@@ -245,4 +245,35 @@ defmodule Rail.Tools.SandboxProxyTest do
     assert [{:http_head, 2, 401, _headers}, _body, _end] = proxy_answer(2)
     refute_received _anything_else
   end
+
+  test "a pass's run reaches Claude on the pass's account, and its MCP calls are its own token's only", %{
+    backend: backend,
+    project: project,
+    sandbox: task_sandbox
+  } do
+    {token, hash} = Rail.Mcp.issue_run_token()
+    {:ok, role} = Roles.get_role(project_id: project.id, stage: :curator)
+    :ok = Rail.Mcp.register_pass(token, role, "/tmp/pass-result-#{System.unique_integer([:positive])}.json")
+
+    pass =
+      %Sandbox{project_id: project.id, backend_id: backend.id}
+      |> Sandbox.pass_changeset(%{engine: :docker, image: "i", status: :running, mcp_token_hash: hash})
+      |> Repo.insert!()
+
+    Req.Test.stub(SandboxProxy, fn conn ->
+      assert Plug.Conn.get_req_header(conn, "authorization") == ["Bearer account-token"]
+      Plug.Conn.send_resp(conn, 200, "ok")
+    end)
+
+    SandboxProxy.claude(self(), 1, pass.id, claude_open(pass.id, "/v1/messages", %{}), "{}")
+    assert [{:http_head, 1, 200, _headers}, {:http_body, 1, "ok"}, {:http_end, 1}] = proxy_answer(1)
+
+    ping = Jason.encode!(%{"jsonrpc" => "2.0", "id" => 1, "method" => "ping"})
+    auth = %{"authorization" => ["Bearer #{token}"]}
+    SandboxProxy.mcp(self(), 2, pass.id, %{"method" => "POST", "headers" => auth}, ping)
+    assert [{:http_head, 2, 200, _headers}, _body, _end] = proxy_answer(2)
+
+    SandboxProxy.mcp(self(), 2, task_sandbox.id, %{"method" => "POST", "headers" => auth}, ping)
+    assert [{:http_head, 2, 401, _headers}, _body, _end] = proxy_answer(2)
+  end
 end

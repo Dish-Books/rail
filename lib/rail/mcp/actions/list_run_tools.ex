@@ -3,6 +3,7 @@ defmodule Rail.Mcp.Actions.ListRunTools do
 
   import Rail.Mcp.Utils.AllowedServers
   import Rail.Mcp.Utils.McpTools
+  import Rail.Mcp.Utils.RunToolSubmitResult
   import Rail.Mcp.Utils.ToolAllowed
   import Rail.Mcp.Utils.WithUpstreamToken
 
@@ -34,8 +35,15 @@ defmodule Rail.Mcp.Actions.ListRunTools do
         {:exit, _reason} -> []
       end)
 
-    {:ok, mcp_tools(context.role) ++ tools}
+    {:ok, mcp_tools(context.role) ++ submit_tools(context) ++ tools}
   end
+
+  defp submit_tools(%RunContext{result_path: path}) when is_binary(path) do
+    {:tool, tool} = run_tool_submit_result(:tool)
+    [tool]
+  end
+
+  defp submit_tools(%RunContext{}), do: []
 
   defp server_tools(%McpServer{name: server_name} = server, mcp_tools, user) do
     case with_upstream_token(user, server, &Client.list_tools(server.url, &1)) do

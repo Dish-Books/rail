@@ -8,6 +8,7 @@ defmodule RailTest.RunnerHelpers do
 
   alias Rail.Tools.RunnerSocket
   alias Rail.Tools.Schemas.Backend
+  alias Rail.Tools.Schemas.Sandbox
 
   @doc "Hands the socket a JSON control message from the runner."
   def runner_message(state, message), do: RunnerSocket.handle_in({Jason.encode!(message), opcode: :text}, state)
@@ -78,6 +79,72 @@ defmodule RailTest.RunnerHelpers do
       {:upstream, method, path, headers, body} -> upstream_requests([{method, path, headers, body} | acc])
     after
       0 -> Enum.reverse(acc)
+    end
+  end
+
+  @doc """
+  Plays the runner of the pass sandbox whose container is `container_id`: registers as its connection, says it is
+  checked out, tells the test `{:pass_sandbox, sandbox}` and `{:exec, exec}`, and answers the exec with
+  `answer.(follower, id)`. Started from a Docker stub's container start, so it runs once the container would.
+  """
+  def fake_pass_runner(container_id, answer) do
+    test = self()
+    callers = [test | Process.get(:"$callers", [])]
+
+    spawn(fn ->
+      Process.put(:"$callers", callers)
+      sandbox = Rail.Repo.get_by!(Sandbox, container_id: container_id)
+      {:ok, _owner} = Registry.register(Rail.Tools.RunnerRegistry, sandbox.id, nil)
+      sandbox |> Sandbox.changeset(%{status: :running}) |> Rail.Repo.update!()
+      send(test, {:pass_sandbox, sandbox})
+
+      receive do
+        {:follow, follower, id, 0, 0, exec} ->
+          send(test, {:exec, exec})
+          answer.(follower, id)
+          fake_pass_runner_after(test)
+      end
+    end)
+  end
+
+  @doc """
+  Stubs Docker for one pass's sandbox, container `c-pass`, whose runner `fake_pass_runner/2` plays with `answer`, or
+  which never connects when `answer` is nil. Tells the test `{:created, query, body}` and `{:removed, "c-pass"}`.
+  """
+  def stub_pass_docker(answer) do
+    test = self()
+
+    Req.Test.stub(Rail.Tools.Clients.Docker, fn conn ->
+      case {conn.method, conn.request_path} do
+        {"GET", "/info"} ->
+          Req.Test.json(conn, %{"Architecture" => "aarch64"})
+
+        {"POST", "/containers/create"} ->
+          {:ok, body, conn} = Plug.Conn.read_body(conn)
+          send(test, {:created, conn.query_string, Jason.decode!(body)})
+          conn |> Plug.Conn.put_status(201) |> Req.Test.json(%{"Id" => "c-pass"})
+
+        {"PUT", "/containers/c-pass/archive"} ->
+          Plug.Conn.send_resp(conn, 200, "")
+
+        {"POST", "/containers/c-pass/start"} ->
+          if answer, do: fake_pass_runner("c-pass", answer)
+          Plug.Conn.send_resp(conn, 204, "")
+
+        {"DELETE", "/containers/c-pass"} ->
+          send(test, {:removed, "c-pass"})
+          Plug.Conn.send_resp(conn, 204, "")
+      end
+    end)
+  end
+
+  defp fake_pass_runner_after(test) do
+    receive do
+      message ->
+        send(test, {:runner_got, message})
+        fake_pass_runner_after(test)
+    after
+      5_000 -> :ok
     end
   end
 end

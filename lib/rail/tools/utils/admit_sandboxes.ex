@@ -56,7 +56,12 @@ defmodule Rail.Tools.Utils.AdmitSandboxes do
           preload: [:backend, task: :project, run: :role]
       )
 
-    sandboxes = Map.new(Repo.all(from s in Sandbox, where: s.status != :ended, preload: :host), &{&1.task_id, &1})
+    sandboxes =
+      Map.new(
+        Repo.all(from s in Sandbox, where: s.kind == :task and s.status != :ended, preload: :host),
+        &{&1.task_id, &1}
+      )
+
     free = Map.new(hosts, &{key(&1), &1.cpus - &1.reserved_cpus})
     online = hosts |> Enum.filter(& &1.online?) |> MapSet.new(&key/1)
     line = %{free: free, blocked: MapSet.new(), online: online}
@@ -126,10 +131,12 @@ defmodule Rail.Tools.Utils.AdmitSandboxes do
     live =
       case host.host do
         %SandboxHost{id: host_id} ->
-          Repo.all(from s in Sandbox, where: s.status in [:starting, :running] and s.host_id == ^host_id)
+          Repo.all(
+            from s in Sandbox, where: s.kind == :task and s.status in [:starting, :running] and s.host_id == ^host_id
+          )
 
         nil ->
-          Repo.all(from s in Sandbox, where: s.status in [:starting, :running] and is_nil(s.host_id))
+          Repo.all(from s in Sandbox, where: s.kind == :task and s.status in [:starting, :running] and is_nil(s.host_id))
       end
 
     case Enum.find(live, &(&1.task_id == task_id)) do

@@ -386,8 +386,6 @@ defmodule Rail.Learnings.Actions.CurateLearnings do
   defp string(_missing), do: nil
 
   defp brief(%Project{} = project, dir, checkout) do
-    result = Path.join(dir, "result.json")
-
     String.trim("""
     You are #{project.name}'s curator. Once a day you read what Rail has seen since your last pass and propose how the project's rules should change. People decide; you propose. Two things take effect without a person: an add you back with sightings from three or more tasks, which Rail activates itself, and a retire of a provisional rule, which Rail deletes. Retiring an active rule waits on a person.
 
@@ -399,7 +397,7 @@ defmodule Rail.Learnings.Actions.CurateLearnings do
     - broken.md, findings raised against a rule a run was given anyway.
     - rejected.md, what people turned down this month. Do not propose it again.
 
-    #{checkout} is a checkout of the default branch. Read it to check whether the code a rule names still exists. Change nothing in it, and write no file but #{result}.
+    #{checkout} is a checkout of the default branch. Read it to check whether the code a rule names still exists. Change nothing in it, and write no file.
 
     Every rule is an instruction to every run that meets it, so a bad one costs every run it reaches and a missing one costs a person correcting the same thing again.
 
@@ -413,9 +411,8 @@ defmodule Rail.Learnings.Actions.CurateLearnings do
     - A rule given to runs and broken anyway is not working. Rewrite it so it is followed, or promote it out of the knowledge base to somewhere it is enforced or always read.
     - Propose a calibration rule, which says what review should not raise, only when people dismissed the same kind of finding again and again.
 
-    Write #{result} with a heredoc, the closing JSON line at column zero:
+    Hand your result in last: call `submit_result` with this object as `result`:
 
-    cat > #{result} <<'JSON'
     {
       "outcomes": [
         {"observation": "obs_...", "outcome": "link", "learning": "lrn_..."},
@@ -431,7 +428,6 @@ defmodule Rail.Learnings.Actions.CurateLearnings do
         {"action": "promote", "learning": "lrn_...", "promote_to": "credo_check", "summary": "broken 3 times", "evidence": []}
       ]
     }
-    JSON
 
     - An observation you make the evidence of a proposal needs no outcome of its own.
     - `kind` is convention, decision, environment, product, design, qa or calibration. A calibration rule says what review should not raise.

@@ -22,7 +22,7 @@ defmodule Rail.Learnings.Utils.RunCuratorRole do
     with {:ok, role} <- role(project_id),
          :ok <- File.mkdir_p(dir),
          _cleared = File.rm(result),
-         {:ok, _output} <- agent(role, dir, brief, read_only_mounts),
+         {:ok, _output} <- agent(role, dir, brief, read_only_mounts, result),
          {:ok, content} <- File.read(result),
          {:ok, %{} = decoded} <- Jason.decode(content) do
       {:ok, decoded}
@@ -42,7 +42,7 @@ defmodule Rail.Learnings.Utils.RunCuratorRole do
     end
   end
 
-  defp agent(role, dir, brief, read_only_mounts) do
+  defp agent(role, dir, brief, read_only_mounts, result) do
     prompt = Pipeline.build_prompt(context_snippet: brief)
 
     args =
@@ -54,6 +54,6 @@ defmodule Rail.Learnings.Utils.RunCuratorRole do
         work_dir: dir
       )
 
-    Tools.run_agent(role, args, cd: dir, read_only_mounts: read_only_mounts, timeout: @timeout)
+    Tools.run_agent(role, args, cd: dir, read_only_mounts: read_only_mounts, result_path: result, timeout: @timeout)
   end
 end

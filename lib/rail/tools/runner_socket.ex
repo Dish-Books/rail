@@ -13,6 +13,7 @@ defmodule Rail.Tools.RunnerSocket do
 
   alias Rail.Git
   alias Rail.Pipeline.Schemas.Task
+  alias Rail.Projects.Schemas.Project
   alias Rail.Repo
   alias Rail.Tools.RunnerRegistry
   alias Rail.Tools.SandboxProxy
@@ -34,6 +35,8 @@ defmodule Rail.Tools.RunnerSocket do
   defstruct [
     :sandbox_id,
     :task_id,
+    # A pass's sandbox: %{checkout: path or nil}.
+    :pass,
     :runner,
     ready?: false,
     failed: nil,
@@ -122,7 +125,8 @@ defmodule Rail.Tools.RunnerSocket do
            ),
          true <- relayed?(sandbox, List.keyfind(headers, "x-rail-host-token", 0)) do
       runner = with {_name, version} <- List.keyfind(headers, "x-rail-runner", 0), do: version
-      {:ok, %__MODULE__{sandbox_id: sandbox.id, task_id: sandbox.task_id, runner: runner}}
+      pass = if sandbox.kind == :pass, do: %{checkout: sandbox.checkout_path}
+      {:ok, %__MODULE__{sandbox_id: sandbox.id, task_id: sandbox.task_id, pass: pass, runner: runner}}
     else
       _unknown -> :error
     end
@@ -277,13 +281,16 @@ defmodule Rail.Tools.RunnerSocket do
     now = DateTime.utc_now()
     sandbox = Repo.get!(Sandbox, state.sandbox_id)
     sandbox |> Sandbox.changeset(%{connected_at: now, runner_version: state.runner}) |> Repo.update!()
-    %Task{} = task = Repo.preload(Repo.get!(Task, state.task_id), :project)
     held = Map.new(procs, &{&1["id"], &1})
 
     state = %{state | ready?: false, known: held |> Map.keys() |> MapSet.new(), procs: %{}, chans: %{}}
     welcome = json(%{t: "welcome", window: @window, ping_ms: @ping_ms})
 
-    case Git.checkout_params(task.project, task) do
+    case checkout_params(state, sandbox) do
+      :none ->
+        {:push, frames, state} = replied({:checkout, held}, {:ok, %{}}, state)
+        {:push, [welcome | frames], state}
+
       {:ok, params} ->
         {call, state} = start_call(state, {:checkout, held}, "checkout", params)
         {:push, [welcome, call], state}
@@ -328,6 +335,10 @@ defmodule Rail.Tools.RunnerSocket do
     end
   end
 
+  defp message(%{"t" => "sign", "id" => id}, %__MODULE__{pass: %{}} = state) do
+    {:push, [json(%{t: "signed", id: id, error: "A pass commits nothing, so Rail signs nothing for it."})], state}
+  end
+
   defp message(%{"t" => "sign", "id" => id, "payload" => payload}, state) do
     conn = self()
     task = Repo.get!(Task, state.task_id)
@@ -345,34 +356,29 @@ defmodule Rail.Tools.RunnerSocket do
     {:ok, state}
   end
 
+  # A pass fetches its checkout from Rail's clone of the default branch for it, and pushes nothing.
+  defp message(
+         %{"t" => "open", "ch" => ch, "kind" => "git", "service" => service},
+         %__MODULE__{pass: %{checkout: path}} = state
+       )
+       when is_binary(path) do
+    case Git.pass_git_service(path, service) do
+      {executable, args, env} ->
+        {:ok, %{state | chans: Map.put(state.chans, ch, git_chan(executable, args, env, path, nil, service))}}
+
+      {:error, :unsupported} ->
+        {:push, [json(%{t: "close", ch: ch, error: "A pass pushes nothing."})], state}
+    end
+  end
+
+  defp message(%{"t" => "open", "ch" => ch, "kind" => "git"}, %__MODULE__{pass: %{}} = state) do
+    {:push, [json(%{t: "close", ch: ch, error: "A pass with no checkout has no repository."})], state}
+  end
+
   defp message(%{"t" => "open", "ch" => ch, "kind" => "git", "service" => service}, state) when service in @services do
     %Task{} = task = Repo.get!(Task, state.task_id)
     {executable, args, env} = Git.git_service(task, service)
-    # The environment is the whole of it: whatever of Rail's own it leaves out is unset, not inherited.
-    unset = for {key, _value} <- System.get_env(), not Map.has_key?(env, key), do: {String.to_charlist(key), false}
-
-    port =
-      Port.open({:spawn_executable, executable}, [
-        :binary,
-        :exit_status,
-        :use_stdio,
-        :stream,
-        cd: Task.repo_path(task),
-        args: args,
-        env: Enum.map(env, fn {key, value} -> {String.to_charlist(key), String.to_charlist(value)} end) ++ unset
-      ])
-
-    chan = %{
-      port: port,
-      task: task,
-      service: service,
-      commands: if(service == "git-receive-pack", do: ""),
-      queue: "",
-      sent: 0,
-      acked: 0,
-      exit: nil
-    }
-
+    chan = git_chan(executable, args, env, Task.repo_path(task), task, service)
     {:ok, %{state | chans: Map.put(state.chans, ch, chan)}}
   end
 
@@ -486,6 +492,47 @@ defmodule Rail.Tools.RunnerSocket do
   end
 
   defp data(_unknown, _ch, _stream, _offset, _payload, state), do: {:ok, state}
+
+  # A task checks its own branch out of its repository; a pass checks the default branch out of the clone Rail made for
+  # it, or has nothing to check out.
+  defp checkout_params(%__MODULE__{pass: %{checkout: nil}}, %Sandbox{}), do: :none
+
+  defp checkout_params(%__MODULE__{pass: %{checkout: path}}, %Sandbox{project_id: project_id}) do
+    %Project{default_branch: branch} = Repo.get!(Project, project_id)
+    {:ok, %{"path" => path, "branch" => branch, "config" => %{}, "files" => []}}
+  end
+
+  defp checkout_params(%__MODULE__{task_id: task_id}, %Sandbox{}) do
+    %Task{} = task = Repo.preload(Repo.get!(Task, task_id), :project)
+    Git.checkout_params(task.project, task)
+  end
+
+  # The environment is the whole of it: whatever of Rail's own it leaves out is unset, not inherited.
+  defp git_chan(executable, args, env, cd, task, service) do
+    unset = for {key, _value} <- System.get_env(), not Map.has_key?(env, key), do: {String.to_charlist(key), false}
+
+    port =
+      Port.open({:spawn_executable, executable}, [
+        :binary,
+        :exit_status,
+        :use_stdio,
+        :stream,
+        cd: cd,
+        args: args,
+        env: Enum.map(env, fn {key, value} -> {String.to_charlist(key), String.to_charlist(value)} end) ++ unset
+      ])
+
+    %{
+      port: port,
+      task: task,
+      service: service,
+      commands: if(service == "git-receive-pack", do: ""),
+      queue: "",
+      sent: 0,
+      acked: 0,
+      exit: nil
+    }
+  end
 
   defp attach(state, follower, id, out, err, exec) do
     ch = state.next_ch

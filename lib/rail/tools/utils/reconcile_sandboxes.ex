@@ -19,7 +19,8 @@ defmodule Rail.Tools.Utils.ReconcileSandboxes do
   """
   def reconcile_sandboxes(now \\ DateTime.utc_now()) do
     with :docker <- Rail.sandbox_runtime() do
-      live = Repo.all(from s in Sandbox, where: s.status in [:starting, :running])
+      # A pass's sandbox lasts the one run its pass waits on, and ends with it.
+      live = Repo.all(from s in Sandbox, where: s.kind == :task and s.status in [:starting, :running])
       {docker, other} = Enum.split_with(live, &(&1.engine == :docker))
 
       with {:ok, containers} <- Docker.list_containers(@label), do: in_line(docker, containers, now)
