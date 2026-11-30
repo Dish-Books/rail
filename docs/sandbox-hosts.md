@@ -1,0 +1,116 @@
+# Sandbox hosts (RAIL-229)
+
+A host is a machine Rail starts sandboxes on. Each host names its **engine**, the **platforms** it offers, how it **connects**, and reports its **capacity**. This file is the design and the wire protocol of `rail-host`'s control socket, which RAIL-230 implements on the Mac. It builds on docs/sandbox-socket.md (RAIL-227); the plan it belongs to is "Rail sandboxes over an API".
+
+## The host model
+
+Rail's own host is not a row: it is Rail's Docker, read from config as now, and always offers `web`. Its capacity is Docker's `NCPU` and `MemTotal` less headroom and the browser, and `RAIL_MAX_SANDBOXES` (nil for no cap). Every other host is a row in `sandbox_hosts`, in the Tools context (`Rail.Tools.Schemas.SandboxHost`, prefix `hst`):
+
+| Field | |
+|---|---|
+| `name` | unique among hosts not removed |
+| `engine` | `mac` or `k8s` |
+| `platforms` | a subset of `web`, `ios`, `android` |
+| `connection` | `access` (through Cloudflare Access) or `private` (directly, on a private address) |
+| `token_hash` | SHA-256 of the host's control token |
+| `access_client_id` | the Access service token's client ID the host must present, when it comes through Access |
+| `reported` | what the host last said it has: `cpus`, `memory_gb`, `slots`, `version`, `os`, `arch` |
+| `connected_at`, `seen_at`, `address` | its last connection, the last frame Rail heard, and the address it came from (`Cf-Connecting-Ip` through Access) |
+| `removed_at` | a removed host keeps its row, so a sandbox that ran there can still name it |
+
+- **Docker is Rail's own host only.** Rail drives Docker through its own socket. With no SSH and no Docker port, Rail has no way to drive another machine's Docker, so a row's engine is never Docker.
+- **Mac** hosts are added in the Hosts tab, offering `web`, `ios` and `android` unless the admin unticks one. Rail makes the control token then, shows it once, and keeps only its hash. "New token" replaces it and drops the host's connection.
+- **k8s** is in the enum and nothing more. The form shows it as coming later, and placement never picks it.
+- `sandboxes` gains `host_id` (nil on Rail's own host) and `platform`; the `host` string goes. A sandbox's disk is on its host, so a sandbox keeps its host for life. One whose host was removed is ended at its next start and a new one placed; its checkout comes back from the task's repo in Rail.
+
+## Placement
+
+The admission line stays one line, oldest first. What changes is that each command is admitted **on a host**:
+
+1. A command whose task has a sandbox goes to that sandbox's host.
+2. Otherwise Rail picks, in order (Rail's own host first, then by name), the first host that is connected, not removed, offers the sandbox's platform, has a free slot (or an idle sandbox to stop for one, as `free_slot` does now), and has the command's CPUs unreserved.
+3. A command that fits nowhere waits, and **blocks only the hosts it could have used**. A younger command never starts ahead of it there, but a command for another host does.
+
+CPUs are reserved per host: a command reserves its CPUs on the host its sandbox is on. `refuse` checks against the largest host that offers the platform. `Rail.Tools.get_sandbox_capacity/0` keeps answering for Rail's own host, and `list_sandbox_hosts/0` gives every host with its capacity and what is reserved and running there.
+
+Under the `local` runtime (dev and the suite) commands run beside Rail as now. Hosts are listed, and placement runs in its tests, but no command goes to one.
+
+## Engines
+
+Starting and stopping a sandbox's compute, and ending its disk, go through its host's engine:
+
+| | Docker (Rail's host) | Mac (`rail-host`) | k8s |
+|---|---|---|---|
+| make the disk | a volume | `create`: a macOS user, its home, and the checkout's folder | later |
+| start | a container, with the runner put in | `start`: the runner as that user | later |
+| stop | stop and remove the container | `stop`: the user's processes | later |
+| end | remove the volume | `delete`: the user and its home | later |
+| what is running | containers by label (`reconcile_sandboxes`) | the host's `hello` and `state` messages | later |
+
+The Docker code is RAIL-227's, moved behind the same switch. The Mac engine is new: each step is a `call` on the host's control socket, and fails with `:host_offline` when it is not connected. Everything after the runner's `hello` is the same on every host.
+
+## Connections
+
+- **Through Cloudflare Access** (`access`): the Mac reaches Rail only as `https://rail.dishbooks.com/sandbox/socket...`, through the tunnel. The Access application, its Service Auth policy, a service token per host and the IP allowlist are Terraform in DishBooks (Dish-Books/dishbooks#1750), applied: the app, its policy (service token and ice.local's IP) and ice.local's token exist. Rail creates and changes nothing in Cloudflare, and never holds a host's Access secret; that goes into `rail-host`'s root-only config by hand (RAIL-230). Rail checks what Access signed, as RAIL-227 does, and, when the host has an `access_client_id`, that the token's `common_name` is that client ID, so one host's service token cannot speak for another.
+- **Private** (`private`): a host inside Rail's network or cluster dials Rail's private address. Rail lets a request without `Cf-Ray` in only from loopback or from `RAIL_PRIVATE_NETWORKS` (CIDRs, none by default), on both sockets.
+- A host must come the way its row says: an `access` host's request must carry Access's assertion, and a `private` one must come from a private peer.
+- Rail never SSHes into a host, uses no Tailscale, and no host opens a Docker port. Hosts pull their own images (Artifact Registry) and build their own caches (RAIL-230).
+
+## rail-host's control socket
+
+One WebSocket per host: `GET /sandbox/socket/host`, under the sandbox socket's path, so the Access application Dish-Books/dishbooks#1750 defines for `/sandbox/socket` and `/sandbox/socket/*` covers it with no change, with:
+
+- `X-Rail-Host-Token: <token>`, the host's control token;
+- `X-Rail-Host: <rail-host version>`;
+- `CF-Access-Client-Id` and `CF-Access-Client-Secret`, through Cloudflare.
+
+Rail refuses before upgrading when the token names no host, the host is removed, or the connection does not match the host's `connection`. A new connection for a host replaces the old one.
+
+**Framing is RAIL-227's.** Text frames are JSON, `{"t": "<type>", ...}`. Binary frames keep the 13-byte channel header (`channel: u32 | stream: u8 | offset: u64 | payload`) but no channel uses them yet; Rail closes the socket on one. Heartbeats are the same: the host pings every `ping_ms` (20 s), and Rail closes a socket it has heard nothing on for 60 s. The host reconnects with jittered backoff, 0.5 s doubling to 30 s.
+
+### Host to Rail
+
+| `t` | Fields | |
+|---|---|---|
+| `hello` | `version`, `os`, `arch`, `cpus`, `memory_gb`, `slots`, `sandboxes: [{id, state: "running" \| "stopped"}]` | first, on every connection. `cpus` and `memory_gb` are what sandboxes may use; `slots` how many may run at once (1 on the Mac mini) |
+| `capacity` | `cpus`, `memory_gb`, `slots` | when any of them changes |
+| `state` | `sandbox`, `state: "running" \| "stopped" \| "gone"`, `reason` | when a sandbox's runner exits or its user goes without Rail asking |
+| `reply` | `id`, `ok`, `result` or `error` | the answer to a `call` |
+
+### Rail to host
+
+| `t` | Fields | |
+|---|---|---|
+| `welcome` | `host`, `ping_ms` | after `hello`; `host` is the host's id |
+| `call` | `id`, `method`, `params` | see below |
+
+### Calls
+
+Each is idempotent for its sandbox, so Rail may repeat one after a reconnect.
+
+| `method` | `params` | Does, on the host |
+|---|---|---|
+| `create` | `sandbox`, `path`, `project` | Makes a standard, non-admin macOS user for sandbox `sandbox`, with a fresh home, and the folder `path` owned by that user, for the checkout. `project` names whose cache to clone in (RAIL-230). Returns `{user, home}`. A sandbox that has a user already returns it. |
+| `start` | `sandbox`, `token`, `env` | Starts `rail-runner` as the sandbox's user with `RAIL_SANDBOX_TOKEN` = `token`, `RAIL_SANDBOX_URL` = Rail's socket, `RAIL_SANDBOX_UNIX_SOCKET` = the relay below, and `env`. A runner already running for it is stopped first. Returns `{pid}`. |
+| `stop` | `sandbox`, `grace_ms` | Sends TERM to the user's processes, KILL after `grace_ms`. Keeps the user and its home. |
+| `delete` | `sandbox` | Stops the user's processes, deletes the user and its home, and removes `path`. A sandbox with no user is already done. |
+
+### The relay
+
+`rail-host` serves `RAIL_SANDBOX_UNIX_SOCKET` for each sandbox user, readable by that user only, and relays each WebSocket upgrade on it to `RAIL_SANDBOX_URL` as its own connection, adding `CF-Access-Client-Id`, `CF-Access-Client-Secret` and `X-Rail-Host-Token`. Rail lets a sandbox on a Mac host connect only with its host's token beside its own, so a sandbox token that leaks off the Mac is no use. Each sandbox's socket stays its own WebSocket, so `RunnerSocket` is unchanged, and the control socket carries only control. The runner never holds the Access token or the host token.
+
+## The Hosts tab
+
+Settings › Hosts, for admins, laid out as RAIL-90's option A (`host-table`): a table, then a side sheet for the host picked.
+
+- Rail's own host first, then the rest by name. Columns: Host (name, engine under it), Platforms, CPUs, Memory, Image, Status. CPUs and memory are what the host reports for sandboxes, with what is reserved now. Image is Rail's sandbox image on Rail's host; a Mac shows "Project caches". Status is Connected since, Disconnected (last seen), Never connected, or for Rail's host whether Docker answers. Each row shows its running sandboxes against its slots.
+- It updates without a reload: hosts broadcast on `sandbox_hosts` as they connect, report and drop, and sandboxes on `sandboxes` as now.
+- **Add host**: name, engine (Mac; k8s shown as later), platforms, connection, Access client ID. The sheet then shows the control token once, with Copy, and how `rail-host` takes it.
+- A host's sheet edits its name, platforms, connection and Access client ID, shows its figures and address, makes a new token, and removes it, after a modal. Removing drops its connection and places nothing more there.
+
+## Left to other tickets
+
+- RAIL-230: `rail-host` itself, the Mac's setup, caches, and the folder `path` names on the Mac (Rail's `worktree_path` sits under `/srv/rail`, which macOS needs `synthetic.conf` for).
+- RAIL-231: tasks naming platforms, so sandboxes ask for `ios` and `android`, and more than one sandbox per task.
+- RAIL-228: everything a sandbox is still mounted or networked with.
+- A k8s engine.

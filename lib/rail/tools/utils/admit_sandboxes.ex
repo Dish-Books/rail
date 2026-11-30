@@ -3,28 +3,30 @@ defmodule Rail.Tools.Utils.AdmitSandboxes do
 
   import Ecto.Query
   import Rail.Tools.Utils.LaunchSandbox
+  import Rail.Tools.Utils.ReadSandboxHosts
   import Rail.Tools.Utils.StopSandbox
 
   alias Rail.Pipeline
   alias Rail.Pipeline.Schemas.Run
   alias Rail.Repo
-  alias Rail.Tools
   alias Rail.Tools.Schemas.Backend
   alias Rail.Tools.Schemas.OsProcess
   alias Rail.Tools.Schemas.Sandbox
+  alias Rail.Tools.Schemas.SandboxHost
 
   require Logger
 
   @doc """
-  Starts waiting sandboxes, oldest first, for as long as the one at the front of
-  the line fits in what is unreserved. A younger one never starts ahead of an
-  older one, even when it would fit. An agent turn on an account that is signed
-  out is passed over and keeps its place: it would only start to fail, so it
-  waits for someone to sign the account in, and holds nobody behind it up meanwhile.
+  Starts waiting sandboxes, oldest first, each on a host where it fits in what is unreserved. A command whose task has
+  a sandbox goes to that sandbox's host; any other to the first host, Rail's own first, that is online, offers the
+  sandbox's platform, has a slot and has its CPUs free. One that fits nowhere waits, and a younger one never starts
+  ahead of it on a host it could have used, even when it would fit; a command for another host still does. An agent
+  turn on an account that is signed out is passed over and keeps its place: it would only start to fail, so it waits
+  for someone to sign the account in, and holds nobody behind it up meanwhile.
 
-  Under Docker a command also needs its task's sandbox running. Where `Rail.max_sandboxes/0` caps the host, one whose
-  task has none takes a free slot, an idle sandbox's if none is free, and otherwise waits. An agent turn whose sandbox carries
-  another account's login while something runs there is passed over the same way, until it is idle.
+  Under Docker a command also needs its task's sandbox running. Where a host caps its sandboxes (`Rail.max_sandboxes/0`
+  on Rail's own, the slots another reports), one whose task has none takes a free slot, an idle sandbox's if none is
+  free, and otherwise waits.
 
   One pass at a time on this machine, so two never hand out the same CPU. It must
   run outside any transaction, so it sees only committed rows. `:own` names a row
@@ -39,72 +41,108 @@ defmodule Rail.Tools.Utils.AdmitSandboxes do
     results
   end
 
-  # A pass that cannot read the machine admits nothing; the next pass tries again.
   defp admit(own) do
-    case Tools.get_sandbox_capacity() do
-      {:ok, capacity} ->
-        free = %{cpus: capacity.cpus - capacity.reserved_cpus}
+    runtime = Rail.sandbox_runtime()
+    # A host that is offline still counts for what a command could ever fit on: it may well come back.
+    [rail | _others] = all = read_sandbox_hosts()
+    hosts = Enum.filter(all, &(&1.placeable? and is_number(&1.cpus) and (runtime == :docker or &1.host == nil)))
+    if not rail.online?, do: Logger.warning("Nothing was started on Rail's own host: #{inspect(rail.error)}")
 
-        waiting =
-          Repo.all(
-            from p in OsProcess,
-              where: p.status == :waiting_for_resources,
-              order_by: [asc: p.queued_at, asc: p.id],
-              preload: [:backend, task: :project, run: :role]
-          )
+    waiting =
+      Repo.all(
+        from p in OsProcess,
+          where: p.status == :waiting_for_resources,
+          order_by: [asc: p.queued_at, asc: p.id],
+          preload: [:backend, task: :project, run: :role]
+      )
 
-        {_free, results} = Enum.reduce_while(waiting, {free, %{}}, &admit_next(&1, &2, capacity, own))
-        mark_waiting(Enum.find(waiting, &(&1.id == own)), results)
-        results
+    sandboxes = Map.new(Repo.all(from s in Sandbox, where: s.status != :ended, preload: :host), &{&1.task_id, &1})
+    free = Map.new(hosts, &{key(&1), &1.cpus - &1.reserved_cpus})
+    online = hosts |> Enum.filter(& &1.online?) |> MapSet.new(&key/1)
+    line = %{free: free, blocked: MapSet.new(), online: online}
 
-      {:error, reason} ->
-        Logger.warning("No sandbox was started, because the machine's capacity could not be read: #{inspect(reason)}")
-        if own, do: OsProcess |> Repo.get(own) |> Repo.preload(run: :role) |> mark_waiting(%{})
-        %{}
+    {_line, results} =
+      Enum.reduce_while(waiting, {line, %{}}, &admit_next(&1, &2, candidates(&1, hosts, sandboxes, runtime), own))
+
+    mark_waiting(Enum.find(waiting, &(&1.id == own)), results)
+    results
+  end
+
+  # Where a command may go: its task's sandbox's host while that is not removed, else every host offering its platform.
+  defp candidates(%OsProcess{} = os_process, hosts, sandboxes, :docker) do
+    case sandboxes[os_process.task_id] do
+      %Sandbox{host: %SandboxHost{removed_at: %DateTime{}}, platform: platform} ->
+        Enum.filter(hosts, &(platform in &1.platforms))
+
+      %Sandbox{host_id: host_id} ->
+        Enum.filter(hosts, &(key(&1) == (host_id || :rail)))
+
+      nil ->
+        Enum.filter(hosts, &(:web in &1.platforms))
     end
   end
 
-  defp admit_next(%OsProcess{} = os_process, {free, results}, capacity, own) do
+  defp candidates(%OsProcess{}, hosts, _sandboxes, :local), do: Enum.filter(hosts, &(&1.host == nil))
+
+  defp admit_next(%OsProcess{} = os_process, {line, results}, candidates, own) do
+    open = Enum.filter(candidates, &(MapSet.member?(line.online, key(&1)) and not MapSet.member?(line.blocked, key(&1))))
+    largest = candidates |> Enum.map(& &1.cpus) |> Enum.max(fn -> nil end)
+
     cond do
-      held?(os_process) ->
-        {:cont, {free, results}}
+      held?(os_process) or candidates == [] ->
+        {:cont, {line, results}}
 
-      os_process.reserved_cpus > capacity.cpus ->
-        {:cont, {free, Map.put(results, os_process.id, refuse(os_process, capacity, own))}}
-
-      OsProcess.short_of(os_process, free) > 0 ->
-        {:halt, {free, results}}
+      os_process.reserved_cpus > largest ->
+        {:cont, {line, Map.put(results, os_process.id, refuse(os_process, largest, own))}}
 
       true ->
-        case slot(Rail.sandbox_runtime(), os_process) do
-          :ok ->
-            result = launch(os_process, capacity, own)
-            {:cont, {taken(free, os_process, result), Map.put(results, os_process.id, result)}}
+        case place(os_process, open, line.free) do
+          {:ok, host} ->
+            result = launch(os_process, host, own)
+            line = %{line | free: taken(line.free, key(host), os_process, result)}
+            {:cont, {line, Map.put(results, os_process.id, result)}}
 
-          :full ->
-            {:halt, {free, results}}
+          :wait ->
+            line = %{line | blocked: Enum.reduce(open, line.blocked, &MapSet.put(&2, key(&1)))}
+            if MapSet.subset?(line.online, line.blocked), do: {:halt, {line, results}}, else: {:cont, {line, results}}
         end
     end
   end
 
-  defp slot(:local, %OsProcess{}), do: :ok
+  # The first host it fits on, with a slot for its sandbox.
+  defp place(%OsProcess{} = os_process, open, free) do
+    Enum.reduce_while(open, :wait, fn host, :wait ->
+      if OsProcess.short_of(os_process, %{cpus: free[key(host)]}) == 0 and
+           slot(Rail.sandbox_runtime(), os_process, host) == :ok,
+         do: {:halt, {:ok, host}},
+         else: {:cont, :wait}
+    end)
+  end
 
-  defp slot(:docker, %OsProcess{task_id: task_id}) do
-    live = Repo.all(from s in Sandbox, where: s.status in [:starting, :running])
+  defp slot(:local, %OsProcess{}, _host), do: :ok
+
+  # Read now, not from the pass's start: a sandbox this pass already started takes its slot.
+  defp slot(:docker, %OsProcess{task_id: task_id}, host) do
+    live =
+      case host.host do
+        %SandboxHost{id: host_id} ->
+          Repo.all(from s in Sandbox, where: s.status in [:starting, :running] and s.host_id == ^host_id)
+
+        nil ->
+          Repo.all(from s in Sandbox, where: s.status in [:starting, :running] and is_nil(s.host_id))
+      end
 
     case Enum.find(live, &(&1.task_id == task_id)) do
       %Sandbox{} ->
         :ok
 
       nil ->
-        free_slot(live)
+        free_slot(host.slots, live)
     end
   end
 
-  # A host at its limit gives up the container of an idle sandbox, the one started longest ago, for this one.
-  defp free_slot(live) do
-    max = Rail.max_sandboxes()
-
+  # A host at its limit gives up the compute of an idle sandbox, the one started longest ago, for this one.
+  defp free_slot(max, live) do
     if is_nil(max) or length(live) < max do
       :ok
     else
@@ -136,10 +174,10 @@ defmodule Rail.Tools.Utils.AdmitSandboxes do
 
   defp mark_waiting(_started_or_none, _results), do: :ok
 
-  defp launch(%OsProcess{} = os_process, capacity, own) do
+  defp launch(%OsProcess{} = os_process, host, own) do
     beside? = OsProcess.beside_agent?(os_process)
 
-    case launch_sandbox(os_process, capacity) do
+    case launch_sandbox(os_process, %{cpus: host.cpus, host: host.host}) do
       {:ok, _started} = launched when beside? ->
         launched
 
@@ -162,9 +200,9 @@ defmodule Rail.Tools.Utils.AdmitSandboxes do
 
   # Possible only when headroom was raised after the role or the project was saved,
   # and a reservation that can never fit would otherwise hold the line forever.
-  defp refuse(%OsProcess{} = os_process, capacity, own) do
+  defp refuse(%OsProcess{} = os_process, largest, own) do
     error =
-      "It needs #{os_process.reserved_cpus} CPUs, and this machine has #{capacity.cpus} CPUs to reserve, " <>
+      "It needs #{os_process.reserved_cpus} CPUs, and no host it could run on has more than #{largest} CPUs to reserve, " <>
         "so it could never start."
 
     failed =
@@ -189,9 +227,12 @@ defmodule Rail.Tools.Utils.AdmitSandboxes do
   end
 
   # A process that started, or failed after starting, holds its reservation.
-  defp taken(free, %OsProcess{id: id} = os_process, result) do
+  defp taken(free, key, %OsProcess{id: id} = os_process, result) do
     if match?({:ok, _started}, result) or Repo.get!(OsProcess, id).status == :running,
-      do: %{cpus: free.cpus - os_process.reserved_cpus},
+      do: Map.update!(free, key, &(&1 - os_process.reserved_cpus)),
       else: free
   end
+
+  defp key(%{host: nil}), do: :rail
+  defp key(%{host: %SandboxHost{id: id}}), do: id
 end

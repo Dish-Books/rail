@@ -7,8 +7,10 @@ defmodule Rail.Tools.Utils.StartSandbox do
   alias Rail.Projects.Schemas.Project
   alias Rail.Repo
   alias Rail.Tools.Clients.Docker
+  alias Rail.Tools.HostSocket
   alias Rail.Tools.Schemas.OsProcess
   alias Rail.Tools.Schemas.Sandbox
+  alias Rail.Tools.Schemas.SandboxHost
   alias Rail.Types.Cpus
 
   @gib 1024 ** 3
@@ -22,13 +24,19 @@ defmodule Rail.Tools.Utils.StartSandbox do
 
   A running container is used as it is, with its CPU shares raised to what its commands now reserve. A sandbox with no
   container gets one. It carries no account's login: Claude reaches its account through Rail's proxy, whatever account
-  each turn is on. `os_process` carries its task down to the project.
+  each turn is on. `os_process` carries its task down to the project. `capacity` carries the `host` admission placed
+  it on, nil for Rail's own, where a task with no sandbox gets its first; a sandbox whose host was removed is ended and
+  replaced the same way.
   """
-  def start_sandbox(%OsProcess{task: %Task{} = task} = os_process, %{cpus: cpus}) do
+  def start_sandbox(%OsProcess{task: %Task{} = task} = os_process, %{cpus: cpus} = capacity) do
+    host = Map.get(capacity, :host)
+
     {sandbox, new?} =
-      case Repo.one(from s in Sandbox, where: s.task_id == ^task.id and s.status != :ended) do
+      case Repo.one(from s in Sandbox, where: s.task_id == ^task.id and s.status != :ended, preload: :host) do
+        # Its disk went with its host; the checkout comes back from the task's repo.
+        %Sandbox{host: %SandboxHost{removed_at: %DateTime{}}} = gone -> {replace(gone, task, host), true}
         %Sandbox{} = sandbox -> {sandbox, false}
-        nil -> {insert(task), true}
+        nil -> {insert(task, host), true}
       end
 
     if Sandbox.live?(sandbox) do
@@ -39,17 +47,48 @@ defmodule Rail.Tools.Utils.StartSandbox do
     end
   end
 
-  defp insert(%Task{project: %Project{} = project} = task) do
+  defp insert(%Task{project: %Project{} = project} = task, host) do
     id = UXID.generate!(prefix: "sbx")
 
+    attrs =
+      case host do
+        %SandboxHost{engine: :mac, id: host_id} -> %{engine: :mac, host_id: host_id}
+        nil -> %{engine: :docker, image: project.sandbox_image || Rail.sandbox_image(), volume: "rail-#{id}"}
+      end
+
     %Sandbox{id: id, task_id: task.id}
-    |> Sandbox.changeset(%{
-      engine: :docker,
-      image: project.sandbox_image || Rail.sandbox_image(),
-      volume: "rail-#{id}",
-      status: :stopped
-    })
+    |> Sandbox.changeset(Map.put(attrs, :status, :stopped))
     |> Repo.insert!()
+    |> Repo.preload(:host)
+  end
+
+  defp replace(%Sandbox{} = gone, %Task{} = task, host) do
+    gone
+    |> Sandbox.changeset(%{status: :ended, container_id: nil, token_hash: nil, ended_at: DateTime.utc_now()})
+    |> Repo.update!()
+
+    insert(task, host)
+  end
+
+  # A Mac sandbox is a macOS user of its own that the host's rail-host makes once and starts the runner as.
+  defp start(%Sandbox{engine: :mac} = sandbox, %OsProcess{task: %Task{} = task}, _cpus, _new?) do
+    token = 32 |> :crypto.strong_rand_bytes() |> Base.url_encode64(padding: false)
+    create = %{sandbox: sandbox.id, path: task.worktree_path, project: task.project_id}
+
+    with {:ok, %{"home" => home}} <- HostSocket.call(sandbox.host_id, "create", create),
+         {:ok, _started} <- HostSocket.call(sandbox.host_id, "start", %{sandbox: sandbox.id, token: token, env: %{}}) do
+      sandbox
+      |> Sandbox.changeset(%{
+        status: :starting,
+        volume: home,
+        token_hash: :crypto.hash(:sha256, token),
+        started_at: DateTime.utc_now(),
+        connected_at: nil,
+        ready_at: nil,
+        stopped_at: nil
+      })
+      |> Repo.update()
+    end
   end
 
   defp start(%Sandbox{} = sandbox, %OsProcess{task: %Task{} = task} = os_process, cpus, new?) do
@@ -108,7 +147,10 @@ defmodule Rail.Tools.Utils.StartSandbox do
     }
   end
 
-  # CPU time is weighed, not capped: a busier container gets a larger share when every one wants more.
+  # CPU time is weighed, not capped: a busier container gets a larger share when every one wants more. A Mac runs one
+  # sandbox at a time, which has the whole machine.
+  defp share(%Sandbox{engine: :mac}, %OsProcess{}), do: :ok
+
   defp share(%Sandbox{id: id, container_id: container_id}, %OsProcess{id: os_process_id, reserved_cpus: cpus}) do
     others =
       Repo.one(

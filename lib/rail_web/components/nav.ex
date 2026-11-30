@@ -158,6 +158,7 @@ defmodule RailWeb.Components.Nav do
                 :roles,
                 :backends,
                 :mcp_servers,
+                :hosts,
                 :slack_workspaces,
                 :intercom_workspaces
               ]
@@ -453,6 +454,7 @@ defmodule RailWeb.Components.Nav do
               :roles,
               :backends,
               :mcp_servers,
+              :hosts,
               :slack_workspaces,
               :intercom_workspaces
             ], do: "Settings"

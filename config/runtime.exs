@@ -99,7 +99,9 @@ if config_env() == :prod do
     max_sandboxes: if(max = System.get_env("RAIL_MAX_SANDBOXES"), do: String.to_integer(max)),
     idle_minutes: String.to_integer(System.get_env("RAIL_SANDBOX_IDLE_MINUTES", "2")),
     runner_dir: System.get_env("RAIL_RUNNER_DIR", "/app/runner"),
-    toolchain_volume: System.get_env("RAIL_TOOLCHAIN_VOLUME")
+    toolchain_volume: System.get_env("RAIL_TOOLCHAIN_VOLUME"),
+    # CIDRs a host or runner may dial Rail from directly, without Cloudflare; loopback always may.
+    private_networks: "RAIL_PRIVATE_NETWORKS" |> System.get_env("") |> String.split([",", " "], trim: true)
 
   # Under /srv/rail, so the profile and the address Chrome writes into it outlive Rail's container.
   if browser_root = System.get_env("RAIL_BROWSER_ROOT"), do: config(:rail, :browser, root: browser_root)

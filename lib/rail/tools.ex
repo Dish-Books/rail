@@ -24,6 +24,7 @@ defmodule Rail.Tools do
     children = [
       {Registry, keys: :unique, name: Rail.Tools.FollowerRegistry},
       {Registry, keys: :unique, name: Rail.Tools.RunnerRegistry},
+      {Registry, keys: :unique, name: Rail.Tools.HostRegistry},
       Rail.Tools.FollowerSupervisor,
       {DynamicSupervisor, name: Rail.Tools.LoginSupervisor, strategy: :one_for_one},
       {Registry, keys: :unique, name: Rail.Tools.BrowserRegistry},
@@ -80,6 +81,7 @@ defmodule Rail.Tools do
   defdelegate get_sandbox_capacity(), to: Actions.GetSandboxCapacity
   defdelegate get_queue_position(run), to: Actions.GetQueuePosition
   defdelegate list_sandbox_usage(), to: Actions.ListSandboxUsage
+  defdelegate list_sandbox_hosts(), to: Actions.ListSandboxHosts
   defdelegate ensure_toolchain(project), to: Actions.EnsureToolchain
   defdelegate install_toolchain(install_id), to: Actions.InstallToolchain
   defdelegate list_toolchain_installs(), to: Actions.ListToolchainInstalls
@@ -109,4 +111,16 @@ defmodule Rail.Tools do
 
   @decorate can?(resource: :backends, action: :manage)
   defdelegate logout_backend(scope, backend), to: Actions.LogoutBackend
+
+  @decorate can?(resource: :sandbox_hosts, action: :manage)
+  defdelegate create_sandbox_host(scope, attrs), to: Actions.CreateSandboxHost
+
+  @decorate can?(resource: :sandbox_hosts, action: :manage)
+  defdelegate update_sandbox_host(scope, host, attrs), to: Actions.UpdateSandboxHost
+
+  @decorate can?(resource: :sandbox_hosts, action: :manage)
+  defdelegate reset_sandbox_host_token(scope, host), to: Actions.ResetSandboxHostToken
+
+  @decorate can?(resource: :sandbox_hosts, action: :manage)
+  defdelegate remove_sandbox_host(scope, host), to: Actions.RemoveSandboxHost
 end

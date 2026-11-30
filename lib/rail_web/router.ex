@@ -53,9 +53,11 @@ defmodule RailWeb.Router do
     post "/intercom", IntercomWebhookController, :handle
   end
 
-  # Each sandbox's runner, which reaches Rail over this alone. docs/sandbox-socket.md.
+  # Each sandbox's runner, which reaches Rail over this alone, and each host's rail-host. docs/sandbox-socket.md and
+  # docs/sandbox-hosts.md.
   scope "/sandbox", RailWeb do
     get "/socket", SandboxSocketController, :connect
+    get "/socket/host", SandboxSocketController, :host
   end
 
   # Before `/mcp`, whose forward would otherwise take it.
@@ -175,6 +177,7 @@ defmodule RailWeb.Router do
       live "/settings/roles", Settings.RolesLive
       live "/settings/backends", Settings.BackendsLive
       live "/settings/mcp-servers", Settings.McpServersLive
+      live "/settings/hosts", Settings.HostsLive
     end
   end
 
