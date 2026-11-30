@@ -15,7 +15,7 @@ Elixir, Erlang, Node and the pre-push hook come from `mise.toml`.
 
 ## 2. Postgres 17 on localhost
 
-Rail and the projects it works on share one Postgres, user `postgres`, password `postgres`, on `localhost:5432` (`DB_PORT` overrides the port).
+Rail and the projects it works on share one Postgres, user `postgres`, password `postgres`, on `localhost:5432` (`DB_PORT` overrides the port). Under Docker each sandbox has a Postgres of its own instead (docs/sandbox-socket.md), and this one is Rail's alone.
 
 - Check: `pg_isready -h localhost -p 5432` says `accepting connections`.
 - Check: `PGPASSWORD=postgres psql -h localhost -U postgres -c 'select version()'` shows PostgreSQL 17.
@@ -34,7 +34,7 @@ The learnings tables store embeddings, so the first migration runs `CREATE EXTEN
 
 ## 4. Chrome and ffmpeg
 
-The QA and demo stages drive Chrome; a demo's frames are encoded with ffmpeg. Running from source, Rail starts the host's Chrome; with `RAIL_SANDBOX_RUNTIME=docker` it runs in the `rail-browser` container instead, and this step does not apply.
+The QA and demo stages drive Chrome; a demo's frames are encoded with ffmpeg. Running from source, Rail starts the host's Chrome; with `RAIL_SANDBOX_RUNTIME=docker` each sandbox runs a Chrome of its own instead, and this step does not apply.
 
 - Check: one of `google-chrome --version`, `chromium --version` or `chromium-browser --version` prints a version.
 - Check: `ffmpeg -version` prints a version. Without it a demo still records, but its video cannot be encoded.

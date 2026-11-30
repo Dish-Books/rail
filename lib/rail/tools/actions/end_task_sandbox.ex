@@ -20,9 +20,7 @@ defmodule Rail.Tools.Actions.EndTaskSandbox do
       if sandbox.engine == :mac do
         _deleted = HostSocket.call(sandbox.host_id, "delete", %{sandbox: sandbox.id})
       else
-        if is_binary(sandbox.container_id), do: Docker.remove_container(sandbox.container_id, force: true)
-        _removed = Docker.remove_volume(sandbox.volume)
-        _removed = Docker.remove_volume(Sandbox.scratch_volume(sandbox))
+        remove_docker(sandbox)
       end
 
       sandbox
@@ -32,5 +30,19 @@ defmodule Rail.Tools.Actions.EndTaskSandbox do
 
     Phoenix.PubSub.broadcast(Rail.PubSub, "sandboxes", :sandboxes_changed)
     :ok
+  end
+
+  # Its browser and Postgres live only beside its container, in its network namespace.
+  defp remove_docker(%Sandbox{} = sandbox) do
+    if is_binary(sandbox.container_id) do
+      for sidecar <- ["browser", "postgres"],
+          do: Docker.remove_container("rail-#{sandbox.id}-#{sidecar}", force: true)
+
+      Docker.remove_container(sandbox.container_id, force: true)
+    end
+
+    _removed = Docker.remove_volume(sandbox.volume)
+    _removed = Docker.remove_volume(Sandbox.scratch_volume(sandbox))
+    _removed = Docker.remove_volume(Sandbox.postgres_volume(sandbox))
   end
 end

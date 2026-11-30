@@ -17,6 +17,7 @@ defmodule Rail.Tools.Utils.StartSandbox do
   @gib 1024 ** 3
   @runner "/opt/rail/rail-runner"
   @seed_poll_ms 500
+  @postgres_poll_ms 250
 
   @doc """
   Makes sure `os_process`'s task has a container running on its sandbox's disk that `os_process` can run in, and
@@ -101,7 +102,8 @@ defmodule Rail.Tools.Utils.StartSandbox do
          :ok <- scratch(sandbox, task),
          body = body(sandbox, os_process, task, token, cpus),
          {:ok, %{"Id" => id}} <- Docker.create_sandbox_container(sandbox.id, body),
-         {:ok, _started} <- put_and_start(id, tar) do
+         {:ok, _started} <- put_and_start(id, tar),
+         :ok <- postgres(sandbox, id) do
       sandbox
       |> Sandbox.changeset(%{
         status: :starting,
@@ -133,7 +135,7 @@ defmodule Rail.Tools.Utils.StartSandbox do
       "Env" => ["RAIL_SANDBOX_URL=#{Rail.sandbox_url()}", "RAIL_SANDBOX_TOKEN=#{token}"],
       "User" => "0:0",
       "HostConfig" => %{
-        "NetworkMode" => "host",
+        "NetworkMode" => Rail.sandbox_network().name,
         "Mounts" => [
           %{"Type" => "volume", "Source" => sandbox.volume, "Target" => task.worktree_path},
           %{"Type" => "volume", "Source" => Sandbox.scratch_volume(sandbox), "Target" => task.scratch_path}
@@ -145,6 +147,51 @@ defmodule Rail.Tools.Utils.StartSandbox do
         "ShmSize" => Rail.sandbox_shm_size_gb() * @gib
       }
     }
+  end
+
+  # Each sandbox has a Postgres of its own on its loopback, where a project's config looks for one, its data on a disk
+  # beside the checkout's. A sandbox's commands start only once it answers.
+  defp postgres(%Sandbox{} = sandbox, container_id) do
+    name = "rail-#{sandbox.id}-postgres"
+    # One left from the sandbox's last container is in that container's namespace, which is gone.
+    _removed = Docker.remove_container(name, force: true)
+
+    body = %{
+      "Image" => Rail.sandbox_postgres_image(),
+      "Cmd" => ["postgres", "-c", "listen_addresses=localhost", "-c", "max_connections=200"],
+      "Env" => ["POSTGRES_PASSWORD=postgres"],
+      "HostConfig" => %{
+        "NetworkMode" => "container:#{container_id}",
+        "Mounts" => [
+          %{"Type" => "volume", "Source" => Sandbox.postgres_volume(sandbox), "Target" => "/var/lib/postgresql/data"}
+        ],
+        "OomScoreAdj" => 500
+      }
+    }
+
+    with {:ok, _volume} <- Docker.create_volume(Sandbox.postgres_volume(sandbox), sandbox.id),
+         {:ok, %{"Id" => id}} <- Docker.create_sidecar(name, sandbox.id, body),
+         {:ok, _started} <- Docker.start_container(id) do
+      ready(id, System.monotonic_time(:millisecond) + Rail.sandbox_postgres_ready_ms())
+    end
+  end
+
+  defp ready(id, deadline) do
+    case Docker.exec_in_container(id, ["pg_isready", "-q", "-h", "127.0.0.1"], %{}, "/") do
+      {:ok, %{exit_code: 0}} ->
+        :ok
+
+      {:ok, %{exit_code: _starting}} ->
+        if System.monotonic_time(:millisecond) < deadline do
+          Process.sleep(@postgres_poll_ms)
+          ready(id, deadline)
+        else
+          {:error, "The sandbox's Postgres did not answer in time"}
+        end
+
+      {:error, reason} ->
+        {:error, reason}
+    end
   end
 
   # CPU time is weighed, not capped: a busier container gets a larger share when every one wants more. A Mac runs one

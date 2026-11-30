@@ -76,6 +76,16 @@ defmodule RailWeb.DesignControllerTest do
 
       refute html =~ "localhost"
     end
+
+    # A sandbox's page loads the kit from the copy in its scratch folder.
+    File.write!(
+      Path.join(dir, "cards.html"),
+      ~s(<script src="file:///srv/rail/scratch/t1/design-kit/tailwind.js"></script>)
+    )
+
+    html = conn |> get(~p"/tasks/#{task.id}/design/cards") |> html_response(200)
+    assert html =~ ~s(<script src="/design-kit/tailwind.js"></script>)
+    refute html =~ "file://"
   end
 
   test "a page saved linking the CDNs is served exactly as saved", %{conn: conn, task: task, design_dir: dir} do

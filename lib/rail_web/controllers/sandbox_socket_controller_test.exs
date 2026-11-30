@@ -87,6 +87,27 @@ defmodule RailWeb.SandboxSocketControllerTest do
     end
   end
 
+  test "under Docker a runner may come from the sandbox network, through the socket's own listener, which serves nothing else",
+       %{conn: conn} do
+    stub(Rail, :sandbox_runtime, fn -> :docker end)
+    on_network = Plug.Test.put_peer_data(conn, %{address: {172, 30, 0, 9}, port: 50_000, ssl_cert: nil})
+
+    assert %Plug.Conn{state: :upgraded} =
+             RailWeb.SandboxSocketPlug.call(%{on_network | method: "GET", path_info: ["sandbox", "socket"]}, [])
+
+    assert %Plug.Conn{status: 404} =
+             RailWeb.SandboxSocketPlug.call(%{on_network | method: "GET", path_info: ["issues"]}, [])
+
+    assert RailWeb.SandboxSocketPlug.init(:none) == :none
+
+    # A host's socket takes no sandbox, and the network is no one's under the local runtime.
+    {_host, token} = mac_host(%{"connection" => "private"})
+    assert on_network |> put_req_header("x-rail-host-token", token) |> get(~p"/sandbox/socket/host") |> response(403)
+
+    stub(Rail, :sandbox_runtime, fn -> :local end)
+    assert on_network |> get(~p"/sandbox/socket") |> response(403)
+  end
+
   test "a runner on a Mac host is let in only with its host's token beside its own", %{conn: conn, sandbox: sandbox} do
     {host, host_token} = mac_host()
     Repo.update!(Ecto.Changeset.change(sandbox, host_id: host.id, engine: :mac))

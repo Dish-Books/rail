@@ -87,6 +87,34 @@ defmodule Rail.Tools.RunnerSocket do
   end
 
   @doc """
+  Opens a channel from Rail to the browser listening on `port` on sandbox `sandbox_id`'s loopback, for `handler`: it
+  is sent `{:devtools_data, ch, bytes}` for what the browser says and `{:devtools_closed, ch}` once the channel is
+  over, and talks back with `devtools_send/3` and `devtools_close/2`. The channel goes when `handler` does. Returns
+  `{:ok, conn, ch}`, or `{:error, :not_running}` when no runner is connected and ready.
+  """
+  def open_devtools(sandbox_id, handler, port) when is_pid(handler) and is_integer(port) do
+    with pid when is_pid(pid) <- whereis(sandbox_id) || {:error, :not_running} do
+      ref = Process.monitor(pid)
+      send(pid, {:open_devtools, self(), ref, handler, port})
+
+      receive do
+        {^ref, result} ->
+          Process.demonitor(ref, [:flush])
+          result
+
+        {:DOWN, ^ref, :process, _pid, _reason} ->
+          {:error, :not_running}
+      end
+    end
+  end
+
+  @doc "Sends `bytes` to the browser over devtools channel `ch`."
+  def devtools_send(conn, ch, bytes) when is_pid(conn) and is_binary(bytes), do: send(conn, {:devtools_send, ch, bytes})
+
+  @doc "Ends devtools channel `ch`."
+  def devtools_close(conn, ch) when is_pid(conn), do: send(conn, {:devtools_close, ch})
+
+  @doc """
   Calls `method` on sandbox `sandbox_id`'s runner and waits for its reply. Returns `{:ok, result}`, `{:error, error}`
   as the runner said it, `{:error, :not_running}` when no runner is connected and ready, or `{:error, :timeout}`.
   """
@@ -228,6 +256,34 @@ defmodule Rail.Tools.RunnerSocket do
     end
   end
 
+  def handle_info({:open_devtools, from, ref, _handler, _port}, %__MODULE__{ready?: false} = state) do
+    send(from, {ref, {:error, :not_running}})
+    {:ok, state}
+  end
+
+  def handle_info({:open_devtools, from, ref, handler, port}, state) do
+    ch = state.next_ch
+    Process.monitor(handler)
+    chan = %{devtools: handler, queue: "", sent: 0, acked: 0, exit: nil}
+    send(from, {ref, {:ok, self(), ch}})
+    state = %{state | next_ch: ch + 2, chans: Map.put(state.chans, ch, chan)}
+    {:push, [json(%{t: "open", ch: ch, kind: "devtools", port: port})], state}
+  end
+
+  def handle_info({:devtools_send, ch, bytes}, state) do
+    case state.chans do
+      %{^ch => %{devtools: _handler} = chan} -> chan |> Map.update!(:queue, &(&1 <> bytes)) |> drain(ch, state)
+      _gone -> {:ok, state}
+    end
+  end
+
+  def handle_info({:devtools_close, ch}, state) do
+    case Map.pop(state.chans, ch) do
+      {%{devtools: _handler}, chans} -> {:push, [json(%{t: "close", ch: ch})], %{state | chans: chans}}
+      {_gone, _chans} -> {:ok, state}
+    end
+  end
+
   def handle_info({:http_body, ch, bytes}, state) do
     case state.chans do
       %{^ch => %{http: _kind} = chan} -> chan |> Map.update!(:queue, &(&1 <> bytes)) |> drain(ch, state)
@@ -257,13 +313,17 @@ defmodule Rail.Tools.RunnerSocket do
     end
   end
 
+  # A Follower that goes lets its processes go; a devtools channel's handler that goes takes its channel with it.
   def handle_info({:DOWN, _ref, :process, pid, _reason}, state) do
     detached =
       for {id, %{pid: ^pid}} <- state.procs, reduce: state do
         acc -> %{acc | procs: Map.delete(acc.procs, id), chans: Map.delete(acc.chans, acc.procs[id].ch)}
       end
 
-    {:ok, detached}
+    case Map.split_with(detached.chans, &match?({_ch, %{devtools: ^pid}}, &1)) do
+      {none, _chans} when map_size(none) == 0 -> {:ok, detached}
+      {closed, chans} -> {:push, for({ch, _chan} <- closed, do: json(%{t: "close", ch: ch})), %{detached | chans: chans}}
+    end
   end
 
   def handle_info(_other, state), do: {:ok, state}
@@ -273,6 +333,7 @@ defmodule Rail.Tools.RunnerSocket do
     Enum.each(state.procs, fn {id, %{pid: pid}} -> send(pid, {:runner_down, id}) end)
     for {_ch, %{port: port}} <- state.chans, do: close_port(port)
     for {pid, _ch} <- state.http_pids, do: Process.exit(pid, :kill)
+    for {ch, %{devtools: handler}} <- state.chans, do: send(handler, {:devtools_closed, ch})
     :ok
   end
 
@@ -416,6 +477,11 @@ defmodule Rail.Tools.RunnerSocket do
         state = %{state | http_pids: Map.put(state.http_pids, pid, ch)}
         {:ok, put_chan(state, ch, %{chan | body: nil, open: nil})}
 
+      # The browser closed its side: nothing more comes, and the handler hears it is over.
+      %{^ch => %{devtools: handler}} ->
+        send(handler, {:devtools_closed, ch})
+        {:push, [json(%{t: "close", ch: ch})], %{state | chans: Map.delete(state.chans, ch)}}
+
       _other ->
         {:ok, state}
     end
@@ -432,6 +498,10 @@ defmodule Rail.Tools.RunnerSocket do
     case Map.pop(state.chans, ch) do
       {%{port: port}, chans} ->
         close_port(port)
+        {:ok, %{state | chans: chans}}
+
+      {%{devtools: handler}, chans} ->
+        send(handler, {:devtools_closed, ch})
         {:ok, %{state | chans: chans}}
 
       {%{http: _kind}, chans} ->
@@ -489,6 +559,11 @@ defmodule Rail.Tools.RunnerSocket do
       chan = %{chan | body: [payload | body], size: size + byte_size(payload)}
       {:push, [json(%{t: "ack", ch: ch, stream: 0, offset: offset + byte_size(payload)})], put_chan(state, ch, chan)}
     end
+  end
+
+  defp data(%{devtools: handler}, ch, 0, offset, payload, state) do
+    send(handler, {:devtools_data, ch, payload})
+    {:push, [json(%{t: "ack", ch: ch, stream: 0, offset: offset + byte_size(payload)})], state}
   end
 
   defp data(_unknown, _ch, _stream, _offset, _payload, state), do: {:ok, state}

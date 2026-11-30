@@ -25,6 +25,15 @@ defmodule Rail.Tools.Utils.ReconcileSandboxes do
 
       with {:ok, containers} <- Docker.list_containers(@label), do: in_line(docker, containers, now)
 
+      # A browser or Postgres whose sandbox has no container any more is in a namespace that is gone.
+      with {:ok, sidecars} <- Docker.list_containers(Docker.sidecar_label()) do
+        live_ids = Repo.all(from s in Sandbox, where: s.status in [:starting, :running], select: s.id)
+
+        for %{"Id" => id, "Labels" => %{"dev.railai.sidecar" => sandbox_id}} <- sidecars,
+            sandbox_id not in live_ids,
+            do: Docker.remove_container(id, force: true)
+      end
+
       # Another host says itself when a sandbox's runner goes; Rail only stops the idle ones.
       for %Sandbox{} = sandbox <- other, idle?(sandbox, now), do: stop_sandbox(sandbox)
     end

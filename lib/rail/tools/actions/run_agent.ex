@@ -144,7 +144,7 @@ defmodule Rail.Tools.Actions.RunAgent do
       "Env" => ["RAIL_SANDBOX_URL=#{Rail.sandbox_url()}", "RAIL_SANDBOX_TOKEN=#{token}"],
       "User" => "0:0",
       "HostConfig" => %{
-        "NetworkMode" => "host",
+        "NetworkMode" => Rail.sandbox_network().name,
         "Tmpfs" => Map.new(writable, &{&1, "uid=1000,gid=1000,mode=0700"}),
         "OomScoreAdj" => 500,
         "LogConfig" => %{"Type" => "json-file"}

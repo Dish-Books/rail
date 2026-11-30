@@ -5,6 +5,7 @@ defmodule Rail.Tools.Utils.StopSandbox do
   alias Rail.Pipeline.Schemas.Task
   alias Rail.Repo
   alias Rail.Tools.Clients.Docker
+  alias Rail.Tools.DevtoolsBridge
   alias Rail.Tools.HostSocket
   alias Rail.Tools.Schemas.Sandbox
 
@@ -21,6 +22,9 @@ defmodule Rail.Tools.Utils.StopSandbox do
       do: HostSocket.call(sandbox.host_id, "stop", %{sandbox: sandbox.id, grace_ms: @stop_grace_seconds * 1000})
 
     if is_binary(id) do
+      # Its browser and Postgres live in its network namespace, which goes with it.
+      for sidecar <- ["browser", "postgres"], do: Docker.remove_container("rail-#{sandbox.id}-#{sidecar}", force: true)
+      DevtoolsBridge.stop(sandbox.id)
       _stopped = Docker.stop_container(id, @stop_grace_seconds)
       _removed = Docker.remove_container(id, force: true)
     end

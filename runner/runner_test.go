@@ -438,7 +438,7 @@ func TestOpenUnknownKind(t *testing.T) {
 	r := newFakeRail(t)
 	startDaemon(t, r, "")
 	fc := r.next(t)
-	fc.send(msg{"t": "open", "ch": 11, "kind": "devtools"})
+	fc.send(msg{"t": "open", "ch": 11, "kind": "telepathy"})
 	m := fc.waitMsg(t, "close")
 	if m.num("ch") != 11 || m.str("error") != "unsupported" {
 		t.Fatalf("close %v", m)

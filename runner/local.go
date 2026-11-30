@@ -108,11 +108,19 @@ func (d *daemon) serveGit(c *net.UnixConn, br *bufio.Reader, service string) {
 	}()
 }
 
-// gitChan bridges a git-remote-rail connection to stream 0 of a channel.
+// halfCloser is a connection whose writing side closes on its own: a shim's
+// unix socket, or a TCP connection to a port in the sandbox.
+type halfCloser interface {
+	io.ReadWriteCloser
+	CloseWrite() error
+}
+
+// gitChan bridges a connection to stream 0 of a channel: a git-remote-rail
+// shim's, or, for a devtools channel Rail opens, one to the browser's port.
 type gitChan struct {
 	s      *session
 	ch     uint32
-	conn   *net.UnixConn
+	conn   halfCloser
 	ctx    context.Context
 	cancel context.CancelFunc
 	out    *flow // what we send to Rail

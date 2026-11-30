@@ -21,6 +21,7 @@ defmodule RailWeb.DesignController do
     case option(conn, task_id, key) do
       %{html: html} when is_binary(html) ->
         html = String.replace(html, "http://localhost:#{RailWeb.Endpoint.config(:http)[:port]}/design-kit", "/design-kit")
+        html = Regex.replace(~r{file://[^"'\s]*/design-kit}, html, "/design-kit")
         html = if params["comments"] == "1", do: html <> overlay_tag(), else: html
 
         conn

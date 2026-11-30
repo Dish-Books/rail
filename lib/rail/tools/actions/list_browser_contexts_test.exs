@@ -3,6 +3,7 @@ defmodule Rail.Tools.Actions.ListBrowserContextsTest do
 
   import Rail.Tools.Utils.EnsureBrowserHost
 
+  alias Rail.Pipeline.Schemas.Task
   alias Rail.Tools
   alias Rail.Tools.Browser
 
@@ -19,13 +20,13 @@ defmodule Rail.Tools.Actions.ListBrowserContextsTest do
     {:ok, connection} = Browser.start_link(url: url)
     {:ok, %{"browserContextId" => context}} = Browser.call(connection, "Target.createBrowserContext", %{})
 
-    assert {:ok, contexts} = Tools.list_browser_contexts()
+    assert {:ok, contexts} = Tools.list_browser_contexts(%Task{})
     assert MapSet.member?(contexts, context)
 
     {:ok, _closed} = Browser.call(connection, "Target.disposeBrowserContext", %{browserContextId: context})
     GenServer.stop(connection)
 
-    assert {:ok, contexts} = Tools.list_browser_contexts()
+    assert {:ok, contexts} = Tools.list_browser_contexts(%Task{})
     refute MapSet.member?(contexts, context)
   end
 
@@ -34,7 +35,7 @@ defmodule Rail.Tools.Actions.ListBrowserContextsTest do
   test "a Chrome that does not answer is unknown rather than empty" do
     stub(Browser, :start_link, fn _opts -> {:error, :econnrefused} end)
 
-    assert Tools.list_browser_contexts() == :unknown
+    assert Tools.list_browser_contexts(%Task{}) == :unknown
   end
 
   test "a Chrome that refuses the question is unknown too" do
@@ -45,6 +46,6 @@ defmodule Rail.Tools.Actions.ListBrowserContextsTest do
       {:error, "Not allowed"}
     end)
 
-    assert Tools.list_browser_contexts() == :unknown
+    assert Tools.list_browser_contexts(%Task{}) == :unknown
   end
 end

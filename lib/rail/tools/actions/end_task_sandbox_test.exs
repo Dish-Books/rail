@@ -32,8 +32,14 @@ defmodule Rail.Tools.Actions.EndTaskSandboxTest do
       })
 
     assert :ok = Tools.end_task_sandbox(task)
+    browser = "/containers/rail-#{live.id}-browser"
+    postgres = "/containers/rail-#{live.id}-postgres"
+    assert_received {"DELETE", ^browser, "force=true"}
+    assert_received {"DELETE", ^postgres, "force=true"}
     assert_received {"DELETE", "/containers/c1", "force=true"}
     assert_received {"DELETE", "/volumes/rail-v1", ""}
+    assert_received {"DELETE", "/volumes/rail-v1-scratch", ""}
+    assert_received {"DELETE", "/volumes/rail-v1-postgres", ""}
     assert %Sandbox{status: :ended, container_id: nil, ended_at: %DateTime{}} = Repo.reload!(live)
 
     stopped = Repo.insert!(%Sandbox{task_id: task.id, engine: :docker, image: "i", volume: "rail-v2", status: :stopped})

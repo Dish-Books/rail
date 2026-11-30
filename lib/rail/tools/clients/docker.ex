@@ -11,6 +11,7 @@ defmodule Rail.Tools.Clients.Docker do
   @label "dev.railai.sandbox"
   @agent_label "dev.railai.agent"
   @task_sandbox_label "dev.railai.task-sandbox"
+  @sidecar_label "dev.railai.sidecar"
 
   def config, do: Application.get_env(:rail, :docker, [])
 
@@ -33,13 +34,16 @@ defmodule Rail.Tools.Clients.Docker do
   end
 
   @doc """
-  Creates the one container the shared browser runs in, under the fixed name
-  `rail-browser`. It carries no sandbox label, so nothing that sweeps settled
-  sandboxes ever mistakes it for one.
+  Creates `name`, a container beside sandbox `sandbox_id`'s in its network namespace, such as its browser or its
+  Postgres, labelled after the sandbox so it is removed with it.
   """
-  def create_browser_container(body) when is_map(body) do
-    request(method: :post, url: "/containers/create", params: [name: "rail-browser"], json: body)
+  def create_sidecar(name, sandbox_id, body) when is_map(body) do
+    labels = Map.put(body["Labels"] || %{}, @sidecar_label, sandbox_id)
+    request(method: :post, url: "/containers/create", params: [name: name], json: Map.put(body, "Labels", labels))
   end
+
+  @doc "The label a sandbox's sidecars carry: the sandbox's id."
+  def sidecar_label, do: @sidecar_label
 
   @doc """
   Creates the container an agent pass runs in, named and labelled as one, so Rail can find it and nothing that sweeps
@@ -81,6 +85,12 @@ defmodule Rail.Tools.Clients.Docker do
   end
 
   def remove_volume(name), do: request(method: :delete, url: "/volumes/#{name}")
+
+  @doc "A network, or `{:error, {:docker_api_error, 404, body}}` when there is none."
+  def inspect_network(name), do: request(method: :get, url: "/networks/#{name}")
+
+  @doc "Creates a network from a create `body`."
+  def create_network(body) when is_map(body), do: request(method: :post, url: "/networks/create", json: body)
 
   @doc "A named volume, or `{:error, {:docker_api_error, 404, body}}` when there is none."
   def inspect_volume(name), do: request(method: :get, url: "/volumes/#{name}")

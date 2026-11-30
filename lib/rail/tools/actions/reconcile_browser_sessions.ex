@@ -39,14 +39,18 @@ defmodule Rail.Tools.Actions.ReconcileBrowserSessions do
   lost, reconnects the rest, and returns the sessions it closed or settled.
   """
   def reconcile_browser_sessions(_opts \\ []) do
-    contexts = Tools.list_browser_contexts()
+    sessions =
+      BrowserSession
+      |> where([s], s.status in [:starting, :running])
+      |> order_by([s], asc: s.started_at)
+      |> preload(:task)
+      |> Repo.all()
 
-    BrowserSession
-    |> where([s], s.status in [:starting, :running])
-    |> order_by([s], asc: s.started_at)
-    |> preload(:task)
-    |> Repo.all()
-    |> Enum.flat_map(&reconcile(&1, contexts))
+    # Each task's Chrome is asked once: under Docker every task has its own.
+    contexts =
+      sessions |> Enum.map(& &1.task) |> Enum.uniq_by(& &1.id) |> Map.new(&{&1.id, Tools.list_browser_contexts(&1)})
+
+    Enum.flat_map(sessions, &reconcile(&1, contexts[&1.task_id]))
   end
 
   defp reconcile(%BrowserSession{task: %Task{} = task} = session, contexts) do
