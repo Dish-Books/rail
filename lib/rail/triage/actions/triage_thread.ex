@@ -223,11 +223,12 @@ defmodule Rail.Triage.Actions.TriageThread do
         work_dir: worktree
       )
 
-    # It reads the thread and writes its result in the scratch folder, and only reads the code.
+    # It reads the thread, only reads the code, and hands its result in through Rail.
     Tools.run_agent(role, args,
       env: %{"RAIL_MCP_TOKEN" => token},
       cd: worktree,
       mounts: [Thread.scratch_path(thread)],
+      result_path: Path.join(Thread.scratch_path(thread), "result.json"),
       read_only_mounts: [worktree],
       timeout: @timeout
     )
@@ -376,7 +377,6 @@ defmodule Rail.Triage.Actions.TriageThread do
 
   defp brief(%Thread{} = thread, role) do
     dir = Thread.scratch_path(thread)
-    file = Path.join(dir, "result.json")
 
     String.trim("""
     Triage the #{Thread.link_label(thread)} in #{Path.join(dir, "thread.md")}. Images attached to a message are listed under it in thread.md with their paths: open every one before you judge the message, because a screenshot is often the report itself. Where thread.md says an attachment could not be read, the message still carried one, so never mark it as needing no response for having no text. Your working directory is a checkout of #{thread.project.name}'s default branch, and every path you read is under it.
@@ -391,9 +391,8 @@ defmodule Rail.Triage.Actions.TriageThread do
 
     #{search(thread)}
     #{rules(thread, role)}
-    Writing #{file} is how you report, and it is the last thing you do. Write it with a heredoc, the body and its closing JSON line at column zero:
+    Handing your result in is how you report, and it is the last thing you do. Call `submit_result` with this object as `result`:
 
-    cat > #{file} <<'JSON'
     {
       "title": "one line naming what the thread is about",
       "message": "what you tell the team in the chat: what you found and what you changed, in two to five short sentences",
@@ -426,7 +425,6 @@ defmodule Rail.Triage.Actions.TriageThread do
         }
       ]
     }
-    JSON
 
     - List every message from thread.md under `messages`. `needs_response` is false for a message that asks and reports nothing, in its text or its images, with the one-line `reason`.
     - `items` is the whole list. Restate every item draft.json marks open or ignored under its key, and leave out an open item only to drop it or to merge it into another. Never restate a closed item: anything new about one is a new item with a new key. Raise none for a thread that needs no response: `"items": []` is the right answer then.

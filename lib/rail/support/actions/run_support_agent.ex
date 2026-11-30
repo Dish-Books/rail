@@ -148,11 +148,12 @@ defmodule Rail.Support.Actions.RunSupportAgent do
         work_dir: worktree
       )
 
-    # It reads the conversation and writes its result in the scratch folder, and only reads the code.
+    # It reads the conversation, only reads the code, and hands its result in through Rail.
     Tools.run_agent(role, args,
       env: %{"RAIL_MCP_TOKEN" => token},
       cd: worktree,
       mounts: [Conversation.scratch_path(conversation)],
+      result_path: Path.join(Conversation.scratch_path(conversation), "result.json"),
       read_only_mounts: [worktree],
       timeout: @timeout
     )
@@ -445,7 +446,6 @@ defmodule Rail.Support.Actions.RunSupportAgent do
 
   defp brief(%Conversation{} = conversation, role) do
     dir = Conversation.scratch_path(conversation)
-    file = Path.join(dir, "result.json")
 
     String.trim("""
     You are helping a support teammate answer a customer in Intercom. Read #{Path.join(dir, "conversation.md")}: every message, with who wrote it. Files the customer attached are listed under their message with their paths; open every one before you judge the message. Your working directory is a checkout of #{conversation.project.name}'s default branch.
@@ -456,9 +456,8 @@ defmodule Rail.Support.Actions.RunSupportAgent do
 
     #{search(conversation)}
     #{rules(conversation, role)}
-    Write #{file} last, with a heredoc, the body and its closing JSON line at column zero:
+    Hand your result in last: call `submit_result` with this object as `result`:
 
-    cat > #{file} <<'JSON'
     {
       "title": "one line naming what the conversation is about",
       "message": "what you tell the teammate in the chat",
@@ -480,7 +479,6 @@ defmodule Rail.Support.Actions.RunSupportAgent do
         {"key": "short-stable-slug", "title": "one line naming the rule", "rule": "the rule, as an instruction", "why": "why it holds", "kind": "product"}
       ]
     }
-    JSON
 
     - The reply goes to the customer, outside the team, posted under the teammate's name. Write it in their voice, plainly.
     - The reply continues the conversation. Once a teammate has written to the customer in conversation.md, it opens with no greeting or introduction, answers only what the customer wrote since the teammate's last message, and repeats nothing an earlier reply already said.

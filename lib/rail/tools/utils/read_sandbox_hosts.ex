@@ -29,7 +29,11 @@ defmodule Rail.Tools.Utils.ReadSandboxHosts do
       |> Repo.all()
       |> Map.new()
 
-    live = from(s in Sandbox, where: s.status in [:starting, :running]) |> Repo.all() |> Enum.group_by(& &1.host_id)
+    live =
+      from(s in Sandbox, where: s.kind == :task and s.status in [:starting, :running])
+      |> Repo.all()
+      |> Enum.group_by(& &1.host_id)
+
     hosts = Repo.all(from h in SandboxHost, where: is_nil(h.removed_at), order_by: [asc: h.name, asc: h.id])
 
     [rail(reserved, live) | Enum.map(hosts, &host(&1, reserved, live))]

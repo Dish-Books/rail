@@ -99,7 +99,16 @@ defmodule Rail.Tools.RunnerSocketTest do
     {:ok, state} =
       RunnerSocket.connect([{"x-rail-sandbox-token", token}, {"x-rail-runner", "1.2.3"}])
 
-    %{live: live, run: run, sandbox: sandbox, settled: settled, state: state, task: task, token: token}
+    %{
+      live: live,
+      project: project,
+      run: run,
+      sandbox: sandbox,
+      settled: settled,
+      state: state,
+      task: task,
+      token: token
+    }
   end
 
   test "a token for no live sandbox, or none at all, is refused before the socket opens", %{
@@ -591,6 +600,88 @@ defmodule Rail.Tools.RunnerSocketTest do
     assert :ok = RunnerSocket.terminate(:closed, state)
     assert_received {:runner_down, ^id}
     refute Port.info(port)
+  end
+
+  describe "a pass's sandbox" do
+    setup %{project: project} do
+      {:ok, backend} =
+        Tools.create_backend(system_scope(), %{name: :claude, executable_path: "/usr/bin/true", label: project.key})
+
+      pass = fn checkout ->
+        token = "pass-#{System.unique_integer([:positive])}"
+
+        sandbox =
+          %Sandbox{project_id: project.id, backend_id: backend.id}
+          |> Sandbox.pass_changeset(%{
+            engine: :docker,
+            image: "rail-sandbox:latest",
+            status: :starting,
+            token_hash: :crypto.hash(:sha256, token),
+            checkout_path: checkout
+          })
+          |> Repo.insert!()
+
+        {:ok, state} = RunnerSocket.connect([{"x-rail-sandbox-token", token}])
+        {:ok, state} = RunnerSocket.init(state)
+        {sandbox, state}
+      end
+
+      %{pass: pass}
+    end
+
+    test "with nothing to check out is ready on its hello, and has no repository", %{pass: pass} do
+      {sandbox, state} = pass.(nil)
+      assert %RunnerSocket{task_id: nil, pass: %{checkout: nil}} = state
+
+      assert {:push, [{:text, welcome}], state} =
+               runner_message(state, %{"t" => "hello", "runner" => "1", "procs" => []})
+
+      assert %{"t" => "welcome"} = Jason.decode!(welcome)
+      assert %RunnerSocket{ready?: true} = state
+      assert %Sandbox{status: :running} = Repo.reload!(sandbox)
+
+      assert {:push, frames, _state} =
+               runner_message(state, %{"t" => "open", "ch" => 2, "kind" => "git", "service" => "git-upload-pack"})
+
+      assert [%{"t" => "close", "ch" => 2, "error" => "A pass with no checkout has no repository."}] =
+               runner_frames(frames)
+    end
+
+    test "checks the default branch out of Rail's clone for it, which it may fetch from but never push to", %{
+      pass: pass,
+      project: %{default_branch: branch}
+    } do
+      checkout = "/tmp/pass-checkout-#{System.unique_integer([:positive])}"
+      {_sandbox, state} = pass.(checkout)
+
+      assert {:push, [_welcome, {:text, call}], state} =
+               runner_message(state, %{"t" => "hello", "runner" => "1", "procs" => []})
+
+      assert %{"method" => "checkout", "params" => %{"path" => ^checkout, "branch" => ^branch, "files" => []}} =
+               Jason.decode!(call)
+
+      stub(Rail.Git, :pass_git_service, fn
+        ^checkout, "git-upload-pack" -> {System.find_executable("cat"), [], %{}}
+        ^checkout, "git-receive-pack" -> {:error, :unsupported}
+      end)
+
+      File.mkdir_p!(checkout)
+      on_exit(fn -> File.rm_rf(checkout) end)
+
+      assert {:ok, state} =
+               runner_message(state, %{"t" => "open", "ch" => 2, "kind" => "git", "service" => "git-upload-pack"})
+
+      assert %{port: port, task: nil} = state.chans[2]
+      assert is_port(port)
+
+      assert {:push, frames, state} =
+               runner_message(state, %{"t" => "open", "ch" => 4, "kind" => "git", "service" => "git-receive-pack"})
+
+      assert [%{"t" => "close", "ch" => 4, "error" => "A pass pushes nothing."}] = runner_frames(frames)
+
+      assert {:push, [{:text, signed}], _state} = runner_message(state, %{"t" => "sign", "id" => 1, "payload" => "eA=="})
+      assert %{"t" => "signed", "id" => 1, "error" => "A pass commits nothing" <> _rest} = Jason.decode!(signed)
+    end
   end
 
   test "Tools.call_sandbox calls the runner of the task's running sandbox only", %{sandbox: sandbox, task: task} do

@@ -419,7 +419,8 @@ defmodule Rail.Triage.Actions.TriageThreadTest do
       assert %{"RAIL_MCP_TOKEN" => token} = opts[:env]
       assert opts[:timeout] == to_timeout(minute: 30)
       assert opts[:cd] == worktree
-      assert Enum.any?(argv, &(&1 =~ result_path))
+      assert opts[:result_path] == result_path
+      assert Enum.any?(argv, &(&1 =~ "submit_result"))
 
       hash = :crypto.hash(:sha256, token)
       assert %Thread{mcp_token_hash: ^hash, triage_started_at: %DateTime{}} = Repo.get!(Thread, thread_id)

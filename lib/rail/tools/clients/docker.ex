@@ -128,13 +128,6 @@ defmodule Rail.Tools.Clients.Docker do
     request(method: :get, url: "/containers/json", params: [all: true, filters: Jason.encode!(%{label: [label]})])
   end
 
-  @doc "A container's stdout and stderr, interleaved as written."
-  def container_logs(id) do
-    with {:ok, stream} <- request(method: :get, url: "/containers/#{id}/logs", params: [stdout: true, stderr: true]) do
-      {:ok, demultiplex(stream, [])}
-    end
-  end
-
   @doc """
   Runs `command`, an argv, inside the running container `id` as the sandbox's
   user, from `working_dir` with `env` added to the container's own, and returns

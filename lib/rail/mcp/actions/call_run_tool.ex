@@ -54,6 +54,7 @@ defmodule Rail.Mcp.Actions.CallRunTool do
   import Rail.Mcp.Utils.RunToolSaveScreen
   import Rail.Mcp.Utils.RunToolSaveStageOutput
   import Rail.Mcp.Utils.RunToolSearchIssues
+  import Rail.Mcp.Utils.RunToolSubmitResult
   import Rail.Mcp.Utils.RunToolSupportRead
   import Rail.Mcp.Utils.ToolAllowed
   import Rail.Mcp.Utils.WithUpstreamToken
@@ -85,6 +86,13 @@ defmodule Rail.Mcp.Actions.CallRunTool do
   `{:error, {:refused, text}}` for a call the agent can fix, and
   `{:error, {:rail_failed, reason}}` when Rail could not run its own tool.
   """
+  def call_run_tool(%RunContext{result_path: path}, "submit_result", arguments) when is_binary(path) do
+    case run_tool_submit_result({path, arguments || %{}}) do
+      {:ok, text} -> {:ok, %{"content" => [%{"type" => "text", "text" => text}]}}
+      {:refused, text} -> {:error, {:refused, text}}
+    end
+  end
+
   def call_run_tool(%RunContext{} = context, name, arguments) when is_binary(name) do
     if Enum.any?(mcp_tools(context.role), &(&1["name"] == name)) do
       own(context, name, arguments)

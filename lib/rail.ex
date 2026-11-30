@@ -22,6 +22,9 @@ defmodule Rail do
   @doc "How long a sandbox's container stays up with nothing running, in minutes, before it is stopped."
   def sandbox_idle_minutes, do: sandbox(:idle_minutes, 2)
 
+  @doc "How long a pass's sandbox has to connect and check its checkout out before the pass gives up, in milliseconds."
+  def pass_ready_ms, do: sandbox(:pass_ready_ms, 60_000)
+
   @doc "Where the runner's binaries for each Linux architecture are, as `linux-<arch>/rail-runner`."
   def runner_dir, do: sandbox(:runner_dir, Path.expand("../runner/dist", __DIR__))
 

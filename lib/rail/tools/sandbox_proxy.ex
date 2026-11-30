@@ -14,6 +14,7 @@ defmodule Rail.Tools.SandboxProxy do
   alias Rail.Tools.Claude
   alias Rail.Tools.Schemas.Backend
   alias Rail.Tools.Schemas.OsProcess
+  alias Rail.Tools.Schemas.Sandbox
 
   @claude_paths ["/v1/messages", "/v1/messages/count_tokens"]
   @request_headers [
@@ -97,8 +98,15 @@ defmodule Rail.Tools.SandboxProxy do
         where: p.id == ^proc and p.sandbox_id == ^sandbox_id and p.kind == :agent and p.status in [:starting, :running],
         preload: :backend
 
-    case Repo.one(query) do
+    # A pass's one run is named by its sandbox, which carries the account it runs on.
+    pass =
+      from s in Sandbox,
+        where: s.id == ^sandbox_id and s.id == ^proc and s.kind == :pass and s.status in [:starting, :running],
+        preload: :backend
+
+    case Repo.one(query) || Repo.one(pass) do
       %OsProcess{backend: %Backend{} = backend} -> {:ok, backend}
+      %Sandbox{backend: %Backend{} = backend} -> {:ok, backend}
       _gone -> {:error, 401, "authentication_error", "That turn is not running in this sandbox."}
     end
   end
@@ -183,15 +191,24 @@ defmodule Rail.Tools.SandboxProxy do
     for {name, values} <- headers, name not in @dropped_response_headers, do: {name, values}
   end
 
+  # A turn's token is good only from its own sandbox, and a pass's only from the sandbox started with it.
   defp mcp_context(sandbox_id, headers) do
     with %{"authorization" => ["Bearer " <> token | _rest]} <- headers,
-         {:ok, %RunContext{os_process: %OsProcess{sandbox_id: ^sandbox_id}} = context} <-
-           Mcp.authenticate_run_token(token) do
+         {:ok, %RunContext{} = context} <- Mcp.authenticate_run_token(token),
+         true <- own?(context, sandbox_id, :crypto.hash(:sha256, token)) do
       {:ok, context}
     else
       _refused -> :error
     end
   end
+
+  defp own?(%RunContext{os_process: %OsProcess{sandbox_id: sandbox_id}}, sandbox_id, _hash), do: true
+
+  defp own?(%RunContext{os_process: nil}, sandbox_id, hash) do
+    Repo.exists?(from s in Sandbox, where: s.id == ^sandbox_id and s.kind == :pass and s.mcp_token_hash == ^hash)
+  end
+
+  defp own?(%RunContext{}, _sandbox_id, _hash), do: false
 
   defp error(reply, ch, status, type, message) do
     respond(
