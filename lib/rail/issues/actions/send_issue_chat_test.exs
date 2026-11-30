@@ -41,6 +41,28 @@ defmodule Rail.Issues.Actions.SendIssueChatTest do
     assert_received {:issue_chat_changed, ^issue_id}
   end
 
+  test "a line of pictures alone keeps each in the issue's chat folder", %{
+    issue: %{id: issue_id} = issue,
+    scope: scope
+  } do
+    on_exit(fn -> File.rm_rf(Issue.chat_scratch_path(issue)) end)
+
+    assert {:ok, %ChatMessage{text: "", images: [file]}} =
+             Issues.send_issue_chat(scope, issue, %{"text" => " "}, [%{name: "Screen Shot.PNG", data: "png bytes"}])
+
+    assert file =~ ~r/\A[0-9a-f-]{36}\.png\z/
+    assert File.read!(Path.join([Issue.chat_scratch_path(issue), "chat-images", file])) == "png bytes"
+    assert_enqueued(worker: RunIssueChat, args: %{"issue_id" => issue_id})
+  end
+
+  test "a file that is not a picture is refused and asks for nothing", %{issue: issue, scope: scope} do
+    assert {:error, :not_an_image} =
+             Issues.send_issue_chat(scope, issue, %{"text" => "See this"}, [%{name: "notes.txt", data: "hi"}])
+
+    assert Repo.all(ChatMessage) == []
+    refute_enqueued(worker: RunIssueChat)
+  end
+
   test "the next line after a failed pass clears its error and asks again", %{
     issue: %{id: issue_id} = issue,
     scope: scope

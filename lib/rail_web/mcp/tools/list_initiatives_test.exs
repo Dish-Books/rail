@@ -25,7 +25,7 @@ defmodule RailWeb.Mcp.Tools.ListInitiativesTest do
         project
       end
 
-    {:ok, _hidden} = Initiatives.create_initiative(system_scope(), other, %{name: "Not yours"})
+    {:ok, _hidden} = Initiatives.create_initiative(system_scope(), [other], %{name: "Not yours #{other.key}"})
     %{local: local, other: other, scope: user_scope(project_ids: [local.id])}
   end
 
@@ -35,10 +35,13 @@ defmodule RailWeb.Mcp.Tools.ListInitiativesTest do
   } do
     stub(Date, :utc_today, fn -> ~D[2026-11-23] end)
 
-    {:ok, %{id: credo_id} = credo} =
-      Initiatives.create_initiative(system_scope(), local, %{name: "Credo exclusions", expected_on: ~D[2026-12-12]})
+    credo_name = "Credo exclusions #{key}"
+    payroll_name = "Payroll v2 #{key}"
 
-    {:ok, _payroll} = Initiatives.create_initiative(system_scope(), local, %{name: "Payroll v2"})
+    {:ok, %{id: credo_id} = credo} =
+      Initiatives.create_initiative(system_scope(), [local], %{name: credo_name, expected_on: ~D[2026-12-12]})
+
+    {:ok, _payroll} = Initiatives.create_initiative(system_scope(), [local], %{name: payroll_name})
 
     for status <- [@done, nil, nil] do
       {:ok, issue} = Issues.create_issue(system_scope(), local, %{title: "Credo work"})
@@ -52,8 +55,8 @@ defmodule RailWeb.Mcp.Tools.ListInitiativesTest do
             %{
               "initiatives" => [
                 %{
-                  "name" => "Credo exclusions",
-                  "project" => ^key,
+                  "name" => ^credo_name,
+                  "projects" => [^key],
                   "percent_done" => 33,
                   "done" => 1,
                   "total" => 3,
@@ -61,15 +64,35 @@ defmodule RailWeb.Mcp.Tools.ListInitiativesTest do
                   "due" => "19 days left",
                   "url" => ^url
                 },
-                %{"name" => "Payroll v2", "percent_done" => 0, "total" => 0, "expected_on" => nil, "due" => nil}
+                %{"name" => ^payroll_name, "percent_done" => 0, "total" => 0, "expected_on" => nil, "due" => nil}
               ]
             }} = call_mcp_tool(scope, "list_initiatives", %{"project" => local.key})
   end
 
   test "with no project lists every project the person can open, and none they cannot", %{local: local, scope: scope} do
-    {:ok, _mine} = Initiatives.create_initiative(system_scope(), local, %{name: "Mine"})
+    name = "Mine #{local.key}"
+    {:ok, _mine} = Initiatives.create_initiative(system_scope(), [local], %{name: name})
 
-    assert {:ok, %{"initiatives" => [%{"name" => "Mine"}]}} = call_mcp_tool(scope, "list_initiatives", %{})
+    assert {:ok, %{"initiatives" => [%{"name" => ^name}]}} = call_mcp_tool(scope, "list_initiatives", %{})
+  end
+
+  test "one spanning the project and another lists both keys, and its count holds only tickets the person can open", %{
+    local: local,
+    other: other,
+    scope: scope
+  } do
+    name = "Shared #{local.key}"
+    {:ok, shared} = Initiatives.create_initiative(system_scope(), [local, other], %{name: name})
+
+    for project <- [local, other] do
+      {:ok, issue} = Issues.create_issue(system_scope(), project, %{title: "Shared work"})
+      {:ok, _issue} = Issues.set_issue_initiative(system_scope(), issue, shared.id)
+    end
+
+    keys = Enum.sort([local.key, other.key])
+
+    assert {:ok, %{"initiatives" => [%{"name" => ^name, "projects" => ^keys, "total" => 1}]}} =
+             call_mcp_tool(scope, "list_initiatives", %{"project" => local.key})
   end
 
   test "refuses a project the person cannot open", %{other: other, scope: scope} do

@@ -182,6 +182,34 @@ defmodule Rail.Pipeline.Actions.CreatePlanCommentTest do
     assert %{body: ["can't be blank"]} = errors_on(changeset)
   end
 
+  test "a comment of pictures alone is saved with them in the task's attachments folder", %{
+    task: task,
+    run: run,
+    dir: dir,
+    ada: ada,
+    attrs: attrs
+  } do
+    File.write!(Path.join(dir, "picked"), "waiting-lanes")
+    images = [%{name: "Screen Shot.PNG", data: "png bytes"}, %{name: "b.jpg", data: "jpg bytes"}]
+
+    assert {:ok, %PlanComment{body: "", images: [first, second]}} =
+             Pipeline.create_plan_comment(ada, run, %{attrs | body: " "}, images)
+
+    assert first =~ ~r/\A[0-9a-f-]{36}\.png\z/
+    assert second =~ ~r/\A[0-9a-f-]{36}\.jpg\z/
+    assert File.read!(Path.join([task.scratch_path, "attachments", first])) == "png bytes"
+    assert File.read!(Path.join([task.scratch_path, "attachments", second])) == "jpg bytes"
+  end
+
+  test "a file that is not a picture is refused and nothing is saved", %{run: run, dir: dir, ada: ada, attrs: attrs} do
+    File.write!(Path.join(dir, "picked"), "waiting-lanes")
+
+    assert {:error, :not_an_image} =
+             Pipeline.create_plan_comment(ada, run, attrs, [%{name: "notes.txt", data: "words"}])
+
+    assert Repo.all(PlanComment) == []
+  end
+
   test "a ticket comment needs a saved ticket and a plan comment a saved plan", %{task: task, run: run, ada: ada} do
     line = %{element_kind: :paragraph, element_label: "Paragraph 1", element_occurrence: 1, body: "Say which pages."}
     ticket = Map.merge(line, %{target: :ticket, element_text: "Recordings open blank."})

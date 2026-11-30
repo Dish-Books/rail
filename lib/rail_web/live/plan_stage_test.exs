@@ -11,6 +11,7 @@ defmodule RailWeb.Live.PlanStageTest do
   alias Rail.Learnings
   alias Rail.Learnings.Schemas.Learning
   alias Rail.Pipeline
+  alias Rail.Pipeline.Schemas.PlanComment
   alias Rail.Pipeline.Schemas.Round
   alias Rail.Repo
   alias Rail.Roles
@@ -581,6 +582,93 @@ defmodule RailWeb.Live.PlanStageTest do
 
     assert has_element?(view, "#plan-card-1 [data-qa='plan_card_sketch'][open]")
     assert has_element?(view, "#plan-criteria [data-qa='plan_criterion']", "Not covered")
+  end
+
+  test "a plan line's box takes a pasted picture, refuses a file that is not one, and saves a comment of it alone", %{
+    conn: conn,
+    user: user,
+    task: task
+  } do
+    {:ok, _plan} = Pipeline.save_plan(task, %{plan: sheet_plan()})
+    assert {:ok, view, _html} = live(conn, ~p"/tasks/#{task.id}?item=plan")
+    box = "#plan-sheet [data-qa='document_comment_form']"
+
+    view |> element("#plan-sheet button[aria-label='Comment on Approach, paragraph 1']") |> render_click()
+
+    view
+    |> file_input(box, :comment_images, [%{name: "notes.txt", content: "words", type: "text/plain"}])
+    |> render_upload("notes.txt")
+
+    view |> form(box) |> render_change(%{"_target" => ["comment_images"]})
+    assert has_element?(view, "#{box} [role='alert']", "notes.txt is not a PNG, JPEG, GIF or WebP picture.")
+    refute has_element?(view, "#plan-sheet [data-qa='document_comment_attachments']")
+
+    view
+    |> file_input(box, :comment_images, [%{name: "screen.png", content: "png bytes", type: "image/png"}])
+    |> render_upload("screen.png")
+
+    assert has_element?(view, "#plan-sheet [data-qa='document_comment_attachments'] [title='screen.png']")
+    view |> form(box, %{"body" => ""}) |> render_submit()
+
+    assert [%PlanComment{target: :plan, body: "", images: [file]}] =
+             Pipeline.list_plan_comments(Scope.for_user(user), task)
+
+    assert File.read!(Path.join([task.scratch_path, "attachments", file])) == "png bytes"
+    refute has_element?(view, box)
+    assert has_element?(view, "#plan-sheet [data-qa='comment-images'] img[src='/tasks/#{task.id}/attachments/#{file}']")
+  end
+
+  test "a plan line's Save waits on a picture still uploading, and a change that carries no words keeps what was typed",
+       %{conn: conn, user: user, task: task} do
+    {:ok, _plan} = Pipeline.save_plan(task, %{plan: sheet_plan()})
+    assert {:ok, view, _html} = live(conn, ~p"/tasks/#{task.id}?item=plan")
+    box = "#plan-sheet [data-qa='document_comment_form']"
+
+    view |> element("#plan-sheet button[aria-label='Comment on Approach, paragraph 1']") |> render_click()
+    view |> form(box, %{"body" => "See the screen."}) |> render_change()
+
+    # A page that sends no words with its change, as a stale one might, leaves the box as typed.
+    view |> with_target("#plan-stage") |> render_change("change_plan_comment", %{})
+    assert view |> element("#{box} textarea") |> render() =~ "See the screen."
+
+    picture =
+      file_input(view, box, :comment_images, [%{name: "screen.png", content: "png bytes!", type: "image/png"}])
+
+    render_upload(picture, "screen.png", 50)
+    view |> form(box, %{"body" => "See the screen."}) |> render_submit()
+
+    assert [] = Pipeline.list_plan_comments(Scope.for_user(user), task)
+    assert has_element?(view, box)
+
+    render_upload(picture, "screen.png", 50)
+    view |> form(box, %{"body" => "See the screen."}) |> render_submit()
+
+    assert [%PlanComment{body: "See the screen.", images: [_file]}] =
+             Pipeline.list_plan_comments(Scope.for_user(user), task)
+
+    refute has_element?(view, box)
+  end
+
+  test "a box opened on another line leaves the pictures waiting in the last one behind", %{
+    conn: conn,
+    user: user,
+    task: task
+  } do
+    {:ok, _plan} = Pipeline.save_plan(task, %{plan: sheet_plan()})
+    assert {:ok, view, _html} = live(conn, ~p"/tasks/#{task.id}?item=plan")
+    box = "#plan-sheet [data-qa='document_comment_form']"
+
+    view |> element("#plan-sheet button[aria-label='Comment on Approach, paragraph 1']") |> render_click()
+
+    view
+    |> file_input(box, :comment_images, [%{name: "screen.png", content: "png bytes", type: "image/png"}])
+    |> render_upload("screen.png")
+
+    view |> element("#plan-sheet button[aria-label='Comment on Decisions, item 2']") |> render_click()
+    refute has_element?(view, "#plan-sheet [data-qa='document_comment_attachments']")
+
+    view |> form(box, %{"body" => "Keep the history."}) |> render_submit()
+    assert [%PlanComment{body: "Keep the history.", images: []}] = Pipeline.list_plan_comments(Scope.for_user(user), task)
   end
 
   describe "rules a plan cites" do

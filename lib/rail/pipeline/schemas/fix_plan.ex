@@ -53,6 +53,8 @@ defmodule Rail.Pipeline.Schemas.FixPlan do
       field :kind, Ecto.Enum, values: [:finding, :diff, :screen]
       field :place, :string
       field :text, :string
+      # The pictures the comment carried, by their names in the task's attachments folder.
+      field :images, {:array, :string}, default: []
     end
   end
 
@@ -79,7 +81,7 @@ defmodule Rail.Pipeline.Schemas.FixPlan do
       :approved_at
     ])
     |> cast_embed(:findings, with: &cast(&1, &2, [:key, :title]))
-    |> cast_embed(:comments, with: &cast(&1, &2, [:number, :kind, :place, :text]))
+    |> cast_embed(:comments, with: &cast(&1, &2, [:number, :kind, :place, :text, :images]))
     |> validate_required([:round])
   end
 
@@ -180,6 +182,7 @@ defmodule Rail.Pipeline.Schemas.FixPlan do
           comment_kind: comment.kind,
           place: comment.place,
           text: comment.text,
+          images: comment.images || [],
           body: bodies |> Map.get({:comment, comment.number}, "") |> String.trim(),
           files: for(file <- files, names?(file.prose, {:comment, comment.number}), do: file.path)
         }
@@ -223,11 +226,13 @@ defmodule Rail.Pipeline.Schemas.FixPlan do
               do: title
 
         comments =
-          for [number, block] <-
-                Regex.scan(~r/^(\d+)\. On (?:a finding|the diff|a screen):\n(<(\w+)[^>]*>\n.*?\n<\/\3>)/ms, text,
-                  capture: [1, 2]
+          for [number, block, attached] <-
+                Regex.scan(
+                  ~r/^(\d+)\. On (?:a finding|the diff|a screen):\n(<(\w+)[^>]*>\n.*?\n<\/\3>)((?:\nImage attached: [^\n]+)*)/ms,
+                  text,
+                  capture: [1, 2, 4]
                 ),
-              do: %{number: String.to_integer(number), text: comment_text(block)}
+              do: %{number: String.to_integer(number), text: comment_text(block), images: attached_images(attached)}
 
         issues =
           for [_all, identifier, title] <- Regex.scan(~r/<new_issue key="[^"]+" identifier="([^"]+)">\n(.*)\n/, text),
@@ -413,6 +418,11 @@ defmodule Rail.Pipeline.Schemas.FixPlan do
   defp listed, do: Enum.map_join(@sections, ", ", &"`### #{&1}`")
 
   # A block's last part is the comment as written; what comes before it is where it was left.
+  # The names of the pictures under a comment, from the paths the lead was given.
+  defp attached_images(attached) do
+    for [path] <- Regex.scan(~r/^Image attached: (.+)$/m, attached, capture: :all_but_first), do: Path.basename(path)
+  end
+
   defp comment_text(block) do
     lines = block |> String.split("\n") |> Enum.drop(1) |> Enum.drop(-1)
 

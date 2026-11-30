@@ -5,6 +5,8 @@ defmodule Rail.Pipeline.Schemas.ScreenComment do
   """
   use Rail.Schema
 
+  import Rail.Pipeline.Utils.CommentImages
+
   alias Rail.Pipeline.Schemas.Task
   alias Rail.Users.Schemas.User
 
@@ -17,6 +19,8 @@ defmodule Rail.Pipeline.Schemas.ScreenComment do
     field :label, :string
     field :commit, :string
     field :body, :string
+    # The pictures sent with it, by their names in the task's attachments folder.
+    field :images, {:array, :string}, default: []
     # Left out of the changeset, so only sending moves it.
     field :status, Ecto.Enum, values: [:unsent, :sent], default: :unsent
 
@@ -34,7 +38,7 @@ defmodule Rail.Pipeline.Schemas.ScreenComment do
     screen_comment
     |> cast(attrs, [:key, :body])
     |> update_change(:body, &String.trim/1)
-    |> validate_required([:key, :body])
+    |> validate_comment_body([:key])
     |> validate_format(:key, @key)
     |> foreign_key_constraint(:task_id)
     |> foreign_key_constraint(:user_id)
@@ -48,7 +52,7 @@ defmodule Rail.Pipeline.Schemas.ScreenComment do
     |> cast(attrs, [:body])
     # A blank text casts to nil, which is refused below.
     |> update_change(:body, &(&1 && String.trim(&1)))
-    |> validate_required([:body])
+    |> validate_comment_body()
   end
 
   @doc """

@@ -214,6 +214,34 @@ defmodule RailWeb.Components.CommentListTest do
     assert opens.("pcm_older") == "Open its stage"
   end
 
+  test "a comment's pictures are counted under its words", %{entries: entries} do
+    pictures = fn id, images ->
+      Enum.map(entries, fn
+        %{id: ^id, comment: comment} = entry -> %{entry | comment: %{comment | images: images}}
+        entry -> entry
+      end)
+    end
+
+    count = fn entries ->
+      (&CommentList.comment_list/1)
+      |> render_component(
+        comments: entries,
+        order: "newest",
+        screen_keys: ["tray"],
+        reader_id: "usr_ada",
+        target: nil
+      )
+      |> Floki.parse_fragment!()
+      |> Floki.find("#comment-scm_1 [data-qa=comment_pictures]")
+      |> Floki.text()
+      |> String.trim()
+    end
+
+    assert count.(pictures.("scm_1", ["a.png"])) == "1 picture"
+    assert count.(pictures.("scm_1", ["a.png", "b.png"])) == "2 pictures"
+    assert count.(entries) == ""
+  end
+
   test "with no comments it says there are none yet" do
     html =
       render_component(&CommentList.comment_list/1,

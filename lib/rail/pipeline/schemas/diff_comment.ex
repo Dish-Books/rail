@@ -13,6 +13,8 @@ defmodule Rail.Pipeline.Schemas.DiffComment do
   """
   use Rail.Schema
 
+  import Rail.Pipeline.Utils.CommentImages
+
   alias Rail.Pipeline.Schemas.Task
   alias Rail.Users.Schemas.User
 
@@ -30,6 +32,8 @@ defmodule Rail.Pipeline.Schemas.DiffComment do
     # The commit whose view it was written in, which a merge's never is.
     field :commit, :string
     field :body, :string
+    # The pictures sent with it, by their names in the task's attachments folder.
+    field :images, {:array, :string}, default: []
     # Left out of the changeset, so only the actions that send or resolve move it.
     field :status, Ecto.Enum, values: [:unsent, :sent, :resolved], default: :unsent
 
@@ -53,7 +57,8 @@ defmodule Rail.Pipeline.Schemas.DiffComment do
     |> cast(attrs, [:commit | @cast_fields -- [:line_text]])
     # A blank line is still a line, so its empty text is kept rather than nulled.
     |> cast(attrs, [:line_text, :context_text], empty_values: [])
-    |> validate_required(@cast_fields -- [:line_text])
+    |> validate_required(@cast_fields -- [:line_text, :body])
+    |> validate_comment_body()
     |> validate_number(:line, greater_than: 0)
     |> validate_commit()
     |> foreign_key_constraint(:task_id)
@@ -66,7 +71,7 @@ defmodule Rail.Pipeline.Schemas.DiffComment do
   def edit_changeset(%__MODULE__{} = comment, attrs) do
     comment
     |> cast(attrs, [:body])
-    |> validate_required([:body])
+    |> validate_comment_body()
   end
 
   @doc """

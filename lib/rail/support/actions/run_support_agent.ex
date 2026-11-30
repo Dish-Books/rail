@@ -7,6 +7,7 @@ defmodule Rail.Support.Actions.RunSupportAgent do
   import Ecto.Query
   import Rail.Support.Utils.RequestSupportDraft
 
+  alias Rail.ChatImages
   alias Rail.Git
   alias Rail.Intercom
   alias Rail.Issues
@@ -429,10 +430,13 @@ defmodule Rail.Support.Actions.RunSupportAgent do
 
   defp chat_file(%Conversation{chat_messages: []}), do: "No chat yet. Draft the reply and the forward list.\n"
 
-  defp chat_file(%Conversation{chat_messages: lines}) do
+  defp chat_file(%Conversation{chat_messages: lines} = conversation) do
     Enum.map_join(lines, "\n", fn
-      %ChatMessage{author: :person, user: user, text: text} -> "### #{person(user)}\n\n#{text}\n"
-      %ChatMessage{author: :agent, text: text} -> "### You\n\n#{text}\n"
+      %ChatMessage{author: :person, user: user} = line ->
+        "### #{person(user)}\n\n#{ChatImages.calculate_body(Conversation.scratch_path(conversation), line.text, line.images)}\n"
+
+      %ChatMessage{author: :agent, text: text} ->
+        "### You\n\n#{text}\n"
     end)
   end
 
@@ -446,7 +450,7 @@ defmodule Rail.Support.Actions.RunSupportAgent do
     String.trim("""
     You are helping a support teammate answer a customer in Intercom. Read #{Path.join(dir, "conversation.md")}: every message, with who wrote it. Files the customer attached are listed under their message with their paths; open every one before you judge the message. Your working directory is a checkout of #{conversation.project.name}'s default branch.
 
-    Read #{Path.join(dir, "draft.json")}, the draft as it stands, with any edits the teammate made to the reply, and #{Path.join(dir, "chat.md")}, your chat with them so far. When the chat ends with a message from them, do what it asks: change only what it asks, keep every verdict as it is unless it asks you to revisit one, and answer it. With no chat yet, draft the reply and the list from the conversation.
+    Read #{Path.join(dir, "draft.json")}, the draft as it stands, with any edits the teammate made to the reply, and #{Path.join(dir, "chat.md")}, your chat with them so far, with the path of every picture they attached under their message: open every one. When the chat ends with a message from them, do what it asks: change only what it asks, keep every verdict as it is unless it asks you to revisit one, and answer it. With no chat yet, draft the reply and the list from the conversation.
 
     You are reading the code, not changing it: write no code and no files outside #{dir}, and never run a git command that writes. Use any MCP tools you were offered for evidence only; never post, reply, create or change anything with them.
 

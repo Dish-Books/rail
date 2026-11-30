@@ -2,7 +2,7 @@ defmodule Rail.Issues.Actions.AddTestingImageTest do
   use Rail.DataCase, async: true
 
   alias Rail.Issues
-  alias Rail.Issues.Clients.R2
+  alias Rail.Issues.Clients.ObjectStorage
   alias Rail.Issues.Schemas.Issue
   alias Rail.Issues.Schemas.TestingImage
   alias Rail.Projects
@@ -31,11 +31,11 @@ defmodule Rail.Issues.Actions.AddTestingImageTest do
     %{issue: waiting, scope: scope, project: project}
   end
 
-  test "a picture is stored in R2, added after the others and moves a Waiting ticket to In testing", %{
+  test "a picture is stored in the bucket, added after the others and moves a Waiting ticket to In testing", %{
     issue: %Issue{id: issue_id} = issue,
     scope: scope
   } do
-    Req.Test.expect(R2, 2, fn conn ->
+    Req.Test.expect(ObjectStorage, 2, fn conn ->
       assert ["image/png"] = Plug.Conn.get_req_header(conn, "content-type")
       Plug.Conn.send_resp(conn, 200, "")
     end)
@@ -68,7 +68,7 @@ defmodule Rail.Issues.Actions.AddTestingImageTest do
     issue: %Issue{id: issue_id} = issue,
     scope: scope
   } do
-    Req.Test.expect(R2, fn conn ->
+    Req.Test.expect(ObjectStorage, fn conn ->
       {:ok, _tested} = Issues.mark_issue_tested(scope, issue)
       Plug.Conn.send_resp(conn, 200, "")
     end)
@@ -78,7 +78,7 @@ defmodule Rail.Issues.Actions.AddTestingImageTest do
   end
 
   test "a ticket deleted while its picture was stored finds nothing", %{issue: issue, scope: scope} do
-    Req.Test.expect(R2, fn conn ->
+    Req.Test.expect(ObjectStorage, fn conn ->
       Repo.delete!(issue)
       Plug.Conn.send_resp(conn, 200, "")
     end)

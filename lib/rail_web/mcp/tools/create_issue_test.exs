@@ -162,13 +162,14 @@ defmodule RailWeb.Mcp.Tools.CreateIssueTest do
     local: local,
     scope: scope
   } do
-    {:ok, %{id: initiative_id}} = Initiatives.create_initiative(system_scope(), local, %{name: "Credo exclusions"})
+    name = "Credo exclusions #{local.key}"
+    {:ok, %{id: initiative_id}} = Initiatives.create_initiative(system_scope(), [local], %{name: name})
 
-    assert {:ok, %{"issue" => %{"identifier" => identifier, "initiative" => "Credo exclusions"}}} =
+    assert {:ok, %{"issue" => %{"identifier" => identifier, "initiative" => ^name}}} =
              call_mcp_tool(scope, "create_issue", %{
                "project" => local.key,
                "title" => "Grouped",
-               "initiative" => "credo exclusions"
+               "initiative" => String.downcase(name)
              })
 
     assert %Issue{initiative_id: ^initiative_id} = Repo.get_by!(Issue, identifier: identifier)
@@ -188,9 +189,9 @@ defmodule RailWeb.Mcp.Tools.CreateIssueTest do
     scope: scope,
     github_project: other
   } do
-    {:ok, _theirs} = Initiatives.create_initiative(system_scope(), other, %{name: "Elsewhere #{local.key}"})
+    {:ok, _theirs} = Initiatives.create_initiative(system_scope(), [other], %{name: "Elsewhere #{local.key}"})
 
-    message = "initiative names none: #{local.key} has no initiatives."
+    message = "initiative names none: there are no initiatives in #{local.key}."
 
     assert {:error, ^message} =
              call_mcp_tool(scope, "create_issue", %{

@@ -473,4 +473,73 @@ defmodule Rail.Pipeline.Actions.SendPlanCommentsTest do
     assert [%PlanComment{status: :sent}] = Repo.all(PlanComment)
     assert [] = Repo.all(from o in Observation, where: o.task_id == ^task.id)
   end
+
+  test "a comment's pictures are named in its part of the message and go along as attachments, in order", %{
+    task: task,
+    run: run,
+    ada: ada,
+    attrs: attrs
+  } do
+    {:ok, _ticket} = Pipeline.save_plan(task, %{title: "Lanes", description: "- Group by project."})
+
+    {:ok, %{images: [design_picture]}} =
+      Pipeline.create_plan_comment(ada, run, attrs, [%{name: "lane.png", data: "lane"}])
+
+    {:ok, %{id: ticket_id, images: [first, second]}} =
+      Pipeline.create_plan_comment(ada, run, Map.merge(@line, %{target: :ticket, body: ""}), [
+        %{name: "a.png", data: "a"},
+        %{name: "b.jpg", data: "b"}
+      ])
+
+    assert {:ok, :sent, %Run{}} = Pipeline.send_plan_comments(ada, run)
+    assert_receive {:resumed, _run_id}
+
+    lines = run |> Pipeline.list_run_events() |> Enum.map(& &1.line)
+    tag = "[human:#{ada.user.id}] "
+    text = lines |> Enum.filter(&String.starts_with?(&1, tag)) |> Enum.map_join("\n", &String.replace_prefix(&1, tag, ""))
+
+    assert text ==
+             """
+             2 comments on the design and the ticket
+
+             On Lanes by what they wait on (waiting-lanes):
+
+             1. `#group-by-project` "Group by project"
+             > Turn this on by default.
+             With the picture #{design_picture}, attached below.
+
+             On the ticket:
+
+             2. Item 1
+             | Group by project.
+             The comment is in the pictures #{first}, #{second}, attached below.\
+             """
+
+    image_tag = "[human-image:#{ada.user.id}] "
+
+    assert for(line <- lines, String.starts_with?(line, image_tag), do: line) ==
+             Enum.map([design_picture, first, second], &(image_tag <> &1))
+
+    # Read back, the card shows each comment's pictures; a comment of pictures alone has no words and teaches no rule.
+    assert %{sections: [%{comments: [design]}, %{comments: [ticket]}]} = PlanComment.parse_message(text)
+    assert %{body: "Turn this on by default.", images: [^design_picture]} = design
+    assert %{body: "", images: [^first, ^second], text: "Group by project."} = ticket
+    refute Repo.exists?(from o in Observation, where: o.source_id == ^ticket_id)
+  end
+
+  test "a queued round with pictures handed back takes its picture lines with it", %{
+    task: task,
+    run: run,
+    ada: ada,
+    attrs: attrs
+  } do
+    {:ok, _design} = Pipeline.create_plan_comment(ada, run, attrs, [%{name: "lane.png", data: "lane"}])
+    {:ok, running} = Pipeline.update_run(run, %{status: :running})
+    {:ok, :queued, _run} = Pipeline.send_message(ada, running, "Typed too.")
+    {:ok, :queued, queued} = Pipeline.send_plan_comments(ada, running)
+    assert queued.pending_chat =~ "[Attached image, open it with Read: #{task.scratch_path}/attachments/"
+
+    assert {:ok, _stopped, "Typed too."} = Pipeline.stop_run(ada, running)
+    assert [%PlanComment{status: :unsent, images: [_picture]}] = Pipeline.list_plan_comments(ada, task)
+  end
 end

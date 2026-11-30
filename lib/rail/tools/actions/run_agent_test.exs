@@ -3,7 +3,6 @@ defmodule Rail.Tools.Actions.RunAgentTest do
   use Rail.DataCase, async: false
 
   alias Rail.Repo
-  alias Rail.Roles.Schemas.Role
   alias Rail.Tools
   alias Rail.Tools.Clients.Docker
   alias Rail.Tools.Schemas.Backend

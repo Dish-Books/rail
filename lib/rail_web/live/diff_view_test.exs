@@ -496,6 +496,55 @@ defmodule RailWeb.Live.DiffViewTest do
     assert uncommitted =~ "    line 10"
   end
 
+  test "a comment takes pictures, which a picture's remove takes out, and is saved with pictures alone and shown once sent",
+       %{conn: conn, task: task} do
+    {:ok, view, _html} = live(conn, ~p"/tasks/#{task.id}")
+    diff = with_target(view, "#diff-view")
+
+    render_click(diff, "open_diff_comment", %{"path" => "rows.ex", "kind" => "added", "old_line" => "", "new_line" => "8"})
+
+    picture = [%{name: "row.png", content: "PNG", type: "image/png"}]
+    view |> file_input("[data-qa='diff_comment_form']", :comment_images, picture) |> render_upload("row.png")
+    assert has_element?(view, "[data-qa='diff_comment_attachments'] [title='row.png']")
+
+    view |> element("[data-qa='diff_comment_attachments'] [data-qa='image-chip-remove']") |> render_click()
+    # The pane's send_update to the file that draws the box is queued behind the click's render.
+    _file_settled = render(view)
+    refute has_element?(view, "[data-qa='diff_comment_attachments']")
+
+    # A file that is not a picture comes straight back out of the box, saying why.
+    view
+    |> file_input("[data-qa='diff_comment_form']", :comment_images, [
+      %{name: "notes.txt", content: "text", type: "text/plain"}
+    ])
+    |> preflight_upload()
+
+    view |> form("[data-qa='diff_comment_form']") |> render_change(%{"_target" => ["comment_images"]})
+    _file_settled = render(view)
+    assert has_element?(view, "[data-qa='diff_comment_form'] [role='alert']", "notes.txt is not a PNG")
+    refute has_element?(view, "[data-qa='diff_comment_attachments']")
+
+    view |> file_input("[data-qa='diff_comment_form']", :comment_images, picture) |> render_upload("row.png")
+    view |> form("[data-qa='diff_comment_form']", %{"body" => " "}) |> render_submit()
+
+    refute has_element?(view, "[data-qa='diff_comment_form']")
+
+    assert [%DiffComment{id: id, body: "", images: [file]}] =
+             Repo.all(from c in DiffComment, where: c.task_id == ^task.id)
+
+    assert File.read!(Path.join([task.scratch_path, "attachments", file])) == "PNG"
+    assert has_element?(view, "#diff-comment-#{id} img[src='/tasks/#{task.id}/attachments/#{file}']")
+
+    # As the Review tray's Send leaves them, and tells the page.
+    Repo.update_all(from(c in DiffComment, where: c.id == ^id), set: [status: :sent])
+    send(view.pid, {:diff_comments_changed, task.id})
+    _pane_settled = render(view)
+    _file_settled = render(view)
+
+    assert has_element?(view, "#diff-comment-#{id}", "Sent")
+    assert has_element?(view, "#diff-comment-#{id}-images img[src='/tasks/#{task.id}/attachments/#{file}']")
+  end
+
   test "marking a file reviewed on the diff leaves the plan's card for that path as it was, and the other way round", %{
     conn: conn,
     user: user,

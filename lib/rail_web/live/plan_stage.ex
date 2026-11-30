@@ -16,6 +16,8 @@ defmodule RailWeb.Live.PlanStage do
 
   import RailWeb.Utils.BuildDocumentBlocks
   import RailWeb.Utils.CalculateDocumentComments
+  import RailWeb.Utils.ConsumeImages
+  import RailWeb.Utils.RefuseImages
   import RailWeb.Utils.StageOutputRecipients
 
   alias Rail.Git
@@ -34,6 +36,21 @@ defmodule RailWeb.Live.PlanStage do
     "ios" => {"pi-apple-logo", "iOS", "393 × 852"},
     "android" => {"pi-android-logo", "Android", "412 × 915"}
   }
+
+  # The open comment box's pictures, pasted, dropped or attached; one box is open at a time, so they are its own.
+  @impl true
+  def mount(socket) do
+    socket =
+      socket
+      |> assign(:comment_image_error, nil)
+      |> allow_upload(:comment_images,
+        accept: [".png", ".jpg", ".jpeg", ".gif", ".webp"],
+        max_entries: 10,
+        max_file_size: 10_000_000
+      )
+
+    {:ok, socket}
+  end
 
   # A rule of the task's project changed, so a cited one may read differently now.
   @impl true
@@ -181,7 +198,7 @@ defmodule RailWeb.Live.PlanStage do
               pick_up={@pick_up}
               placed={@ticket_comments.placed}
               changed={@ticket_comments.lifted}
-              draft={@line_draft}
+              draft={line_draft(@line_draft, @uploads.comment_images, @comment_image_error)}
               offered={@ticket_offered}
               target={@myself}
             />
@@ -206,6 +223,8 @@ defmodule RailWeb.Live.PlanStage do
               comment_reason={@comment_reason}
               commenting={@commenting}
               draft={@draft}
+              upload={@uploads.comment_images}
+              image_error={@comment_image_error}
               markers={@markers}
               screen_view={@screen_view}
               user_id={@current_scope.user.id}
@@ -237,7 +256,7 @@ defmodule RailWeb.Live.PlanStage do
               project={@task.project}
               placed={@plan_comments.placed}
               changed={@plan_comments.lifted}
-              draft={@line_draft}
+              draft={line_draft(@line_draft, @uploads.comment_images, @comment_image_error)}
               offered={@plan_offered}
               target={@myself}
             />
@@ -272,13 +291,13 @@ defmodule RailWeb.Live.PlanStage do
     socket =
       if socket.assigns.comment_reason == nil and not socket.assigns.commenting,
         do: assign(socket, :commenting, true),
-        else: socket |> assign(:commenting, false) |> assign(:draft, nil)
+        else: socket |> close_design_box() |> assign(:commenting, false)
 
     {:noreply, socket}
   end
 
   def handle_event("stop_commenting", _params, socket) do
-    socket = socket |> assign(:commenting, false) |> assign(:draft, nil)
+    socket = socket |> close_design_box() |> assign(:commenting, false)
 
     {:noreply, socket}
   end
@@ -315,7 +334,7 @@ defmodule RailWeb.Live.PlanStage do
 
     socket =
       case commenting and reason == nil and draft(Map.put(params, "option_key", design.picked), option) do
-        %{} = draft -> socket |> assign(:draft, draft) |> assign(:line_draft, nil)
+        %{} = draft -> socket |> cancel_comment_images() |> assign(:draft, draft) |> assign(:line_draft, nil)
         _off_or_malformed -> socket
       end
 
@@ -344,7 +363,7 @@ defmodule RailWeb.Live.PlanStage do
             body: nil
           }
 
-          socket |> assign(:line_draft, draft) |> assign(:draft, nil)
+          socket |> cancel_comment_images() |> assign(:line_draft, draft) |> assign(:draft, nil)
 
         _gone_or_not_offered ->
           socket
@@ -353,22 +372,30 @@ defmodule RailWeb.Live.PlanStage do
     {:noreply, socket}
   end
 
-  def handle_event("change_plan_comment", %{"body" => body}, %{assigns: %{line_draft: %{} = draft}} = socket) do
-    {:noreply, assign(socket, :line_draft, %{draft | body: body})}
+  # A picture the box cannot take comes straight back out, with why, so what is left is what saves.
+  def handle_event("change_plan_comment", params, socket) do
+    socket =
+      if params["_target"] == ["comment_images"] do
+        {socket, error} = refuse_images(socket, :comment_images)
+        assign(socket, :comment_image_error, error)
+      else
+        socket
+      end
+
+    {:noreply, put_draft_body(socket, params["body"])}
   end
 
-  def handle_event("change_plan_comment", %{"body" => body}, %{assigns: %{draft: %{} = draft}} = socket) do
-    {:noreply, assign(socket, :draft, %{draft | body: body})}
-  end
-
-  def handle_event("change_plan_comment", _params, socket), do: {:noreply, socket}
-
-  def handle_event("cancel_plan_comment", _params, socket) do
-    socket = socket |> assign(:draft, nil) |> assign(:line_draft, nil)
+  def handle_event("remove_comment_image", %{"ref" => ref}, socket) do
+    socket = socket |> cancel_upload(:comment_images, ref) |> assign(:comment_image_error, nil)
     {:noreply, socket}
   end
 
-  # A blank comment is refused and the box stays open on what was typed.
+  def handle_event("cancel_plan_comment", _params, socket) do
+    socket = socket |> cancel_comment_images() |> assign(:draft, nil) |> assign(:line_draft, nil)
+    {:noreply, socket}
+  end
+
+  # A blank comment with no pictures is refused and the box stays open on what was typed.
   def handle_event("save_plan_comment", %{"body" => body}, %{assigns: %{line_draft: %{} = draft}} = socket) do
     attrs = %{
       target: draft.doc,
@@ -379,17 +406,7 @@ defmodule RailWeb.Live.PlanStage do
       element_text: draft.text
     }
 
-    case Pipeline.create_plan_comment(socket.assigns.current_scope, socket.assigns.run, attrs) do
-      {:ok, _comment} ->
-        socket = socket |> assign(:line_draft, nil) |> assign(:error, nil) |> assign_comments()
-        {:noreply, socket}
-
-      {:error, %Ecto.Changeset{}} ->
-        {:noreply, assign(socket, :line_draft, %{draft | body: body})}
-
-      {:error, reason} ->
-        socket |> assign(:line_draft, nil) |> then(&respond({:error, reason}, &1))
-    end
+    save_comment(socket, :line_draft, draft, body, attrs)
   end
 
   def handle_event("save_plan_comment", %{"body" => body}, %{assigns: %{draft: %{} = draft}} = socket) do
@@ -403,17 +420,7 @@ defmodule RailWeb.Live.PlanStage do
       capture: %{html: draft.html, width: draft.width, height: draft.height}
     }
 
-    case Pipeline.create_plan_comment(socket.assigns.current_scope, socket.assigns.run, attrs) do
-      {:ok, _comment} ->
-        socket = socket |> assign(:draft, nil) |> assign(:error, nil) |> assign_comments()
-        {:noreply, socket}
-
-      {:error, %Ecto.Changeset{}} ->
-        {:noreply, assign(socket, :draft, %{draft | body: body})}
-
-      {:error, reason} ->
-        socket |> assign(:draft, nil) |> then(&respond({:error, reason}, &1))
-    end
+    save_comment(socket, :draft, draft, body, attrs)
   end
 
   def handle_event("save_plan_comment", _params, socket), do: {:noreply, socket}
@@ -423,6 +430,8 @@ defmodule RailWeb.Live.PlanStage do
       %PlanComment{} = comment ->
         {:ok, _removed} = Pipeline.delete_plan_comment(socket.assigns.current_scope, comment)
         {:noreply, assign_comments(socket)}
+
+      # --- Panes ---
 
       # Another tab removed or sent it already.
       nil ->
@@ -442,8 +451,6 @@ defmodule RailWeb.Live.PlanStage do
       {:noreply, socket}
     end
   end
-
-  # --- Panes ---
 
   attr :issue, :any, default: nil, doc: "the issue, which stands as the ticket when the workflow turned Product off"
   attr :ticket, :any, required: true
@@ -558,6 +565,8 @@ defmodule RailWeb.Live.PlanStage do
   attr :comment_reason, :string, default: nil, doc: "why commenting cannot be turned on, or nil when it can"
   attr :commenting, :boolean, required: true
   attr :draft, :map, default: nil, doc: "the element the comment box is open on, with what is typed so far"
+  attr :upload, :any, default: nil, doc: "the comment box's pictures"
+  attr :image_error, :string, default: nil
   attr :markers, :list, required: true
   attr :screen_view, :string, required: true, doc: "web or mobile, for an option with both"
   attr :user_id, :string, required: true
@@ -810,6 +819,8 @@ defmodule RailWeb.Live.PlanStage do
                     frame={frame}
                     commenting={@commenting}
                     draft={@draft}
+                    upload={@upload}
+                    image_error={@image_error}
                     target={@target}
                   />
                 </div>
@@ -824,6 +835,8 @@ defmodule RailWeb.Live.PlanStage do
               frame="page"
               commenting={@commenting}
               draft={@draft}
+              upload={@upload}
+              image_error={@image_error}
               target={@target}
             />
           </div>
@@ -907,6 +920,8 @@ defmodule RailWeb.Live.PlanStage do
   attr :frame, :string, required: true, doc: "a phone screen such as ios-2, or page for the whole 1920px page"
   attr :commenting, :boolean, required: true
   attr :draft, :map, default: nil
+  attr :upload, :any, default: nil
+  attr :image_error, :string, default: nil
   attr :target, :any, required: true
 
   defp screen_frame(assigns) do
@@ -978,6 +993,9 @@ defmodule RailWeb.Live.PlanStage do
         change="change_plan_comment"
         cancel="cancel_plan_comment"
         target={@target}
+        upload={@upload}
+        image_error={@image_error}
+        remove_image={@upload && "remove_comment_image"}
         class="absolute z-10 shadow-2xl"
         style={box_style(@draft)}
       >
@@ -1147,6 +1165,8 @@ defmodule RailWeb.Live.PlanStage do
   attr :text, :string, required: true
 
   # A part the task's workflow turned off, which nobody writes and approval does not wait on.
+  # --- What the page reads ---
+
   defp step_off(assigns) do
     ~H"""
     <div id={@id} data-qa={@id} class="flex flex-col items-center text-center max-w-md mx-auto py-14">
@@ -1235,8 +1255,6 @@ defmodule RailWeb.Live.PlanStage do
     </div>
     """
   end
-
-  # --- What the page reads ---
 
   defp load(socket) do
     %{task: task, run: run} = socket.assigns
@@ -1371,10 +1389,10 @@ defmodule RailWeb.Live.PlanStage do
   end
 
   defp close_line_draft_unless_offered(%{assigns: %{line_draft: %{doc: :ticket}, ticket_offered: false}} = socket),
-    do: assign(socket, :line_draft, nil)
+    do: socket |> cancel_comment_images() |> assign(:line_draft, nil)
 
   defp close_line_draft_unless_offered(%{assigns: %{line_draft: %{doc: :plan}, plan_offered: false}} = socket),
-    do: assign(socket, :line_draft, nil)
+    do: socket |> cancel_comment_images() |> assign(:line_draft, nil)
 
   defp close_line_draft_unless_offered(socket), do: socket
 
@@ -1447,7 +1465,55 @@ defmodule RailWeb.Live.PlanStage do
   defp comment_reason(_no_pick, _run, false), do: "Pick a design to comment on it."
 
   defp stop_commenting_unless_allowed(%{assigns: %{comment_reason: nil}} = socket), do: socket
-  defp stop_commenting_unless_allowed(socket), do: socket |> assign(:commenting, false) |> assign(:draft, nil)
+  defp stop_commenting_unless_allowed(socket), do: socket |> close_design_box() |> assign(:commenting, false)
+
+  # The pictures waiting in the box go with it, as only the design's box was open.
+  defp close_design_box(%{assigns: %{draft: %{}}} = socket), do: socket |> cancel_comment_images() |> assign(:draft, nil)
+  defp close_design_box(socket), do: socket
+
+  # Pictures waiting in the box were for the line or element it was open on. Not after a save, whose pictures it
+  # consumed: the save closes the box itself.
+  defp cancel_comment_images(socket) do
+    socket = assign(socket, :comment_image_error, nil)
+    Enum.reduce(socket.assigns.uploads.comment_images.entries, socket, &cancel_upload(&2, :comment_images, &1.ref))
+  end
+
+  # The line's box takes the pictures through the draft it is drawn with.
+  defp line_draft(nil, _upload, _error), do: nil
+  defp line_draft(draft, upload, error), do: Map.merge(draft, %{upload: upload, image_error: error})
+
+  defp put_draft_body(socket, body) when is_binary(body) do
+    case socket.assigns do
+      %{line_draft: %{} = draft} -> assign(socket, :line_draft, %{draft | body: body})
+      %{draft: %{} = draft} -> assign(socket, :draft, %{draft | body: body})
+      _no_box -> socket
+    end
+  end
+
+  defp put_draft_body(socket, _no_body), do: socket
+
+  # The box's pictures go with its words; one still uploading leaves the box as it is until it is in.
+  defp save_comment(socket, key, draft, body, attrs) do
+    %{current_scope: scope, run: run} = socket.assigns
+
+    case uploaded_entries(socket, :comment_images) do
+      {_done, [_uploading | _rest]} ->
+        {:noreply, socket}
+
+      {_done, []} ->
+        case Pipeline.create_plan_comment(scope, run, attrs, consume_images(socket, :comment_images)) do
+          {:ok, _comment} ->
+            socket = socket |> assign(key, nil) |> assign(:error, nil) |> assign(:comment_image_error, nil)
+            {:noreply, assign_comments(socket)}
+
+          {:error, %Ecto.Changeset{}} ->
+            {:noreply, assign(socket, key, %{draft | body: body})}
+
+          {:error, reason} ->
+            socket |> assign(key, nil) |> then(&respond({:error, reason}, &1))
+        end
+    end
+  end
 
   # The fragment is outside the sigil: `~p` takes only a query after the path.
   defp frame_src(task, option, picked, frame) do

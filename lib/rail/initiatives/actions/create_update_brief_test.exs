@@ -41,7 +41,10 @@ defmodule Rail.Initiatives.Actions.CreateUpdateBriefTest do
       Users.register_oauth_user(%{github_id: "gh_#{key}_sam", login: "sam-o", name: nil, email: "#{key}-sam@example.com"})
 
     {:ok, initiative} =
-      Initiatives.create_initiative(system_scope(), project, %{name: "Credo exclusions", expected_on: ~D[2026-12-12]})
+      Initiatives.create_initiative(system_scope(), [project], %{
+        name: "Credo exclusions #{project.key}",
+        expected_on: ~D[2026-12-12]
+      })
 
     tickets =
       for {title, owner} <- [{"Two API actions", paulo}, {"The Banks sync job", paulo}, {"Bank Reconciliation", nil}] do
@@ -60,7 +63,8 @@ defmodule Rail.Initiatives.Actions.CreateUpdateBriefTest do
 
   test "posts a brief in the example's format, by the scope's user, and broadcasts it", %{
     key: key,
-    initiative: %{id: initiative_id, project_id: project_id} = initiative,
+    project: %{id: project_id},
+    initiative: %{id: initiative_id} = initiative,
     tickets: [two_api, banks, _reconciliation],
     review: review,
     user: %{id: user_id} = user
@@ -72,7 +76,7 @@ defmodule Rail.Initiatives.Actions.CreateUpdateBriefTest do
     stub(DateTime, :utc_now, fn -> ~U[2026-11-23 09:14:00.000000Z] end)
 
     expected = """
-    **Credo exclusions**: update for Nov 23, 2026
+    **Credo exclusions #{key}**: update for Nov 23, 2026
 
     **25% done**: 1 of 4 tickets. Expected Dec 12, 2026, 19 days left.
 
@@ -179,5 +183,35 @@ defmodule Rail.Initiatives.Actions.CreateUpdateBriefTest do
 
     assert {:error, :not_found} = Initiatives.create_update_brief(user_scope(project_ids: [project.id]), initiative)
     refute_received {:initiatives_changed, _project_id}
+  end
+
+  test "spanning a project the scope cannot open posts nothing, and one who opens both lists tickets of each", %{
+    key: key,
+    project: project,
+    initiative: initiative
+  } do
+    other_key = "CUB#{System.unique_integer([:positive])}"
+
+    {:ok, other} =
+      Projects.create_project(system_scope(), %{
+        name: "Briefs too",
+        github_repo: "example/#{other_key}",
+        github_installation_id: 1,
+        key: other_key,
+        default_branch: "main",
+        clone_path: "/tmp/#{other_key}"
+      })
+
+    {:ok, initiative} = Initiatives.set_initiative_projects(system_scope(), initiative, [project, other])
+    {:ok, theirs} = Issues.create_issue(system_scope(), other, %{title: "Their side"})
+    {:ok, _theirs} = Issues.set_issue_initiative(system_scope(), theirs, initiative.id)
+
+    assert {:error, :not_authorized} =
+             Initiatives.create_update_brief(user_scope(project_ids: [project.id]), initiative)
+
+    assert {:ok, %InitiativeComment{body: body}} = Initiatives.create_update_brief(system_scope(), initiative)
+
+    assert body =~ "- #{key}-1 Two API actions"
+    assert body =~ "- #{other_key}-1 Their side"
   end
 end

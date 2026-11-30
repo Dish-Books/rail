@@ -5,7 +5,7 @@ defmodule RailWeb.TestingLiveTest do
   import Phoenix.LiveViewTest
 
   alias Rail.Issues
-  alias Rail.Issues.Clients.R2
+  alias Rail.Issues.Clients.ObjectStorage
   alias Rail.Issues.Schemas.Issue
   alias Rail.Issues.Schemas.TestingImage
   alias Rail.Issues.Workers.LinkTrackerUrl
@@ -267,7 +267,7 @@ defmodule RailWeb.TestingLiveTest do
     {:ok, view, _html} = live(conn, ~p"/testing/#{issue.id}")
     form = "#testing-notes-form-#{issue.id}"
 
-    Req.Test.expect(R2, fn r2 ->
+    Req.Test.expect(ObjectStorage, fn r2 ->
       assert ["image/png"] = Plug.Conn.get_req_header(r2, "content-type")
       Plug.Conn.send_resp(r2, 200, "")
     end)
@@ -330,7 +330,7 @@ defmodule RailWeb.TestingLiveTest do
     assert has_element?(view, "#testing-image-error", "Up to 10 pictures go at a time, so shot11.png was not added.")
   end
 
-  test "a picture R2 fails to store, or one for a ticket finished meanwhile, says so", %{
+  test "a picture the bucket fails to store, or one for a ticket finished meanwhile, says so", %{
     conn: conn,
     done: done,
     here: here
@@ -339,7 +339,7 @@ defmodule RailWeb.TestingLiveTest do
     {:ok, view, _html} = live(conn, ~p"/testing/#{issue.id}")
     form = "#testing-notes-form-#{issue.id}"
 
-    Req.Test.expect(R2, &Plug.Conn.send_resp(&1, 500, "down"))
+    Req.Test.expect(ObjectStorage, &Plug.Conn.send_resp(&1, 500, "down"))
 
     view
     |> file_input(form, :testing_images, [%{name: "a.png", content: "PNG", type: "image/png"}])
@@ -348,7 +348,7 @@ defmodule RailWeb.TestingLiveTest do
     render_async(view)
     assert has_element?(view, "#testing-image-error", "Couldn't add a.png. Try adding it again.")
 
-    Req.Test.expect(R2, fn r2 ->
+    Req.Test.expect(ObjectStorage, fn r2 ->
       {:ok, _tested} = Issues.mark_issue_tested(system_scope(), issue)
       Plug.Conn.send_resp(r2, 200, "")
     end)

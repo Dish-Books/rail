@@ -508,9 +508,16 @@ defmodule RailWeb.Live.RunConversation do
           sender={@sender}
           round={@round}
           identifier={@identifier}
+          task_id={@task_id}
         />
         <%!-- A Send from the Review tray reads back into what it sent. --%>
-        <.review_send_card :if={@review_send} id={"msg-#{@idx}"} sender={@sender} sent={@review_send} />
+        <.review_send_card
+          :if={@review_send}
+          id={"msg-#{@idx}"}
+          sender={@sender}
+          sent={@review_send}
+          task_id={@task_id}
+        />
         <%!-- A sent round of answers reads back into each question beside its answer. --%>
         <.answers_card
           :if={@answers}
@@ -518,6 +525,7 @@ defmodule RailWeb.Live.RunConversation do
           sender={@sender}
           from={:person}
           items={@answers}
+          task_id={@task_id}
         />
         <!-- 4.8 _HumanBubble (right-aligned, plain selectable text, NOT markdown) -->
         <div

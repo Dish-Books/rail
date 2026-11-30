@@ -188,7 +188,7 @@ defmodule RailWeb.InitiativesLive do
               ]}
             >
               <span class="min-w-0 flex items-center gap-2.5">
-                <.project_badge project={initiative.project} />
+                <.project_badge :for={project <- initiative.projects} project={project} />
                 <.icon name="pi-flag-banner" class="h-4 w-4 shrink-0 text-slate-400" />
                 <span
                   class="truncate text-sm font-medium text-slate-900 dark:text-slate-100"
@@ -225,12 +225,13 @@ defmodule RailWeb.InitiativesLive do
 
   def handle_event("cancel_new", _params, socket), do: {:noreply, assign(socket, :form, nil)}
 
-  # With All projects, the form's select names one of the scope's projects; anything else is refused.
+  # With All projects, the form's select names one of the scope's projects; anything else is refused. More projects are
+  # added on the initiative's page.
   def handle_event("create", %{"initiative" => params}, socket) do
     project =
       socket.assigns.current_project || Enum.find(socket.assigns.projects, &(&1.id == params["project_id"]))
 
-    case project && Initiatives.create_initiative(socket.assigns.current_scope, project, params) do
+    case project && Initiatives.create_initiative(socket.assigns.current_scope, [project], params) do
       {:ok, initiative} -> {:noreply, push_navigate(socket, to: ~p"/initiatives/#{initiative.id}")}
       {:error, %Ecto.Changeset{} = changeset} -> {:noreply, assign(socket, :form, changeset)}
       _no_project -> {:noreply, socket}

@@ -185,6 +185,11 @@ defmodule Rail.Issues.Schemas.Issue do
 
   @doc "Whether someone has asked the issue's chat agent something it has not answered yet."
   def chatting?(%__MODULE__{chat_requested_at: requested_at}), do: is_struct(requested_at, DateTime)
+
+  @doc "Where the chat's pass writes the ticket, the chat and its result, and the chat's pictures are kept."
+  def chat_scratch_path(%__MODULE__{id: id, project_id: project_id}),
+    do: Path.join([Rail.scratch_root(), project_id, "issue-chat", id])
+
   def states, do: @states
   def finished_states, do: @finished_states
 

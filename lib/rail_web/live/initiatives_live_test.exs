@@ -47,15 +47,18 @@ defmodule RailWeb.InitiativesLiveTest do
     rail: rail
   } do
     {:ok, %{id: late_id}} =
-      Initiatives.create_initiative(system_scope(), dis, %{name: "Bank feeds", expected_on: ~D[2026-11-20]})
+      Initiatives.create_initiative(system_scope(), [dis], %{name: "Bank feeds #{dis.key}", expected_on: ~D[2026-11-20]})
 
     {:ok, %{id: today_id}} =
-      Initiatives.create_initiative(system_scope(), dis, %{name: "Square POS", expected_on: ~D[2026-11-23]})
+      Initiatives.create_initiative(system_scope(), [dis], %{name: "Square POS #{dis.key}", expected_on: ~D[2026-11-23]})
 
     {:ok, %{id: credo_id} = credo} =
-      Initiatives.create_initiative(system_scope(), dis, %{name: "Credo exclusions", expected_on: ~D[2026-12-12]})
+      Initiatives.create_initiative(system_scope(), [dis], %{
+        name: "Credo exclusions #{dis.key}",
+        expected_on: ~D[2026-12-12]
+      })
 
-    {:ok, %{id: none_id}} = Initiatives.create_initiative(system_scope(), rail, %{name: "Payroll v2"})
+    {:ok, %{id: none_id}} = Initiatives.create_initiative(system_scope(), [rail], %{name: "Payroll v2 #{rail.key}"})
 
     for status <- [@done, @in_progress, nil] do
       {:ok, issue} = Issues.create_issue(system_scope(), dis, %{title: "Credo work"})
@@ -89,8 +92,8 @@ defmodule RailWeb.InitiativesLiveTest do
   end
 
   test "the headers sort by name and by progress, kept in the URL", %{conn: conn, dis: dis} do
-    {:ok, %{id: zebra_id} = zebra} = Initiatives.create_initiative(system_scope(), dis, %{name: "Zebra"})
-    {:ok, %{id: apple_id}} = Initiatives.create_initiative(system_scope(), dis, %{name: "Apple"})
+    {:ok, %{id: zebra_id} = zebra} = Initiatives.create_initiative(system_scope(), [dis], %{name: "Zebra #{dis.key}"})
+    {:ok, %{id: apple_id}} = Initiatives.create_initiative(system_scope(), [dis], %{name: "Apple #{dis.key}"})
     {:ok, issue} = Issues.create_issue(system_scope(), dis, %{title: "Done work"})
     {:ok, issue} = Issues.set_issue_initiative(system_scope(), issue, zebra.id)
     {:ok, _issue} = Issues.set_issue_status(system_scope(), issue, @done)
@@ -121,7 +124,8 @@ defmodule RailWeb.InitiativesLiveTest do
     conn: conn,
     dis: dis
   } do
-    {:ok, %{id: credo_id} = credo} = Initiatives.create_initiative(system_scope(), dis, %{name: "Credo exclusions"})
+    {:ok, %{id: credo_id} = credo} =
+      Initiatives.create_initiative(system_scope(), [dis], %{name: "Credo exclusions #{dis.key}"})
 
     [first, second, third] =
       for title <- ["DIS-2363", "DIS-2364", "DIS-2365"] do
@@ -170,32 +174,33 @@ defmodule RailWeb.InitiativesLiveTest do
     assert {:error, {:live_redirect, %{to: "/initiatives/" <> id}}} =
              view
              |> form("#new-initiative-form",
-               initiative: %{name: "Credo exclusions", project_id: dis_id, expected_on: "2026-12-12"}
+               initiative: %{name: "Credo exclusions #{dis.key}", project_id: dis_id, expected_on: "2026-12-12"}
              )
              |> render_submit()
 
-    assert %Initiative{project_id: ^dis_id, name: "Credo exclusions", expected_on: ~D[2026-12-12]} =
-             Repo.get!(Initiative, id)
+    assert %Initiative{projects: [%{id: ^dis_id}], expected_on: ~D[2026-12-12]} =
+             Initiative |> Repo.get!(id) |> Repo.preload(:projects)
   end
 
   test "with a project selected the form takes it, a taken name says so, and Escape closes it", %{
     conn: conn,
     dis: %{id: dis_id} = dis
   } do
-    {:ok, _taken} = Initiatives.create_initiative(system_scope(), dis, %{name: "Credo exclusions"})
+    {:ok, _taken} = Initiatives.create_initiative(system_scope(), [dis], %{name: "Credo exclusions #{dis.key}"})
     {:ok, view, _html} = live(init_test_session(conn, %{selected_project_id: dis_id}), ~p"/initiatives")
 
     assert has_element?(view, "#initiatives-subtitle", "Dishbooks")
     view |> element("#new-initiative-button") |> render_click()
     refute has_element?(view, "#new-initiative-project")
 
-    view |> form("#new-initiative-form", initiative: %{name: "credo EXCLUSIONS"}) |> render_submit()
-    assert has_element?(view, "#new-initiative-name-error", "is already an initiative here")
+    view |> form("#new-initiative-form", initiative: %{name: "credo EXCLUSIONS #{dis.key}"}) |> render_submit()
+    assert has_element?(view, "#new-initiative-name-error", "is already an initiative")
 
     assert {:error, {:live_redirect, %{to: "/initiatives/" <> id}}} =
-             view |> form("#new-initiative-form", initiative: %{name: "Payroll v2"}) |> render_submit()
+             view |> form("#new-initiative-form", initiative: %{name: "Payroll v2 #{dis.key}"}) |> render_submit()
 
-    assert %Initiative{project_id: ^dis_id, expected_on: nil} = Repo.get!(Initiative, id)
+    assert %Initiative{projects: [%{id: ^dis_id}], expected_on: nil} =
+             Initiative |> Repo.get!(id) |> Repo.preload(:projects)
 
     {:ok, view, _html} = live(init_test_session(conn, %{selected_project_id: dis_id}), ~p"/initiatives")
     view |> element("#new-initiative-button") |> render_click()
@@ -232,8 +237,8 @@ defmodule RailWeb.InitiativesLiveTest do
     dis: dis,
     rail: rail
   } do
-    {:ok, %{id: hidden_id}} = Initiatives.create_initiative(system_scope(), dis, %{name: "Hidden"})
-    {:ok, %{id: shown_id}} = Initiatives.create_initiative(system_scope(), rail, %{name: "Shown"})
+    {:ok, %{id: hidden_id}} = Initiatives.create_initiative(system_scope(), [dis], %{name: "Hidden #{dis.key}"})
+    {:ok, %{id: shown_id}} = Initiatives.create_initiative(system_scope(), [rail], %{name: "Shown #{rail.key}"})
     {:ok, _user} = Users.update_user(system_scope(), user, %{project_ids: [rail.id]})
 
     {:ok, view, _html} = live(conn, ~p"/initiatives")

@@ -32,6 +32,10 @@ defmodule RailWeb.Router do
     plug RailWeb.UserAuth, {:require_tab, :triage}
   end
 
+  pipeline :require_support_tab do
+    plug RailWeb.UserAuth, {:require_tab, :support}
+  end
+
   pipeline :api do
     plug :accepts, ["json"]
   end
@@ -185,6 +189,7 @@ defmodule RailWeb.Router do
     pipe_through [:browser, :require_authenticated_user, :require_issues_tab]
 
     get "/issues/:issue_id/assets/*path", IssueAssetController, :show
+    get "/issues/:id/chat-images/:name", ChatImageController, :issue
     get "/tasks/:task_id/design/:key", DesignController, :show
     get "/tasks/:task_id/design/:key/screenshot", DesignController, :screenshot
     get "/tasks/:task_id/demo/video", DemoController, :video
@@ -198,6 +203,13 @@ defmodule RailWeb.Router do
     pipe_through [:browser, :require_authenticated_user, :require_triage_tab]
 
     get "/triage/messages/:message_id/images/:file_id", TriageImageController, :show
+    get "/triage/:id/chat-images/:name", ChatImageController, :triage
+  end
+
+  scope "/", RailWeb do
+    pipe_through [:browser, :require_authenticated_user, :require_support_tab]
+
+    get "/support/:id/chat-images/:name", ChatImageController, :support
   end
 
   scope "/" do

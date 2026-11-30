@@ -5,6 +5,7 @@ defmodule Rail.Pipeline.Actions.CreateScreenComment do
   """
 
   import Rail.Pipeline.Utils.BroadcastScreenComments
+  import Rail.Pipeline.Utils.CommentImages
 
   alias Rail.Pipeline
   alias Rail.Pipeline.Schemas.ScreenComment
@@ -17,15 +18,20 @@ defmodule Rail.Pipeline.Actions.CreateScreenComment do
 
   Returns `{:ok, comment}`, `{:error, changeset}`, or `{:error, reason}` when the task is cleaned up, has not reached
   Review, or has no shot of that state.
+
+  `images` are the `%{name:, data:}` pictures from the comment's box, saved in the task's attachments folder; with
+  any, the body may be blank.
   """
-  def create_screen_comment(%Scope{user: %{id: user_id}}, %Task{id: task_id}, attrs) do
-    changeset = ScreenComment.changeset(%ScreenComment{task_id: task_id, user_id: user_id}, attrs)
+  def create_screen_comment(%Scope{user: %{id: user_id}}, %Task{id: task_id}, attrs, images \\ []) do
+    changeset =
+      %ScreenComment{task_id: task_id, user_id: user_id} |> with_comment_images(images) |> ScreenComment.changeset(attrs)
 
     # Read again, so a page drawn before the task moved on cannot write after it.
     with %Task{cleaned_up_at: nil, stage: stage} = task when stage in [:review, :finalize, :merged] <-
            Repo.get!(Task, task_id),
          key = Ecto.Changeset.get_field(changeset, :key),
          %{label: label, commit: commit} <- Enum.find(Pipeline.list_screens(task), &(&1.key == key)),
+         {:ok, changeset} <- put_comment_images(changeset, task, images),
          {:ok, comment} <- changeset |> Ecto.Changeset.change(label: label, commit: commit) |> Repo.insert() do
       broadcast_screen_comments(task_id, user_id)
       {:ok, comment}
@@ -33,7 +39,7 @@ defmodule Rail.Pipeline.Actions.CreateScreenComment do
       %Task{cleaned_up_at: %DateTime{}} -> {:error, :cleaned_up}
       %Task{stage: stage} -> {:error, {:invalid_stage, stage}}
       nil -> {:error, :not_found}
-      {:error, changeset} -> {:error, changeset}
+      {:error, reason} -> {:error, reason}
     end
   end
 end

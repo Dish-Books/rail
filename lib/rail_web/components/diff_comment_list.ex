@@ -119,6 +119,13 @@ defmodule RailWeb.Components.DiffCommentList do
             ]}>
               {row.comment.body}
             </span>
+            <span
+              :if={pictures_note(row.comment)}
+              data-qa="diff_comment_pictures"
+              class="inline-flex items-center gap-1 text-[11px] text-slate-500 dark:text-slate-400"
+            >
+              <.icon name="pi-image" class="size-3" />{pictures_note(row.comment)}
+            </span>
           </button>
         </div>
       </div>
@@ -130,4 +137,10 @@ defmodule RailWeb.Components.DiffCommentList do
   defp line_label(%{line: line}), do: "Line #{line}"
 
   defp author_name(%{user: user}), do: user.name || user.login
+
+  # The row is a button, so a comment's pictures are counted rather than drawn as links inside it.
+  defp pictures_note(%{images: [_some | _more] = images}),
+    do: if(length(images) == 1, do: "1 picture", else: "#{length(images)} pictures")
+
+  defp pictures_note(_comment), do: nil
 end

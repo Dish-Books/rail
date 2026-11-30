@@ -9,6 +9,7 @@ defmodule RailWeb.Components.AnswersCard do
   attr :sender, :string, required: true
   attr :from, :atom, values: [:person, :rail], required: true
   attr :items, :list, required: true, doc: "the round as `Question.parse_answers_message/2` reads it"
+  attr :task_id, :string, default: nil, doc: "the task whose attachments the answers' pictures are read from"
 
   def answers_card(assigns) do
     assigns = assign(assigns, :count, length(assigns.items))
@@ -69,10 +70,29 @@ defmodule RailWeb.Components.AnswersCard do
               {item.question.prompt}
             </p>
             <p
-              :if={item.question.status == :answered}
+              :if={item.question.status == :answered and item.question.answer not in [nil, ""]}
               phx-no-format
               class="text-[12.5px] leading-[18px] text-slate-800 dark:text-slate-100 whitespace-pre-wrap wrap-break-word select-text"
             >{item.question.answer}</p>
+            <div
+              :if={item.question.status == :answered and item.question.images != [] and @task_id}
+              data-qa="answers-card-images"
+              class="flex flex-wrap gap-2 pt-1"
+            >
+              <a
+                :for={file <- item.question.images}
+                href={~p"/tasks/#{@task_id}/attachments/#{file}"}
+                target="_blank"
+                rel="noopener"
+                class="block rounded-lg overflow-hidden border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 focus-visible:outline-2 focus-visible:outline-blue-500"
+              >
+                <img
+                  src={~p"/tasks/#{@task_id}/attachments/#{file}"}
+                  alt="Picture sent with the answer"
+                  class="h-24 w-auto max-w-48 object-cover"
+                />
+              </a>
+            </div>
             <p
               :if={item.question.status == :dismissed}
               data-qa="answers-card-dismissed"

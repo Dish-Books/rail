@@ -280,6 +280,34 @@ defmodule RailWeb.TriageLiveTest do
     assert has_element?(view, "#triage-send-button", "Send reply, create 1 ticket & update 1")
   end
 
+  test "a picture alone goes to the agent from the chat and shows in it", %{
+    conn: conn,
+    thread: %Thread{id: thread_id} = thread
+  } do
+    on_exit(fn -> File.rm_rf(Path.join(Thread.scratch_path(thread), "chat-images")) end)
+    {:ok, view, _html} = live(conn, ~p"/triage/#{thread_id}")
+
+    view
+    |> file_input("#triage-chat-form", :chat_images, [%{name: "shot.jpg", content: "jpg bytes", type: "image/jpeg"}])
+    |> render_upload("shot.jpg")
+
+    view
+    |> file_input("#triage-chat-form", :chat_images, [%{name: "extra.png", content: "png", type: "image/png"}])
+    |> render_upload("extra.png")
+
+    view |> form("#triage-chat-form") |> render_change(%{"_target" => ["chat_images"]})
+    view |> element("#triage-chat-attachments [title='extra.png'] [data-qa='image-chip-remove']") |> render_click()
+    assert has_element?(view, "#triage-chat-attachments [title='shot.jpg']")
+    refute has_element?(view, "#triage-chat-attachments [title='extra.png']")
+    view |> form("#triage-chat-form", %{"chat_message" => %{"text" => ""}}) |> render_submit()
+
+    assert [%ChatMessage{images: [file]}] =
+             Repo.all(from c in ChatMessage, where: c.thread_id == ^thread_id and c.author == :person)
+
+    assert File.read!(Path.join([Thread.scratch_path(thread), "chat-images", file])) == "jpg bytes"
+    assert has_element?(view, "[data-qa='triage-chat-line-images'] img[src='/triage/#{thread_id}/chat-images/#{file}']")
+  end
+
   test "a chat line runs the agent, which locks the page on every tab, and its answer shows without a reload", %{
     conn: conn,
     thread: %Thread{id: thread_id, items: [bug, request, covered]} = thread

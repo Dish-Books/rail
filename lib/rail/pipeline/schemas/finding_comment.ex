@@ -5,6 +5,8 @@ defmodule Rail.Pipeline.Schemas.FindingComment do
   """
   use Rail.Schema
 
+  import Rail.Pipeline.Utils.CommentImages
+
   alias Rail.Pipeline.Schemas.Finding
   alias Rail.Pipeline.Schemas.FindingNote
   alias Rail.Pipeline.Schemas.FindingPlace
@@ -22,6 +24,8 @@ defmodule Rail.Pipeline.Schemas.FindingComment do
     field :label, :string
     field :quote, :string
     field :body, :string
+    # The pictures sent with it, by their names in the task's attachments folder.
+    field :images, {:array, :string}, default: []
     # Left out of the changeset, so only sending moves it.
     field :status, Ecto.Enum, values: [:unsent, :sent], default: :unsent
 
@@ -40,7 +44,7 @@ defmodule Rail.Pipeline.Schemas.FindingComment do
     finding_comment
     |> cast(attrs, [:finding_id, :piece, :index, :body])
     |> update_change(:body, &String.trim/1)
-    |> validate_required([:finding_id, :piece, :body])
+    |> validate_comment_body([:finding_id, :piece])
     |> validate_number(:index, greater_than_or_equal_to: 0)
     |> foreign_key_constraint(:task_id)
     |> foreign_key_constraint(:user_id)
@@ -55,7 +59,7 @@ defmodule Rail.Pipeline.Schemas.FindingComment do
     |> cast(attrs, [:body])
     # A blank text casts to nil, which is refused below.
     |> update_change(:body, &(&1 && String.trim(&1)))
-    |> validate_required([:body])
+    |> validate_comment_body()
   end
 
   @doc """

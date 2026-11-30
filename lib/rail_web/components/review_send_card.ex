@@ -1,13 +1,14 @@
 defmodule RailWeb.Components.ReviewSendCard do
   @moduledoc """
   A Send from the Review tray as it went out, in the conversation under its sender: what it sent, then a row for
-  each finding, each changed ruling, each issue it filed and each numbered comment.
+  each finding, each changed ruling, each issue it filed and each numbered comment with the pictures it carried.
   """
   use RailWeb, :html
 
   attr :id, :string, required: true
   attr :sender, :string, required: true
   attr :sent, :map, required: true, doc: "the note as `FixPlan.parse_note/1` reads it"
+  attr :task_id, :string, default: nil, doc: "the task whose attachments a comment's pictures are"
 
   def review_send_card(assigns) do
     ~H"""
@@ -63,7 +64,7 @@ defmodule RailWeb.Components.ReviewSendCard do
           · {issue.title}
         </span>
       </p>
-      <p
+      <div
         :for={comment <- @sent.comments}
         data-qa="review_send_card_row"
         class="flex items-start gap-2 text-[12.5px]"
@@ -74,8 +75,16 @@ defmodule RailWeb.Components.ReviewSendCard do
         >
           {comment.number}
         </span>
-        <span class="min-w-0 truncate">{comment.text}</span>
-      </p>
+        <div class="min-w-0">
+          <p :if={comment.text != ""} class="truncate">{comment.text}</p>
+          <.comment_images
+            :if={@task_id}
+            id={"#{@id}-comment-#{comment.number}-images"}
+            task_id={@task_id}
+            images={Map.get(comment, :images, [])}
+          />
+        </div>
+      </div>
     </div>
     """
   end

@@ -31,7 +31,7 @@ defmodule Rail.Pipeline.Utils.WriteFixPlan do
         :approved_at
       ])
       |> Map.put(:findings, Enum.map(fix_plan.findings, &Map.take(&1, [:key, :title])))
-      |> Map.put(:comments, Enum.map(fix_plan.comments, &Map.take(&1, [:number, :kind, :place, :text])))
+      |> Map.put(:comments, Enum.map(fix_plan.comments, &Map.take(&1, [:number, :kind, :place, :text, :images])))
 
     write_scratch_file(
       Path.join([task.scratch_path, "fix_plans", "#{identifier}.json"]),
