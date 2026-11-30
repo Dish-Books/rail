@@ -31,13 +31,19 @@ config :rail, :adopt_on_boot, false
 config :rail, :backends_root, Path.join(System.tmp_dir!(), "rail_test_backends")
 config :rail, :cloudflare_access, req_options: [plug: {Req.Test, Rail.Users.Clients.CloudflareAccess}, retry: false]
 config :rail, :docker, req_options: [plug: {Req.Test, Rail.Tools.Clients.Docker}, retry: false]
+config :rail, :gcs, req_options: [plug: {Req.Test, Rail.Issues.Clients.Gcs}, retry: false]
 config :rail, :github, req_options: [plug: {Req.Test, Rail.GitHub.Client}]
 config :rail, :intercom, req_options: [plug: {Req.Test, Rail.Intercom}, retry: false]
 config :rail, :mcp, req_options: [plug: {Req.Test, Rail.Mcp}, retry: false]
 
 # Every test shares the seeded project, so a broadcast about it stays among the processes of the test that sent it.
 config :rail, :pubsub_dispatcher, RailTest.OwnBroadcasts
-config :rail, :r2, req_options: [plug: {Req.Test, Rail.Issues.Clients.R2}, retry: false]
+# No bucket, so R2 reads as no longer configured unless a test says it is.
+config :rail, :r2,
+  account_id: "r2_account_id",
+  access_key_id: "r2_access_key_id",
+  secret_access_key: "r2_secret_access_key",
+  req_options: [plug: {Req.Test, Rail.Issues.Clients.R2}, retry: false]
 
 # A fixed machine, so what fits and what waits does not depend on where the suite runs.
 config :rail, :sandbox, runtime: :local, local_cpus: 4, local_memory_gb: 8, headroom_cpus: 0

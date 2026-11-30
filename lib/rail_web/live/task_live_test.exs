@@ -13,7 +13,7 @@ defmodule RailWeb.TaskLiveTest do
   alias Rail.Git
   alias Rail.GitHub.Client
   alias Rail.Issues
-  alias Rail.Issues.Clients.R2
+  alias Rail.Issues.Clients.Gcs
   alias Rail.Issues.Schemas.Comment
   alias Rail.Issues.Schemas.Issue
   alias Rail.Issues.Schemas.IssueStage
@@ -39,6 +39,8 @@ defmodule RailWeb.TaskLiveTest do
   alias Rail.Users
   alias Rail.Workflows.Schemas.Workflow
   alias Rail.Workflows.Schemas.WorkflowDefinition
+
+  setup :stub_gcs_token
 
   # Stubbed, never called, so it is named rather than imported.
   @clock RailWeb.Utils.MonotonicMs
@@ -1860,7 +1862,7 @@ defmodule RailWeb.TaskLiveTest do
              "#issue-comment-form[data-file-drop] textarea[phx-hook='MarkdownPaste'][data-upload-form='issue-comment-form-upload']"
            )
 
-    Req.Test.expect(R2, fn r2 -> Plug.Conn.send_resp(r2, 200, "") end)
+    Req.Test.expect(Gcs, fn gcs -> Plug.Conn.send_resp(gcs, 200, "") end)
 
     view
     |> file_input("#issue-comment-form-upload", :file, [%{name: "tab.png", content: "PNG_BYTES", type: "image/png"}])
@@ -2805,9 +2807,9 @@ defmodule RailWeb.TaskLiveTest do
       assert has_element?(view, "#task-approve-plan .pi-check")
 
       # The picked design's image goes up beside the issue.
-      Req.Test.expect(R2, fn r2 ->
-        assert %Plug.Conn{method: "PUT"} = r2
-        Plug.Conn.send_resp(r2, 200, "")
+      Req.Test.expect(Gcs, fn gcs ->
+        assert %Plug.Conn{method: "PUT"} = gcs
+        Plug.Conn.send_resp(gcs, 200, "")
       end)
 
       view |> element("#task-approve-plan") |> render_click()

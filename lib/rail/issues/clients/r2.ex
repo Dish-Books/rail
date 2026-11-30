@@ -1,21 +1,39 @@
 defmodule Rail.Issues.Clients.R2 do
   @moduledoc """
-  Puts and gets one object in Rail's private Cloudflare R2 bucket, over R2's S3 API with Req's own SigV4 signing.
+  Reads Rail's old Cloudflare R2 bucket, over R2's S3 API with Req's own SigV4 signing, until everything in it has
+  moved to GCS (`Rail.Issues.Workers.MoveAssetsToGcs`). Nothing is written to it any more.
   """
 
-  @doc "Stores `body` under `key` as `content_type`."
-  def put_object(key, content_type, body) when is_binary(key) and is_binary(body) do
-    # R2 answers a large file's upload only once it has all of it, which takes longer than Req's 15 seconds.
-    case request(
-           method: :put,
-           url: key,
-           headers: [content_type: content_type],
-           body: body,
-           receive_timeout: to_timeout(minute: 2)
-         ) do
-      {:ok, %{status: 200}} -> :ok
-      {:ok, %{status: status, body: body}} -> {:error, {:r2_error, status, body}}
-      {:error, reason} -> {:error, reason}
+  @doc "Whether R2 is still configured: its account and bucket are set."
+  def configured? do
+    config = Application.get_env(:rail, :r2, [])
+    is_binary(config[:account_id]) and is_binary(config[:bucket])
+  end
+
+  @doc """
+  One page of the bucket's keys, after `continuation` (nil for the first), as `{:ok, keys, next}` with `next` nil on
+  the last page.
+  """
+  def list_objects(continuation) do
+    params = [{:"list-type", 2} | if(continuation, do: [{:"continuation-token", continuation}], else: [])]
+
+    case request(method: :get, url: "", params: params) do
+      {:ok, %{status: 200, body: xml}} ->
+        keys = for [_all, key] <- Regex.scan(~r{<Key>([^<]*)</Key>}, xml), do: unescape(key)
+
+        next =
+          case Regex.run(~r{<NextContinuationToken>([^<]*)</NextContinuationToken>}, xml) do
+            [_all, token] -> unescape(token)
+            nil -> nil
+          end
+
+        {:ok, keys, next}
+
+      {:ok, %{status: status, body: body}} ->
+        {:error, {:r2_error, status, body}}
+
+      {:error, reason} ->
+        {:error, reason}
     end
   end
 
@@ -44,6 +62,15 @@ defmodule Rail.Issues.Clients.R2 do
     ]
     |> Keyword.merge(options)
     |> Req.request(Keyword.get(config, :req_options, []))
+  end
+
+  defp unescape(text) do
+    text
+    |> String.replace("&lt;", "<")
+    |> String.replace("&gt;", ">")
+    |> String.replace("&quot;", "\"")
+    |> String.replace("&apos;", "'")
+    |> String.replace("&amp;", "&")
   end
 
   defp content_type(%{headers: %{"content-type" => [type | _rest]}}), do: type

@@ -6,7 +6,7 @@ defmodule Rail.Pipeline.Actions.ApprovePlanTest do
 
   alias Rail.Git
   alias Rail.Issues
-  alias Rail.Issues.Clients.R2
+  alias Rail.Issues.Clients.Gcs
   alias Rail.Issues.Schemas.Issue
   alias Rail.Issues.Schemas.IssueStage
   alias Rail.Pipeline
@@ -20,6 +20,8 @@ defmodule Rail.Pipeline.Actions.ApprovePlanTest do
   alias Rail.Tools
   alias Rail.Tools.Schemas.OsProcess
   alias Rail.Users
+
+  setup :stub_gcs_token
 
   # The smallest plan the structure allows: one decision, one card and one criterion, and no data changes.
   @plan """
@@ -113,8 +115,8 @@ defmodule Rail.Pipeline.Actions.ApprovePlanTest do
     test_pid = self()
 
     uploaded = fn ->
-      Req.Test.expect(R2, fn conn ->
-        assert %Plug.Conn{method: "PUT", request_path: "/r2_bucket/" <> key} = conn
+      Req.Test.expect(Gcs, fn conn ->
+        assert %Plug.Conn{method: "PUT", request_path: "/gcs_bucket/" <> key} = conn
         assert {:ok, "png bytes", conn} = Plug.Conn.read_body(conn)
         send(test_pid, {:stored, key})
         Plug.Conn.send_resp(conn, 200, "")
@@ -299,7 +301,7 @@ defmodule Rail.Pipeline.Actions.ApprovePlanTest do
   test "an upload that fails leaves the task at Plan with nothing recorded", %{task: task, run: run, picked: picked} do
     picked.()
     {:ok, _plan} = Pipeline.save_plan(task, %{plan: @plan, design: "table"})
-    Req.Test.expect(R2, &Plug.Conn.send_resp(&1, 500, "down"))
+    Req.Test.expect(Gcs, &Plug.Conn.send_resp(&1, 500, "down"))
 
     assert {:error, _reason} = Pipeline.approve_plan(system_scope(), run)
     assert %Task{stage: :plan} = Repo.reload!(task)

@@ -4,10 +4,12 @@ defmodule RailWeb.Components.IssueUploadTest do
   import Phoenix.LiveViewTest
 
   alias Rail.Issues
-  alias Rail.Issues.Clients.R2
+  alias Rail.Issues.Clients.Gcs
   alias Rail.Issues.Schemas.Issue
   alias Rail.Projects
   alias Rail.Users
+
+  setup :stub_gcs_token
 
   setup {Req.Test, :verify_on_exit!}
 
@@ -57,10 +59,10 @@ defmodule RailWeb.Components.IssueUploadTest do
   } do
     {:ok, view, _html} = live(conn, ~p"/issues/#{issue_id}")
 
-    Req.Test.expect(R2, fn r2 ->
-      assert "/" <> path = r2.request_path
+    Req.Test.expect(Gcs, fn gcs ->
+      assert "/" <> path = gcs.request_path
       assert path =~ ~r"/#{issue_id}/[0-9a-f-]{36}-Screenshot-2026-11-23-at-14\.02\.11\.png\z"
-      Plug.Conn.send_resp(r2, 200, "")
+      Plug.Conn.send_resp(gcs, 200, "")
     end)
 
     image =

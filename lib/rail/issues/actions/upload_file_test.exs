@@ -2,9 +2,11 @@ defmodule Rail.Issues.Actions.UploadFileTest do
   use Rail.DataCase, async: true
 
   alias Rail.Issues
-  alias Rail.Issues.Clients.R2
+  alias Rail.Issues.Clients.Gcs
   alias Rail.Issues.Schemas.Issue
   alias Rail.Projects
+
+  setup :stub_gcs_token
 
   setup {Req.Test, :verify_on_exit!}
 
@@ -30,8 +32,8 @@ defmodule Rail.Issues.Actions.UploadFileTest do
     issue: %Issue{id: issue_id} = issue,
     scope: scope
   } do
-    Req.Test.expect(R2, fn conn ->
-      assert %Plug.Conn{method: "PUT", request_path: "/r2_bucket/" <> path} = conn
+    Req.Test.expect(Gcs, fn conn ->
+      assert %Plug.Conn{method: "PUT", request_path: "/gcs_bucket/" <> path} = conn
       assert [^issue_id, name] = String.split(path, "/")
       assert name =~ ~r/\A[0-9a-f-]{36}-Screenshot-2026-11-10-at-14\.02\.11\.png\z/
       assert ["image/png"] = Plug.Conn.get_req_header(conn, "content-type")
@@ -46,7 +48,7 @@ defmodule Rail.Issues.Actions.UploadFileTest do
     assert {:ok, ^url} = result
 
     # The name is one `get_asset/2` serves back.
-    Req.Test.expect(R2, fn conn ->
+    Req.Test.expect(Gcs, fn conn ->
       conn |> Plug.Conn.put_resp_content_type("image/png", nil) |> Plug.Conn.send_resp(200, "PNG_BYTES")
     end)
 
@@ -54,7 +56,7 @@ defmodule Rail.Issues.Actions.UploadFileTest do
   end
 
   test "a name that cleans to nothing is stored as file", %{issue: issue, scope: scope} do
-    Req.Test.expect(R2, fn conn ->
+    Req.Test.expect(Gcs, fn conn ->
       assert conn.request_path =~ ~r/-file\z/
       Plug.Conn.send_resp(conn, 200, "")
     end)
@@ -64,7 +66,7 @@ defmodule Rail.Issues.Actions.UploadFileTest do
   end
 
   test "a JPEG's type comes from its name, in any case", %{issue: issue, scope: scope} do
-    Req.Test.expect(R2, fn conn ->
+    Req.Test.expect(Gcs, fn conn ->
       assert ["image/jpeg"] = Plug.Conn.get_req_header(conn, "content-type")
       Plug.Conn.send_resp(conn, 200, "")
     end)
@@ -73,8 +75,8 @@ defmodule Rail.Issues.Actions.UploadFileTest do
   end
 
   test "a PDF is stored typed as one, under a name with no spaces", %{issue: %Issue{id: issue_id} = issue, scope: scope} do
-    Req.Test.expect(R2, fn conn ->
-      assert %Plug.Conn{method: "PUT", request_path: "/r2_bucket/" <> path} = conn
+    Req.Test.expect(Gcs, fn conn ->
+      assert %Plug.Conn{method: "PUT", request_path: "/gcs_bucket/" <> path} = conn
       assert [^issue_id, name] = String.split(path, "/")
       assert name =~ ~r/\A[0-9a-f-]{36}-Spec-v2\.pdf\z/
       assert ["application/pdf"] = Plug.Conn.get_req_header(conn, "content-type")

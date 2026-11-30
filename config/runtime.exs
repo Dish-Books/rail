@@ -30,6 +30,9 @@ config :rail, :cloudflare_access,
   aud: get_env.("CF_ACCESS_AUD", nil),
   sandbox_aud: get_env.("CF_ACCESS_SANDBOX_AUD", "98745509115be6db9cc2d0df8f46dd3144cd4a0b44de16aa79ee86b39700eb10")
 
+# The private GCS bucket a Rail-tracked issue's screenshots and demo videos are kept in, reached on Goth's token.
+config :rail, :gcs, bucket: get_env.("GCS_BUCKET", "gcs_bucket")
+
 config :rail, :git,
   bot_name: "Rail",
   bot_email: "rail[bot]@railai.dev"
@@ -46,12 +49,14 @@ config :rail, :goth_enabled, config_env() == :prod or get_env.("ENABLE_GOTH", ni
 # environment directly.
 config :rail, :no_dispatch, get_env.("RAIL_NO_DISPATCH", nil) == "1"
 
-# The private bucket a Rail-tracked issue's screenshots and demo videos are kept in.
-config :rail, :r2,
-  account_id: get_env.("R2_ACCOUNT_ID", "r2_account_id"),
-  bucket: get_env.("R2_BUCKET", "r2_bucket"),
-  access_key_id: get_env.("R2_ACCESS_KEY_ID", "r2_access_key_id"),
-  secret_access_key: get_env.("R2_SECRET_ACCESS_KEY", "r2_secret_access_key")
+# The R2 bucket they were kept in before, read until MoveAssetsToGcs has copied it all; unset once it has.
+if r2_bucket = get_env.("R2_BUCKET", nil) do
+  config :rail, :r2,
+    account_id: System.fetch_env!("R2_ACCOUNT_ID"),
+    bucket: r2_bucket,
+    access_key_id: System.fetch_env!("R2_ACCESS_KEY_ID"),
+    secret_access_key: System.fetch_env!("R2_SECRET_ACCESS_KEY")
+end
 
 config :rail, :slack_oauth,
   client_id: get_env.("SLACK_CLIENT_ID", "slack_client_id"),

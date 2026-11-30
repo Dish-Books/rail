@@ -64,7 +64,8 @@ config :rail, Oban,
        {"0 6 * * *", Rail.Learnings.Workers.ScheduleCurators},
        {"5 0 * * *", Rail.Issues.Workers.CloseCycleDay},
        {"*/5 * * * *", Rail.Issues.Workers.EmbedIssues},
-       {"15 * * * *", Rail.Learnings.Workers.EmbedPending}
+       {"15 * * * *", Rail.Learnings.Workers.EmbedPending},
+       {"20 * * * *", Rail.Issues.Workers.MoveAssetsToGcs}
      ]}
   ]
 

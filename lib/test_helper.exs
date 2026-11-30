@@ -58,6 +58,7 @@ Mimic.copy(RailWeb.Endpoint)
 Mimic.copy(RailWeb.Utils.MonotonicMs)
 Mimic.copy(Rail.Tools.FollowerSupervisor)
 Mimic.copy(Rail.Issues.Tracker)
+Mimic.copy(Rail.Issues.Clients.R2)
 
 # Ensure that all Req calls are mocked by default
 Req.default_options(adapter: fn req -> raise "Unmocked call to #{req.url}" end)
