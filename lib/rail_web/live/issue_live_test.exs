@@ -1842,7 +1842,10 @@ defmodule RailWeb.IssueLiveTest do
       stub(Date, :utc_today, fn -> ~D[2026-11-23] end)
 
       {:ok, credo} =
-        Rail.Initiatives.create_initiative(system_scope(), local, %{name: "Credo exclusions", expected_on: ~D[2026-12-12]})
+        Rail.Initiatives.create_initiative(system_scope(), [local], %{
+          name: "Credo exclusions #{local.key}",
+          expected_on: ~D[2026-12-12]
+        })
 
       {:ok, issue} = Issues.create_issue(system_scope(), local, %{title: "DIS-2364"})
       {:ok, done} = Issues.create_issue(system_scope(), local, %{title: "DIS-2363"})
@@ -1859,13 +1862,19 @@ defmodule RailWeb.IssueLiveTest do
       github_project: other
     } do
       {:ok, today} =
-        Rail.Initiatives.create_initiative(system_scope(), local, %{name: "Square POS", expected_on: ~D[2026-11-23]})
+        Rail.Initiatives.create_initiative(system_scope(), [local], %{
+          name: "Square POS #{local.key}",
+          expected_on: ~D[2026-11-23]
+        })
 
       {:ok, late} =
-        Rail.Initiatives.create_initiative(system_scope(), local, %{name: "Bank feeds", expected_on: ~D[2026-11-20]})
+        Rail.Initiatives.create_initiative(system_scope(), [local], %{
+          name: "Bank feeds #{local.key}",
+          expected_on: ~D[2026-11-20]
+        })
 
-      {:ok, none} = Rail.Initiatives.create_initiative(system_scope(), local, %{name: "Payroll v2"})
-      {:ok, elsewhere} = Rail.Initiatives.create_initiative(system_scope(), other, %{name: "Elsewhere #{local.key}"})
+      {:ok, none} = Rail.Initiatives.create_initiative(system_scope(), [local], %{name: "Payroll v2 #{local.key}"})
+      {:ok, elsewhere} = Rail.Initiatives.create_initiative(system_scope(), [other], %{name: "Elsewhere #{local.key}"})
 
       {:ok, view, _html} = live(conn, ~p"/issues/#{issue_id}")
       render_async(view)
@@ -1892,7 +1901,7 @@ defmodule RailWeb.IssueLiveTest do
 
       assert has_element?(
                view,
-               "#issue-initiative-link[href='/initiatives/#{credo.id}'][aria-label='Open Credo exclusions']"
+               "#issue-initiative-link[href='/initiatives/#{credo.id}'][aria-label='Open #{credo.name}']"
              )
 
       assert %Issue{initiative_id: ^credo_id} = Repo.get!(Issue, issue_id)

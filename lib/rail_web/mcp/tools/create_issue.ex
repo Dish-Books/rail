@@ -32,7 +32,7 @@ defmodule RailWeb.Mcp.Tools.CreateIssue do
     field :cycle, :string, description: "`current`, `next` or an open cycle's number, in a project. Left out, no cycle."
 
     field :initiative, :string,
-      description: "An initiative's name in the project, from list_initiatives. Left out or empty, none."
+      description: "The name of an initiative spanning the project, from list_initiatives. Left out or empty, none."
 
     field :assignee, :string, description: "A GitHub login, or empty for no one. Left out, you."
   end
@@ -86,7 +86,8 @@ defmodule RailWeb.Mcp.Tools.CreateIssue do
   defp find_initiative(scope, %Project{} = project, name) do
     if String.trim(name) == "",
       do: {:ok, nil},
-      else: with({:ok, initiative} <- Initiatives.find_initiative(scope, project, name), do: {:ok, initiative.id})
+      else:
+        with({:ok, initiative} <- Initiatives.find_initiative(scope, name, project: project), do: {:ok, initiative.id})
   end
 
   # Someone who can't be assigned tickets, such as before they connect GitHub, files it unassigned.

@@ -103,8 +103,11 @@ defmodule RailWeb.OAuthAuthorizationControllerTest do
 
     assert [
              "create_comment",
+             "create_initiative",
              "create_issue",
              "decide_finding",
+             "delete_initiative",
+             "get_initiative",
              "get_issue",
              "list_cycles",
              "list_findings",
@@ -112,7 +115,9 @@ defmodule RailWeb.OAuthAuthorizationControllerTest do
              "list_issues",
              "list_projects",
              "list_tasks",
+             "post_initiative_update",
              "search_issues",
+             "update_initiative",
              "update_issue"
            ] =
              tools |> Enum.map(& &1["name"]) |> Enum.sort()

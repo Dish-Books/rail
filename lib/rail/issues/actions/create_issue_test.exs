@@ -169,7 +169,8 @@ defmodule Rail.Issues.Actions.CreateIssueTest do
   end
 
   test "opens a ticket in the initiative given", %{project: project} do
-    {:ok, %{id: initiative_id}} = Rail.Initiatives.create_initiative(system_scope(), project, %{name: "Credo"})
+    {:ok, %{id: initiative_id}} =
+      Rail.Initiatives.create_initiative(system_scope(), [project], %{name: "Credo #{project.key}"})
 
     assert {:ok, %Issue{id: id, initiative_id: ^initiative_id}} =
              Issues.create_issue(system_scope(), project, %{title: "Grouped", initiative_id: initiative_id})

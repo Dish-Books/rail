@@ -36,6 +36,11 @@ defmodule RailWeb.Utils.McpErrorResponse do
   end
 
   defp message(:not_found), do: "That ticket is gone, or you can no longer open it."
+  defp message(:initiative_not_found), do: "That initiative is gone, or you can no longer open it."
+
+  defp message(:not_authorized),
+    do: "That initiative spans a project you can't open, so only someone who can open all of them can change it."
+
   defp message(:split_child), do: "A sub-issue of a split task keeps its parent's assignee."
   defp message(:not_assignable), do: "That person can't be assigned this ticket."
   defp message({:already_blocks, identifiers}), do: "This ticket already blocks #{join(identifiers)}."

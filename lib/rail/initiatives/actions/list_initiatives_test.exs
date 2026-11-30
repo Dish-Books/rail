@@ -33,8 +33,11 @@ defmodule Rail.Initiatives.Actions.ListInitiativesTest do
   test "counts Done tickets out of every one not Canceled, leaving out other initiatives' tickets", %{
     projects: [%{id: listed_id} = listed, _other]
   } do
-    {:ok, %{id: credo_id} = credo} = Initiatives.create_initiative(system_scope(), listed, %{name: "Credo"})
-    {:ok, %{id: payroll_id} = payroll} = Initiatives.create_initiative(system_scope(), listed, %{name: "Payroll"})
+    {:ok, %{id: credo_id} = credo} =
+      Initiatives.create_initiative(system_scope(), [listed], %{name: "Credo #{listed.key}"})
+
+    {:ok, %{id: payroll_id} = payroll} =
+      Initiatives.create_initiative(system_scope(), [listed], %{name: "Payroll #{listed.key}"})
 
     for status <- [@done, nil, nil, @canceled] do
       {:ok, issue} = Issues.create_issue(system_scope(), listed, %{title: "Credo work"})
@@ -48,7 +51,7 @@ defmodule Rail.Initiatives.Actions.ListInitiativesTest do
     {:ok, _loose} = Issues.create_issue(system_scope(), listed, %{title: "In none"})
 
     assert [
-             %Initiative{id: ^credo_id, done_count: 1, ticket_count: 3, project: %{id: ^listed_id}},
+             %Initiative{id: ^credo_id, done_count: 1, ticket_count: 3, projects: [%{id: ^listed_id}]},
              %Initiative{id: ^payroll_id, done_count: 1, ticket_count: 1}
            ] = Initiatives.list_initiatives(system_scope(), project_id: listed.id)
   end
@@ -56,8 +59,8 @@ defmodule Rail.Initiatives.Actions.ListInitiativesTest do
   test "lists only the projects the scope can open, and narrows to the ids it is given", %{
     projects: [listed, other]
   } do
-    {:ok, %{id: listed_id}} = Initiatives.create_initiative(system_scope(), listed, %{name: "Mine"})
-    {:ok, %{id: other_id}} = Initiatives.create_initiative(system_scope(), other, %{name: "Theirs"})
+    {:ok, %{id: listed_id}} = Initiatives.create_initiative(system_scope(), [listed], %{name: "Mine #{listed.key}"})
+    {:ok, %{id: other_id}} = Initiatives.create_initiative(system_scope(), [other], %{name: "Theirs #{other.key}"})
 
     assert [%Initiative{id: ^listed_id}] =
              Initiatives.list_initiatives(temp_user_scope(project_ids: [listed.id]), project_id: [listed.id, other.id])
@@ -73,13 +76,13 @@ defmodule Rail.Initiatives.Actions.ListInitiativesTest do
     projects: [listed, _other]
   } do
     {:ok, %{id: late_id}} =
-      Initiatives.create_initiative(system_scope(), listed, %{name: "Zebra", expected_on: ~D[2026-11-20]})
+      Initiatives.create_initiative(system_scope(), [listed], %{name: "Zebra #{listed.key}", expected_on: ~D[2026-11-20]})
 
     {:ok, %{id: soon_id}} =
-      Initiatives.create_initiative(system_scope(), listed, %{name: "apple", expected_on: ~D[2026-12-12]})
+      Initiatives.create_initiative(system_scope(), [listed], %{name: "apple #{listed.key}", expected_on: ~D[2026-12-12]})
 
-    {:ok, %{id: none_id} = none} = Initiatives.create_initiative(system_scope(), listed, %{name: "Mango"})
-    {:ok, %{id: empty_id}} = Initiatives.create_initiative(system_scope(), listed, %{name: "Banana"})
+    {:ok, %{id: none_id} = none} = Initiatives.create_initiative(system_scope(), [listed], %{name: "Mango #{listed.key}"})
+    {:ok, %{id: empty_id}} = Initiatives.create_initiative(system_scope(), [listed], %{name: "Banana #{listed.key}"})
 
     {:ok, issue} = Issues.create_issue(system_scope(), listed, %{title: "Done work"})
     {:ok, issue} = Issues.set_issue_initiative(system_scope(), issue, none.id)

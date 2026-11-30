@@ -25,8 +25,8 @@ defmodule Rail.Issues.Actions.SetIssueInitiativeTest do
         project
       end
 
-    {:ok, initiative} = Initiatives.create_initiative(system_scope(), local, %{name: "Credo exclusions"})
-    {:ok, foreign} = Initiatives.create_initiative(system_scope(), other, %{name: "Credo exclusions"})
+    {:ok, initiative} = Initiatives.create_initiative(system_scope(), [local], %{name: "Credo #{local.key}"})
+    {:ok, foreign} = Initiatives.create_initiative(system_scope(), [other], %{name: "Credo #{other.key}"})
     {:ok, parent} = Issues.create_issue(system_scope(), local, %{title: "Umbrella"})
 
     %Cycle{id: cycle_id} =
@@ -36,7 +36,15 @@ defmodule Rail.Issues.Actions.SetIssueInitiativeTest do
     Phoenix.PubSub.subscribe(Rail.PubSub, "issues")
     Phoenix.PubSub.subscribe(Rail.PubSub, "initiatives")
 
-    %{local: local, initiative: initiative, foreign: foreign, issue: issue, parent: parent, cycle_id: cycle_id}
+    %{
+      local: local,
+      other: other,
+      initiative: initiative,
+      foreign: foreign,
+      issue: issue,
+      parent: parent,
+      cycle_id: cycle_id
+    }
   end
 
   test "puts a sub-issue in its project's initiative with its parent and cycle kept, and takes it out again", %{
@@ -74,6 +82,16 @@ defmodule Rail.Issues.Actions.SetIssueInitiativeTest do
     :ok = Initiatives.delete_initiative(system_scope(), initiative)
     assert {:error, :not_found} = Issues.set_issue_initiative(system_scope(), issue, initiative_id)
     assert %Issue{initiative_id: nil} = Repo.get!(Issue, issue_id)
+  end
+
+  test "an initiative spanning both projects takes a ticket from either", %{local: local, other: other, issue: issue} do
+    {:ok, %{id: shared_id}} =
+      Initiatives.create_initiative(system_scope(), [local, other], %{name: "Shared #{local.key}"})
+
+    {:ok, theirs} = Issues.create_issue(system_scope(), other, %{title: "Their part"})
+
+    assert {:ok, %Issue{initiative_id: ^shared_id}} = Issues.set_issue_initiative(system_scope(), issue, shared_id)
+    assert {:ok, %Issue{initiative_id: ^shared_id}} = Issues.set_issue_initiative(system_scope(), theirs, shared_id)
   end
 
   test "a scope that cannot open the project, or an issue that is gone, is not found", %{

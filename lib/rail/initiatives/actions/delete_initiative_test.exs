@@ -9,7 +9,7 @@ defmodule Rail.Initiatives.Actions.DeleteInitiativeTest do
 
   setup %{project: project} do
     {:ok, initiative} =
-      Initiatives.create_initiative(system_scope(), project, %{name: "Delete #{System.unique_integer([:positive])}"})
+      Initiatives.create_initiative(system_scope(), [project], %{name: "Delete #{System.unique_integer([:positive])}"})
 
     {:ok, issue} = Issues.create_issue(system_scope(), project, %{title: "Linked"})
     {:ok, issue} = Issues.set_issue_initiative(system_scope(), issue, initiative.id)
@@ -46,5 +46,16 @@ defmodule Rail.Initiatives.Actions.DeleteInitiativeTest do
 
     assert {:error, :not_found} = Initiatives.delete_initiative(system_scope(), initiative)
     refute_received {:initiatives_changed, _project_id}
+  end
+
+  test "a scope that opens only some of its projects cannot delete it", %{
+    project: project,
+    github_project: other,
+    initiative: %{id: initiative_id} = initiative
+  } do
+    {:ok, initiative} = Initiatives.set_initiative_projects(system_scope(), initiative, [project, other])
+
+    assert {:error, :not_authorized} = Initiatives.delete_initiative(user_scope(project_ids: [project.id]), initiative)
+    assert Repo.get(Initiative, initiative_id)
   end
 end

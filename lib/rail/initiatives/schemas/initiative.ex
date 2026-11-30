@@ -1,8 +1,9 @@
 defmodule Rail.Initiatives.Schemas.Initiative do
-  @moduledoc "A project's named group of tickets across cycles, with notes and update briefs."
+  @moduledoc "A named group of tickets across cycles and projects, with notes and update briefs."
   use Rail.Schema
 
   alias Rail.Initiatives.Schemas.InitiativeComment
+  alias Rail.Initiatives.Schemas.InitiativeProject
   alias Rail.Issues.Schemas.Issue
   alias Rail.Projects.Schemas.Project
 
@@ -15,7 +16,7 @@ defmodule Rail.Initiatives.Schemas.Initiative do
     field :done_count, :integer, virtual: true, default: 0
     field :ticket_count, :integer, virtual: true, default: 0
 
-    belongs_to :project, Project
+    many_to_many :projects, Project, join_through: InitiativeProject, on_replace: :delete, preload_order: [asc: :key]
     has_many :issues, Issue, preload_order: [asc: :number]
     has_many :comments, InitiativeComment, preload_order: [desc: :inserted_at, desc: :id]
 
@@ -29,7 +30,15 @@ defmodule Rail.Initiatives.Schemas.Initiative do
     |> update_change(:name, &(&1 && String.trim(&1)))
     |> validate_required([:name])
     |> validate_length(:name, max: 200)
-    |> unique_constraint(:name, name: :initiatives_project_id_name_index, message: "is already an initiative here")
+    |> unique_constraint(:name, name: :initiatives_name_index, message: "is already an initiative")
+  end
+
+  @doc "Sets the projects the initiative spans, at least one; with `projects` preloaded, those left out are dropped."
+  def projects_changeset(initiative_or_changeset, projects) when is_list(projects) do
+    initiative_or_changeset
+    |> change()
+    |> put_assoc(:projects, Enum.uniq_by(projects, & &1.id))
+    |> validate_length(:projects, min: 1, message: "must include at least one project")
   end
 
   @doc "Done tickets as a whole percent of the counted ones, to the nearest; 100 only with all Done, 0 with none counted."

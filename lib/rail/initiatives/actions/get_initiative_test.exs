@@ -12,7 +12,7 @@ defmodule Rail.Initiatives.Actions.GetInitiativeTest do
   test "reads the initiative with its counts, its tickets by number with what each needs, and its briefs newest first",
        %{project: project} do
     {:ok, %{id: initiative_id} = initiative} =
-      Initiatives.create_initiative(system_scope(), project, %{name: "Get #{System.unique_integer([:positive])}"})
+      Initiatives.create_initiative(system_scope(), [project], %{name: "Get #{System.unique_integer([:positive])}"})
 
     [%{id: first_id}, %{id: second_id}] =
       for title <- ["First", "Second"] do
@@ -37,7 +37,7 @@ defmodule Rail.Initiatives.Actions.GetInitiativeTest do
 
   test "an initiative in a project the scope cannot open, or none at all, is not found", %{project: project} do
     {:ok, initiative} =
-      Initiatives.create_initiative(system_scope(), project, %{name: "Hidden #{System.unique_integer([:positive])}"})
+      Initiatives.create_initiative(system_scope(), [project], %{name: "Hidden #{System.unique_integer([:positive])}"})
 
     assert {:error, :not_found} = Initiatives.get_initiative(temp_user_scope(project_ids: []), initiative.id)
     assert {:ok, %Initiative{}} = Initiatives.get_initiative(temp_user_scope(project_ids: [project.id]), initiative.id)
