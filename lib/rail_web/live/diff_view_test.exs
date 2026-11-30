@@ -512,6 +512,18 @@ defmodule RailWeb.Live.DiffViewTest do
     _file_settled = render(view)
     refute has_element?(view, "[data-qa='diff_comment_attachments']")
 
+    # A file that is not a picture comes straight back out of the box, saying why.
+    view
+    |> file_input("[data-qa='diff_comment_form']", :comment_images, [
+      %{name: "notes.txt", content: "text", type: "text/plain"}
+    ])
+    |> preflight_upload()
+
+    view |> form("[data-qa='diff_comment_form']") |> render_change(%{"_target" => ["comment_images"]})
+    _file_settled = render(view)
+    assert has_element?(view, "[data-qa='diff_comment_form'] [role='alert']", "notes.txt is not a PNG")
+    refute has_element?(view, "[data-qa='diff_comment_attachments']")
+
     view |> file_input("[data-qa='diff_comment_form']", :comment_images, picture) |> render_upload("row.png")
     view |> form("[data-qa='diff_comment_form']", %{"body" => " "}) |> render_submit()
 

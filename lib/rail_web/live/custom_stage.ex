@@ -222,14 +222,6 @@ defmodule RailWeb.Live.CustomStage do
       {:error, %Ecto.Changeset{}} ->
         {:noreply, assign(socket, :draft, %{draft | body: body})}
 
-      {:error, :not_an_image} ->
-        socket =
-          socket
-          |> assign(:draft, %{draft | body: body})
-          |> assign(:comment_image_error, "Only PNG, JPEG, GIF or WebP pictures go with a comment.")
-
-        {:noreply, socket}
-
       {:error, reason} ->
         socket = socket |> assign(:draft, nil) |> assign(:error, message_for(reason)) |> load()
         {:noreply, socket}

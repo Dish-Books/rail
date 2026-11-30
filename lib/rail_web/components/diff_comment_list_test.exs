@@ -55,6 +55,25 @@ defmodule RailWeb.Components.DiffCommentListTest do
     refute html =~ "diff_comment_group_resolved"
   end
 
+  test "a comment's pictures are counted under its words", %{groups: [unsent | _rest]} do
+    [%{comment: comment} = row] = unsent.rows
+
+    count = fn images ->
+      group = %{unsent | rows: [%{row | comment: %{comment | images: images}}]}
+
+      (&DiffCommentList.diff_comment_list/1)
+      |> render_component(groups: [group], target: nil)
+      |> Floki.parse_fragment!()
+      |> Floki.find("[data-qa=diff_comment_pictures]")
+      |> Floki.text()
+      |> String.trim()
+    end
+
+    assert count.(["a.png"]) == "1 picture"
+    assert count.(["a.png", "b.png"]) == "2 pictures"
+    assert count.([]) == ""
+  end
+
   test "says so when there are none" do
     assert render_component(&DiffCommentList.diff_comment_list/1, groups: [], target: nil) =~
              "Nobody has commented on this diff yet."

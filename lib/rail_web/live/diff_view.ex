@@ -362,13 +362,6 @@ defmodule RailWeb.Live.DiffView do
 
         {:noreply, socket}
 
-      # The box's own accept list refuses these first, so only a crafted upload reaches here.
-      {:error, :not_an_image} ->
-        socket =
-          socket |> assign(:comment_image_error, "Only PNG, JPEG, GIF or WebP pictures can be saved.") |> sync_pane()
-
-        {:noreply, socket}
-
       {:error, _changeset_or_reason} ->
         {:noreply, socket}
     end

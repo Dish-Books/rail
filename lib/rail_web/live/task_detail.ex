@@ -44,8 +44,6 @@ defmodule RailWeb.Live.TaskDetail do
   alias RailWeb.Live.DiffView
 
   @double_click_ms 400
-  # The box's own accept list refuses these first, so only a crafted upload reaches it.
-  @not_an_image "Only PNG, JPEG, GIF or WebP pictures can be saved."
   @no_code %{where: nil, places: %{}, where_place: nil}
 
   # One picture upload serves the comment box open on a screen, a finding or a line of the fix plan, as only one is
@@ -650,10 +648,6 @@ defmodule RailWeb.Live.TaskDetail do
       {:error, %Ecto.Changeset{}} ->
         {:noreply, assign(socket, :screen_draft, body)}
 
-      {:error, :not_an_image} ->
-        socket = socket |> assign(:screen_draft, body) |> assign(:comment_image_error, @not_an_image)
-        {:noreply, socket}
-
       {:error, reason} ->
         {:noreply, assign(socket, :error, message_for(reason))}
     end
@@ -711,10 +705,6 @@ defmodule RailWeb.Live.TaskDetail do
 
       {:error, %Ecto.Changeset{}} ->
         {:noreply, assign(socket, :finding_draft, %{draft | body: body})}
-
-      {:error, :not_an_image} ->
-        socket = socket |> assign(:finding_draft, %{draft | body: body}) |> assign(:comment_image_error, @not_an_image)
-        {:noreply, socket}
 
       {:error, :not_found} ->
         socket = socket |> assign(:finding_draft, nil) |> assign(:error, "That finding has no such piece to comment on.")
@@ -942,10 +932,6 @@ defmodule RailWeb.Live.TaskDetail do
 
       {:error, %Ecto.Changeset{}} ->
         {:noreply, assign(socket, :fix_plan_draft, %{draft | body: body})}
-
-      {:error, :not_an_image} ->
-        socket = socket |> assign(:fix_plan_draft, %{draft | body: body}) |> assign(:comment_image_error, @not_an_image)
-        {:noreply, socket}
 
       {:error, reason} ->
         socket = socket |> assign(:fix_plan_draft, nil) |> assign(:error, message_for(reason))

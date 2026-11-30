@@ -1053,6 +1053,42 @@ defmodule RailWeb.TaskLiveTest do
       assert has_element?(view, "[data-qa='answers-card-images'] a[href='/tasks/#{task.id}/attachments/#{file}']")
     end
 
+    test "the answer box refuses a file that is not a picture, and a picture can be taken back out", %{
+      conn: conn,
+      task: task,
+      run: run
+    } do
+      on_exit(fn -> File.rm_rf(task.scratch_path) end)
+      assert {:ok, view, _html} = live(conn, ~p"/tasks/#{task.id}?item=plan")
+      form = "#answer-question-form"
+
+      view
+      |> file_input(form, :answer_images, [%{name: "notes.txt", content: "t", type: "text/plain"}])
+      |> preflight_upload()
+
+      view |> element(form) |> render_change(%{"_target" => ["answer_images"]})
+      assert has_element?(view, "#answer-image-error", "notes.txt is not a PNG, JPEG, GIF or WebP picture.")
+      refute has_element?(view, "#answer-attachments")
+
+      first = file_input(view, form, :answer_images, [%{name: "a.png", content: "A", type: "image/png"}])
+      render_upload(first, "a.png")
+      view |> element("#answer-attachments [data-qa='image-chip-remove']") |> render_click()
+      refute has_element?(view, "#answer-attachments")
+      refute has_element?(view, "#answer-image-error")
+
+      second = file_input(view, form, :answer_images, [%{name: "b.png", content: "B", type: "image/png"}])
+      render_upload(second, "b.png")
+      view |> form(form, %{"answer" => "Postgres"}) |> render_submit()
+      view |> element("#question-tab-0") |> render_click()
+
+      view |> element("#answer-attachments [data-qa='image-chip-remove']") |> render_click()
+      refute has_element?(view, "#answer-attachments")
+      view |> form(form, %{"answer" => "Postgres"}) |> render_submit()
+
+      assert [%Question{answer: "Postgres", images: []}] =
+               Repo.all(from q in Question, where: q.run_id == ^run.id and q.status == :answered)
+    end
+
     test "a replaced answer is the one that goes back", %{conn: conn, task: task, run: run} do
       test = self()
 
@@ -8147,6 +8183,49 @@ defmodule RailWeb.TaskLiveTest do
       view |> element("#document-comment-form-#{key} [data-qa=document_comment_cancel]") |> render_click()
       view |> element("#line-output-#{key} [data-qa=line_comment_add]") |> render_click()
       refute has_element?(view, "#document-comment-form-#{key} [data-qa=document_comment_attachments]")
+    end
+
+    test "a line's box refuses a file that is not a picture, drops a removed one, waits on one uploading, and closes on approval",
+         %{conn: conn, scope: scope, task: task, run: run} do
+      {:ok, _saved} = Pipeline.save_stage_output(task, %{markdown: "12 keys have no German entry."})
+      {:ok, view, _html} = live(conn, ~p"/tasks/#{task.id}?item=stage-1")
+      key = "paragraph-#{:erlang.phash2({"12 keys have no German entry.", 1})}"
+      box = "#document-comment-form-#{key}"
+
+      view |> element("#line-output-#{key} [data-qa=line_comment_add]") |> render_click()
+
+      view
+      |> file_input(box, :comment_images, [%{name: "notes.txt", content: "text", type: "text/plain"}])
+      |> preflight_upload()
+
+      view |> form(box) |> render_change(%{"_target" => ["comment_images"]})
+      assert has_element?(view, "#{box} [role='alert']", "notes.txt is not a PNG, JPEG, GIF or WebP picture.")
+      refute has_element?(view, "#{box} [data-qa=document_comment_attachments]")
+
+      view
+      |> file_input(box, :comment_images, [%{name: "screen.png", content: "png bytes", type: "image/png"}])
+      |> render_upload("screen.png")
+
+      view |> element("#{box} [data-qa=document_comment_attachments] [data-qa='image-chip-remove']") |> render_click()
+      refute has_element?(view, "#{box} [data-qa=document_comment_attachments]")
+      refute has_element?(view, "#{box} [role='alert']")
+
+      # Half uploaded, Save leaves the box as it is until the picture is in.
+      picture =
+        file_input(view, box, :comment_images, [%{name: "half.png", content: "png bytes!", type: "image/png"}])
+
+      render_upload(picture, "half.png", 50)
+      view |> form(box, %{"body" => "This screen."}) |> render_submit()
+      assert [] = Pipeline.list_plan_comments(scope, task)
+      assert has_element?(view, box)
+
+      # Another tab approves the file, so the open box and the picture waiting in it go.
+      {:ok, _latched} = Pipeline.update_run(run, %{stage_outcome: :done})
+      send(view.pid, :task_changed)
+      render(view)
+      assert has_element?(view, "#custom-stage-output", "12 keys have no German entry.")
+      refute has_element?(view, box)
+      refute has_element?(view, "#line-output-#{key} [data-qa=line_comment_add]")
     end
 
     test "a comment box keeps a blank comment open, cancels, and a saved comment can be removed, from code and tables too",

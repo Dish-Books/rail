@@ -19,8 +19,6 @@ defmodule Rail.Pipeline.Actions.AnswerQuestion do
   `attachments:` the names of pictures the answer already holds that stay with it, which go first; with either,
   `answer` may be blank.
   """
-  def answer_question(scope, question, answer, opts \\ [])
-
   def answer_question(%Scope{} = scope, %Question{delivered_at: nil, status: status} = question, answer, opts)
       when status in [:pending, :answered, :dismissed] and is_binary(answer) do
     images = Keyword.get(opts, :images, [])

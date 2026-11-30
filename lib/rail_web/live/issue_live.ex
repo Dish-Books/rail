@@ -237,10 +237,6 @@ defmodule RailWeb.IssueLive do
 
         {:error, reason} when reason in [:task_started, :agent_running, :not_found] ->
           load_issue(socket, issue_id)
-
-        # The box's own accept list refuses these first, so only a crafted upload reaches here.
-        {:error, :not_an_image} ->
-          assign(socket, :chat_image_error, "Only PNG, JPEG, GIF or WebP pictures can be sent.")
       end
 
     {:noreply, socket}

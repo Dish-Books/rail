@@ -1509,14 +1509,6 @@ defmodule RailWeb.Live.PlanStage do
           {:error, %Ecto.Changeset{}} ->
             {:noreply, assign(socket, key, %{draft | body: body})}
 
-          {:error, :not_an_image} ->
-            socket =
-              socket
-              |> assign(key, %{draft | body: body})
-              |> assign(:comment_image_error, "Only PNG, JPEG, GIF or WebP pictures go with a comment.")
-
-            {:noreply, socket}
-
           {:error, reason} ->
             socket |> assign(key, nil) |> then(&respond({:error, reason}, &1))
         end
@@ -1622,8 +1614,6 @@ defmodule RailWeb.Live.PlanStage do
       true -> "#{left} top: #{fit.(percent(draft.y, height))};"
     end
   end
-
-  # coveralls-ignore-stop
 
   # Clamped, so an element scrolled partly out of the frame cannot push the box out of it.
   defp percent(value, whole), do: (value / whole * 100) |> max(0.0) |> min(100.0) |> Float.round(3)
@@ -1758,4 +1748,5 @@ defmodule RailWeb.Live.PlanStage do
   defp message_for(:not_the_pick), do: "Only the picked design takes comments."
   # coveralls-ignore-start (a refusal nobody has written a sentence for yet)
   defp message_for(reason), do: "Could not update the plan: #{inspect(reason)}"
+  # coveralls-ignore-stop
 end
