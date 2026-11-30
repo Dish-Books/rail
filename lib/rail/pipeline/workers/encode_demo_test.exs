@@ -7,7 +7,7 @@ defmodule Rail.Pipeline.Workers.EncodeDemoTest do
   alias Rail.Git
   alias Rail.GitHub.Client
   alias Rail.Issues
-  alias Rail.Issues.Clients.R2
+  alias Rail.Issues.Clients.ObjectStorage
   alias Rail.Issues.Schemas.Comment
   alias Rail.Pipeline
   alias Rail.Pipeline.Schemas.DemoBeat
@@ -143,8 +143,8 @@ defmodule Rail.Pipeline.Workers.EncodeDemoTest do
 
     expect(Tools, :encode_recording, fn ^demo_dir, [], :reading -> {:ok, Path.join(demo_dir, "demo.webm"), []} end)
 
-    Req.Test.expect(R2, fn conn ->
-      assert %Plug.Conn{method: "PUT", request_path: "/r2_bucket/" <> key} = conn
+    Req.Test.expect(ObjectStorage, fn conn ->
+      assert %Plug.Conn{method: "PUT", request_path: "/rail_bucket/" <> key} = conn
       assert ["video/webm"] = Plug.Conn.get_req_header(conn, "content-type")
       assert {:ok, "webm bytes", conn} = Plug.Conn.read_body(conn)
       send(self(), {:stored, key})
@@ -191,7 +191,7 @@ defmodule Rail.Pipeline.Workers.EncodeDemoTest do
 
     expect(Tools, :encode_recording, fn ^demo_dir, [], :reading -> {:ok, Path.join(demo_dir, "demo.webm"), []} end)
 
-    Req.Test.expect(R2, &Plug.Conn.send_resp(&1, 200, ""))
+    Req.Test.expect(ObjectStorage, &Plug.Conn.send_resp(&1, 200, ""))
 
     Req.Test.stub(Client, fn _conn -> flunk("asked GitHub about a pull request the task does not have") end)
 
@@ -213,7 +213,7 @@ defmodule Rail.Pipeline.Workers.EncodeDemoTest do
     File.write!(Path.join(demo_dir, "demo.webm"), "webm bytes")
 
     expect(Tools, :encode_recording, fn ^demo_dir, [], :reading -> {:ok, Path.join(demo_dir, "demo.webm"), []} end)
-    Req.Test.expect(R2, &Plug.Conn.send_resp(&1, 500, "down"))
+    Req.Test.expect(ObjectStorage, &Plug.Conn.send_resp(&1, 500, "down"))
 
     assert :ok = perform_job(EncodeDemo, %{task_id: task.id})
     assert [%{line: "[rail] Could not publish the demo: " <> _reason}] = Pipeline.list_run_events(run)

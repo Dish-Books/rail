@@ -3,7 +3,7 @@ defmodule RailWeb.Components.CaptureIssueModalTest do
 
   import Phoenix.LiveViewTest
 
-  alias Rail.Issues.Clients.R2
+  alias Rail.Issues.Clients.ObjectStorage
   alias Rail.Issues.Schemas.Issue
   alias Rail.Projects
   alias Rail.Repo
@@ -351,7 +351,7 @@ defmodule RailWeb.Components.CaptureIssueModalTest do
     assert has_element?(view, "#capture-priority-dropdown[form='capture-issue-form']")
     assert has_element?(view, "#capture-submit-button[form='capture-issue-form']", "Uploading...")
 
-    Req.Test.expect(R2, 2, fn r2 -> Plug.Conn.send_resp(r2, 200, "") end)
+    Req.Test.expect(ObjectStorage, 2, fn r2 -> Plug.Conn.send_resp(r2, 200, "") end)
 
     view
     |> file_input("#capture-issue-upload", :file, [%{name: "round 1.png", content: "PNG_BYTES", type: "image/png"}])

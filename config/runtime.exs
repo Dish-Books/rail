@@ -46,12 +46,14 @@ config :rail, :goth_enabled, config_env() == :prod or get_env.("ENABLE_GOTH", ni
 # environment directly.
 config :rail, :no_dispatch, get_env.("RAIL_NO_DISPATCH", nil) == "1"
 
-# The private bucket a Rail-tracked issue's screenshots and demo videos are kept in.
-config :rail, :r2,
-  account_id: get_env.("R2_ACCOUNT_ID", "r2_account_id"),
-  bucket: get_env.("R2_BUCKET", "r2_bucket"),
-  access_key_id: get_env.("R2_ACCESS_KEY_ID", "r2_access_key_id"),
-  secret_access_key: get_env.("R2_SECRET_ACCESS_KEY", "r2_secret_access_key")
+# The private bucket a Rail-tracked issue's screenshots and demo videos are kept in, over the S3 API: R2's endpoint
+# (https://<account>.r2.cloudflarestorage.com), GCS's (https://storage.googleapis.com, HMAC keys) or S3's.
+config :rail, :object_storage,
+  endpoint: get_env.("STORAGE_ENDPOINT", "https://storage.test"),
+  region: get_env.("STORAGE_REGION", "auto"),
+  bucket: get_env.("STORAGE_BUCKET", "rail_bucket"),
+  access_key_id: get_env.("STORAGE_ACCESS_KEY_ID", "storage_access_key_id"),
+  secret_access_key: get_env.("STORAGE_SECRET_ACCESS_KEY", "storage_secret_access_key")
 
 config :rail, :slack_oauth,
   client_id: get_env.("SLACK_CLIENT_ID", "slack_client_id"),

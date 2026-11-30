@@ -8,7 +8,7 @@ defmodule Rail.Issues.Tracker do
   import Ecto.Query
   import Rail.Issues.Utils.WriteIssueStatus
 
-  alias Rail.Issues.Clients.R2
+  alias Rail.Issues.Clients.ObjectStorage
   alias Rail.Issues.Schemas.Comment
   alias Rail.Issues.Schemas.Cycle
   alias Rail.Issues.Schemas.Issue
@@ -103,14 +103,14 @@ defmodule Rail.Issues.Tracker do
   def upload_asset(%Issue{id: issue_id}, filename, content_type, data_binary) do
     name = "#{Ecto.UUID.generate()}-#{calculate_asset_name(filename)}"
 
-    with :ok <- R2.put_object("#{issue_id}/#{name}", content_type, data_binary),
+    with :ok <- ObjectStorage.put_object("#{issue_id}/#{name}", content_type, data_binary),
          do: {:ok, RailWeb.Endpoint.url() <> "/issues/#{issue_id}/assets/#{name}"}
   end
 
   # Only a name in the shape uploads write, so no path reaches another issue's file or a listing of the bucket.
   def get_asset(%Issue{id: issue_id}, name) do
     if Regex.match?(@asset_name, name),
-      do: R2.get_object("#{issue_id}/#{name}"),
+      do: ObjectStorage.get_object("#{issue_id}/#{name}"),
       else: {:error, :not_found}
   end
 

@@ -7,7 +7,7 @@ defmodule RailWeb.IssueLiveTest do
 
   alias Rail.Git
   alias Rail.Issues
-  alias Rail.Issues.Clients.R2
+  alias Rail.Issues.Clients.ObjectStorage
   alias Rail.Issues.Schemas.ChatMessage
   alias Rail.Issues.Schemas.Comment
   alias Rail.Issues.Schemas.Issue
@@ -1021,7 +1021,7 @@ defmodule RailWeb.IssueLiveTest do
              "#comment-reply-form-#{thread_id}[data-file-drop] textarea[phx-hook='MarkdownPaste'][data-upload-form='#{reply_upload}']"
            )
 
-    Req.Test.expect(R2, fn r2 -> Plug.Conn.send_resp(r2, 200, "") end)
+    Req.Test.expect(ObjectStorage, fn r2 -> Plug.Conn.send_resp(r2, 200, "") end)
 
     view
     |> file_input("##{reply_upload}", :file, [%{name: "after ruling.png", content: "PNG_BYTES", type: "image/png"}])
