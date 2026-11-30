@@ -63,11 +63,11 @@ defmodule Rail.Mcp.Utils.RunToolBrowserConnect do
   end
 
   defp connect(%Task{} = task, name, account, opts) do
-    with {:ok, session, signed_in} <- opened(task, name, account, opts) do
+    driver = Path.join([task.scratch_path, "browser", "driver.mjs"])
+
+    with {:ok, session, signed_in} <- opened(task, name, account, opts),
+         :ok <- Tools.put_scratch_file(task, driver, File.read!(Application.app_dir(:rail, "priv/browser/driver.mjs"))) do
       %{page_url: page_url} = BrowserSession.details(session)
-      driver = Path.join([task.scratch_path, "browser", "driver.mjs"])
-      File.mkdir_p!(Path.dirname(driver))
-      File.cp!(Application.app_dir(:rail, "priv/browser/driver.mjs"), driver)
 
       {:ok,
        """

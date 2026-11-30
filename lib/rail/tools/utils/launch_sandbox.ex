@@ -3,6 +3,7 @@ defmodule Rail.Tools.Utils.LaunchSandbox do
 
   import Rail.Tools.Utils.Env
   import Rail.Tools.Utils.LocalMcpUrl
+  import Rail.Tools.Utils.ScratchFiles
   import Rail.Tools.Utils.StartSandbox
 
   alias Rail.Repo
@@ -84,7 +85,7 @@ defmodule Rail.Tools.Utils.LaunchSandbox do
         "argv" => [spec["executable"] | spec["args"]],
         "env" => spec["env"] |> claude_env(os_process) |> env() |> schedulers(os_process),
         "cwd" => spec["cwd"],
-        "files" => claude_files(os_process, spec),
+        "files" => claude_files(os_process, spec) ++ turn_files(os_process, spec),
         "claude" => os_process.kind == :agent,
         "stdin" => spec["stdin_path"] && Base.encode64(File.read!(spec["stdin_path"])),
         "stderr" => if(spec["stdout_path"] == spec["stderr_path"], do: "merge", else: "separate")
@@ -128,6 +129,10 @@ defmodule Rail.Tools.Utils.LaunchSandbox do
   end
 
   defp claude_files(%OsProcess{}, _spec), do: []
+
+  # An agent turn finds what Rail wrote for it in the scratch folder, as it did when that folder was shared.
+  defp turn_files(%OsProcess{kind: :agent, task: task}, %{"args" => args}), do: scratch_files(task, args)
+  defp turn_files(%OsProcess{}, _spec), do: []
 
   defp encode(map), do: map |> Jason.encode!() |> Base.encode64()
 

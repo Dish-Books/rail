@@ -58,6 +58,9 @@ defmodule Rail.Tools.Schemas.Sandbox do
     |> unique_constraint(:task_id, name: :sandboxes_task_id_index)
   end
 
+  @doc "The volume a sandbox keeps its scratch folder on, beside its checkout's: Rail's own scratch is never mounted."
+  def scratch_volume(%__MODULE__{volume: volume}), do: "#{volume}-scratch"
+
   @doc "True while it has a container."
   def live?(%__MODULE__{status: status}), do: status in [:starting, :running]
 end

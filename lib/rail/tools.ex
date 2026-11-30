@@ -70,6 +70,8 @@ defmodule Rail.Tools do
   defdelegate start_command_process(run, kind, command, opts \\ []), to: Actions.StartCommandProcess
   defdelegate run_in_sandbox(os_process, command, opts \\ []), to: Actions.RunInSandbox
   defdelegate call_sandbox(task, method, params, opts \\ []), to: Actions.CallSandbox
+  defdelegate fetch_scratch_file(task, path), to: Actions.FetchScratchFile
+  defdelegate put_scratch_file(task, path, data), to: Actions.PutScratchFile
   defdelegate end_task_sandbox(task), to: Actions.EndTaskSandbox
   defdelegate stop_os_process(scope, os_process, opts \\ []), to: Actions.StopOsProcess
   defdelegate get_os_process(id), to: Actions.GetOsProcess

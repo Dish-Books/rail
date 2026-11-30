@@ -25,6 +25,10 @@ defmodule Rail.Tools.Utils.LaunchSandboxTest do
 
     Req.Test.stub(Docker, fn conn ->
       case {conn.method, conn.request_path} do
+        # A sandbox that has started before has its scratch folder's disk already.
+        {"GET", "/volumes/" <> _name} ->
+          Req.Test.json(conn, %{})
+
         {"GET", "/info"} ->
           Req.Test.json(conn, %{"NCPU" => 16, "MemTotal" => 64 * @gib, "Architecture" => "aarch64"})
 
@@ -198,7 +202,7 @@ defmodule Rail.Tools.Utils.LaunchSandboxTest do
     assert env["ERL_FLAGS"] == System.get_env("ERL_FLAGS")
   end
 
-  test "a task's sandbox keeps its checkout on a volume of its own, and mounts only its scratch folder", %{
+  test "a task's sandbox keeps its checkout and its scratch folder on volumes of its own, and binds nothing", %{
     run: run,
     scratch_path: scratch_path,
     worktree_path: worktree_path
@@ -207,9 +211,13 @@ defmodule Rail.Tools.Utils.LaunchSandboxTest do
 
     assert_received {:volume, %{"Name" => volume, "Labels" => %{"dev.railai.task-sandbox" => ^sandbox_id}}}
     assert_received {:created, _name, %{"HostConfig" => host_config}}
-    assert host_config["Binds"] == ["#{scratch_path}:#{scratch_path}"]
-    assert host_config["Mounts"] == [%{"Type" => "volume", "Source" => volume, "Target" => worktree_path}]
+    refute Map.has_key?(host_config, "Binds")
     refute Map.has_key?(host_config, "Tmpfs")
+
+    assert host_config["Mounts"] == [
+             %{"Type" => "volume", "Source" => volume, "Target" => worktree_path},
+             %{"Type" => "volume", "Source" => "#{volume}-scratch", "Target" => scratch_path}
+           ]
 
     assert %Sandbox{status: :starting, container_id: "c0ffee", token_hash: <<_hash::binary-32>>} =
              Repo.get!(Sandbox, sandbox_id)
@@ -229,6 +237,40 @@ defmodule Rail.Tools.Utils.LaunchSandboxTest do
 
     assert %{"projects" => %{^worktree_path => %{"hasTrustDialogAccepted" => true}}} =
              data |> Base.decode64!() |> Jason.decode!()
+  end
+
+  test "an agent turn finds what Rail wrote for it in its scratch folder, and none of what is Rail's alone", %{
+    run: run,
+    scratch_path: scratch_path
+  } do
+    for {path, data} <- [
+          {"design/manifest.json", "{}"},
+          {"design/plan-a.html", "the designer's own"},
+          {"qa/evidence/F-1/1-log.txt", "log"},
+          {"reports/qa.md", "report"},
+          {"attachments/a.png", "png"},
+          {"demo/frames/1.jpg", "Rail's alone"},
+          {"reviews/big.json", :binary.copy("x", 10 * 1_048_576 + 1)}
+        ] do
+      File.mkdir_p!(Path.dirname(Path.join(scratch_path, path)))
+      File.write!(Path.join(scratch_path, path), data)
+    end
+
+    assert {:ok, %OsProcess{} = os_process} =
+             Tools.start_os_process(run, ["-p", "Build it.", "--append-system-prompt", "Be brief."])
+
+    %{"argv" => argv, "files" => files} = Jason.decode!(Repo.reload!(os_process).launch)
+    [system_prompt] = for {"--append-system-prompt-file", path} <- Enum.zip(argv, tl(argv)), do: path
+    sent = Map.new(files, &{&1["path"], Base.decode64!(&1["data"])})
+
+    assert sent[system_prompt] == "Be brief."
+    assert sent[Path.join(scratch_path, "design/manifest.json")] == "{}"
+    assert sent[Path.join(scratch_path, "qa/evidence/F-1/1-log.txt")] == "log"
+    assert sent[Path.join(scratch_path, "reports/qa.md")] == "report"
+    assert sent[Path.join(scratch_path, "attachments/a.png")] == "png"
+    refute Map.has_key?(sent, Path.join(scratch_path, "design/plan-a.html"))
+    refute Map.has_key?(sent, Path.join(scratch_path, "demo/frames/1.jpg"))
+    refute Map.has_key?(sent, Path.join(scratch_path, "reviews/big.json"))
   end
 
   test "a turn that resumes a conversation finds it where its CLI looks, put back from the account's copy", %{
@@ -302,6 +344,10 @@ defmodule Rail.Tools.Utils.LaunchSandboxTest do
 
     Req.Test.stub(Docker, fn conn ->
       case {conn.method, conn.request_path} do
+        # A sandbox that has started before has its scratch folder's disk already.
+        {"GET", "/volumes/" <> _name} ->
+          Req.Test.json(conn, %{})
+
         {"GET", "/info"} ->
           Req.Test.json(conn, %{"NCPU" => 16, "MemTotal" => 64 * @gib, "Architecture" => "x86_64"})
 
@@ -344,17 +390,130 @@ defmodule Rail.Tools.Utils.LaunchSandboxTest do
     assert_received {:created, %{"Entrypoint" => ["/opt/rail/rail-runner"]}}
   end
 
+  test "a sandbox's scratch folder gets a disk of its own, as a copy of Rail's, owned by the user commands run as", %{
+    run: run,
+    scratch_path: scratch_path
+  } do
+    test_pid = self()
+    File.write!(Path.join(scratch_path, "server.log"), "kept")
+
+    Req.Test.stub(Docker, fn conn ->
+      case {conn.method, conn.request_path} do
+        {"GET", "/volumes/" <> name} ->
+          send(test_pid, {:asked, name})
+          conn |> Plug.Conn.put_status(404) |> Req.Test.json(%{"message" => "no such volume"})
+
+        {"GET", "/info"} ->
+          Req.Test.json(conn, %{"NCPU" => 16, "MemTotal" => 64 * @gib, "Architecture" => "aarch64"})
+
+        {"POST", "/volumes/create"} ->
+          {:ok, body, conn} = Plug.Conn.read_body(conn)
+          send(test_pid, {:volume, Jason.decode!(body)})
+          conn |> Plug.Conn.put_status(201) |> Req.Test.json(%{})
+
+        {"POST", "/containers/create"} ->
+          {:ok, body, conn} = Plug.Conn.read_body(conn)
+          body = Jason.decode!(body)
+          send(test_pid, {:created, body})
+          id = if match?(["sh", "-c", _script], body["Cmd"]), do: "seeder", else: "c0ffee"
+          conn |> Plug.Conn.put_status(201) |> Req.Test.json(%{"Id" => id})
+
+        {"GET", "/containers/seeder/json"} ->
+          Req.Test.json(conn, %{"State" => %{"Status" => "exited", "ExitCode" => 0}})
+
+        {"POST", "/containers/" <> _start} ->
+          Plug.Conn.send_resp(conn, 204, "")
+
+        {"PUT", "/containers/c0ffee/archive"} ->
+          Plug.Conn.send_resp(conn, 200, "")
+
+        {"DELETE", "/containers/" <> id} ->
+          send(test_pid, {:removed, id})
+          Plug.Conn.send_resp(conn, 204, "")
+
+        {"GET", "/containers/c0ffee/json"} ->
+          Req.Test.json(conn, %{"State" => %{"Running" => true}})
+      end
+    end)
+
+    assert {:ok, %OsProcess{status: :running, sandbox_id: sandbox_id}} = Tools.start_os_process(run, ["-p", "Build it."])
+    scratch_volume = "rail-#{sandbox_id}-scratch"
+    assert_received {:asked, ^scratch_volume}
+    assert_received {:volume, %{"Name" => ^scratch_volume, "Labels" => %{"dev.railai.task-sandbox" => ^sandbox_id}}}
+
+    assert_received {:created,
+                     %{
+                       "Cmd" => ["sh", "-c", "cp -a /from/. /to/ && chown 1000:1000 /to"],
+                       "HostConfig" => %{"Binds" => [seed_bind], "Mounts" => [%{"Source" => ^scratch_volume}]}
+                     }}
+
+    assert seed_bind == "#{scratch_path}:/from:ro"
+    assert_received {:removed, "seeder"}
+    assert_received {:created, %{"Entrypoint" => ["/opt/rail/rail-runner"]}}
+  end
+
+  test "a scratch disk Docker cannot say it has, or cannot copy into, starts nothing", %{run: run} do
+    for {volume, seeder, said} <- [
+          {&Plug.Conn.send_resp(&1, 500, "down"), 0, "down"},
+          {&(&1 |> Plug.Conn.put_status(404) |> Req.Test.json(%{})), 2,
+           "scratch folder onto its sandbox's disk exited with 2"}
+        ] do
+      Req.Test.stub(Docker, fn conn ->
+        case {conn.method, conn.request_path} do
+          {"GET", "/volumes/" <> _name} ->
+            volume.(conn)
+
+          {"GET", "/info"} ->
+            Req.Test.json(conn, %{"NCPU" => 16, "MemTotal" => 64 * @gib, "Architecture" => "aarch64"})
+
+          {"POST", "/volumes/create"} ->
+            conn |> Plug.Conn.put_status(201) |> Req.Test.json(%{})
+
+          {"POST", "/containers/create"} ->
+            conn |> Plug.Conn.put_status(201) |> Req.Test.json(%{"Id" => "seeder"})
+
+          {"POST", "/containers/seeder/start"} ->
+            Plug.Conn.send_resp(conn, 204, "")
+
+          {"GET", "/containers/seeder/json"} ->
+            Req.Test.json(conn, %{"State" => %{"Status" => "exited", "ExitCode" => seeder}})
+
+          {"DELETE", "/containers/seeder"} ->
+            Plug.Conn.send_resp(conn, 204, "")
+        end
+      end)
+
+      assert {:error, {:spawn_failed, reason, _run}} = Tools.start_os_process(run, ["-p", "Build it."])
+      assert inspect(reason) =~ said
+    end
+  end
+
   test "a copy of an old checkout that fails starts nothing, saying how it exited", %{git_dir: git_dir, run: run} do
     File.mkdir_p!(git_dir)
 
     Req.Test.stub(Docker, fn conn ->
       case {conn.method, conn.request_path} do
-        {"GET", "/info"} -> Req.Test.json(conn, %{"NCPU" => 16, "MemTotal" => 64 * @gib, "Architecture" => "aarch64"})
-        {"POST", "/volumes/create"} -> conn |> Plug.Conn.put_status(201) |> Req.Test.json(%{})
-        {"POST", "/containers/create"} -> conn |> Plug.Conn.put_status(201) |> Req.Test.json(%{"Id" => "seeder"})
-        {"POST", "/containers/seeder/start"} -> Plug.Conn.send_resp(conn, 204, "")
-        {"GET", "/containers/seeder/json"} -> Req.Test.json(conn, %{"State" => %{"Status" => "exited", "ExitCode" => 1}})
-        {"DELETE", "/containers/seeder"} -> Plug.Conn.send_resp(conn, 204, "")
+        # A sandbox that has started before has its scratch folder's disk already.
+        {"GET", "/volumes/" <> _name} ->
+          Req.Test.json(conn, %{})
+
+        {"GET", "/info"} ->
+          Req.Test.json(conn, %{"NCPU" => 16, "MemTotal" => 64 * @gib, "Architecture" => "aarch64"})
+
+        {"POST", "/volumes/create"} ->
+          conn |> Plug.Conn.put_status(201) |> Req.Test.json(%{})
+
+        {"POST", "/containers/create"} ->
+          conn |> Plug.Conn.put_status(201) |> Req.Test.json(%{"Id" => "seeder"})
+
+        {"POST", "/containers/seeder/start"} ->
+          Plug.Conn.send_resp(conn, 204, "")
+
+        {"GET", "/containers/seeder/json"} ->
+          Req.Test.json(conn, %{"State" => %{"Status" => "exited", "ExitCode" => 1}})
+
+        {"DELETE", "/containers/seeder"} ->
+          Plug.Conn.send_resp(conn, 204, "")
       end
     end)
 
@@ -371,6 +530,10 @@ defmodule Rail.Tools.Utils.LaunchSandboxTest do
 
     Req.Test.stub(Docker, fn conn ->
       case {conn.method, conn.request_path} do
+        # A sandbox that has started before has its scratch folder's disk already.
+        {"GET", "/volumes/" <> _name} ->
+          Req.Test.json(conn, %{})
+
         {"GET", "/info"} ->
           Req.Test.json(conn, %{"NCPU" => 16, "MemTotal" => 64 * @gib, "Architecture" => "aarch64"})
 
@@ -401,7 +564,7 @@ defmodule Rail.Tools.Utils.LaunchSandboxTest do
     stub(Rail, :toolchain_volume, fn -> "rail-mise" end)
 
     assert {:ok, %OsProcess{}} = Tools.start_os_process(run, ["-p", "Build it."])
-    assert_received {:created, _name, %{"HostConfig" => %{"Mounts" => [_checkout, toolchain]}}}
+    assert_received {:created, _name, %{"HostConfig" => %{"Mounts" => [_checkout, _scratch, toolchain]}}}
     assert toolchain == %{"Type" => "volume", "Source" => "rail-mise", "Target" => mise_dir, "ReadOnly" => true}
   end
 
@@ -442,6 +605,10 @@ defmodule Rail.Tools.Utils.LaunchSandboxTest do
 
     Req.Test.stub(Docker, fn conn ->
       case {conn.method, conn.request_path} do
+        # A sandbox that has started before has its scratch folder's disk already.
+        {"GET", "/volumes/" <> _name} ->
+          Req.Test.json(conn, %{})
+
         {"GET", "/info"} ->
           Req.Test.json(conn, %{"NCPU" => 16, "MemTotal" => 64 * @gib, "Architecture" => "arm64"})
 
