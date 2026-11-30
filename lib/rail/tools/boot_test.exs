@@ -15,6 +15,7 @@ defmodule Rail.Tools.BootTest do
   alias Rail.Tools.FollowerRegistry
   alias Rail.Tools.FollowerSupervisor
   alias Rail.Tools.Schemas.OsProcess
+  alias Rail.Tools.Schemas.Sandbox
   alias Rail.Tools.Schemas.ToolchainInstall
   alias Rail.Tools.Workers.InstallToolchain
 
@@ -981,7 +982,7 @@ defmodule Rail.Tools.BootTest do
 
           started = if name == "fresh", do: DateTime.utc_now(), else: long_ago
 
-          Repo.insert!(%Rail.Tools.Schemas.Sandbox{
+          Repo.insert!(%Sandbox{
             task_id: task.id,
             engine: :docker,
             image: "rail-sandbox:latest",
@@ -1059,6 +1060,126 @@ defmodule Rail.Tools.BootTest do
       assert %{status: :stopped, container_id: nil} = Repo.reload!(gone)
       assert %{status: :stopped, container_id: nil} = Repo.reload!(idle)
       assert %{status: :running} = Repo.reload!(fresh)
+    end
+
+    test "stops a Mac's idle sandboxes through its rail-host, whatever Docker holds", %{project: project} do
+      stub(Rail.Git, :sync_checkout, fn _task -> :ok end)
+      long_ago = DateTime.shift(DateTime.utc_now(), hour: -1)
+      {host, _token} = mac_host()
+      connect_host(host.id, self())
+
+      Req.Test.stub(Docker, fn conn ->
+        case {conn.method, conn.request_path} do
+          {"GET", "/info"} -> Req.Test.json(conn, %{"NCPU" => 4, "MemTotal" => 8 * 1024 ** 3})
+          {"GET", "/containers/json"} -> conn |> Plug.Conn.put_status(500) |> Req.Test.json(%{"message" => "down"})
+        end
+      end)
+
+      [%{id: idle_id} = idle, fresh] =
+        for name <- ["mac-idle", "mac-fresh"] do
+          issue =
+            %Issue{}
+            |> Issue.changeset(%{project_id: project.id, identifier: "BOO-#{name}", title: name, state: :todo})
+            |> Repo.insert!()
+
+          task =
+            %Task{}
+            |> Task.changeset(
+              %{
+                issue_id: issue.id,
+                stage: :engineer,
+                worktree_name: name,
+                worktree_path: "/w/#{name}",
+                scratch_path: "/s/#{name}"
+              },
+              project.id
+            )
+            |> Repo.insert!()
+
+          started = if name == "mac-fresh", do: DateTime.utc_now(), else: long_ago
+
+          Repo.insert!(%Sandbox{
+            task_id: task.id,
+            host_id: host.id,
+            engine: :mac,
+            status: :running,
+            started_at: started
+          })
+        end
+
+      Boot.reconcile()
+
+      assert_received {:host_call, "stop", %{sandbox: ^idle_id}}
+      refute_received {:host_call, "stop", _params}
+      assert %{status: :stopped} = Repo.reload!(idle)
+      assert %{status: :running} = Repo.reload!(fresh)
+    end
+
+    test "a process in a Mac sandbox lives while its sandbox does, and is settled once its host says it went", %{
+      project: project,
+      role: role
+    } do
+      Req.Test.stub(Docker, fn conn ->
+        case {conn.method, conn.request_path} do
+          {"GET", "/info"} -> Req.Test.json(conn, %{"NCPU" => 4, "MemTotal" => 8 * 1024 ** 3})
+          {"GET", "/containers/json"} -> Req.Test.json(conn, [])
+        end
+      end)
+
+      {host, _token} = mac_host()
+      follower = spawn(fn -> Process.sleep(:infinity) end)
+      stub(FollowerSupervisor, :start_follower, fn _os_process -> {:ok, follower} end)
+
+      [%{id: up_id}, %{id: gone_id}] =
+        for {name, status} <- [{"mac-up", :running}, {"mac-gone", :stopped}] do
+          issue =
+            %Issue{}
+            |> Issue.changeset(%{project_id: project.id, identifier: "BOO-#{name}", title: name, state: :todo})
+            |> Repo.insert!()
+
+          task =
+            %Task{}
+            |> Task.changeset(
+              %{
+                issue_id: issue.id,
+                stage: :engineer,
+                worktree_name: name,
+                worktree_path: "/w/#{name}",
+                scratch_path: "/s/#{name}"
+              },
+              project.id
+            )
+            |> Repo.insert!()
+
+          sandbox =
+            Repo.insert!(%Sandbox{
+              task_id: task.id,
+              host_id: host.id,
+              engine: :mac,
+              status: status,
+              started_at: DateTime.utc_now()
+            })
+
+          {:ok, run} =
+            Pipeline.create_run(%{task_id: task.id, role_id: role.id, status: :running, started_at: DateTime.utc_now()})
+
+          Repo.insert!(%OsProcess{
+            run_id: run.id,
+            task_id: task.id,
+            sandbox_id: sandbox.id,
+            runtime: :docker,
+            kind: :setup,
+            stream_path: "/dev/null",
+            status: :running,
+            started_at: DateTime.utc_now()
+          })
+        end
+
+      adopted = Boot.reconcile()
+
+      assert Enum.any?(adopted, &match?({:adopted_live, %OsProcess{id: ^up_id}, ^follower}, &1))
+      assert Enum.any?(adopted, &match?({:adopted_dead, %OsProcess{id: ^gone_id}}, &1))
+      Process.exit(follower, :kill)
     end
   end
 end

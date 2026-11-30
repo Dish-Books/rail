@@ -32,7 +32,7 @@ defmodule Rail.Users.Actions.VerifySandboxAccessTest do
   end
 
   test "takes a host's service token for the sandbox socket's application", %{key: key, claims: claims, sign: sign} do
-    assert :ok = Users.verify_sandbox_access(sign.(key, claims))
+    assert {:ok, %{"common_name" => "host-ice.access"}} = Users.verify_sandbox_access(sign.(key, claims))
   end
 
   test "refuses a forged, expired, other application's or other team's token, and a string that is no token", %{

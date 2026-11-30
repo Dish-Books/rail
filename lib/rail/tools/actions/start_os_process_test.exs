@@ -521,7 +521,8 @@ defmodule Rail.Tools.Actions.StartOsProcessTest do
       assert {:ok,
               %Run{
                 status: :finished,
-                error: "It needs 16 CPUs, and this machine has 4 CPUs to reserve, so it could never start."
+                error:
+                  "It needs 16 CPUs, and no host it could run on has more than 4 CPUs to reserve, so it could never start."
               }} = Pipeline.get_run(other.id)
     end
 
@@ -594,7 +595,7 @@ defmodule Rail.Tools.Actions.StartOsProcessTest do
       Phoenix.PubSub.subscribe(Rail.PubSub, "run:#{run.id}")
       reject(Tools, :spawn_os_process, 3)
 
-      error = "It needs 3 CPUs, and this machine has 2 CPUs to reserve, so it could never start."
+      error = "It needs 3 CPUs, and no host it could run on has more than 2 CPUs to reserve, so it could never start."
 
       assert {:error, {:spawn_failed, _reason, %Run{status: :finished, error: ^error} = failed}} =
                Tools.start_os_process(run, ["2"])

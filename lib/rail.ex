@@ -16,6 +16,9 @@ defmodule Rail do
   @doc "How many sandboxes' containers this host runs at once, or nil for no cap beyond the CPUs commands reserve."
   def max_sandboxes, do: sandbox(:max_sandboxes, nil)
 
+  @doc "The CIDRs, such as `10.0.0.0/8`, a host or runner may reach the sandbox sockets from without Cloudflare."
+  def private_networks, do: sandbox(:private_networks, [])
+
   @doc "How long a sandbox's container stays up with nothing running, in minutes, before it is stopped."
   def sandbox_idle_minutes, do: sandbox(:idle_minutes, 2)
 

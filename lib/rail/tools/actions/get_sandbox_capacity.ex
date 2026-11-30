@@ -8,11 +8,12 @@ defmodule Rail.Tools.Actions.GetSandboxCapacity do
   alias Rail.Repo
   alias Rail.Tools.Clients.Docker
   alias Rail.Tools.Schemas.OsProcess
+  alias Rail.Tools.Schemas.Sandbox
   alias Rail.Types.Cpus
 
   @doc """
-  What this machine can reserve for sandboxes, how much of it is reserved now,
-  and how its memory stands.
+  What Rail's own host can reserve for sandboxes, how much of it is reserved now,
+  and how its memory stands. Other hosts' figures are their own (`Rail.Tools.list_sandbox_hosts/0`).
 
   Returns `{:ok, %{cpus, reserved_cpus, memory_gb, used_memory_gb}}`. The CPUs are
   the machine's less the headroom kept for Rail, Postgres and project services
@@ -26,7 +27,9 @@ defmodule Rail.Tools.Actions.GetSandboxCapacity do
       reserved_cpus =
         Repo.one(
           from p in OsProcess,
-            where: p.status in [:starting, :running],
+            left_join: s in Sandbox,
+            on: s.id == p.sandbox_id,
+            where: p.status in [:starting, :running] and is_nil(s.host_id),
             select: type(coalesce(sum(p.reserved_cpus), 0), Cpus)
         )
 
