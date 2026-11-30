@@ -3,9 +3,9 @@
 # Rail mounts /srv/rail at the same path it uses: worktree and scratch paths live in the DB.
 # Rail holds the docker socket to run each task's agents, setup and CI in a sandbox of the task's
 # own: a Docker volume holding its checkout, and while it has work a container whose rail-runner
-# dials Rail's /sandbox/socket (docs/sandbox-socket.md). It keeps running across a deploy. Of
-# /srv/rail it mounts only its task's scratch folder, until the rest of RAIL-228, and
-# the toolchains through the rail-mise volume, read-only. The browser mounts only its profile.
+# dials Rail's /sandbox/socket (docs/sandbox-socket.md). It keeps running across a deploy. It
+# mounts nothing of /srv/rail: its scratch folder is a volume of its own too (RAIL-228), and the
+# toolchains come through the rail-mise volume, read-only. The browser mounts only its profile.
 # The same way, it starts one rail-browser container: the headless Chrome every QA and demo pass
 # drives, a tab per task, which a deploy leaves open.
 # Agents still get no docker socket; a project's other services are started on the host, outside this stack.

@@ -14,7 +14,15 @@ A sandbox is a task's **disk** and, while the task has work, its **compute**.
 
 **No account's login** is in a sandbox (RAIL-228). Claude Code runs with `ANTHROPIC_BASE_URL` at the runner, which carries each request over the socket to Rail's Claude proxy (below), and Rail adds the credential of the account the turn was placed on. So turns on different accounts share one container, and only Rail refreshes a login.
 
-**What is no longer mounted:** the checkout (now the volume), the project's clone, the account's login, and the mise folder (a read-only `rail-mise` Docker volume instead, for projects with no image of their own). The task's scratch folder stays mounted until the rest of RAIL-228 moves shared state. Triage, support and curator passes (`Rail.Tools.run_agent/3`) keep their read-only mounts and their account's login until they move into sandboxes of their own.
+**What is no longer mounted:** the checkout (now the volume), the project's clone, the account's login, the task's scratch folder, and the mise folder (a read-only `rail-mise` Docker volume instead, for projects with no image of their own). A task's sandbox binds nothing of Rail's disk. Triage, support and curator passes (`Rail.Tools.run_agent/3`) keep their read-only mounts and their account's login until they move into sandboxes of their own.
+
+**The scratch folder.** A sandbox's scratch folder is a disk of its own, the Docker volume `rail-<sandbox id>-scratch`, mounted at the task's `scratch_path`, so every path a prompt names is where it was. Rail's scratch folder for the task stays on Rail's disk, never shared:
+
+- The first time a sandbox starts, its scratch disk takes a copy of Rail's folder (for a task from before) and is given to the user commands run as.
+- What Rail writes for its agents goes with each agent turn's `exec`, as `files`: the turn's system prompt file, `design/manifest.json` and `design/picked`, and `attachments/`, `fix_plans/`, `learnings/`, `qa/`, `reports/`, `reviews/` and `stages/` (`Rail.Tools.Utils.ScratchFiles`; a file over 10 MiB stays behind). During a turn, `browser_connect` writes its driver with the runner's `write` (`Tools.put_scratch_file/3`).
+- What an agent writes that Rail reads, Rail fetches with the runner's `read` when the agent hands it in (`Tools.fetch_scratch_file/2`): a design option's page and screenshot on `save_design_option`, and the files a finding cites on `save_finding`.
+- Everything else there is the agent's own, kept on its disk between containers, or Rail's alone: what Rail records of a run, the pictures it takes and the demo frames it records.
+- Its disk goes when the task's checkout does.
 
 ## The runner
 
@@ -160,6 +168,5 @@ The runner starts each command with its stdout and stderr going straight to file
 
 ## Left to other tickets
 
-- RAIL-228, still: the scratch folder off its mount; the `devtools` channel.
+- RAIL-228, still: triage, support and curator passes into sandboxes, with their results handed in through tools; the `devtools` channel.
 - RAIL-229 (docs/sandbox-hosts.md): hosts as rows with their engine and platforms, placement by platform, and Rail's side of `rail-host`'s control socket. RAIL-230 builds `rail-host`; a k8s engine comes later.
-- Triage, support and curator passes moving into sandboxes like a task's.

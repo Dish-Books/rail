@@ -14,6 +14,7 @@ defmodule Rail.Pipeline.Actions.SaveDesignOption do
   alias Rail.Pipeline.Schemas.Round
   alias Rail.Pipeline.Schemas.Task
   alias Rail.Repo
+  alias Rail.Tools
 
   @key ~r/\A[a-z0-9-]+\z/
 
@@ -41,6 +42,11 @@ defmodule Rail.Pipeline.Actions.SaveDesignOption do
 
   defp save(%Task{} = task, attrs) do
     dir = Path.join(task.scratch_path, "design")
+    key = attrs["key"] || attrs[:key]
+
+    # The designer wrote the page and its screenshot in the sandbox's scratch folder; Rail reads its own copies.
+    if is_binary(key) and Regex.match?(@key, key),
+      do: for(file <- ["#{key}.html", "#{key}.png"], do: Tools.fetch_scratch_file(task, Path.join(dir, file)))
 
     # Parallel saves each rewrite the whole manifest, so they take turns on the task's row.
     result =

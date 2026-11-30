@@ -33,6 +33,25 @@ defmodule Rail.Pipeline.Actions.SaveDesignOptionTest do
     assert_received {:output_saved, ^task_id}
   end
 
+  test "in a sandbox, the page and screenshot the designer wrote there are what Rail keeps and reads", %{
+    task: task,
+    dir: dir
+  } do
+    stub(Rail, :sandbox_runtime, fn -> :docker end)
+    html = Path.join(dir, "sandboxed.html")
+    png = Path.join(dir, "sandboxed.png")
+
+    stub(Rail.Tools, :call_sandbox, fn
+      %{id: id}, "read", %{"path" => ^html} when id == task.id -> {:ok, %{"data" => Base.encode64("<main>new</main>")}}
+      %{id: id}, "read", %{"path" => ^png} when id == task.id -> {:ok, %{"data" => Base.encode64("png")}}
+    end)
+
+    assert {:ok, %{key: "sandboxed", html: "<main>new</main>"}} =
+             Pipeline.save_design_option(task, %{"key" => "sandboxed", "title" => "Sandboxed", "summary" => "S."})
+
+    assert File.read!(png) == "png"
+  end
+
   test "an option saved after the plan was sent takes it back from the tech leads and tells Overview", %{
     task: %{id: task_id} = task,
     option: option

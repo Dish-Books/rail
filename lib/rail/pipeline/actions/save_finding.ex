@@ -22,6 +22,7 @@ defmodule Rail.Pipeline.Actions.SaveFinding do
   alias Rail.Pipeline.Schemas.FindingPlace
   alias Rail.Pipeline.Schemas.Task
   alias Rail.Repo
+  alias Rail.Tools
 
   # Enough of a log to read the failure in; the whole file is a click away.
   @text_limit 16_384
@@ -256,9 +257,15 @@ defmodule Rail.Pipeline.Actions.SaveFinding do
   end
 
   # Every cited file is checked before any is copied, so a refusal leaves nothing behind.
-  defp attach_evidence(%Task{scratch_path: scratch_path}, key, entries, %{commit: _commit, at: _at} = said)
+  defp attach_evidence(%Task{scratch_path: scratch_path} = task, key, entries, %{commit: _commit, at: _at} = said)
        when is_list(entries) do
     qa = Path.join(scratch_path, "qa")
+
+    # A log the agent wrote is in the sandbox's scratch folder; a picture Rail took is only in Rail's.
+    for %{"path" => path} when is_binary(path) <- entries,
+        FindingEvidence.confined?(path),
+        do: Tools.fetch_scratch_file(task, Path.join(qa, path))
+
     found = Enum.map(entries, &find(qa, &1))
 
     case Enum.find(found, &match?({:error, _text}, &1)) do

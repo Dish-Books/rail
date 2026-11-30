@@ -82,6 +82,9 @@ defmodule Rail.Tools.Clients.Docker do
 
   def remove_volume(name), do: request(method: :delete, url: "/volumes/#{name}")
 
+  @doc "A named volume, or `{:error, {:docker_api_error, 404, body}}` when there is none."
+  def inspect_volume(name), do: request(method: :get, url: "/volumes/#{name}")
+
   @doc "Unpacks the tar archive `tar` into `path` in container `id`, which must exist and may not yet be started."
   def put_archive(id, path, tar) when is_binary(tar) do
     request(

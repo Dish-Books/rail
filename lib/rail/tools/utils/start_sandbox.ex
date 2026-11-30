@@ -98,6 +98,7 @@ defmodule Rail.Tools.Utils.StartSandbox do
     with {:ok, tar} <- runner_archive(),
          {:ok, _volume} <- Docker.create_volume(sandbox.volume, sandbox.id),
          :ok <- if(new?, do: seed(sandbox, task), else: :ok),
+         :ok <- scratch(sandbox, task),
          body = body(sandbox, os_process, task, token, cpus),
          {:ok, %{"Id" => id}} <- Docker.create_sandbox_container(sandbox.id, body),
          {:ok, _started} <- put_and_start(id, tar) do
@@ -133,8 +134,11 @@ defmodule Rail.Tools.Utils.StartSandbox do
       "User" => "0:0",
       "HostConfig" => %{
         "NetworkMode" => "host",
-        "Binds" => ["#{task.scratch_path}:#{task.scratch_path}"],
-        "Mounts" => [%{"Type" => "volume", "Source" => sandbox.volume, "Target" => task.worktree_path} | toolchain],
+        "Mounts" => [
+          %{"Type" => "volume", "Source" => sandbox.volume, "Target" => task.worktree_path},
+          %{"Type" => "volume", "Source" => Sandbox.scratch_volume(sandbox), "Target" => task.scratch_path}
+          | toolchain
+        ],
         "CpuShares" => round(os_process.reserved_cpus * 1024),
         "NanoCpus" => cpus * 1_000_000_000,
         "OomScoreAdj" => 500,
@@ -182,40 +186,60 @@ defmodule Rail.Tools.Utils.StartSandbox do
   # A task from before sandboxes had disks of their own has its checkout on Rail's disk, which its first disk takes a
   # copy of, as files: no git of Rail's runs in it.
   defp seed(%Sandbox{volume: volume}, %Task{worktree_path: path}) do
-    if File.dir?(Path.join(path, ".git")) do
-      body = %{
-        "Image" => Rail.sandbox_image(),
-        "Cmd" => ["cp", "-a", "/from/.", "/to/"],
-        "User" => "0:0",
-        "HostConfig" => %{
-          "Binds" => ["#{path}:/from:ro"],
-          "Mounts" => [%{"Type" => "volume", "Source" => volume, "Target" => "/to"}]
-        }
-      }
+    if File.dir?(Path.join(path, ".git")),
+      do: copy_in(path, volume, ["cp", "-a", "/from/.", "/to/"], "checkout"),
+      else: :ok
+  end
 
-      with {:ok, %{"Id" => id}} <- Docker.create_agent_container(body) do
-        try do
-          with {:ok, _started} <- Docker.start_container(id), do: copied(id)
-        after
-          _removed = Docker.remove_container(id, force: true)
-        end
-      end
-    else
-      :ok
+  # A sandbox's scratch folder is a disk of its own, which starts as a copy of what Rail's scratch for the task holds,
+  # for a task from before scratch folders stopped being shared, and belongs to the user commands run as.
+  defp scratch(%Sandbox{} = sandbox, %Task{scratch_path: path}) do
+    volume = Sandbox.scratch_volume(sandbox)
+
+    case Docker.inspect_volume(volume) do
+      {:ok, _volume} ->
+        :ok
+
+      {:error, {:docker_api_error, 404, _body}} ->
+        with {:ok, _volume} <- Docker.create_volume(volume, sandbox.id),
+             do: copy_in(path, volume, ["sh", "-c", "cp -a /from/. /to/ && chown 1000:1000 /to"], "scratch folder")
+
+      {:error, reason} ->
+        {:error, reason}
     end
   end
 
-  defp copied(id) do
+  defp copy_in(from, volume, cmd, what) do
+    body = %{
+      "Image" => Rail.sandbox_image(),
+      "Cmd" => cmd,
+      "User" => "0:0",
+      "HostConfig" => %{
+        "Binds" => ["#{from}:/from:ro"],
+        "Mounts" => [%{"Type" => "volume", "Source" => volume, "Target" => "/to"}]
+      }
+    }
+
+    with {:ok, %{"Id" => id}} <- Docker.create_agent_container(body) do
+      try do
+        with {:ok, _started} <- Docker.start_container(id), do: copied(id, what)
+      after
+        _removed = Docker.remove_container(id, force: true)
+      end
+    end
+  end
+
+  defp copied(id, what) do
     case Docker.inspect_container(id) do
       {:ok, %{"State" => %{"Status" => "exited", "ExitCode" => 0}}} ->
         :ok
 
       {:ok, %{"State" => %{"Status" => "exited", "ExitCode" => code}}} ->
-        {:error, "Copying the task's checkout onto its sandbox's disk exited with #{code}"}
+        {:error, "Copying the task's #{what} onto its sandbox's disk exited with #{code}"}
 
       {:ok, %{"State" => %{"Status" => _running}}} ->
         Process.sleep(@seed_poll_ms)
-        copied(id)
+        copied(id, what)
 
       {:error, reason} ->
         {:error, reason}

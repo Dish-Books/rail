@@ -20,6 +20,10 @@ defmodule Rail.Tools.Utils.AdmitSandboxesTest do
 
     Req.Test.stub(Docker, fn conn ->
       case {conn.method, conn.request_path} do
+        # A sandbox that has started before has its scratch folder's disk already.
+        {"GET", "/volumes/" <> _name} ->
+          Req.Test.json(conn, %{})
+
         {"GET", "/info"} ->
           Req.Test.json(conn, %{"NCPU" => 4, "MemTotal" => 16 * @gib, "Architecture" => "aarch64"})
 

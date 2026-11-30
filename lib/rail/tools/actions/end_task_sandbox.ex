@@ -10,9 +10,9 @@ defmodule Rail.Tools.Actions.EndTaskSandbox do
   alias Rail.Tools.Schemas.Sandbox
 
   @doc """
-  Ends `task`'s sandbox once its checkout is no longer wanted: its container, if it has one, and its disk, or on a
-  Mac its user and home. Nothing is
-  synced first, since nothing of the checkout is kept. Returns `:ok`, also for a task that never had one.
+  Ends `task`'s sandbox once its checkout is no longer wanted: its container, if it has one, and its disks, or on a
+  Mac its user and home. Nothing is synced first, since nothing of the checkout is kept. Returns `:ok`, also for a
+  task that never had one.
   """
   def end_task_sandbox(%Task{id: task_id}) do
     for %Sandbox{} = sandbox <- Repo.all(from s in Sandbox, where: s.task_id == ^task_id and s.status != :ended) do
@@ -22,6 +22,7 @@ defmodule Rail.Tools.Actions.EndTaskSandbox do
       else
         if is_binary(sandbox.container_id), do: Docker.remove_container(sandbox.container_id, force: true)
         _removed = Docker.remove_volume(sandbox.volume)
+        _removed = Docker.remove_volume(Sandbox.scratch_volume(sandbox))
       end
 
       sandbox
