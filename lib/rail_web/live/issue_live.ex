@@ -6,8 +6,10 @@ defmodule RailWeb.IssueLive do
   """
   use RailWeb, :live_view
 
+  import RailWeb.Utils.ConsumeImages
   import RailWeb.Utils.HandleIssueEvent
   import RailWeb.Utils.IssueRelative
+  import RailWeb.Utils.RefuseImages
   import RailWeb.Utils.StartIssue
 
   alias Rail.Initiatives
@@ -63,6 +65,12 @@ defmodule RailWeb.IssueLive do
       |> assign(:initiatives, nil)
       |> assign(:github_connected, is_binary(github_id))
       |> assign(:chat_form, Ecto.Changeset.change(%ChatMessage{}))
+      |> assign(:chat_image_error, nil)
+      |> allow_upload(:chat_images,
+        accept: [".png", ".jpg", ".jpeg", ".gif", ".webp"],
+        max_entries: 10,
+        max_file_size: 10_000_000
+      )
 
     {:ok, socket}
   end
@@ -124,6 +132,9 @@ defmodule RailWeb.IssueLive do
           running={Issue.chatting?(@issue)}
           error={if(@issue.task, do: nil, else: @issue.chat_error)}
           form={@chat_form}
+          upload={@uploads.chat_images}
+          image_error={@chat_image_error}
+          image_src={fn file -> ~p"/issues/#{@issue.id}/chat-images/#{file}" end}
           empty={chat_empty(@issue, @github_connected)}
           placeholder="Ask the agent about this issue"
           gone_author="A teammate"
@@ -186,26 +197,50 @@ defmodule RailWeb.IssueLive do
   end
 
   # What is typed in the chat stays through the reloads broadcasts bring.
-  def handle_event("chat_change", %{"chat_message" => attrs}, socket),
-    do: {:noreply, assign(socket, :chat_form, Ecto.Changeset.change(%ChatMessage{}, text: attrs["text"]))}
+  def handle_event("chat_change", %{"chat_message" => attrs} = params, socket) do
+    socket = assign(socket, :chat_form, Ecto.Changeset.change(%ChatMessage{}, text: attrs["text"]))
+
+    # A picture the box cannot take comes straight back out, with why, so what is left is what sends.
+    socket =
+      if params["_target"] == ["chat_images"] do
+        {socket, error} = refuse_images(socket, :chat_images)
+        assign(socket, :chat_image_error, error)
+      else
+        socket
+      end
+
+    {:noreply, socket}
+  end
 
   # A reconnect while the agent works recovers the disabled chat box with no text: nothing changed.
   def handle_event("chat_change", _params, socket), do: {:noreply, socket}
+
+  def handle_event("remove_chat_image", %{"ref" => ref}, socket) do
+    socket = socket |> cancel_upload(:chat_images, ref) |> assign(:chat_image_error, nil)
+    {:noreply, socket}
+  end
 
   # A refusal means the page is behind: a task started or a pass began in another tab, which the reload shows.
   def handle_event("chat", %{"chat_message" => attrs}, socket) do
     %Issue{id: issue_id} = issue = socket.assigns.issue
 
     socket =
-      case Issues.send_issue_chat(socket.assigns.current_scope, issue, attrs) do
+      case Issues.send_issue_chat(socket.assigns.current_scope, issue, attrs, consume_images(socket, :chat_images)) do
         {:ok, %ChatMessage{}} ->
-          socket |> assign(:chat_form, Ecto.Changeset.change(%ChatMessage{})) |> load_issue(issue_id)
+          socket
+          |> assign(:chat_form, Ecto.Changeset.change(%ChatMessage{}))
+          |> assign(:chat_image_error, nil)
+          |> load_issue(issue_id)
 
         {:error, %Ecto.Changeset{} = changeset} ->
           assign(socket, :chat_form, changeset)
 
         {:error, reason} when reason in [:task_started, :agent_running, :not_found] ->
           load_issue(socket, issue_id)
+
+        # The box's own accept list refuses these first, so only a crafted upload reaches here.
+        {:error, :not_an_image} ->
+          assign(socket, :chat_image_error, "Only PNG, JPEG, GIF or WebP pictures can be sent.")
       end
 
     {:noreply, socket}

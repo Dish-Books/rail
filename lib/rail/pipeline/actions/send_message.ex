@@ -20,7 +20,7 @@ defmodule Rail.Pipeline.Actions.SendMessage do
 
   import Rail.Pipeline.Utils.BroadcastPipelineChanged
   import Rail.Pipeline.Utils.DispatchMessage
-  import Rail.Pipeline.Utils.WriteScratchFile
+  import Rail.Pipeline.Utils.TaskAttachments
 
   alias Rail.Pipeline
   alias Rail.Pipeline.Schemas.Run
@@ -28,11 +28,6 @@ defmodule Rail.Pipeline.Actions.SendMessage do
   alias Rail.Repo
   alias Rail.Roles.Schemas.Role
   alias Rail.Scope
-
-  # What Claude Code's Read tool shows as a picture, by the name's own extension.
-  @image_extensions [".png", ".jpg", ".jpeg", ".gif", ".webp"]
-  # The only names a send stores pictures under, so a name handed back never reaches outside the folder.
-  @attachment_name ~r/\A[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.(png|jpg|jpeg|gif|webp)\z/
 
   @doc """
   Sends `text` to `run` from the scope's user or, with `from: :past_answers`, from Rail answering out of past answers,
@@ -50,9 +45,9 @@ defmodule Rail.Pipeline.Actions.SendMessage do
          :ok <- validate_open(run),
          :ok <- validate_can_chat(run),
          :ok <- validate_images(images),
-         {:ok, kept} <- find_attachments(run, attachments),
+         {:ok, kept} <- find_attachments(run.task, attachments),
          {:ok, trimmed} <- validate_message(text, images ++ attachments) do
-      deliver(scope, run, trimmed, kept ++ save_images(run, images), opts[:from])
+      deliver(scope, run, trimmed, kept ++ save_attachments(run.task, images), opts[:from])
     else
       nil -> {:error, :not_found}
       {:error, reason} -> {:error, reason}
@@ -72,23 +67,6 @@ defmodule Rail.Pipeline.Actions.SendMessage do
     if Run.can_chat?(run), do: :ok, else: {:error, :chat_unavailable}
   end
 
-  defp validate_images(images) do
-    if Enum.all?(images, &(String.downcase(Path.extname(&1.name)) in @image_extensions)),
-      do: :ok,
-      else: {:error, :not_an_image}
-  end
-
-  defp find_attachments(%Run{task: task}, files) do
-    kept =
-      for file <- files,
-          Regex.match?(@attachment_name, file),
-          path = Path.join([task.scratch_path, "attachments", file]),
-          File.regular?(path),
-          do: %{file: file, path: path}
-
-    if length(kept) == length(files), do: {:ok, kept}, else: {:error, :attachment_not_found}
-  end
-
   defp validate_message(text, images) when is_binary(text) do
     case {String.trim(text), images} do
       {"", []} -> {:error, :empty_message}
@@ -97,16 +75,6 @@ defmodule Rail.Pipeline.Actions.SendMessage do
   end
 
   defp validate_message(_other, _images), do: {:error, :empty_message}
-
-  # Each under a fresh name, so the file a sent message points at is never another's.
-  defp save_images(%Run{task: task}, images) do
-    for %{name: name, data: data} <- images do
-      file = "#{Ecto.UUID.generate()}#{String.downcase(Path.extname(name))}"
-      path = Path.join([task.scratch_path, "attachments", file])
-      :ok = write_scratch_file(path, data)
-      %{file: file, path: path}
-    end
-  end
 
   defp deliver(scope, %Run{} = run, text, images, from) do
     record_transcript(scope, run, text, images, from)

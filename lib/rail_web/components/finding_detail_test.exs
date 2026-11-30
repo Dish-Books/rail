@@ -108,9 +108,9 @@ defmodule RailWeb.Components.FindingDetailTest do
 
     test "the reader's unsent comments show under their pieces with the tray's numbers, and the box under its piece",
          %{finding: finding} do
-      on_title = %{id: "fcm_0", label: "Title", body: "Say who."}
-      on_fix = %{id: "fcm_1", label: "Fix", body: "Guard it higher up."}
-      on_place = %{id: "fcm_2", label: "Place 1", body: "And its caller."}
+      on_title = %{id: "fcm_0", task_id: "tsk_1", label: "Title", body: "Say who."}
+      on_fix = %{id: "fcm_1", task_id: "tsk_1", label: "Fix", body: "Guard it higher up."}
+      on_place = %{id: "fcm_2", task_id: "tsk_1", label: "Place 1", body: "And its caller."}
 
       doc =
         (&FindingDetail.finding_detail/1)
@@ -513,7 +513,9 @@ defmodule RailWeb.Components.FindingDetailTest do
         |> render_component(
           Keyword.merge(attrs,
             offered: true,
-            comments: %{{:place, 2} => [{%{id: "fcm_1", label: "Place 3", body: "Use it here too."}, 1}]},
+            comments: %{
+              {:place, 2} => [{%{id: "fcm_1", task_id: "tsk_1", label: "Place 3", body: "Use it here too."}, 1}]
+            },
             draft: %{piece: :place, index: 1, body: "And here"}
           )
         )

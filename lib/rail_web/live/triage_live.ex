@@ -2,6 +2,9 @@ defmodule RailWeb.TriageLive do
   @moduledoc false
   use RailWeb, :live_view
 
+  import RailWeb.Utils.ConsumeImages
+  import RailWeb.Utils.RefuseImages
+
   alias Rail.Projects
   alias Rail.Scope
   alias Rail.Triage
@@ -41,6 +44,12 @@ defmodule RailWeb.TriageLive do
       |> assign(:page_title, "Triage")
       |> assign(:current_section, :triage)
       |> assign(:show_slack_link_prompt, not Scope.slack_linked?(socket.assigns.current_scope))
+      |> assign(:chat_image_error, nil)
+      |> allow_upload(:chat_images,
+        accept: [".png", ".jpg", ".jpeg", ".gif", ".webp"],
+        max_entries: 10,
+        max_file_size: 10_000_000
+      )
 
     {:ok, socket}
   end
@@ -57,6 +66,8 @@ defmodule RailWeb.TriageLive do
       |> assign(:panel, "chat")
       |> assign(:error, nil)
       |> assign(:chat_form, Ecto.Changeset.change(%ChatMessage{}))
+      |> assign(:chat_image_error, nil)
+      |> clear_chat_images()
       |> assign(:open_image, nil)
       |> load()
 
@@ -127,6 +138,9 @@ defmodule RailWeb.TriageLive do
           lines={@thread.chat_messages}
           running={@running}
           form={@chat_form}
+          upload={@uploads.chat_images}
+          image_error={@chat_image_error}
+          image_src={fn file -> ~p"/triage/#{@thread.id}/chat-images/#{file}" end}
           empty="The agent reads the thread, the code and the tickets. Ask it to change the reply or the tickets, or why it reached a verdict."
           placeholder="Ask the agent to change the reply or the tickets"
           gone_author="A teammate"
@@ -196,17 +210,43 @@ defmodule RailWeb.TriageLive do
   end
 
   # What is typed in the chat stays through the reloads broadcasts bring.
-  def handle_event("chat_change", %{"chat_message" => attrs}, socket),
-    do: {:noreply, assign(socket, :chat_form, Ecto.Changeset.change(%ChatMessage{}, text: attrs["text"]))}
+  def handle_event("chat_change", %{"chat_message" => attrs} = params, socket) do
+    socket = assign(socket, :chat_form, Ecto.Changeset.change(%ChatMessage{}, text: attrs["text"]))
+
+    # A picture the box cannot take comes straight back out, with why, so what is left is what sends.
+    socket =
+      if params["_target"] == ["chat_images"] do
+        {socket, error} = refuse_images(socket, :chat_images)
+        assign(socket, :chat_image_error, error)
+      else
+        socket
+      end
+
+    {:noreply, socket}
+  end
 
   # A reconnect while the agent works recovers the disabled chat box with no text: nothing changed.
   def handle_event("chat_change", _params, socket), do: {:noreply, socket}
 
+  def handle_event("remove_chat_image", %{"ref" => ref}, socket) do
+    socket = socket |> cancel_upload(:chat_images, ref) |> assign(:chat_image_error, nil)
+    {:noreply, socket}
+  end
+
   def handle_event("chat", %{"chat_message" => attrs}, socket) do
     socket =
-      case Triage.send_triage_chat(socket.assigns.current_scope, socket.assigns.thread, attrs) do
+      case Triage.send_triage_chat(
+             socket.assigns.current_scope,
+             socket.assigns.thread,
+             attrs,
+             consume_images(socket, :chat_images)
+           ) do
         {:ok, _line} ->
-          socket |> assign(:chat_form, Ecto.Changeset.change(%ChatMessage{})) |> assign(:error, nil) |> load()
+          socket
+          |> assign(:chat_form, Ecto.Changeset.change(%ChatMessage{}))
+          |> assign(:error, nil)
+          |> assign(:chat_image_error, nil)
+          |> load()
 
         {:error, %Ecto.Changeset{} = changeset} ->
           assign(socket, :chat_form, changeset)
@@ -391,4 +431,8 @@ defmodule RailWeb.TriageLive do
 
   defp error_message(%Ecto.Changeset{}), do: "That did not save."
   defp error_message(reason), do: Map.get_lazy(@errors, reason, fn -> "That did not work: #{inspect(reason)}" end)
+
+  # Opening another record empties the box of its pictures as of its words, so none goes to the wrong agent.
+  defp clear_chat_images(socket),
+    do: Enum.reduce(socket.assigns.uploads.chat_images.entries, socket, &cancel_upload(&2, :chat_images, &1.ref))
 end

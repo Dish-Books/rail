@@ -15,8 +15,10 @@ defmodule RailWeb.Live.TaskDetail do
 
   import RailWeb.Utils.BuildFixPlanLines
   import RailWeb.Utils.CalculateDocumentComments
+  import RailWeb.Utils.ConsumeImages
   import RailWeb.Utils.CustomStageItem
   import RailWeb.Utils.MonotonicMs
+  import RailWeb.Utils.RefuseImages
   import RailWeb.Utils.StageLabel, only: [custom_stage_waiting?: 2]
 
   alias Rail.Git
@@ -42,7 +44,25 @@ defmodule RailWeb.Live.TaskDetail do
   alias RailWeb.Live.DiffView
 
   @double_click_ms 400
+  # The box's own accept list refuses these first, so only a crafted upload reaches it.
+  @not_an_image "Only PNG, JPEG, GIF or WebP pictures can be saved."
   @no_code %{where: nil, places: %{}, where_place: nil}
+
+  # One picture upload serves the comment box open on a screen, a finding or a line of the fix plan, as only one is
+  # open at a time.
+  @impl true
+  def mount(socket) do
+    socket =
+      socket
+      |> assign(:comment_image_error, nil)
+      |> allow_upload(:comment_images,
+        accept: [".png", ".jpg", ".jpeg", ".gif", ".webp"],
+        max_entries: 10,
+        max_file_size: 10_000_000
+      )
+
+    {:ok, socket}
+  end
 
   # The conversation's tray asked for a finding or a screen state, which this stage shows.
   @impl true
@@ -335,7 +355,9 @@ defmodule RailWeb.Live.TaskDetail do
                       project_name={@task.project.name}
                       neighbours={@neighbours}
                       comments={@finding_placed}
-                      draft={@finding_draft}
+                      draft={
+                        with_upload(@finding_draft, @uploads.comment_images, @comment_image_error)
+                      }
                       offered={@commentable}
                       target={@myself}
                     />
@@ -431,12 +453,15 @@ defmodule RailWeb.Live.TaskDetail do
                         changed={Map.new(@ruling_changes.since_plan, &{&1.key, &1.now})}
                         placed={@fix_plan_comments.placed}
                         lifted={@fix_plan_comments.lifted}
-                        draft={@fix_plan_draft}
+                        draft={
+                          with_upload(@fix_plan_draft, @uploads.comment_images, @comment_image_error)
+                        }
                         offered={@fix_plan_offered}
                         reviewed={@fix_plan_reviewed}
                         default_paths={@fix_plan_default_paths}
                         diff_paths={@fix_plan_diff_paths}
                         project={@task.project}
+                        task_id={@task.id}
                         target={@myself}
                       />
                     </div>
@@ -524,6 +549,8 @@ defmodule RailWeb.Live.TaskDetail do
         labels={@labels}
         comments={@opened.comments}
         draft={@screen_draft}
+        upload={@uploads.comment_images}
+        image_error={@comment_image_error}
         target={@myself}
       />
     </div>
@@ -584,30 +611,48 @@ defmodule RailWeb.Live.TaskDetail do
   end
 
   def handle_event("toggle_screen_comment", _params, socket) do
-    socket = socket |> assign(:screen_draft, if(socket.assigns.screen_draft, do: nil, else: "")) |> assign_opened()
+    socket =
+      socket
+      |> cancel_comment_images()
+      |> assign(:screen_draft, if(socket.assigns.screen_draft, do: nil, else: ""))
+      |> assign_opened()
+
     {:noreply, socket}
   end
 
-  def handle_event("screen_comment_change", %{"body" => body}, socket) do
-    {:noreply, assign(socket, :screen_draft, body)}
+  def handle_event("screen_comment_change", %{"body" => body} = params, socket) do
+    socket = socket |> assign(:screen_draft, body) |> refuse_comment_images(params)
+    {:noreply, socket}
   end
 
   def handle_event("cancel_screen_comment", _params, socket) do
-    socket = socket |> assign(:screen_draft, nil) |> assign_opened()
+    socket = socket |> cancel_comment_images() |> assign(:screen_draft, nil) |> assign_opened()
     {:noreply, socket}
   end
 
-  # A blank comment keeps the box open, and the comment shows once the reader's list is read again.
+  # A comment with neither words nor pictures keeps the box open, and the comment shows once the reader's list is
+  # read again.
   def handle_event("save_screen_comment", %{"body" => body}, socket) do
     %{current_scope: scope, task: task, screen_open: key} = socket.assigns
+    images = consume_images(socket, :comment_images)
 
-    case Pipeline.create_screen_comment(scope, task, %{"key" => key, "body" => body}) do
+    case Pipeline.create_screen_comment(scope, task, %{"key" => key, "body" => body}, images) do
       {:ok, _comment} ->
-        socket = socket |> assign(:screen_draft, nil) |> assign(:error, nil) |> assign_screen_comments()
+        socket =
+          socket
+          |> assign(:screen_draft, nil)
+          |> assign(:error, nil)
+          |> assign(:comment_image_error, nil)
+          |> assign_screen_comments()
+
         {:noreply, socket}
 
       {:error, %Ecto.Changeset{}} ->
         {:noreply, assign(socket, :screen_draft, body)}
+
+      {:error, :not_an_image} ->
+        socket = socket |> assign(:screen_draft, body) |> assign(:comment_image_error, @not_an_image)
+        {:noreply, socket}
 
       {:error, reason} ->
         {:noreply, assign(socket, :error, message_for(reason))}
@@ -627,33 +672,49 @@ defmodule RailWeb.Live.TaskDetail do
   end
 
   def handle_event("open_finding_comment", %{"piece" => piece} = params, socket) do
-    socket = socket |> open_finding_draft(piece, params["index"]) |> sync_finding_url()
+    socket = socket |> cancel_comment_images() |> open_finding_draft(piece, params["index"]) |> sync_finding_url()
     {:noreply, socket}
   end
 
-  def handle_event("change_finding_comment", %{"body" => body}, %{assigns: %{finding_draft: %{} = draft}} = socket) do
-    {:noreply, assign(socket, :finding_draft, %{draft | body: body})}
+  def handle_event(
+        "change_finding_comment",
+        %{"body" => body} = params,
+        %{assigns: %{finding_draft: %{} = draft}} = socket
+      ) do
+    socket = socket |> assign(:finding_draft, %{draft | body: body}) |> refuse_comment_images(params)
+    {:noreply, socket}
   end
 
   def handle_event("change_finding_comment", _params, socket), do: {:noreply, socket}
 
   def handle_event("cancel_finding_comment", _params, socket) do
-    socket = socket |> assign(:finding_draft, nil) |> sync_finding_url()
+    socket = socket |> cancel_comment_images() |> assign(:finding_draft, nil) |> sync_finding_url()
     {:noreply, socket}
   end
 
-  # A blank comment keeps the box open on what was typed.
+  # A comment with neither words nor pictures keeps the box open on what was typed.
   def handle_event("save_finding_comment", %{"body" => body}, %{assigns: %{finding_draft: %{} = draft}} = socket) do
     %{current_scope: scope, task: task} = socket.assigns
     attrs = %{"finding_id" => draft.finding_id, "piece" => draft.piece, "index" => draft.index, "body" => body}
+    images = consume_images(socket, :comment_images)
 
-    case Pipeline.create_finding_comment(scope, task, attrs) do
+    case Pipeline.create_finding_comment(scope, task, attrs, images) do
       {:ok, _comment} ->
-        socket = socket |> assign(:finding_draft, nil) |> assign(:error, nil) |> assign_finding_comments()
+        socket =
+          socket
+          |> assign(:finding_draft, nil)
+          |> assign(:error, nil)
+          |> assign(:comment_image_error, nil)
+          |> assign_finding_comments()
+
         {:noreply, sync_finding_url(socket)}
 
       {:error, %Ecto.Changeset{}} ->
         {:noreply, assign(socket, :finding_draft, %{draft | body: body})}
+
+      {:error, :not_an_image} ->
+        socket = socket |> assign(:finding_draft, %{draft | body: body}) |> assign(:comment_image_error, @not_an_image)
+        {:noreply, socket}
 
       {:error, :not_found} ->
         socket = socket |> assign(:finding_draft, nil) |> assign(:error, "That finding has no such piece to comment on.")
@@ -828,7 +889,7 @@ defmodule RailWeb.Live.TaskDetail do
             body: nil
           }
 
-          assign(socket, :fix_plan_draft, draft)
+          socket |> cancel_comment_images() |> assign(:fix_plan_draft, draft)
 
         _gone_or_not_offered ->
           socket
@@ -837,14 +898,21 @@ defmodule RailWeb.Live.TaskDetail do
     {:noreply, socket}
   end
 
-  def handle_event("change_plan_comment", %{"body" => body}, %{assigns: %{fix_plan_draft: %{} = draft}} = socket) do
-    {:noreply, assign(socket, :fix_plan_draft, %{draft | body: body})}
+  def handle_event("change_plan_comment", %{"body" => body} = params, %{assigns: %{fix_plan_draft: %{} = draft}} = socket) do
+    socket = socket |> assign(:fix_plan_draft, %{draft | body: body}) |> refuse_comment_images(params)
+    {:noreply, socket}
   end
 
   def handle_event("change_plan_comment", _params, socket), do: {:noreply, socket}
 
   def handle_event("cancel_plan_comment", _params, socket) do
-    {:noreply, assign(socket, :fix_plan_draft, nil)}
+    socket = socket |> cancel_comment_images() |> assign(:fix_plan_draft, nil)
+    {:noreply, socket}
+  end
+
+  def handle_event("remove_comment_image", %{"ref" => ref}, socket) do
+    socket = socket |> cancel_upload(:comment_images, ref) |> assign(:comment_image_error, nil)
+    {:noreply, socket}
   end
 
   # A blank comment is refused and the box stays open on what was typed. It goes to the review agent, which writes
@@ -859,13 +927,25 @@ defmodule RailWeb.Live.TaskDetail do
       element_text: draft.text
     }
 
-    case Pipeline.create_plan_comment(socket.assigns.current_scope, socket.assigns.run, attrs) do
+    images = consume_images(socket, :comment_images)
+
+    case Pipeline.create_plan_comment(socket.assigns.current_scope, socket.assigns.run, attrs, images) do
       {:ok, _comment} ->
-        socket = socket |> assign(:fix_plan_draft, nil) |> assign(:error, nil) |> assign_fix_plan_comments()
+        socket =
+          socket
+          |> assign(:fix_plan_draft, nil)
+          |> assign(:error, nil)
+          |> assign(:comment_image_error, nil)
+          |> assign_fix_plan_comments()
+
         {:noreply, socket}
 
       {:error, %Ecto.Changeset{}} ->
         {:noreply, assign(socket, :fix_plan_draft, %{draft | body: body})}
+
+      {:error, :not_an_image} ->
+        socket = socket |> assign(:fix_plan_draft, %{draft | body: body}) |> assign(:comment_image_error, @not_an_image)
+        {:noreply, socket}
 
       {:error, reason} ->
         socket = socket |> assign(:fix_plan_draft, nil) |> assign(:error, message_for(reason))
@@ -1320,7 +1400,28 @@ defmodule RailWeb.Live.TaskDetail do
     end
   end
 
-  defp open_screen(socket, key), do: socket |> assign(:screen_open, key) |> assign(:screen_draft, nil)
+  defp open_screen(socket, key),
+    do: socket |> cancel_comment_images() |> assign(:screen_open, key) |> assign(:screen_draft, nil)
+
+  # Pictures waiting in the box were for where it was open. Not after a save, whose pictures it consumed.
+  defp cancel_comment_images(socket) do
+    socket =
+      Enum.reduce(socket.assigns.uploads.comment_images.entries, socket, &cancel_upload(&2, :comment_images, &1.ref))
+
+    assign(socket, :comment_image_error, nil)
+  end
+
+  # A picture the box cannot take comes straight back out, with why, so what is left is what saves.
+  defp refuse_comment_images(socket, %{"_target" => ["comment_images"]}) do
+    {socket, error} = refuse_images(socket, :comment_images)
+    assign(socket, :comment_image_error, error)
+  end
+
+  defp refuse_comment_images(socket, _params), do: socket
+
+  # The box's pictures ride on the draft to the component that draws it.
+  defp with_upload(nil, _upload, _error), do: nil
+  defp with_upload(%{} = draft, upload, error), do: Map.merge(draft, %{upload: upload, image_error: error})
 
   # A step never runs past either end, and leaves a box being written in alone.
   defp step_screen(%{assigns: %{opened: %{position: position}, screens: screens, screen_draft: nil}} = socket, step) do

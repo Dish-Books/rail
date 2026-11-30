@@ -47,7 +47,10 @@ defmodule RailWeb.Components.FindingDetail do
     default: %{},
     doc: "the reader's unsent comments on this finding with their tray numbers, by `{piece, index}`"
 
-  attr :draft, :map, default: nil, doc: "`%{piece:, index:, body:}`, the piece the comment box is open under"
+  attr :draft, :map,
+    default: nil,
+    doc: "`%{piece:, index:, body:}`, the piece the comment box is open under, with the host's `upload` and `image_error`"
+
   attr :offered, :boolean, default: false, doc: "the reader can comment now"
   attr :target, :any, required: true
 
@@ -765,6 +768,9 @@ defmodule RailWeb.Components.FindingDetail do
         change="change_finding_comment"
         cancel="cancel_finding_comment"
         target={@commenting.target}
+        upload={@commenting.draft[:upload]}
+        image_error={@commenting.draft[:image_error]}
+        remove_image={@commenting.draft[:upload] && "remove_comment_image"}
       />
     </div>
     """

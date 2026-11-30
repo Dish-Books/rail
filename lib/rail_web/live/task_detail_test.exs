@@ -500,6 +500,30 @@ defmodule RailWeb.Live.TaskDetailTest do
     assert Pipeline.list_finding_comments(user_scope(user: user), task) == []
   end
 
+  test "a finding comment takes pictures and is saved with pictures alone, shown under its piece", %{
+    conn: conn,
+    task: task,
+    code: code
+  } do
+    {:ok, _finding} = Pipeline.save_finding(task, Map.put(code, :key, "view-only-send"))
+    {:ok, _pass} = Pipeline.save_review(task)
+
+    {:ok, view, _html} = live(conn, ~p"/tasks/#{task.id}")
+    view |> element("#finding-place-2 > [data-qa=finding_comment_add]") |> render_click()
+
+    view
+    |> file_input("#finding-comment-form", :comment_images, [%{name: "place.png", content: "PNG", type: "image/png"}])
+    |> render_upload("place.png")
+
+    assert has_element?(view, "[data-qa=finding_comment_attachments] [title='place.png']")
+    view |> form("#finding-comment-form", %{"body" => " "}) |> render_submit()
+
+    refute has_element?(view, "#finding-comment-form")
+    assert [%{body: "", images: [file]}] = Repo.all(Rail.Pipeline.Schemas.FindingComment)
+    assert File.read!(Path.join([task.scratch_path, "attachments", file])) == "PNG"
+    assert has_element?(view, "#finding-place-2 img[src='/tasks/#{task.id}/attachments/#{file}']")
+  end
+
   # The page hides Fix and Don't fix once the review finishes, so only a ruling made as it finishes is refused.
   test "a finding comment a task that moved on refuses says why, and closes the box, as a refused ruling says why", %{
     conn: conn,
@@ -516,7 +540,7 @@ defmodule RailWeb.Live.TaskDetailTest do
           not_found: "That finding has no such piece to comment on."
         ] do
       view |> element("[data-qa=finding_fix] [data-qa=finding_comment_add]") |> render_click()
-      expect(Pipeline, :create_finding_comment, fn _scope, _task, _attrs -> {:error, reason} end)
+      expect(Pipeline, :create_finding_comment, fn _scope, _task, _attrs, _images -> {:error, reason} end)
       view |> form("#finding-comment-form", %{"body" => "Fold it."}) |> render_submit()
 
       assert has_element?(view, "#review-error", said)
@@ -2157,6 +2181,42 @@ defmodule RailWeb.Live.TaskDetailTest do
       assert has_element?(view, "#review-item-findings[title='Findings: Fix round 2 · writing the fix plan']")
     end
 
+    test "a screen comment takes pictures, a picture the box cannot take comes back out with why, and pictures alone save",
+         %{conn: conn, task: task} do
+      File.mkdir_p!(Path.join([task.scratch_path, "qa", "screens", "toolbar"]))
+      File.write!(Path.join([task.scratch_path, "qa", "screens", "toolbar", "1.jpg"]), "jpeg")
+      {:ok, _shot} = Pipeline.save_screen(task, %{key: "toolbar", label: "Toolbar", file: "screens/toolbar/1.jpg"})
+      {:ok, _pass} = Pipeline.save_review(task)
+
+      {:ok, view, _html} = live(conn, ~p"/tasks/#{task.id}")
+      view |> element("#review-item-screens") |> render_click()
+      view |> element("#screen-toolbar") |> render_click()
+      view |> element("#screen-view-comment") |> render_click()
+
+      view
+      |> file_input("#screen-comment-form", :comment_images, [
+        %{name: "notes.pdf", content: "PDF", type: "application/pdf"}
+      ])
+      |> preflight_upload()
+
+      view |> element("#screen-comment-form") |> render_change(%{"_target" => ["comment_images"]})
+
+      assert has_element?(view, "#screen-comment-form-image-error", "notes.pdf is not a PNG, JPEG, GIF or WebP picture.")
+      refute has_element?(view, "[data-qa=screen_comment_attachments]")
+
+      view
+      |> file_input("#screen-comment-form", :comment_images, [%{name: "wrap.png", content: "PNG", type: "image/png"}])
+      |> render_upload("wrap.png")
+
+      assert has_element?(view, "[data-qa=screen_comment_attachments] [title='wrap.png']")
+      view |> form("#screen-comment-form", %{"body" => ""}) |> render_submit()
+
+      refute has_element?(view, "#screen-comment-form")
+      assert [%{body: "", images: [file]}] = Repo.all(Rail.Pipeline.Schemas.ScreenComment)
+      assert File.read!(Path.join([task.scratch_path, "attachments", file])) == "PNG"
+      assert has_element?(view, "#screen-view [data-qa=screen_comment] img[src='/tasks/#{task.id}/attachments/#{file}']")
+    end
+
     test "Edit changes a comment in the screen view and Remove takes it out, and a state a retake took away closes it", %{
       conn: conn,
       task: task,
@@ -2203,7 +2263,7 @@ defmodule RailWeb.Live.TaskDetailTest do
             cleaned_up: "This task is cleaned up, so it takes no more comments.",
             not_found: "That screen is gone: a retake or a cleanup removed it."
           ] do
-        expect(Pipeline, :create_screen_comment, fn _scope, _task, _attrs -> {:error, reason} end)
+        expect(Pipeline, :create_screen_comment, fn _scope, _task, _attrs, _images -> {:error, reason} end)
         view |> form("#screen-comment-form", %{"body" => "Fold it."}) |> render_submit()
 
         assert has_element?(view, "#review-error", said)
@@ -2677,6 +2737,30 @@ defmodule RailWeb.Live.TaskDetailTest do
 
       view |> element("#line-fix_plan-#{key} + [data-qa=line_comments] [phx-click=remove_plan_comment]") |> render_click()
       refute has_element?(view, "[data-qa=line_comments]", "Say which role.")
+    end
+
+    test "a line of the waiting plan takes a comment of pictures alone, and a picture's remove takes it out of the box",
+         %{conn: conn, task: task, run: run, plan: plan, user: user} do
+      {:ok, _saved} = Pipeline.save_fix_plan(task, %{"plan" => plan})
+      {:ok, _done} = run |> Repo.reload!() |> Pipeline.update_run(%{status: :finished, stage_outcome: :done})
+      {:ok, view, _html} = live(conn, ~p"/tasks/#{task.id}?item=fix_plan")
+      key = "paragraph-#{:erlang.phash2({"Check the role.", 1})}"
+      box = "#document-comment-form-#{key}"
+      picture = [%{name: "role.png", content: "PNG", type: "image/png"}]
+
+      view |> element("#line-fix_plan-#{key} [data-qa=line_comment_add]") |> render_click()
+      view |> file_input(box, :comment_images, picture) |> render_upload("role.png")
+      assert has_element?(view, "#{box} [title='role.png']")
+
+      view |> element("#{box} [data-qa='image-chip-remove']") |> render_click()
+      refute has_element?(view, "#{box} [data-qa='image-chip']")
+
+      view |> file_input(box, :comment_images, picture) |> render_upload("role.png")
+      view |> form(box, %{"body" => ""}) |> render_submit()
+      refute has_element?(view, box)
+
+      assert [%{target: :fix_plan, body: "", images: [file]}] = Pipeline.list_plan_comments(user_scope(user: user), task)
+      assert File.read!(Path.join([task.scratch_path, "attachments", file])) == "PNG"
     end
 
     test "a box on the waiting plan keeps what is typed and cancels, and a stale event or a refused save changes nothing",

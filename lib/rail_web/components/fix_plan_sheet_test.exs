@@ -222,6 +222,25 @@ defmodule RailWeb.Components.FixPlanSheetTest do
     assert Floki.find(doc, "#fix-plan-item-comment-2") == []
   end
 
+  test "a comment the plan covers shows the pictures it was sent with, and one of pictures alone no empty quote" do
+    fix_plan = %FixPlan{
+      round: 1,
+      plan: "### What changes\n\n#### Comment 1\n\nAnswered.",
+      comments: [%FixPlan.Comment{number: 1, kind: :diff, text: nil, images: ["a.png", "b.jpg"]}],
+      covered_comments: 1
+    }
+
+    doc =
+      (&FixPlanSheet.fix_plan_sheet/1)
+      |> render_component(sheet: FixPlan.build_sheet(fix_plan), task_id: "tsk_1")
+      |> Floki.parse_fragment!()
+
+    assert ["/tasks/tsk_1/attachments/a.png", "/tasks/tsk_1/attachments/b.jpg"] =
+             doc |> Floki.find("#fix-plan-comment-1-images img") |> Floki.attribute("src")
+
+    assert Floki.find(doc, "#fix-plan-item-comment-1 p.border-l-2") == []
+  end
+
   test "a plan on comments alone, with nothing to change, says what it covers and lists no files" do
     fix_plan = %FixPlan{
       round: 1,

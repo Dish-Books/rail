@@ -27,8 +27,9 @@ defmodule Rail.Pipeline.Utils.DeliverPlanComments do
              ),
              set: [status: :sent, updated_at: DateTime.utc_now()]
            ) do
-      # A custom stage's file is its own workflow's, so what a comment on it corrects is no rule for the project.
-      learned = Enum.reject(comments, &(&1.target == :output))
+      # A custom stage's file is its own workflow's, so what a comment on it corrects is no rule for the project, and
+      # a comment of pictures alone has no words to make one of.
+      learned = Enum.reject(comments, &(&1.target == :output or &1.body in [nil, ""]))
       {:ok, _learned} = Learnings.record_corrections(Repo.get!(Task, task_id), learned)
       for user_id <- comments |> Enum.map(& &1.user_id) |> Enum.uniq(), do: broadcast_plan_comments(task_id, user_id)
     end

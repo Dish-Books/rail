@@ -6,6 +6,7 @@ defmodule Rail.Issues.Actions.RunIssueChat do
 
   import Ecto.Query
 
+  alias Rail.ChatImages
   alias Rail.Git
   alias Rail.Issues.Schemas.ChatMessage
   alias Rail.Issues.Schemas.Comment
@@ -121,7 +122,7 @@ defmodule Rail.Issues.Actions.RunIssueChat do
   end
 
   defp write_files(%Issue{} = issue) do
-    dir = scratch_path(issue)
+    dir = Issue.chat_scratch_path(issue)
     File.mkdir_p!(dir)
     File.rm(Path.join(dir, "result.json"))
     File.write!(Path.join(dir, "issue.md"), issue_file(issue))
@@ -143,14 +144,14 @@ defmodule Rail.Issues.Actions.RunIssueChat do
     Tools.run_agent(role, args,
       env: %{"RAIL_MCP_TOKEN" => token},
       cd: worktree,
-      mounts: [scratch_path(issue)],
+      mounts: [Issue.chat_scratch_path(issue)],
       read_only_mounts: [worktree],
       timeout: @timeout
     )
   end
 
   defp read_result(issue) do
-    with {:ok, body} <- File.read(Path.join(scratch_path(issue), "result.json")),
+    with {:ok, body} <- File.read(Path.join(Issue.chat_scratch_path(issue), "result.json")),
          {:ok, %{"message" => message} = result} when is_binary(message) <- Jason.decode(body) do
       {:ok, %{message: message, ticket: if(is_map(result["ticket"]), do: result["ticket"], else: %{})}}
     else
@@ -274,9 +275,6 @@ defmodule Rail.Issues.Actions.RunIssueChat do
   defp error_message(reason) when is_binary(reason), do: reason
   defp error_message(reason), do: "The agent failed: #{inspect(reason)}"
 
-  defp scratch_path(%Issue{id: id, project_id: project_id}),
-    do: Path.join([Rail.scratch_root(), project_id, "issue-chat", id])
-
   defp worktree_path(%Issue{id: id, project: project}), do: Path.join(project.clone_path, ".worktrees/issue-chat-#{id}")
 
   defp issue_file(%Issue{} = issue) do
@@ -300,10 +298,13 @@ defmodule Rail.Issues.Actions.RunIssueChat do
     """
   end
 
-  defp chat_file(%Issue{chat_messages: lines}) do
+  defp chat_file(%Issue{chat_messages: lines} = issue) do
     Enum.map_join(lines, "\n", fn
-      %ChatMessage{author: :person, user: user, text: text} -> "### #{person(user)}\n\n#{text}\n"
-      %ChatMessage{author: :agent, text: text} -> "### You\n\n#{text}\n"
+      %ChatMessage{author: :person, user: user} = line ->
+        "### #{person(user)}\n\n#{ChatImages.calculate_body(Issue.chat_scratch_path(issue), line.text, line.images)}\n"
+
+      %ChatMessage{author: :agent, text: text} ->
+        "### You\n\n#{text}\n"
     end)
   end
 
@@ -312,11 +313,11 @@ defmodule Rail.Issues.Actions.RunIssueChat do
   defp person(_gone), do: "A teammate"
 
   defp brief(%Issue{} = issue, role) do
-    dir = scratch_path(issue)
+    dir = Issue.chat_scratch_path(issue)
     file = Path.join(dir, "result.json")
 
     String.trim("""
-    A teammate is asking you about #{issue.identifier}, an issue in #{issue.project.name} that nobody has started yet. Read #{Path.join(dir, "issue.md")}, the ticket as it stands with its comments, and #{Path.join(dir, "chat.md")}, your chat with the team so far. Your working directory is a checkout of the project's default branch.
+    A teammate is asking you about #{issue.identifier}, an issue in #{issue.project.name} that nobody has started yet. Read #{Path.join(dir, "issue.md")}, the ticket as it stands with its comments, and #{Path.join(dir, "chat.md")}, your chat with the team so far. Pictures a teammate attached are listed under their message with their paths; open every one before you answer. Your working directory is a checkout of the project's default branch.
 
     Do what the last message in chat.md asks, and answer it. Two asks are usual:
 

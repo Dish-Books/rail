@@ -12,6 +12,7 @@ defmodule RailWeb.SupportLiveTest do
   alias Rail.Repo
   alias Rail.Scope
   alias Rail.Support
+  alias Rail.Support.Schemas.ChatMessage
   alias Rail.Support.Schemas.Conversation
   alias Rail.Support.Schemas.IntercomWorkspace
   alias Rail.Support.Schemas.Message
@@ -568,6 +569,60 @@ defmodule RailWeb.SupportLiveTest do
     assert has_element?(view, "[data-qa='support-chat-line']", "Drop the workaround.")
     assert has_element?(view, "#support-drafting")
     refute has_element?(view, "#support-chat-text", "Drop the")
+  end
+
+  test "a picture alone goes to the agent and shows in the chat; a file that is not one comes back out", %{
+    conn: conn,
+    conversation: %{id: conversation_id} = conversation,
+    pass: pass,
+    result: result
+  } do
+    pass.(result)
+    on_exit(fn -> File.rm_rf(Path.join(Conversation.scratch_path(conversation), "chat-images")) end)
+    {:ok, view, _html} = live(conn, ~p"/support/#{conversation_id}")
+
+    view
+    |> file_input("#support-chat-form", :chat_images, [%{name: "notes.txt", content: "hi", type: "text/plain"}])
+    |> render_upload("notes.txt")
+
+    view |> form("#support-chat-form") |> render_change(%{"_target" => ["chat_images"]})
+
+    assert has_element?(view, "#support-chat-image-error", "notes.txt is not a PNG, JPEG, GIF or WebP picture.")
+    refute has_element?(view, "#support-chat-attachments")
+
+    picture =
+      file_input(view, "#support-chat-form", :chat_images, [
+        %{name: "shot.png", content: "png bytes", type: "image/png"}
+      ])
+
+    render_upload(picture, "shot.png")
+    view |> form("#support-chat-form") |> render_change(%{"_target" => ["chat_images"]})
+    assert has_element?(view, "#support-chat-attachments [data-qa='image-chip']")
+    refute has_element?(view, "#support-chat-image-error")
+
+    view |> form("#support-chat-form", %{"chat_message" => %{"text" => ""}}) |> render_submit()
+
+    assert [%ChatMessage{text: "", images: [file]}] = Repo.all(from c in ChatMessage, where: c.author == :person)
+    assert File.read!(Path.join([Conversation.scratch_path(conversation), "chat-images", file])) == "png bytes"
+
+    assert has_element?(
+             view,
+             "[data-qa='support-chat-line-images'] img[src='/support/#{conversation_id}/chat-images/#{file}']"
+           )
+
+    refute has_element?(view, "#support-chat-attachments")
+    assert has_element?(view, "#support-drafting")
+  end
+
+  test "a picture waiting in the box is taken out by its remove button", %{conn: conn, conversation: conversation} do
+    {:ok, view, _html} = live(conn, ~p"/support/#{conversation.id}")
+
+    view
+    |> file_input("#support-chat-form", :chat_images, [%{name: "shot.png", content: "png", type: "image/png"}])
+    |> render_upload("shot.png")
+
+    view |> element("#support-chat-attachments [data-qa='image-chip-remove']") |> render_click()
+    refute has_element?(view, "#support-chat-attachments")
   end
 
   test "a rule the agent proposes takes the chat form's place on an open tab, and Approve brings the form back", %{

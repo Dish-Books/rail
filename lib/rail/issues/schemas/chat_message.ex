@@ -13,6 +13,8 @@ defmodule Rail.Issues.Schemas.ChatMessage do
     field :text, :string
     # What the pass changed on the ticket, such as "Edited the title · Changed the estimate".
     field :changes, :string
+    # The names of the pictures sent with a person's line, in the record's chat-images folder.
+    field :images, {:array, :string}, default: []
 
     belongs_to :issue, Issue
     belongs_to :user, User
@@ -20,11 +22,14 @@ defmodule Rail.Issues.Schemas.ChatMessage do
     timestamps()
   end
 
-  def person_changeset(%Issue{id: issue_id}, %User{id: user_id}, attrs) do
-    %__MODULE__{issue_id: issue_id, user_id: user_id, author: :person}
+  @doc """
+  A person's line, with the names of the pictures saved for it. With a picture the words may be left out.
+  """
+  def person_changeset(%Issue{id: issue_id}, %User{id: user_id}, attrs, images \\ []) do
+    %__MODULE__{issue_id: issue_id, user_id: user_id, author: :person, text: "", images: images}
     |> cast(attrs, [:text])
-    |> update_change(:text, &String.trim/1)
-    |> validate_required([:text])
+    |> then(&if(images == [], do: validate_required(&1, [:text]), else: &1))
+    |> update_change(:text, &String.trim(&1 || ""))
     |> validate_length(:text, max: 4000)
   end
 end

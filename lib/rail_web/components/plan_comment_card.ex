@@ -1,7 +1,7 @@
 defmodule RailWeb.Components.PlanCommentCard do
   @moduledoc """
   A round of plan comments as it went out, in the conversation under its sender: the message read back into its
-  sections and numbered comments.
+  sections and numbered comments, each with the pictures it carried.
   """
   use RailWeb, :html
 
@@ -9,6 +9,7 @@ defmodule RailWeb.Components.PlanCommentCard do
   attr :sender, :string, required: true
   attr :round, :map, required: true, doc: "the message as `PlanComment.parse_message/1` reads it"
   attr :identifier, :string, default: nil, doc: "the issue's identifier, beside the ticket's section"
+  attr :task_id, :string, default: nil, doc: "the task whose attachments folder holds the comments' pictures"
 
   def plan_comment_card(assigns) do
     ~H"""
@@ -53,9 +54,16 @@ defmodule RailWeb.Components.PlanCommentCard do
               <span class="shrink-0 max-w-[45%] truncate font-sans" title={comment.text}>"{comment.text}"</span>
             </div>
             <p
+              :if={comment.body != ""}
               phx-no-format
               class="text-[12.5px] leading-[18px] text-slate-800 dark:text-slate-100 whitespace-pre-wrap wrap-break-word select-text"
             >{comment.body}</p>
+            <.comment_images
+              :if={@task_id}
+              id={"#{@id}-comment-#{comment.number}-images"}
+              task_id={@task_id}
+              images={comment[:images] || []}
+            />
           </div>
         </div>
       </div>

@@ -80,4 +80,32 @@ defmodule RailWeb.Components.PlanCommentCardTest do
     assert Floki.text(ticket) =~ "Make it High."
     assert Floki.text(plan) =~ ~s(File 1"lib/a.ex")
   end
+
+  test "a comment's pictures show under its words, and one of pictures alone draws no empty words" do
+    line = %PlanComment{
+      target: :ticket,
+      element_kind: :priority,
+      element_label: "Priority",
+      element_occurrence: 1,
+      element_text: "Medium",
+      body: "",
+      images: ["0b5c1a52-6c1e-4a0b-9d3e-1f2a3b4c5d6e.png"]
+    }
+
+    round =
+      [line, %{line | body: "And this.", images: ["1b5c1a52-6c1e-4a0b-9d3e-1f2a3b4c5d6e.jpg"]}]
+      |> PlanComment.calculate_message(nil)
+      |> PlanComment.parse_message()
+
+    html =
+      (&PlanCommentCard.plan_comment_card/1)
+      |> render_component(id: "msg-1", sender: "Maya", round: round, task_id: "tsk_1")
+      |> Floki.parse_fragment!()
+
+    assert [first, second] = Floki.find(html, "[data-qa='comment-images']")
+    assert Floki.attribute(first, "img", "src") == ["/tasks/tsk_1/attachments/0b5c1a52-6c1e-4a0b-9d3e-1f2a3b4c5d6e.png"]
+    assert Floki.attribute(second, "img", "src") == ["/tasks/tsk_1/attachments/1b5c1a52-6c1e-4a0b-9d3e-1f2a3b4c5d6e.jpg"]
+    assert [words] = Floki.find(html, "p.whitespace-pre-wrap")
+    assert Floki.text(words) == "And this."
+  end
 end

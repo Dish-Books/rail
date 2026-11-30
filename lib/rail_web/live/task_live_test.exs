@@ -1013,6 +1013,46 @@ defmodule RailWeb.TaskLiveTest do
       assert has_element?(view, "#answer-textarea", "Postgres")
     end
 
+    test "a picture pasted into the answer box is saved as the answer and goes back with the round", %{
+      conn: conn,
+      task: task,
+      run: run
+    } do
+      on_exit(fn -> File.rm_rf(task.scratch_path) end)
+      test = self()
+
+      expect(Tools, :start_os_process, fn spawned, _argv ->
+        send(test, :resumed)
+        {:ok, %OsProcess{run: spawned}}
+      end)
+
+      assert {:ok, view, _html} = live(conn, ~p"/tasks/#{task.id}?item=plan")
+
+      picture =
+        file_input(view, "#answer-question-form", :answer_images, [%{name: "db.png", content: "PNG", type: "image/png"}])
+
+      render_upload(picture, "db.png")
+      assert has_element?(view, "#answer-attachments [data-qa='image-chip'][title='db.png']")
+
+      view |> form("#answer-question-form", %{"answer" => ""}) |> render_submit()
+      assert has_element?(view, "#question-tab-0[aria-label='Question 1, answered']")
+      refute has_element?(view, "#answer-attachments")
+
+      [%Question{images: [file]}] = Repo.all(from q in Question, where: q.run_id == ^run.id and q.status == :answered)
+      assert File.read!(Path.join([task.scratch_path, "attachments", file])) == "PNG"
+
+      view |> element("#question-tab-0") |> render_click()
+      assert has_element?(view, "#answer-held-#{String.replace(file, ".", "\\.")}")
+
+      view |> element("#question-tab-1") |> render_click()
+      view |> form("#answer-question-form", %{"answer" => "eu-west-1"}) |> render_submit()
+      view |> form("#answer-question-form", %{"answer" => "Sam"}) |> render_submit()
+      view |> element("#send-answers-button") |> render_click()
+      assert_receive :resumed
+
+      assert has_element?(view, "[data-qa='answers-card-images'] a[href='/tasks/#{task.id}/attachments/#{file}']")
+    end
+
     test "a replaced answer is the one that goes back", %{conn: conn, task: task, run: run} do
       test = self()
 
@@ -3140,6 +3180,58 @@ defmodule RailWeb.TaskLiveTest do
           refute render(view) =~ "comments=1"
         end
       end
+    end
+
+    test "an element's box takes an attached picture, saves a comment of it alone, and drops one left waiting", %{
+      conn: conn,
+      scope: scope,
+      task: task,
+      pick: pick,
+      element: element
+    } do
+      pick.()
+      assert {:ok, view, _html} = live(conn, ~p"/tasks/#{task.id}")
+      view |> element("#design-comment-toggle") |> render_click()
+      view |> with_target("#plan-stage") |> render_hook("select_element", element)
+
+      view
+      |> file_input("[data-qa='plan_comment_form']", :comment_images, [
+        %{name: "lane.png", content: "lane", type: "image/png"}
+      ])
+      |> render_upload("lane.png")
+
+      assert has_element?(view, "[data-qa='plan_comment_attachments'] [title='lane.png']")
+
+      # A picture removed from the box does not go.
+      view |> element("[data-qa='plan_comment_attachments'] [data-qa='image-chip-remove']") |> render_click()
+      refute has_element?(view, "[data-qa='plan_comment_attachments']")
+
+      view
+      |> file_input("[data-qa='plan_comment_form']", :comment_images, [
+        %{name: "lane.png", content: "lane", type: "image/png"}
+      ])
+      |> render_upload("lane.png")
+
+      view |> form("[data-qa='plan_comment_form']", %{"body" => " "}) |> render_submit()
+
+      assert [%PlanComment{target: :design, body: "", images: [file]}] = Pipeline.list_plan_comments(scope, task)
+
+      assert File.read!(Path.join([task.scratch_path, "attachments", file])) == "lane"
+      refute has_element?(view, "[data-qa='plan_comment_form']")
+
+      # Turning commenting off with a picture waiting drops it.
+      view |> with_target("#plan-stage") |> render_hook("select_element", element)
+
+      view
+      |> file_input("[data-qa='plan_comment_form']", :comment_images, [
+        %{name: "again.png", content: "again", type: "image/png"}
+      ])
+      |> render_upload("again.png")
+
+      view |> element("#design-comment-toggle") |> render_click()
+      view |> element("#design-comment-toggle") |> render_click()
+      view |> with_target("#plan-stage") |> render_hook("select_element", element)
+      refute has_element?(view, "[data-qa='plan_comment_attachments']")
     end
 
     test "after the pick a clicked element opens the comment box, and saving adds a marker and a row", %{
@@ -8011,6 +8103,50 @@ defmodule RailWeb.TaskLiveTest do
       render(view)
       assert has_element?(view, "#custom-stage-output", "12 keys, on the settings and dispatch screens.")
       refute has_element?(view, "#custom-stage-output", "12 keys have no German entry.")
+    end
+
+    test "a line's box takes a pasted picture and saves a comment of it alone, which shows under the line",
+         %{conn: conn, scope: scope, task: task} do
+      {:ok, _saved} = Pipeline.save_stage_output(task, %{markdown: "12 keys have no German entry."})
+      {:ok, view, _html} = live(conn, ~p"/tasks/#{task.id}?item=stage-1")
+      key = "paragraph-#{:erlang.phash2({"12 keys have no German entry.", 1})}"
+
+      view |> element("#line-output-#{key} [data-qa=line_comment_add]") |> render_click()
+
+      view
+      |> file_input("#document-comment-form-#{key}", :comment_images, [
+        %{name: "screen.png", content: "png bytes", type: "image/png"}
+      ])
+      |> render_upload("screen.png")
+
+      assert has_element?(
+               view,
+               "#document-comment-form-#{key} [data-qa=document_comment_attachments] [title='screen.png']"
+             )
+
+      view |> form("#document-comment-form-#{key}", %{"body" => ""}) |> render_submit()
+
+      assert [%PlanComment{target: :output, body: "", images: [file]}] = Pipeline.list_plan_comments(scope, task)
+      assert File.read!(Path.join([task.scratch_path, "attachments", file])) == "png bytes"
+      refute has_element?(view, "#document-comment-form-#{key}")
+
+      assert has_element?(
+               view,
+               "#line-output-#{key} + [data-qa=line_comments] [data-qa=comment-images] img[src='/tasks/#{task.id}/attachments/#{file}']"
+             )
+
+      # Cancel drops a picture still waiting, so the next box opens empty.
+      view |> element("#line-output-#{key} [data-qa=line_comment_add]") |> render_click()
+
+      view
+      |> file_input("#document-comment-form-#{key}", :comment_images, [
+        %{name: "other.png", content: "other", type: "image/png"}
+      ])
+      |> render_upload("other.png")
+
+      view |> element("#document-comment-form-#{key} [data-qa=document_comment_cancel]") |> render_click()
+      view |> element("#line-output-#{key} [data-qa=line_comment_add]") |> render_click()
+      refute has_element?(view, "#document-comment-form-#{key} [data-qa=document_comment_attachments]")
     end
 
     test "a comment box keeps a blank comment open, cancels, and a saved comment can be removed, from code and tables too",
