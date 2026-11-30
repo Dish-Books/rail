@@ -122,7 +122,7 @@ defmodule Rail.Issues.Actions.ChangeIssue do
   defp resolve_initiative(scope, %Issue{project: project}, %{initiative: name}) when is_binary(name) do
     if blank?(name),
       do: {:ok, {:set, nil}},
-      else: with({:ok, found} <- Initiatives.find_initiative(scope, project, name), do: {:ok, {:set, found.id}})
+      else: with({:ok, found} <- Initiatives.find_initiative(scope, name, project: project), do: {:ok, {:set, found.id}})
   end
 
   defp resolve_initiative(_scope, _issue, %{initiative: _not_a_name}),

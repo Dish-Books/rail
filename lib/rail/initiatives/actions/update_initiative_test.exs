@@ -6,7 +6,7 @@ defmodule Rail.Initiatives.Actions.UpdateInitiativeTest do
 
   setup %{project: project} do
     {:ok, initiative} =
-      Initiatives.create_initiative(system_scope(), project, %{
+      Initiatives.create_initiative(system_scope(), [project], %{
         name: "Update #{System.unique_integer([:positive])}",
         expected_on: ~D[2026-12-12]
       })
@@ -42,5 +42,24 @@ defmodule Rail.Initiatives.Actions.UpdateInitiativeTest do
 
     :ok = Initiatives.delete_initiative(system_scope(), initiative)
     assert {:error, :not_found} = Initiatives.update_initiative(system_scope(), initiative, %{notes: "Gone"})
+  end
+
+  test "a scope that opens only some of its projects cannot change it, and one that opens all tells each", %{
+    project: %{id: project_id} = project,
+    github_project: %{id: other_id} = other,
+    initiative: initiative
+  } do
+    {:ok, initiative} = Initiatives.set_initiative_projects(system_scope(), initiative, [project, other])
+    Phoenix.PubSub.unsubscribe(Rail.PubSub, "initiatives")
+    Phoenix.PubSub.subscribe(Rail.PubSub, "initiatives")
+
+    assert {:error, :not_authorized} =
+             Initiatives.update_initiative(user_scope(project_ids: [project_id]), initiative, %{notes: "Mine"})
+
+    assert {:ok, %Initiative{notes: "Ours"}} =
+             Initiatives.update_initiative(user_scope(project_ids: [project_id, other_id]), initiative, %{notes: "Ours"})
+
+    assert_receive {:initiatives_changed, ^project_id}
+    assert_receive {:initiatives_changed, ^other_id}
   end
 end

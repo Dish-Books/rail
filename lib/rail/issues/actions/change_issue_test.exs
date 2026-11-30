@@ -146,17 +146,18 @@ defmodule Rail.Issues.Actions.ChangeIssueTest do
     issue: %Issue{id: id} = issue,
     scope: scope
   } do
-    {:ok, %{id: initiative_id}} = Initiatives.create_initiative(system_scope(), local, %{name: "Credo exclusions"})
+    {:ok, %{id: initiative_id}} =
+      Initiatives.create_initiative(system_scope(), [local], %{name: "Credo exclusions #{local.key}"})
 
     assert {:ok, %Issue{id: ^id, initiative_id: ^initiative_id}} =
-             Issues.change_issue(scope, issue, %{initiative: " credo exclusions "})
+             Issues.change_issue(scope, issue, %{initiative: " credo exclusions #{String.downcase(local.key)} "})
 
     assert {:ok, %Issue{initiative_id: nil}} = Issues.change_issue(scope, issue, %{initiative: ""})
   end
 
   test "an initiative not in the ticket's project names the project's own, and a good title with it writes nothing",
        %{local: local, issue: %Issue{id: id} = issue, scope: scope} do
-    {:ok, _ours} = Initiatives.create_initiative(system_scope(), local, %{name: "Credo exclusions"})
+    {:ok, _ours} = Initiatives.create_initiative(system_scope(), [local], %{name: "Credo exclusions #{local.key}"})
 
     {:ok, elsewhere} =
       Projects.create_project(system_scope(), %{
@@ -168,12 +169,12 @@ defmodule Rail.Issues.Actions.ChangeIssueTest do
         clone_path: "/tmp/#{local.key}-else"
       })
 
-    {:ok, _theirs} = Initiatives.create_initiative(system_scope(), elsewhere, %{name: "Payroll v2"})
+    {:ok, _theirs} = Initiatives.create_initiative(system_scope(), [elsewhere], %{name: "Payroll v2 #{elsewhere.key}"})
 
-    message = "is not one in #{local.key}: Credo exclusions"
+    message = "is not one in #{local.key}: Credo exclusions #{local.key}"
 
     assert {:error, {:invalid, :initiative, ^message}} =
-             Issues.change_issue(scope, issue, %{title: "Renamed", initiative: "Payroll v2"})
+             Issues.change_issue(scope, issue, %{title: "Renamed", initiative: "Payroll v2 #{elsewhere.key}"})
 
     assert %Issue{title: "Change me", initiative_id: nil} = Repo.get!(Issue, id)
   end

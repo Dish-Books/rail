@@ -69,10 +69,11 @@ defmodule RailWeb.Mcp.Tools.UpdateIssueTest do
     issue: %Issue{id: id, identifier: identifier},
     scope: scope
   } do
-    {:ok, %{id: initiative_id}} = Initiatives.create_initiative(system_scope(), local, %{name: "Credo exclusions"})
+    name = "Credo exclusions #{local.key}"
+    {:ok, %{id: initiative_id}} = Initiatives.create_initiative(system_scope(), [local], %{name: name})
 
-    assert {:ok, %{"issue" => %{"identifier" => ^identifier, "initiative" => "Credo exclusions"}}} =
-             call_mcp_tool(scope, "update_issue", %{"identifier" => identifier, "initiative" => "Credo exclusions"})
+    assert {:ok, %{"issue" => %{"identifier" => ^identifier, "initiative" => ^name}}} =
+             call_mcp_tool(scope, "update_issue", %{"identifier" => identifier, "initiative" => name})
 
     assert %Issue{initiative_id: ^initiative_id} = Repo.get!(Issue, id)
 
@@ -86,10 +87,10 @@ defmodule RailWeb.Mcp.Tools.UpdateIssueTest do
     scope: scope,
     github_project: other
   } do
-    {:ok, _ours} = Initiatives.create_initiative(system_scope(), local, %{name: "Credo exclusions"})
-    {:ok, _theirs} = Initiatives.create_initiative(system_scope(), other, %{name: "Elsewhere #{local.key}"})
+    {:ok, _ours} = Initiatives.create_initiative(system_scope(), [local], %{name: "Credo exclusions #{local.key}"})
+    {:ok, _theirs} = Initiatives.create_initiative(system_scope(), [other], %{name: "Elsewhere #{local.key}"})
 
-    message = "initiative is not one in #{local.key}: Credo exclusions."
+    message = "initiative is not one in #{local.key}: Credo exclusions #{local.key}."
 
     assert {:error, ^message} =
              call_mcp_tool(scope, "update_issue", %{

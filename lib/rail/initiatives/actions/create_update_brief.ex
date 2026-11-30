@@ -2,6 +2,7 @@ defmodule Rail.Initiatives.Actions.CreateUpdateBrief do
   @moduledoc "Posts where an initiative stands as a Markdown comment, listing what is Done since the last one."
 
   import Ecto.Query
+  import Rail.Initiatives.Utils.LockInitiative
 
   alias Rail.Initiatives.Schemas.Initiative
   alias Rail.Initiatives.Schemas.InitiativeComment
@@ -13,41 +14,42 @@ defmodule Rail.Initiatives.Actions.CreateUpdateBrief do
   @doc """
   Builds the brief from the initiative's tickets as they are now and posts it as a comment by the scope's user, then
   broadcasts on `"initiatives"`. A second brief at once, from a double click or a second tab, lists nothing as Done since.
+  The scope must open every project the initiative spans, or it is `{:error, :not_authorized}`.
   """
-  def create_update_brief(%Scope{user: user} = scope, %Initiative{id: id, project_id: project_id}) do
-    if Scope.can_access_project?(scope, project_id) do
-      fn ->
-        initiative =
-          case Repo.one(from(i in Initiative, where: i.id == ^id and i.project_id == ^project_id, lock: "FOR UPDATE")) do
-            %Initiative{} = locked -> locked
-            nil -> Repo.rollback(:not_found)
-          end
+  def create_update_brief(%Scope{user: user} = scope, %Initiative{id: id}) do
+    fn ->
+      {initiative, project_ids} = lock_initiative(scope, id)
+      # Taken before the tickets are read, so one finishing meanwhile falls in the next brief rather than in neither.
+      now = DateTime.utc_now()
+      last_at = Repo.one(from(c in InitiativeComment, where: c.initiative_id == ^id, select: max(c.inserted_at)))
 
-        # Taken before the tickets are read, so one finishing meanwhile falls in the next brief rather than in neither.
-        now = DateTime.utc_now()
-        last_at = Repo.one(from(c in InitiativeComment, where: c.initiative_id == ^id, select: max(c.inserted_at)))
-
-        tickets =
-          Repo.all(
-            from(t in Issue,
-              where: t.initiative_id == ^id and t.project_id == ^project_id,
-              order_by: [asc: t.number],
-              preload: :owner_user
-            )
+      tickets =
+        Repo.all(
+          from(t in Issue,
+            where: t.initiative_id == ^id,
+            order_by: [asc: t.project_id, asc: t.number],
+            preload: :owner_user
           )
+        )
 
+      comment =
         %InitiativeComment{initiative_id: id, author_user_id: user && user.id}
         |> InitiativeComment.changeset(%{body: brief_body(initiative, tickets, last_at, DateTime.to_date(now))})
         |> Ecto.Changeset.put_change(:inserted_at, now)
         |> Repo.insert!()
-      end
-      |> Repo.transaction()
-      |> tap(fn
-        {:ok, _comment} -> Phoenix.PubSub.broadcast(Rail.PubSub, "initiatives", {:initiatives_changed, project_id})
-        {:error, _reason} -> :ok
-      end)
-    else
-      {:error, :not_found}
+
+      {comment, project_ids}
+    end
+    |> Repo.transaction()
+    |> case do
+      {:ok, {comment, project_ids}} ->
+        for project_id <- project_ids,
+            do: Phoenix.PubSub.broadcast(Rail.PubSub, "initiatives", {:initiatives_changed, project_id})
+
+        {:ok, comment}
+
+      {:error, reason} ->
+        {:error, reason}
     end
   end
 

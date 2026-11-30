@@ -7,6 +7,7 @@ defmodule RailWeb.InitiativeLive do
   alias Rail.Issues
   alias Rail.Issues.Schemas.Cycle
   alias Rail.Issues.Schemas.Issue
+  alias Rail.Scope
 
   # What a cycle view row reads, as `IssuesLive` preloads it.
   @ticket_preload [
@@ -20,6 +21,8 @@ defmodule RailWeb.InitiativeLive do
   ]
 
   on_mount {RailWeb.UserAuth, {:require_tab, :issues}}
+  @not_authorized "Only someone who can open every one of its projects can change it"
+
   on_mount {RailWeb.UserAuth, :require_github}
 
   def mount(%{"id" => id}, _session, socket) do
@@ -37,6 +40,8 @@ defmodule RailWeb.InitiativeLive do
       |> assign(:initiative, nil)
       |> assign(:notes_form, nil)
       |> assign(:details_form, nil)
+      |> assign(:projects_form, nil)
+      |> assign(:project_options, [])
       |> assign(:expanded_brief_ids, MapSet.new())
       |> assign(:show_delete, false)
       |> load(id)
@@ -71,6 +76,8 @@ defmodule RailWeb.InitiativeLive do
         canceled_count={@canceled_count}
         notes_form={@notes_form}
         details_form={@details_form}
+        projects_form={@projects_form}
+        project_options={@project_options}
         expanded_brief_ids={@expanded_brief_ids}
       />
     </Layouts.app>
@@ -111,8 +118,33 @@ defmodule RailWeb.InitiativeLive do
     case Initiatives.create_update_brief(scope, initiative) do
       {:ok, _comment} -> {:noreply, load(socket, initiative.id)}
       {:error, :not_found} -> {:noreply, load(socket, initiative.id)}
+      {:error, :not_authorized} -> {:noreply, put_flash(socket, :error, @not_authorized)}
     end
   end
+
+  def handle_event("edit_projects", _params, socket),
+    do: {:noreply, assign(socket, :projects_form, Enum.map(socket.assigns.initiative.projects, & &1.id))}
+
+  def handle_event("change_projects", params, socket),
+    do: {:noreply, assign(socket, :projects_form, picked_project_ids(params))}
+
+  # Only the person's own projects can be picked, so an id from elsewhere names none.
+  def handle_event("save_projects", params, socket) do
+    %{current_scope: scope, initiative: initiative, projects: projects} = socket.assigns
+    ids = picked_project_ids(params)
+
+    socket =
+      case Initiatives.set_initiative_projects(scope, initiative, Enum.filter(projects, &(&1.id in ids))) do
+        {:ok, _initiative} -> socket |> assign(:projects_form, nil) |> load(initiative.id)
+        {:error, %Ecto.Changeset{}} -> put_flash(socket, :error, "Keep at least one project")
+        {:error, :not_authorized} -> put_flash(socket, :error, @not_authorized)
+        {:error, :not_found} -> load(socket, initiative.id)
+      end
+
+    {:noreply, socket}
+  end
+
+  def handle_event("cancel_projects", _params, socket), do: {:noreply, assign(socket, :projects_form, nil)}
 
   def handle_event("toggle_brief", %{"id" => id}, socket) do
     socket =
@@ -134,8 +166,12 @@ defmodule RailWeb.InitiativeLive do
   end
 
   # Another tab's write, a ticket joining or moving, a cycle closing: read again; an open form keeps its text.
-  def handle_info({event, project_id}, %{assigns: %{initiative: %Initiative{project_id: project_id}}} = socket)
-      when event in [:initiatives_changed, :cycles_changed], do: {:noreply, load(socket, socket.assigns.initiative.id)}
+  def handle_info({event, project_id}, %{assigns: %{initiative: %Initiative{}}} = socket)
+      when event in [:initiatives_changed, :cycles_changed] do
+    if Enum.any?(socket.assigns.initiative.projects, &(&1.id == project_id)),
+      do: {:noreply, load(socket, socket.assigns.initiative.id)},
+      else: {:noreply, socket}
+  end
 
   def handle_info({event, _issue_id}, %{assigns: %{initiative: %Initiative{}}} = socket)
       when event in [:issue_changed, :issue_created], do: {:noreply, load(socket, socket.assigns.initiative.id)}
@@ -150,6 +186,8 @@ defmodule RailWeb.InitiativeLive do
   attr :canceled_count, :integer, required: true
   attr :notes_form, :any, required: true
   attr :details_form, :any, required: true
+  attr :projects_form, :any, required: true
+  attr :project_options, :list, required: true
   attr :expanded_brief_ids, :any, required: true
 
   defp initiative_page(assigns) do
@@ -166,6 +204,8 @@ defmodule RailWeb.InitiativeLive do
       |> assign(:show_no_notes, assigns.notes_form == nil and String.trim(initiative.notes) == "")
       |> assign(:show_details_form, assigns.details_form != nil)
       |> assign(:details_errors, form_errors(assigns.details_form))
+      |> assign(:show_projects_form, assigns.projects_form != nil)
+      |> assign(:project_names, Enum.map_join(initiative.projects, ", ", & &1.name))
       |> assign(:show_due, due != nil)
       |> assign(:late, match?({:late, _days}, due))
       |> assign(:due_text, due_text(initiative, assigns.today))
@@ -184,7 +224,7 @@ defmodule RailWeb.InitiativeLive do
           Initiatives
         </.link>
         <.icon name="pi-caret-right" class="h-3 w-3" />
-        <.project_badge project={@initiative.project} />
+        <.project_badge :for={project <- @initiative.projects} project={project} />
       </nav>
 
       <div class="flex flex-col lg:flex-row gap-10">
@@ -428,12 +468,72 @@ defmodule RailWeb.InitiativeLive do
                   {@due_text}
                 </span>
               </button>
-              <div class="-mx-2 flex items-center gap-2.5 px-2 py-1 min-w-0">
+              <button
+                :if={!@show_projects_form}
+                type="button"
+                id="initiative-projects"
+                phx-click="edit_projects"
+                title="Change the projects"
+                class="-mx-2 w-full flex items-center gap-2.5 px-2 py-1 rounded-lg text-left hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer focus-visible:outline-2 focus-visible:outline-blue-500 min-w-0"
+              >
                 <.icon name="pi-folder" class="h-4 w-4 shrink-0 text-slate-400" />
-                <span id="initiative-project" class="truncate text-slate-900 dark:text-slate-100">
-                  {@initiative.project.name}
+                <span class="truncate text-slate-900 dark:text-slate-100" title={@project_names}>
+                  {@project_names}
                 </span>
-              </div>
+              </button>
+              <form
+                :if={@show_projects_form}
+                id="projects-form"
+                phx-change="change_projects"
+                phx-submit="save_projects"
+                phx-window-keydown="cancel_projects"
+                phx-key="Escape"
+                class="space-y-3 py-1"
+              >
+                <fieldset>
+                  <legend class="text-xs font-medium text-slate-500 dark:text-slate-400 mb-1.5">
+                    Projects its tickets can come from
+                  </legend>
+                  <input type="hidden" name="project_ids[]" value="" />
+                  <div class="space-y-1.5">
+                    <label
+                      :for={{label, id} <- @project_options}
+                      class="flex items-center gap-2 text-xs text-slate-700 dark:text-slate-200 cursor-pointer"
+                    >
+                      <input
+                        type="checkbox"
+                        name="project_ids[]"
+                        id={"initiative-project-#{id}"}
+                        value={id}
+                        checked={id in @projects_form}
+                        class="rounded border-slate-300 dark:border-slate-600"
+                      />
+                      <span class="truncate">{label}</span>
+                    </label>
+                  </div>
+                </fieldset>
+                <p class="text-xs text-slate-500 dark:text-slate-400">
+                  Tickets of a project you take off leave the initiative.
+                </p>
+                <div class="flex gap-2">
+                  <button
+                    type="submit"
+                    id="save-projects"
+                    phx-disable-with="Saving..."
+                    class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-blue-600 dark:bg-blue-500 text-white text-xs font-semibold hover:opacity-90 shadow-xs cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-500"
+                  >
+                    <.icon name="pi-check" class="h-4 w-4" />Save
+                  </button>
+                  <button
+                    type="button"
+                    id="cancel-projects"
+                    phx-click="cancel_projects"
+                    class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-300 dark:border-slate-600 bg-slate-100 dark:bg-slate-700 text-xs font-semibold hover:bg-slate-200 dark:hover:bg-slate-600 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-500"
+                  >
+                    <.icon name="pi-x" class="h-3.5 w-3.5" />Cancel
+                  </button>
+                </div>
+              </form>
               <button
                 type="button"
                 id="rename-initiative"
@@ -673,6 +773,7 @@ defmodule RailWeb.InitiativeLive do
         |> assign(:today, Date.utc_today())
         |> assign_groups(initiative)
         |> assign(:canceled_count, Enum.count(initiative.issues, &(&1.state == :canceled)))
+        |> assign(:project_options, project_options(socket.assigns.projects, initiative.projects))
 
       {:error, :not_found} ->
         socket
@@ -682,13 +783,17 @@ defmodule RailWeb.InitiativeLive do
     end
   end
 
-  # Grouped as the cycle view groups them, from the same statuses, each row with its cycle's chip. A parent the group
-  # does not hold is not drawn as context: its sub-issues stand as rows of their own.
-  defp assign_groups(socket, %Initiative{project: project, issues: issues}) do
-    {:ok, %{cycles: cycles, statuses: statuses}} = Issues.get_cycles(project)
+  # Grouped as the cycle view groups them, from the statuses of the projects the person can open, each row with its
+  # cycle's chip. A parent the group does not hold is not drawn as context: its sub-issues stand as rows of their own.
+  defp assign_groups(socket, %Initiative{projects: projects, issues: issues}) do
+    readable = Enum.filter(projects, &Scope.can_access_project?(socket.assigns.current_scope, &1.id))
+    tracked = for project <- readable, do: elem(Issues.get_cycles(project), 1)
+    cycles = Enum.flat_map(tracked, & &1.cycles)
+    statuses = tracked |> Enum.flat_map(& &1.statuses) |> Enum.uniq_by(& &1.name)
+    estimates = Map.new(readable, &{&1.id, Cycle.default_estimate()})
 
     groups =
-      for group <- Issue.calculate_status_groups(issues, statuses, %{project.id => Cycle.default_estimate()}),
+      for group <- Issue.calculate_status_groups(issues, statuses, estimates),
           do: %{group | rows: Enum.flat_map(group.rows, &own_rows/1)}
 
     socket
@@ -706,8 +811,17 @@ defmodule RailWeb.InitiativeLive do
       {:ok, _initiative} -> socket |> assign(form_key, nil) |> load(socket.assigns.initiative.id)
       {:error, %Ecto.Changeset{} = changeset} -> assign(socket, form_key, changeset)
       {:error, :not_found} -> load(socket, socket.assigns.initiative.id)
+      {:error, :not_authorized} -> put_flash(socket, :error, @not_authorized)
     end
   end
+
+  # The person's active projects, and any the initiative spans already, so a checked box is never hidden.
+  defp project_options(projects, spanned) do
+    for project <- Enum.uniq_by(Enum.filter(projects, & &1.active) ++ spanned, & &1.id),
+        do: {"#{project.name} (#{project.key})", project.id}
+  end
+
+  defp picked_project_ids(params), do: params |> Map.get("project_ids", []) |> Enum.reject(&(&1 == ""))
 
   defp due_text(initiative, today) do
     case Initiative.calculate_due_text(initiative, today) do

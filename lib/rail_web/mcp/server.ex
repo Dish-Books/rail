@@ -11,13 +11,20 @@ defmodule RailWeb.Mcp.Server do
     instructions:
       "Rail tracks tickets in projects named by a key, such as RAIL in RAIL-12. Start with list_projects to see the keys. " <>
         "Each project plans in cycles: list_cycles shows the current one. " <>
-        "Work that spans cycles is grouped in initiatives: list_initiatives shows them. " <>
+        "Work that spans cycles, and can span projects, is grouped in initiatives: list_initiatives shows them, " <>
+        "get_initiative reads one with its tickets, and create_initiative, update_initiative, delete_initiative and " <>
+        "post_initiative_update manage them. " <>
         "A ticket's task is reviewed in Rail: list_tasks finds tasks, such as yours at review or, with waiting, " <>
         "those waiting on you now; list_findings reads what Review found on one, and decide_finding rules on a finding."
 
   component(RailWeb.Mcp.Tools.ListProjects)
   component(RailWeb.Mcp.Tools.ListCycles)
   component(RailWeb.Mcp.Tools.ListInitiatives)
+  component(RailWeb.Mcp.Tools.GetInitiative)
+  component(RailWeb.Mcp.Tools.CreateInitiative)
+  component(RailWeb.Mcp.Tools.UpdateInitiative)
+  component(RailWeb.Mcp.Tools.DeleteInitiative)
+  component(RailWeb.Mcp.Tools.PostInitiativeUpdate)
   component(RailWeb.Mcp.Tools.SearchIssues)
   component(RailWeb.Mcp.Tools.ListIssues)
   component(RailWeb.Mcp.Tools.GetIssue)

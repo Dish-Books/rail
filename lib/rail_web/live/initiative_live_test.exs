@@ -42,8 +42,8 @@ defmodule RailWeb.InitiativeLiveTest do
     stub(Date, :utc_today, fn -> ~D[2026-11-23] end)
 
     {:ok, initiative} =
-      Initiatives.create_initiative(system_scope(), project, %{
-        name: "Credo exclusions",
+      Initiatives.create_initiative(system_scope(), [project], %{
+        name: "Credo exclusions #{project.key}",
         expected_on: ~D[2026-12-12],
         notes: "### Plan\\n\\nTake every module off **the list**."
       })
@@ -91,7 +91,7 @@ defmodule RailWeb.InitiativeLiveTest do
     assert has_element?(view, "#initiative-counts", "1 canceled not counted")
     assert has_element?(view, "#initiative-expected", "Dec 12, 2026")
     assert has_element?(view, "#initiative-expected", "19 days left")
-    assert has_element?(view, "#initiative-project", "Dishbooks")
+    assert has_element?(view, "#initiative-projects", "Dishbooks")
     assert has_element?(view, "#initiative-no-briefs", "No update briefs yet.")
     assert has_element?(view, "#create-brief-hint", "listing every ticket done so far")
   end
@@ -158,7 +158,7 @@ defmodule RailWeb.InitiativeLiveTest do
   end
 
   test "a new initiative reads as empty, with no notes, tickets or date", %{conn: conn, local: local} do
-    {:ok, empty} = Initiatives.create_initiative(system_scope(), local, %{name: "Payroll v2"})
+    {:ok, empty} = Initiatives.create_initiative(system_scope(), [local], %{name: "Payroll v2 #{local.key}"})
     {:ok, view, _html} = live(conn, ~p"/initiatives/#{empty.id}")
 
     assert has_element?(view, "#initiative-no-notes", "No notes yet.")
@@ -259,7 +259,10 @@ defmodule RailWeb.InitiativeLiveTest do
     assert has_element?(view, "#brief-#{first_id}", "Paulo")
     assert has_element?(view, "#brief-#{first_id} strong", "Credo exclusions")
     assert has_element?(view, "#copy-brief-#{first_id}[phx-hook='CopyText']")
-    assert view |> element("#copy-brief-#{first_id}") |> render() =~ ~s(data-copy-text="**Credo exclusions**: update for)
+
+    assert view |> element("#copy-brief-#{first_id}") |> render() =~
+             ~s(data-copy-text="**#{initiative.name}**: update for)
+
     assert has_element?(view, "#create-brief-hint #since-#{first_id}")
     refute has_element?(view, "#toggle-brief-#{first_id}")
 
@@ -331,7 +334,7 @@ defmodule RailWeb.InitiativeLiveTest do
     {:ok, view, _html} = live(conn, ~p"/initiatives/#{initiative.id}")
 
     view |> element("#delete-initiative") |> render_click()
-    assert has_element?(view, "#delete-initiative-dialog [role='dialog']", "Delete Credo exclusions?")
+    assert has_element?(view, "#delete-initiative-dialog [role='dialog']", "Delete #{initiative.name}?")
     assert has_element?(view, "#delete-initiative-dialog", "Its 3 tickets stay where they are, with no initiative.")
 
     view |> element("#cancel-delete") |> render_click()
@@ -349,13 +352,13 @@ defmodule RailWeb.InitiativeLiveTest do
   end
 
   test "the dialog words one ticket and none", %{conn: conn, local: local, tickets: [done | _rest]} do
-    {:ok, one} = Initiatives.create_initiative(system_scope(), local, %{name: "One"})
+    {:ok, one} = Initiatives.create_initiative(system_scope(), [local], %{name: "One #{local.key}"})
     {:ok, _issue} = Issues.set_issue_initiative(system_scope(), done, one.id)
     {:ok, view, _html} = live(conn, ~p"/initiatives/#{one.id}")
     view |> element("#delete-initiative") |> render_click()
     assert has_element?(view, "#delete-initiative-dialog", "Its 1 ticket stays where it is, with no initiative.")
 
-    {:ok, none} = Initiatives.create_initiative(system_scope(), local, %{name: "None"})
+    {:ok, none} = Initiatives.create_initiative(system_scope(), [local], %{name: "None #{local.key}"})
     {:ok, view, _html} = live(conn, ~p"/initiatives/#{none.id}")
     view |> element("#delete-initiative") |> render_click()
     assert has_element?(view, "#delete-initiative-dialog", "It has no tickets.")
@@ -383,20 +386,99 @@ defmodule RailWeb.InitiativeLiveTest do
     view |> element("#create-brief") |> render_click()
     assert {"/initiatives", %{"error" => "Initiative not found"}} = assert_redirect(view)
 
-    {:ok, other} = Initiatives.create_initiative(system_scope(), local, %{name: "Other"})
+    {:ok, other} = Initiatives.create_initiative(system_scope(), [local], %{name: "Other #{local.key}"})
     {:ok, view, _html} = live(conn, ~p"/initiatives/#{other.id}")
     view |> element("#edit-notes") |> render_click()
     Repo.delete_all(from(i in Initiative, where: i.id == ^other.id))
 
     assert {:error, {:live_redirect, %{to: "/initiatives"}}} =
              view |> form("#notes-form", initiative: %{notes: "Lost"}) |> render_submit()
+
+    {:ok, last} = Initiatives.create_initiative(system_scope(), [local], %{name: "Last #{local.key}"})
+    {:ok, view, _html} = live(conn, ~p"/initiatives/#{last.id}")
+    view |> element("#initiative-projects") |> render_click()
+    Repo.delete_all(from(i in Initiative, where: i.id == ^last.id))
+
+    assert {:error, {:live_redirect, %{to: "/initiatives"}}} =
+             view |> form("#projects-form", %{"project_ids" => ["", local.id]}) |> render_submit()
+  end
+
+  test "Projects adds another of the person's projects, whose tickets then show, and dropping one takes its tickets out",
+       %{conn: conn, user: user, local: local, initiative: initiative, tickets: [done | _rest]} do
+    key = "ILQ#{System.unique_integer([:positive])}"
+
+    {:ok, other} =
+      Projects.create_project(system_scope(), %{
+        name: "Payroll",
+        github_repo: "example/#{key}",
+        github_installation_id: 1,
+        key: key,
+        default_branch: "main",
+        clone_path: "/tmp/#{key}"
+      })
+
+    {:ok, _user} = Users.update_user(system_scope(), user, %{project_ids: [local.id, other.id]})
+    {:ok, theirs} = Issues.create_issue(system_scope(), other, %{title: "Payroll side"})
+    {:ok, view, _html} = live(conn, ~p"/initiatives/#{initiative.id}")
+
+    view |> element("#initiative-projects") |> render_click()
+    assert has_element?(view, "#initiative-project-#{local.id}[checked]")
+    refute has_element?(view, "#initiative-project-#{other.id}[checked]")
+
+    view |> form("#projects-form", %{"project_ids" => ["", local.id, other.id]}) |> render_change()
+    assert has_element?(view, "#initiative-project-#{other.id}[checked]")
+    view |> element("#cancel-projects") |> render_click()
+    refute has_element?(view, "#projects-form")
+
+    view |> element("#initiative-projects") |> render_click()
+    view |> form("#projects-form", %{"project_ids" => ["", local.id, other.id]}) |> render_submit()
+    refute has_element?(view, "#projects-form")
+    assert has_element?(view, "#initiative-projects", "Dishbooks, Payroll")
+
+    {:ok, theirs} = Issues.set_issue_initiative(system_scope(), theirs, initiative.id)
+    assert has_element?(view, "#issue-card-#{theirs.id}")
+
+    view |> element("#initiative-projects") |> render_click()
+    view |> form("#projects-form", %{"project_ids" => [""]}) |> render_submit()
+    assert render(view) =~ "Keep at least one project"
+
+    view |> form("#projects-form", %{"project_ids" => ["", other.id]}) |> render_submit()
+    render_keydown(view, "cancel_projects", %{"key" => "Escape"})
+    refute has_element?(view, "#issue-card-#{done.id}")
+    assert %Issue{initiative_id: nil} = Repo.get!(Issue, done.id)
+  end
+
+  test "someone who cannot open every one of its projects sees it but cannot change it", %{
+    conn: conn,
+    local: local,
+    github_project: other,
+    initiative: initiative
+  } do
+    {:ok, theirs} = Issues.create_issue(system_scope(), other, %{title: "Not shown"})
+    {:ok, initiative} = Initiatives.set_initiative_projects(system_scope(), initiative, [local, other])
+    {:ok, theirs} = Issues.set_issue_initiative(system_scope(), theirs, initiative.id)
+    {:ok, view, _html} = live(conn, ~p"/initiatives/#{initiative.id}")
+
+    refute has_element?(view, "#issue-card-#{theirs.id}")
+    assert has_element?(view, "#initiative-counts", "1 of 3 tickets")
+
+    view |> element("#create-brief") |> render_click()
+    assert render(view) =~ "Only someone who can open every one of its projects can change it"
+
+    view |> element("#edit-notes") |> render_click()
+    view |> form("#notes-form", initiative: %{notes: "Mine"}) |> render_submit()
+    assert has_element?(view, "#notes-form")
+
+    view |> element("#initiative-projects") |> render_click()
+    view |> form("#projects-form", %{"project_ids" => ["", local.id]}) |> render_submit()
+    assert has_element?(view, "#projects-form")
   end
 
   test "an initiative in a project the person cannot open, or none at all, goes back to the list", %{
     conn: conn,
     github_project: other
   } do
-    {:ok, hidden} = Initiatives.create_initiative(system_scope(), other, %{name: "Hidden #{System.unique_integer()}"})
+    {:ok, hidden} = Initiatives.create_initiative(system_scope(), [other], %{name: "Hidden #{System.unique_integer()}"})
 
     assert {:error, {:live_redirect, %{to: "/initiatives", flash: %{"error" => "Initiative not found"}}}} =
              live(conn, ~p"/initiatives/#{hidden.id}")

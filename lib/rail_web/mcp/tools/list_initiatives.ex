@@ -1,7 +1,8 @@
 defmodule RailWeb.Mcp.Tools.ListInitiatives do
   @moduledoc """
-  Lists initiatives, each a project's group of tickets across cycles, with percent done (Done tickets out of those not
-  Canceled) and the expected date. A ticket's initiative is set by name in create_issue and update_issue.
+  Lists initiatives, each a group of tickets across cycles that can span projects, with the projects' keys, percent done
+  (Done tickets out of those not Canceled) and the expected date. A ticket's initiative is set by name in create_issue and
+  update_issue, from one spanning its project.
   """
 
   use Anubis.Server.Component, type: :tool, annotations: %{readOnlyHint: true}
@@ -15,7 +16,7 @@ defmodule RailWeb.Mcp.Tools.ListInitiatives do
 
   schema do
     field :project, :string,
-      description: "A project's key or name, from list_projects. Left out, every project you can open."
+      description: "A project's key or name, from list_projects, for those spanning it. Left out, every one you can open."
   end
 
   @impl true
