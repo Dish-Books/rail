@@ -6,11 +6,11 @@ _.file = ".env"
 
 [tools]
 elixir = "1.20.5-otp-29"
-erlang = "29.1.2"
-go = "1.27.3"
+erlang = "29.1.3"
+go = "1.27.4"
 node = "26.13.1"
 pnpm = "12.23.0"
-prek = "0.5.11"
+prek = "0.5.12"
 
 [hooks]
 # Installs .git/hooks/pre-push, shared by every worktree. docs/local-ci.md.

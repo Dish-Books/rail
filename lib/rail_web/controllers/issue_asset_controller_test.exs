@@ -2,12 +2,10 @@ defmodule RailWeb.IssueAssetControllerTest do
   use RailWeb.ConnCase, async: true
 
   alias Rail.Issues
-  alias Rail.Issues.Clients.Gcs
+  alias Rail.Issues.Clients.ObjectStorage
   alias Rail.Issues.Schemas.Issue
   alias Rail.Projects
   alias Rail.Users
-
-  setup :stub_gcs_token
 
   setup %{conn: conn, project: project} do
     {:ok, user} =
@@ -64,14 +62,14 @@ defmodule RailWeb.IssueAssetControllerTest do
         admin: true
       })
 
-    Req.Test.expect(Gcs, fn gcs ->
-      gcs |> Plug.Conn.put_resp_content_type("image/png", nil) |> Plug.Conn.send_resp(200, "PNG_BYTES")
+    Req.Test.expect(ObjectStorage, fn r2 ->
+      r2 |> Plug.Conn.put_resp_content_type("image/png", nil) |> Plug.Conn.send_resp(200, "PNG_BYTES")
     end)
 
     assert conn |> log_in_user(admin) |> get("/issues/#{issue.id}/assets/#{name}") |> response(200) == "PNG_BYTES"
   end
 
-  test "serves an issue's file from GCS, and none through another issue's address", %{conn: conn} do
+  test "serves an issue's file from the bucket, and none through another issue's address", %{conn: conn} do
     n = System.unique_integer([:positive])
 
     {:ok, local} =
@@ -93,12 +91,12 @@ defmodule RailWeb.IssueAssetControllerTest do
     name = "#{Ecto.UUID.generate()}-AST-1-chips.png"
     conn = log_in_user(conn, user)
 
-    path = "/gcs_bucket/#{issue_id}/#{name}"
+    path = "/rail_bucket/#{issue_id}/#{name}"
 
-    Req.Test.expect(Gcs, fn gcs ->
-      assert %Plug.Conn{method: "GET", request_path: ^path} = gcs
+    Req.Test.expect(ObjectStorage, fn r2 ->
+      assert %Plug.Conn{method: "GET", request_path: ^path} = r2
 
-      gcs
+      r2
       |> Plug.Conn.put_resp_content_type("image/png", nil)
       |> Plug.Conn.send_resp(200, "PNG_BYTES")
     end)
@@ -111,21 +109,21 @@ defmodule RailWeb.IssueAssetControllerTest do
     assert ["sandbox"] = get_resp_header(served, "content-security-policy")
     assert [] = get_resp_header(served, "content-disposition")
 
-    other_path = "/gcs_bucket/#{other_id}/#{name}"
+    other_path = "/rail_bucket/#{other_id}/#{name}"
 
-    Req.Test.expect(Gcs, fn gcs ->
-      assert %Plug.Conn{request_path: ^other_path} = gcs
-      Plug.Conn.send_resp(gcs, 404, "NoSuchKey")
+    Req.Test.expect(ObjectStorage, fn r2 ->
+      assert %Plug.Conn{request_path: ^other_path} = r2
+      Plug.Conn.send_resp(r2, 404, "NoSuchKey")
     end)
 
     assert conn |> get("/issues/#{other_id}/assets/#{name}") |> response(404) == "Not found"
     assert conn |> get("/issues/#{other_id}/assets/#{issue_id}/#{name}") |> response(404) == "Not found"
     assert conn |> get("/issues/#{other_id}/assets/../#{issue_id}/#{name}") |> response(404) == "Not found"
 
-    # A query never reaches GCS, so it cannot turn the fetch into a listing of the bucket.
-    Req.Test.expect(Gcs, fn gcs ->
-      assert %Plug.Conn{request_path: ^path, query_string: ""} = gcs
-      Plug.Conn.send_resp(gcs, 200, "PNG_BYTES")
+    # A query never reaches the bucket, so it cannot turn the fetch into a listing of the bucket.
+    Req.Test.expect(ObjectStorage, fn r2 ->
+      assert %Plug.Conn{request_path: ^path, query_string: ""} = r2
+      Plug.Conn.send_resp(r2, 200, "PNG_BYTES")
     end)
 
     assert conn |> get("/issues/#{issue_id}/assets/#{name}?list-type=2") |> response(200) == "PNG_BYTES"
@@ -157,8 +155,8 @@ defmodule RailWeb.IssueAssetControllerTest do
     {:ok, %Issue{id: issue_id}} = Issues.create_issue(system_scope(), local, %{title: "Has a spec"})
     name = "#{Ecto.UUID.generate()}-spec.pdf"
 
-    Req.Test.expect(Gcs, fn gcs ->
-      gcs |> Plug.Conn.put_resp_content_type("application/pdf", nil) |> Plug.Conn.send_resp(200, "%PDF-1.7")
+    Req.Test.expect(ObjectStorage, fn r2 ->
+      r2 |> Plug.Conn.put_resp_content_type("application/pdf", nil) |> Plug.Conn.send_resp(200, "%PDF-1.7")
     end)
 
     served = conn |> log_in_user(user) |> get("/issues/#{issue_id}/assets/#{name}")

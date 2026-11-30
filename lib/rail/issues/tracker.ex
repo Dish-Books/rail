@@ -8,8 +8,7 @@ defmodule Rail.Issues.Tracker do
   import Ecto.Query
   import Rail.Issues.Utils.WriteIssueStatus
 
-  alias Rail.Issues.Clients.Gcs
-  alias Rail.Issues.Clients.R2
+  alias Rail.Issues.Clients.ObjectStorage
   alias Rail.Issues.Schemas.Comment
   alias Rail.Issues.Schemas.Cycle
   alias Rail.Issues.Schemas.Issue
@@ -104,29 +103,15 @@ defmodule Rail.Issues.Tracker do
   def upload_asset(%Issue{id: issue_id}, filename, content_type, data_binary) do
     name = "#{Ecto.UUID.generate()}-#{calculate_asset_name(filename)}"
 
-    with :ok <- Gcs.put_object("#{issue_id}/#{name}", content_type, data_binary),
+    with :ok <- ObjectStorage.put_object("#{issue_id}/#{name}", content_type, data_binary),
          do: {:ok, RailWeb.Endpoint.url() <> "/issues/#{issue_id}/assets/#{name}"}
   end
 
   # Only a name in the shape uploads write, so no path reaches another issue's file or a listing of the bucket.
-  # A file stored before Rail moved to GCS is read from R2 while R2 is still configured, and copied over on the way.
   def get_asset(%Issue{id: issue_id}, name) do
-    key = "#{issue_id}/#{name}"
-
-    cond do
-      not Regex.match?(@asset_name, name) ->
-        {:error, :not_found}
-
-      R2.configured?() ->
-        with {:error, :not_found} <- Gcs.get_object(key),
-             {:ok, content_type, body} <- R2.get_object(key) do
-          _copied = Gcs.put_object(key, content_type, body)
-          {:ok, content_type, body}
-        end
-
-      true ->
-        Gcs.get_object(key)
-    end
+    if Regex.match?(@asset_name, name),
+      do: ObjectStorage.get_object("#{issue_id}/#{name}"),
+      else: {:error, :not_found}
   end
 
   # The current cycle is the one running, or else the next to start.

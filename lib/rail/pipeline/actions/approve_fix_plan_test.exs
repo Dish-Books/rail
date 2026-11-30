@@ -18,8 +18,6 @@ defmodule Rail.Pipeline.Actions.ApproveFixPlanTest do
   alias Rail.Tools.Schemas.OsProcess
   alias Rail.Users
 
-  setup :stub_gcs_token
-
   @plan "Guard nil.\n\n### What changes\n\n#### `nil-crash`\n\nGuard it at the caller.\n\n" <>
           "### File-level changes\n\n#### `lib/a.ex`\n\nGuards nil. For `nil-crash`.\n\n```elixir sketch\ndef go, do: :ok\n```"
 
@@ -240,7 +238,7 @@ defmodule Rail.Pipeline.Actions.ApproveFixPlanTest do
     {:ok, _old} = Issues.update_issue(task.issue, %{description: "Filter by vendor."})
     amended = "### Changes to the plan\n\n- Design: chips become a menu, as Ada asked.\n\n" <> @plan
     {:ok, _saved} = Pipeline.save_fix_plan(task, %{"plan" => amended, "design_changed" => true})
-    expect(Issues, :upload_asset, fn %Issue{}, _name, "image/png", "png bytes" -> {:error, {:gcs_error, 500, ""}} end)
+    expect(Issues, :upload_asset, fn %Issue{}, _name, "image/png", "png bytes" -> {:error, {:storage_error, 500, ""}} end)
     reject(Tools, :start_os_process, 2)
 
     assert {:ok, %Run{}} = Pipeline.approve_fix_plan(ada, run, 2)
@@ -274,8 +272,8 @@ defmodule Rail.Pipeline.Actions.ApproveFixPlanTest do
     {:ok, _saved} = Pipeline.save_fix_plan(task, %{"plan" => amended, "design_changed" => true})
     reject(Tools, :start_os_process, 2)
 
-    Req.Test.expect(Rail.Issues.Clients.Gcs, fn conn ->
-      assert %Plug.Conn{method: "PUT", request_path: "/gcs_bucket/" <> key} = conn
+    Req.Test.expect(Rail.Issues.Clients.ObjectStorage, fn conn ->
+      assert %Plug.Conn{method: "PUT", request_path: "/rail_bucket/" <> key} = conn
       assert {:ok, "new png bytes", conn} = Plug.Conn.read_body(conn)
       send(self(), {:stored, key})
       Plug.Conn.send_resp(conn, 200, "")

@@ -5,16 +5,20 @@ defmodule Rail.Tools.Utils.StopSandbox do
   alias Rail.Pipeline.Schemas.Task
   alias Rail.Repo
   alias Rail.Tools.Clients.Docker
+  alias Rail.Tools.HostSocket
   alias Rail.Tools.Schemas.Sandbox
 
   @stop_grace_seconds 10
 
   @doc """
-  Stops `sandbox`'s container and keeps its disk, its task's repo brought up to date with the checkout first so what
+  Stops `sandbox`'s container, or its Mac user's processes, and keeps its disk, its task's repo brought up to date with the checkout first so what
   Rail shows of the task stays true while nothing runs. Its token goes with it. Returns the stopped sandbox.
   """
   def stop_sandbox(%Sandbox{container_id: id} = sandbox) do
     _synced = Git.sync_checkout(Repo.get!(Task, sandbox.task_id))
+
+    if sandbox.engine == :mac,
+      do: HostSocket.call(sandbox.host_id, "stop", %{sandbox: sandbox.id, grace_ms: @stop_grace_seconds * 1000})
 
     if is_binary(id) do
       _stopped = Docker.stop_container(id, @stop_grace_seconds)

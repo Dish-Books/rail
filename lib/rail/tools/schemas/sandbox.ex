@@ -9,17 +9,19 @@ defmodule Rail.Tools.Schemas.Sandbox do
   use Rail.Schema
 
   alias Rail.Pipeline.Schemas.Task
-  alias Rail.Tools.Schemas.Backend
+  alias Rail.Tools.Schemas.SandboxHost
 
   @statuses [:starting, :running, :stopped, :ended]
-  @engines [:docker]
+  @engines [:docker, :mac]
+  @platforms [:web, :ios, :android]
 
   @primary_key {:id, UXID, autogenerate: true, prefix: "sbx"}
   schema "sandboxes" do
-    field :host, :string, default: "local"
     field :engine, Ecto.Enum, values: @engines
+    field :platform, Ecto.Enum, values: @platforms, default: :web
+    # Docker's only: a Mac sandbox runs on the Mac itself, with the project's cache.
     field :image, :string
-    # Where the task's checkout lives between containers: a Docker volume's name.
+    # Where the task's checkout lives between containers: a Docker volume's name, or the Mac user's home.
     field :volume, :string
     field :status, Ecto.Enum, values: @statuses
     field :container_id, :string
@@ -30,16 +32,17 @@ defmodule Rail.Tools.Schemas.Sandbox do
     field :ready_at, :utc_datetime_usec
     field :stopped_at, :utc_datetime_usec
     field :ended_at, :utc_datetime_usec
-    # The account whose login the container mounts, until RAIL-228 proxies it.
-    belongs_to :backend, Backend
     belongs_to :task, Task
+    # Where its disk is, for life; nil on Rail's own host.
+    belongs_to :host, SandboxHost
 
     timestamps()
   end
 
   @cast_fields [
-    :host,
+    :host_id,
     :engine,
+    :platform,
     :image,
     :volume,
     :status,
@@ -50,15 +53,15 @@ defmodule Rail.Tools.Schemas.Sandbox do
     :connected_at,
     :ready_at,
     :stopped_at,
-    :ended_at,
-    :backend_id
+    :ended_at
   ]
 
   @doc "Builds a changeset; `task_id` is set from the task, never cast."
   def changeset(sandbox, attrs) do
     sandbox
     |> cast(attrs, @cast_fields)
-    |> validate_required([:task_id, :host, :engine, :image, :volume, :status])
+    |> validate_required([:task_id, :engine, :platform, :status])
+    |> then(&if(get_field(&1, :engine) == :docker, do: validate_required(&1, [:image, :volume]), else: &1))
     |> unique_constraint(:task_id, name: :sandboxes_task_id_index)
   end
 

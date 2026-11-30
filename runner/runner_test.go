@@ -43,7 +43,13 @@ func testMain(m *testing.M) int {
 		fmt.Fprintln(os.Stderr, err)
 		return 1
 	}
-	// Keep the developer's git config out of the tests.
+	// Keep the developer's git config out of the tests, and the caller's: Rail's
+	// CI passes the ticket owner's identity as GIT_CONFIG_*, which outranks a repo's.
+	for _, kv := range os.Environ() {
+		if k, _, _ := strings.Cut(kv, "="); strings.HasPrefix(k, "GIT_") {
+			os.Unsetenv(k)
+		}
+	}
 	empty := filepath.Join(dir, "gitconfig")
 	if err := os.WriteFile(empty, nil, 0o644); err != nil {
 		fmt.Fprintln(os.Stderr, err)

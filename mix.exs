@@ -84,7 +84,7 @@ defmodule Rail.MixProject do
       {:phoenix, "~> 1.8.17"},
       {:pgvector, "~> 0.4"},
       {:postgrex, "~> 0.23"},
-      {:posthog, "~> 2.23"},
+      {:posthog, "~> 2.24"},
       {:req, "~> 0.7"},
       {:sobelow, "~> 0.19", only: [:dev, :test], runtime: false},
       {:styler, "~> 1.12", only: [:dev, :test], runtime: false},

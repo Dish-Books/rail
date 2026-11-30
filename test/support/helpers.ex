@@ -24,11 +24,7 @@ defmodule RailTest.Helpers do
   defdelegate learning(project, attrs, overrides \\ []), to: RailTest.LearningsHelpers
   defdelegate learnings_task(project, identifier, stage \\ :engineer), to: RailTest.LearningsHelpers
 
-  @doc "A setup that gives Rail a GCS token, so storage requests reach the `Rail.Issues.Clients.Gcs` stub."
-  def stub_gcs_token(_context) do
-    Mimic.stub(Goth, :fetch, fn Rail.Goth -> {:ok, %Goth.Token{token: "gcs-token"}} end)
-    :ok
-  end
+  defdelegate support_conversation(project, parts \\ []), to: RailTest.SupportHelpers
 
   @doc """
   Runs `fun` until its assertions hold, or `timeout` passes.

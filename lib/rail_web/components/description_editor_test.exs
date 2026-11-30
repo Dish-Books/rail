@@ -4,13 +4,11 @@ defmodule RailWeb.Components.DescriptionEditorTest do
   import Phoenix.LiveViewTest
 
   alias Rail.Issues
-  alias Rail.Issues.Clients.Gcs
+  alias Rail.Issues.Clients.ObjectStorage
   alias Rail.Issues.Schemas.Issue
   alias Rail.Projects
   alias Rail.Repo
   alias Rail.Users
-
-  setup :stub_gcs_token
 
   setup {Req.Test, :verify_on_exit!}
 
@@ -106,9 +104,9 @@ defmodule RailWeb.Components.DescriptionEditorTest do
   } do
     {:ok, view, _html} = live(conn, ~p"/issues/#{issue_id}")
 
-    Req.Test.expect(Gcs, fn gcs ->
-      assert ["image/png"] = Plug.Conn.get_req_header(gcs, "content-type")
-      Plug.Conn.send_resp(gcs, 200, "")
+    Req.Test.expect(ObjectStorage, fn r2 ->
+      assert ["image/png"] = Plug.Conn.get_req_header(r2, "content-type")
+      Plug.Conn.send_resp(r2, 200, "")
     end)
 
     image =
@@ -131,8 +129,8 @@ defmodule RailWeb.Components.DescriptionEditorTest do
 
     %URI{path: path} = URI.parse(url)
 
-    Req.Test.expect(Gcs, fn gcs ->
-      gcs |> Plug.Conn.put_resp_content_type("image/png", nil) |> Plug.Conn.send_resp(200, :binary.copy("P", 1000))
+    Req.Test.expect(ObjectStorage, fn r2 ->
+      r2 |> Plug.Conn.put_resp_content_type("image/png", nil) |> Plug.Conn.send_resp(200, :binary.copy("P", 1000))
     end)
 
     assert conn |> get(path) |> response(200) == :binary.copy("P", 1000)
@@ -250,9 +248,9 @@ defmodule RailWeb.Components.DescriptionEditorTest do
   } do
     {:ok, view, _html} = live(conn, ~p"/issues/#{issue_id}")
 
-    Req.Test.expect(Gcs, fn gcs ->
-      assert ["application/pdf"] = Plug.Conn.get_req_header(gcs, "content-type")
-      Plug.Conn.send_resp(gcs, 200, "")
+    Req.Test.expect(ObjectStorage, fn r2 ->
+      assert ["application/pdf"] = Plug.Conn.get_req_header(r2, "content-type")
+      Plug.Conn.send_resp(r2, 200, "")
     end)
 
     spec =
@@ -267,8 +265,8 @@ defmodule RailWeb.Components.DescriptionEditorTest do
     assert_push_event(view, "insert_file", %{form: ^upload_form, ref: ^ref, name: "SPEC.PDF", url: url, image: false})
     refute has_element?(view, "#issue-description-editor-#{issue_id}-upload-error")
 
-    Req.Test.expect(Gcs, fn gcs ->
-      gcs |> Plug.Conn.put_resp_content_type("application/pdf", nil) |> Plug.Conn.send_resp(200, "%PDF-1.7")
+    Req.Test.expect(ObjectStorage, fn r2 ->
+      r2 |> Plug.Conn.put_resp_content_type("application/pdf", nil) |> Plug.Conn.send_resp(200, "%PDF-1.7")
     end)
 
     assert conn |> get(URI.parse(url).path) |> response(200) == "%PDF-1.7"
@@ -287,12 +285,12 @@ defmodule RailWeb.Components.DescriptionEditorTest do
     assert has_element?(view, "#issue-description-editor-#{issue_id}-upload-error", "Up to 5 files")
   end
 
-  test "an upload GCS refuses, and one whose task crashes, each fail for their ref with the reason", %{
+  test "an upload the bucket refuses, and one whose task crashes, each fail for their ref with the reason", %{
     conn: conn,
     issue: %Issue{id: issue_id}
   } do
     {:ok, view, _html} = live(conn, ~p"/issues/#{issue_id}")
-    Req.Test.expect(Gcs, fn gcs -> Plug.Conn.send_resp(gcs, 500, "InternalError") end)
+    Req.Test.expect(ObjectStorage, fn r2 -> Plug.Conn.send_resp(r2, 500, "InternalError") end)
 
     refused =
       file_input(view, "#issue-description-editor-#{issue_id}-upload", :file, [
@@ -305,7 +303,7 @@ defmodule RailWeb.Components.DescriptionEditorTest do
     assert_push_event(view, "upload_failed", %{ref: ^refused_ref})
     assert has_element?(view, "#issue-description-editor-#{issue_id}-upload-error", "Couldn't upload refused.png")
 
-    stub(Issues, :upload_file, fn _scope, _issue, _name, _data -> raise "GCS went away" end)
+    stub(Issues, :upload_file, fn _scope, _issue, _name, _data -> raise "the bucket went away" end)
 
     crashed =
       file_input(view, "#issue-description-editor-#{issue_id}-upload", :file, [

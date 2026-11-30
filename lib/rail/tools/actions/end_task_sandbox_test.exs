@@ -44,4 +44,21 @@ defmodule Rail.Tools.Actions.EndTaskSandboxTest do
 
     assert :ok = Tools.end_task_sandbox(task)
   end
+
+  test "a Mac sandbox's rail-host deletes its user, and one offline is ended all the same", %{task: task} do
+    {host, _token} = mac_host()
+    connect_host(host.id, self())
+
+    %Sandbox{id: mac_id} =
+      mac = Repo.insert!(%Sandbox{task_id: task.id, host_id: host.id, engine: :mac, status: :running, volume: "/Users/a"})
+
+    assert :ok = Tools.end_task_sandbox(task)
+    assert_received {:host_call, "delete", %{sandbox: ^mac_id}}
+    assert %Sandbox{status: :ended} = Repo.reload!(mac)
+
+    {offline, _token} = mac_host()
+    later = Repo.insert!(%Sandbox{task_id: task.id, host_id: offline.id, engine: :mac, status: :stopped})
+    assert :ok = Tools.end_task_sandbox(task)
+    assert %Sandbox{status: :ended} = Repo.reload!(later)
+  end
 end

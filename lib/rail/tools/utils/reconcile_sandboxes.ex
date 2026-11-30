@@ -14,28 +14,37 @@ defmodule Rail.Tools.Utils.ReconcileSandboxes do
   @doc """
   Brings tasks' sandboxes in line with Docker: a sandbox whose container is gone is stopped, keeping its disk; a
   container no live sandbox owns is removed; and a container that has run nothing for `Rail.sandbox_idle_minutes/0` is
-  stopped. A Docker that cannot be listed changes nothing. Returns `:ok`.
+  stopped. A Docker that cannot be listed changes nothing of Docker's; another host's idle sandboxes are stopped the
+  same way. Returns `:ok`.
   """
   def reconcile_sandboxes(now \\ DateTime.utc_now()) do
-    with :docker <- Rail.sandbox_runtime(),
-         {:ok, containers} <- Docker.list_containers(@label) do
-      ours = Enum.filter(containers, &Map.has_key?(&1["Labels"] || %{}, @label))
-      running = for %{"Id" => id, "State" => "running"} <- ours, into: MapSet.new(), do: id
+    with :docker <- Rail.sandbox_runtime() do
       live = Repo.all(from s in Sandbox, where: s.status in [:starting, :running])
-      owned = MapSet.new(live, & &1.container_id)
+      {docker, other} = Enum.split_with(live, &(&1.engine == :docker))
 
-      for %{"Id" => id} <- ours, not MapSet.member?(owned, id), do: Docker.remove_container(id, force: true)
+      with {:ok, containers} <- Docker.list_containers(@label), do: in_line(docker, containers, now)
 
-      for %Sandbox{} = sandbox <- live do
-        cond do
-          not MapSet.member?(running, sandbox.container_id) -> gone(sandbox)
-          idle?(sandbox, now) -> stop_sandbox(sandbox)
-          true -> :ok
-        end
-      end
+      # Another host says itself when a sandbox's runner goes; Rail only stops the idle ones.
+      for %Sandbox{} = sandbox <- other, idle?(sandbox, now), do: stop_sandbox(sandbox)
     end
 
     :ok
+  end
+
+  defp in_line(docker, containers, now) do
+    ours = Enum.filter(containers, &Map.has_key?(&1["Labels"] || %{}, @label))
+    running = for %{"Id" => id, "State" => "running"} <- ours, into: MapSet.new(), do: id
+    owned = MapSet.new(docker, & &1.container_id)
+
+    for %{"Id" => id} <- ours, not MapSet.member?(owned, id), do: Docker.remove_container(id, force: true)
+
+    for %Sandbox{} = sandbox <- docker do
+      cond do
+        not MapSet.member?(running, sandbox.container_id) -> gone(sandbox)
+        idle?(sandbox, now) -> stop_sandbox(sandbox)
+        true -> :ok
+      end
+    end
   end
 
   # Its processes' Followers see the container gone and settle them; what is left is only to say so.

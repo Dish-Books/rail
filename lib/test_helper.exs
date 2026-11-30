@@ -22,6 +22,12 @@ end
 File.rm_rf!(run_tmp_dir)
 File.mkdir_p!(run_tmp_dir)
 System.put_env("TMPDIR", run_tmp_dir)
+# Rail's CI passes the ticket owner's identity as GIT_CONFIG_*, which outranks every repository's own config. The
+# tests' git takes nothing from its caller, and an identity of its own that each repository's config overrides.
+for {"GIT_" <> _rest = name, _value} <- System.get_env(), do: System.delete_env(name)
+gitconfig = Path.join(run_tmp_dir, "gitconfig")
+File.write!(gitconfig, "[user]\n\tname = Rail Test\n\temail = test@rail.local\n")
+System.put_env("GIT_CONFIG_GLOBAL", gitconfig)
 # Tasks' clones are named for their branch, so another suite on the same machine would make the same ones.
 Application.put_env(:rail, :tasks_root, Path.join(run_tmp_dir, "tasks"))
 # A test writes in a checkout and reads it back at once, so each read syncs; the one test of the window stubs it.
@@ -51,6 +57,7 @@ Mimic.copy(Rail.Pipeline.Utils.DropWorktreeDatabases)
 Mimic.copy(Rail.Tools)
 Mimic.copy(Rail.Roles)
 Mimic.copy(Rail.Tools.Browser)
+Mimic.copy(Rail.Tools.Claude)
 Mimic.copy(Rail.Triage)
 Mimic.copy(Rail.Tools.BrowserSession)
 Mimic.copy(Rail.Tools.Clients.Speech)
@@ -58,7 +65,6 @@ Mimic.copy(RailWeb.Endpoint)
 Mimic.copy(RailWeb.Utils.MonotonicMs)
 Mimic.copy(Rail.Tools.FollowerSupervisor)
 Mimic.copy(Rail.Issues.Tracker)
-Mimic.copy(Rail.Issues.Clients.R2)
 
 # Ensure that all Req calls are mocked by default
 Req.default_options(adapter: fn req -> raise "Unmocked call to #{req.url}" end)
