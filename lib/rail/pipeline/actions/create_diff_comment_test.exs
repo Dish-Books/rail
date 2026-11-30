@@ -122,4 +122,24 @@ defmodule Rail.Pipeline.Actions.CreateDiffCommentTest do
     {:error, _blank} = Pipeline.create_diff_comment(ada, task, %{attrs | body: " "})
     refute_receive {:diff_comments_changed, ^task_id}
   end
+
+  test "a comment can be pictures alone, kept in the task's attachments folder, and only pictures", %{
+    task: task,
+    ada: ada
+  } do
+    attrs = %{path: "lib/a.ex", line_kind: :added, line: 1, line_text: "x", filter: :branch, body: " "}
+
+    assert {:ok, %DiffComment{body: "", images: [file]}} =
+             Pipeline.create_diff_comment(ada, task, Map.put(attrs, :images, ["forged.png"]), [
+               %{name: "Shot.PNG", data: "PNG"}
+             ])
+
+    assert file =~ ~r/\A[0-9a-f-]{36}\.png\z/
+    assert File.read!(Path.join([task.scratch_path, "attachments", file])) == "PNG"
+
+    assert {:error, %Ecto.Changeset{errors: [body: _blank]}} = Pipeline.create_diff_comment(ada, task, attrs)
+
+    assert {:error, :not_an_image} =
+             Pipeline.create_diff_comment(ada, task, attrs, [%{name: "notes.pdf", data: "PDF"}])
+  end
 end

@@ -17,6 +17,7 @@ defmodule Rail.Triage.Actions.TriageThread do
   import Rail.Triage.Utils.SettleThread
   import Rail.Triage.Utils.UpsertSlackMessage
 
+  alias Rail.ChatImages
   alias Rail.Git
   alias Rail.Learnings
   alias Rail.Learnings.Schemas.Learning
@@ -359,10 +360,13 @@ defmodule Rail.Triage.Actions.TriageThread do
 
   defp chat_file(%Thread{chat_messages: []}), do: "No chat yet.\n"
 
-  defp chat_file(%Thread{chat_messages: lines}) do
+  defp chat_file(%Thread{chat_messages: lines} = thread) do
     Enum.map_join(lines, "\n", fn
-      %ChatMessage{author: :person, user: user, text: text} -> "### #{person(user)}\n\n#{text}\n"
-      %ChatMessage{author: :agent, text: text} -> "### You\n\n#{text}\n"
+      %ChatMessage{author: :person, user: user} = line ->
+        "### #{person(user)}\n\n#{ChatImages.calculate_body(Thread.scratch_path(thread), line.text, line.images)}\n"
+
+      %ChatMessage{author: :agent, text: text} ->
+        "### You\n\n#{text}\n"
     end)
   end
 
@@ -377,7 +381,7 @@ defmodule Rail.Triage.Actions.TriageThread do
     String.trim("""
     Triage the #{Thread.link_label(thread)} in #{Path.join(dir, "thread.md")}. Images attached to a message are listed under it in thread.md with their paths: open every one before you judge the message, because a screenshot is often the report itself. Where thread.md says an attachment could not be read, the message still carried one, so never mark it as needing no response for having no text. Your working directory is a checkout of #{thread.project.name}'s default branch, and every path you read is under it.
 
-    Read #{Path.join(dir, "draft.json")}, the draft as it stands, with any edits a teammate made to the reply and the tickets, and #{Path.join(dir, "chat.md")}, your chat with the team so far. When the chat ends with a teammate's message, do what it asks and answer it: change only what it asks, and keep every other item, verdict and field exactly as draft.json has it, evidence and assumptions included. When no message is waiting, read the thread and draft the reply and the tickets.
+    Read #{Path.join(dir, "draft.json")}, the draft as it stands, with any edits a teammate made to the reply and the tickets, and #{Path.join(dir, "chat.md")}, your chat with the team so far, with the path of every picture a teammate attached under their message: open every one. When the chat ends with a teammate's message, do what it asks and answer it: change only what it asks, and keep every other item, verdict and field exactly as draft.json has it, evidence and assumptions included. When no message is waiting, read the thread and draft the reply and the tickets.
     #{forwarded(thread)}
     You are reading the code, not changing it: write no code, no tests and no files outside #{dir}, and never run a git command that writes. Run a single targeted check only where it settles a question reading cannot, and say in the evidence what you ran. Use any MCP tools you were offered for evidence only; never use one to post, reply, comment, create or change anything.
 

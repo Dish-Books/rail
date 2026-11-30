@@ -97,4 +97,14 @@ defmodule Rail.Pipeline.Actions.CreateScreenCommentTest do
     assert_received {:screen_comments_changed, ^task_id}
     refute_received {:screen_comments_changed, _task_id}
   end
+
+  test "a comment can be pictures alone, kept in the task's attachments folder", %{task: task, ada: ada} do
+    assert {:ok, %ScreenComment{body: "", images: [file]}} =
+             Pipeline.create_screen_comment(ada, task, %{"key" => "file-list", "body" => ""}, [
+               %{name: "fix.png", data: "PNG"}
+             ])
+
+    assert file =~ ~r/\A[0-9a-f-]{36}\.png\z/
+    assert File.read!(Path.join([task.scratch_path, "attachments", file])) == "PNG"
+  end
 end

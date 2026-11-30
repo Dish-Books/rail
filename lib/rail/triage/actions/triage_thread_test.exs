@@ -1116,14 +1116,17 @@ defmodule Rail.Triage.Actions.TriageThreadTest do
       request: request,
       result_path: result_path
     } do
-      assert {:ok, %ChatMessage{author: :person, text: "Drop item 3."}} =
-               Triage.send_triage_chat(scope, thread, %{"text" => "Drop item 3."})
+      assert {:ok, %ChatMessage{author: :person, text: "Drop item 3.", images: [file]}} =
+               Triage.send_triage_chat(scope, thread, %{"text" => "Drop item 3."}, [%{name: "s.png", data: "png"}])
 
       assert %Thread{status: :triaging} = Repo.get!(Thread, thread_id)
 
-      expect(Tools, :run_agent, fn _role, _argv, _opts ->
+      expect(Tools, :run_agent, fn _role, argv, _opts ->
         dir = Thread.scratch_path(thread)
-        assert File.read!(Path.join(dir, "chat.md")) =~ "### Michael Chen\n\nDrop item 3."
+        picture = Path.join([dir, "chat-images", file])
+        assert File.read!(Path.join(dir, "chat.md")) =~ "### Michael Chen\n\nDrop item 3.\n\nImage attached: #{picture}\n"
+        assert File.read!(picture) == "png"
+        assert Enum.any?(argv, &(&1 =~ "every picture a teammate attached"))
 
         assert %{
                  "reply" => "Typed by Michael.",

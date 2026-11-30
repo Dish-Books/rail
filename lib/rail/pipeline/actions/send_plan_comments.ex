@@ -1,6 +1,7 @@
 defmodule Rail.Pipeline.Actions.SendPlanComments do
   @moduledoc """
-  Sends the plan comments a person has not sent yet to the Plan run as one message, as typing in its chat would.
+  Sends the plan comments a person has not sent yet to the Plan run as one message, as typing in its chat would, with
+  the pictures they carry attached.
 
   They are queued with the message and marked sent, and learned from, only as it goes out to Plan, so a queued round
   that is cancelled comes back unsent.
@@ -36,7 +37,9 @@ defmodule Rail.Pipeline.Actions.SendPlanComments do
 
     with [_first | _rest] <- comments,
          message = PlanComment.calculate_message(comments, Pipeline.read_design(task, pages: false)),
-         {:ok, delivery, _run} = sent <- Pipeline.send_message(scope, run, message) do
+         # The round's pictures, already kept in the task's attachments folder, in the order the message names them.
+         pictures = Enum.flat_map(comments, & &1.images),
+         {:ok, delivery, _run} = sent <- Pipeline.send_message(scope, run, message, attachments: pictures) do
       # One that went out told the author's tabs as it was delivered; a queued one has only left the tray.
       if delivery == :queued, do: broadcast_plan_comments(task_id, user_id)
       sent

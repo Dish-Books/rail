@@ -22,9 +22,10 @@ defmodule Rail.Learnings.Actions.RecordCorrections do
 
   @doc """
   Records `records`, diff, plan, screen and finding comments, Fix findings and answered questions
-  of `task`. Returns `{:ok, learnings}`, the provisional rules it added.
+  of `task`, leaving out a comment of pictures alone. Returns `{:ok, learnings}`, the provisional rules it added.
   """
   def record_corrections(%Task{id: task_id, project_id: project_id}, records) when is_list(records) do
+    records = Enum.reject(records, &wordless?/1)
     suggested = suggested_answers(records)
 
     {:ok, {observations, learnings}} =
@@ -50,6 +51,12 @@ defmodule Rail.Learnings.Actions.RecordCorrections do
   end
 
   defp source_id(%{id: id}), do: id
+
+  # A comment of pictures alone has no words to make a rule of.
+  defp wordless?(%comment{body: body}) when comment in [DiffComment, ScreenComment, FindingComment, PlanComment],
+    do: body in [nil, ""]
+
+  defp wordless?(_record), do: false
 
   # The answer each suggestion offered, as the gate works it out, so one taken as offered is told apart from one rewritten.
   defp suggested_answers(records) do

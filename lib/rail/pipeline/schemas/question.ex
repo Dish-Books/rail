@@ -26,6 +26,8 @@ defmodule Rail.Pipeline.Schemas.Question do
     field :prompt, :string
     field :options, {:array, :string}, default: []
     field :answer, :string
+    # The pictures sent with the answer, by their names in the task's attachments folder.
+    field :images, {:array, :string}, default: []
     field :status, Ecto.Enum, values: @statuses, default: :pending
     field :answered_at, :utc_datetime_usec
     field :delivered_at, :utc_datetime_usec
@@ -43,6 +45,7 @@ defmodule Rail.Pipeline.Schemas.Question do
     :prompt,
     :options,
     :answer,
+    :images,
     :status,
     :answered_at,
     :delivered_at,
@@ -85,7 +88,7 @@ defmodule Rail.Pipeline.Schemas.Question do
   answers came from to whose answer it was, as in "Dana's answer on RAIL-31, Oct 2".
   """
   def calculate_answers_message([%__MODULE__{} = question], citations) do
-    "You asked: #{question.prompt}\n#{outcome(question, citations)}"
+    "You asked: #{question.prompt}\n#{outcome(question, citations, "")}"
   end
 
   def calculate_answers_message(round, citations) do
@@ -93,7 +96,7 @@ defmodule Rail.Pipeline.Schemas.Question do
       round
       |> Enum.with_index(1)
       |> Enum.map_join("\n\n", fn {question, index} ->
-        "#{index}. You asked: #{question.prompt}\n   #{outcome(question, citations)}"
+        "#{index}. You asked: #{question.prompt}\n   #{outcome(question, citations, "   ")}"
       end)
 
     "You asked #{length(round)} questions. Answers, in order:\n\n#{body}"
@@ -118,7 +121,7 @@ defmodule Rail.Pipeline.Schemas.Question do
   # A dismissed question never carries a stale answer back to the agent or into Answer instead.
   defp clear_answer_on_dismiss(changeset) do
     case get_change(changeset, :status) do
-      :dismissed -> change(changeset, answer: nil, answered_at: nil)
+      :dismissed -> change(changeset, answer: nil, images: [], answered_at: nil)
       _other -> changeset
     end
   end
@@ -131,15 +134,26 @@ defmodule Rail.Pipeline.Schemas.Question do
     end
   end
 
-  defp outcome(%__MODULE__{status: :answered, answered_by_rail: true, answer: answer} = question, citations) do
+  # `indent` starts each line after the first, as the round's numbered list does its own.
+  defp outcome(%__MODULE__{status: :answered, answered_by_rail: true, answer: answer} = question, citations, _indent) do
     case Map.fetch(citations, question.suggested_learning_id) do
       {:ok, cited} -> "Answered by Rail from #{cited}: #{answer}"
       :error -> "Answered by Rail from a past answer: #{answer}"
     end
   end
 
-  defp outcome(%__MODULE__{status: :answered, answer: answer}, _citations), do: "The answer is: #{answer}"
-  defp outcome(%__MODULE__{status: :dismissed}, _citations), do: "Dismissed without an answer; carry on without it."
+  defp outcome(%__MODULE__{status: :answered, answer: answer, images: [_some | _more] = images}, _citations, indent) do
+    pictures = "#{if length(images) == 1, do: "the picture", else: "the pictures"} #{Enum.join(images, ", ")}"
+
+    if answer in [nil, ""],
+      do: "The answer is in #{pictures}, attached below.",
+      else: "The answer is: #{answer}\n#{indent}With #{pictures}, attached below."
+  end
+
+  defp outcome(%__MODULE__{status: :answered, answer: answer}, _citations, _indent), do: "The answer is: #{answer}"
+
+  defp outcome(%__MODULE__{status: :dismissed}, _citations, _indent),
+    do: "Dismissed without an answer; carry on without it."
 
   # The round's own message with every citation left open, so what each one said is read off the text that went out.
   defp parse_round(text, round) do

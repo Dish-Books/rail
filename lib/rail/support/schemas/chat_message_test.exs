@@ -17,6 +17,11 @@ defmodule Rail.Support.Schemas.ChatMessageTest do
              })
   end
 
+  test "a message of pictures alone needs no words" do
+    assert %Ecto.Changeset{valid?: true, data: %ChatMessage{text: "", images: ["a.png"]}} =
+             ChatMessage.person_changeset(%Conversation{id: "scv_1"}, %User{id: "usr_1"}, %{"text" => " "}, ["a.png"])
+  end
+
   test "a blank or overlong message is refused" do
     assert %{text: ["can't be blank"]} =
              errors_on(ChatMessage.person_changeset(%Conversation{id: "scv_1"}, %User{id: "usr_1"}, %{"text" => "  "}))

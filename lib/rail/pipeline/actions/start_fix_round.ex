@@ -53,7 +53,7 @@ defmodule Rail.Pipeline.Actions.StartFixRound do
 
   @new_issue_rules "Each is a follow-up outside this task: change nothing for it on the branch, leave it out of every fix plan, and never save it with `save_finding`."
 
-  @comment_rules "The comments are not findings: never save one with `save_finding`. Open a screen comment's picture at the path it gives."
+  @comment_rules "The comments are not findings: never save one with `save_finding`. Open a screen comment's picture at the path it gives, and open every picture a comment attaches, at each `Image attached:` path under it, before you plan for it."
 
   @doc """
   Sends the Review tray of the scope user on `run`, the task's Review run. Returns `{:ok, run}` as it now stands, or
@@ -370,10 +370,16 @@ defmodule Rail.Pipeline.Actions.StartFixRound do
     comments
     |> Enum.with_index(first)
     |> Enum.map(fn {{kind, on, place, comment}, n} ->
-      {%FixPlan.Comment{number: n, kind: kind, place: place, text: comment.body},
-       "#{n}. #{on}:\n#{block(comment, screens, task.scratch_path)}"}
+      images = comment.images || []
+
+      {%FixPlan.Comment{number: n, kind: kind, place: place, text: comment.body, images: images},
+       "#{n}. #{on}:\n#{block(comment, screens, task.scratch_path)}#{attached(images, task)}"}
     end)
   end
+
+  # A line under the comment for each picture it carries, by the path the lead opens it at.
+  defp attached(images, %Task{scratch_path: scratch_path}),
+    do: Enum.map_join(images, &"\nImage attached: #{Path.join([scratch_path, "attachments", &1])}")
 
   defp block(%FindingComment{} = comment, _screens, _scratch_path), do: FindingComment.calculate_block(comment)
   defp block(%DiffComment{} = comment, _screens, _scratch_path), do: DiffComment.calculate_block(comment)

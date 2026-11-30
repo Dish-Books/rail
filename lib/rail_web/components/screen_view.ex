@@ -15,6 +15,8 @@ defmodule RailWeb.Components.ScreenView do
   attr :labels, :map, default: %{}, doc: "each commit on the branch to what made it"
   attr :comments, :list, default: [], doc: "the reader's unsent comments on the state, oldest first"
   attr :draft, :string, default: nil, doc: "what the open comment box holds, or nil while it is closed"
+  attr :upload, :any, default: nil, doc: "the host's picture upload for the box"
+  attr :image_error, :string, default: nil, doc: "why a picture was not added to the box"
   attr :target, :any, required: true
 
   def screen_view(assigns) do
@@ -220,6 +222,9 @@ defmodule RailWeb.Components.ScreenView do
               change="screen_comment_change"
               cancel="cancel_screen_comment"
               target={@target}
+              upload={@upload}
+              image_error={@image_error}
+              remove_image={@upload && "remove_comment_image"}
               class=""
               narrow
             />

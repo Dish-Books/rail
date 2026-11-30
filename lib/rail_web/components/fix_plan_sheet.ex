@@ -17,6 +17,7 @@ defmodule RailWeb.Components.FixPlanSheet do
   attr :draft, :map, default: nil, doc: "the line the comment box is open under, with what is typed so far"
   attr :offered, :boolean, default: false, doc: "the reader can comment now"
   attr :target, :any, default: nil
+  attr :task_id, :string, default: nil, doc: "the task whose attachments a sent comment's pictures are"
 
   attr :reviewed, :map,
     default: nil,
@@ -130,11 +131,18 @@ defmodule RailWeb.Components.FixPlanSheet do
                   {item.title}
                 </p>
                 <p
-                  :if={item.kind == :comment}
+                  :if={item.kind == :comment and item.text not in [nil, ""]}
                   class="mt-1 pl-3 border-l-2 border-slate-300 dark:border-slate-600 text-[13.5px] text-slate-600 dark:text-slate-300 whitespace-pre-wrap wrap-anywhere"
                 >
                   {item.text}
                 </p>
+                <.comment_images
+                  :if={item.kind == :comment and @task_id}
+                  id={"fix-plan-comment-#{item.number}-images"}
+                  task_id={@task_id}
+                  images={Map.get(item, :images, [])}
+                  class="pl-3"
+                />
                 <.lines lines={item.body_lines} {@comment_attrs} class="mt-1.5" />
                 <p
                   :if={item.files != []}

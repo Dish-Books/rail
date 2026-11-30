@@ -148,4 +148,18 @@ defmodule Rail.Pipeline.Actions.CreateFindingCommentTest do
     assert_received {:finding_comments_changed, ^task_id}
     refute_received {:finding_comments_changed, _task_id}
   end
+
+  test "a comment can be pictures alone, kept in the task's attachments folder", %{
+    task: task,
+    finding: finding,
+    ada: ada
+  } do
+    attrs = %{"finding_id" => finding.id, "piece" => "place", "index" => 0, "body" => ""}
+
+    assert {:ok, %FindingComment{body: "", images: [file]}} =
+             Pipeline.create_finding_comment(ada, task, attrs, [%{name: "here.png", data: "PNG"}])
+
+    assert file =~ ~r/\A[0-9a-f-]{36}\.png\z/
+    assert File.read!(Path.join([task.scratch_path, "attachments", file])) == "PNG"
+  end
 end

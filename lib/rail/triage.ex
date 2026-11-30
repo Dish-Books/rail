@@ -39,7 +39,7 @@ defmodule Rail.Triage do
   defdelegate sync_triage(thread, result, started_at), to: Actions.SyncTriage
   defdelegate get_triage_thread(scope, id), to: Actions.GetTriageThread
   defdelegate get_triage_image(scope, message_id, file_id), to: Actions.GetTriageImage
-  defdelegate send_triage_chat(scope, thread, attrs), to: Actions.SendTriageChat
+  defdelegate send_triage_chat(scope, thread, attrs, images \\ []), to: Actions.SendTriageChat
   defdelegate update_triage_reply(scope, thread, attrs), to: Actions.UpdateTriageReply
   defdelegate update_triage_item(scope, item, attrs), to: Actions.UpdateTriageItem
   defdelegate send_triage_reply(scope, thread), to: Actions.SendTriageReply

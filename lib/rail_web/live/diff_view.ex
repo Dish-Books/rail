@@ -17,6 +17,8 @@ defmodule RailWeb.Live.DiffView do
   use RailWeb, :live_component
 
   import RailWeb.Utils.CalculateDiffPane
+  import RailWeb.Utils.ConsumeImages
+  import RailWeb.Utils.RefuseImages
   import RailWeb.Utils.TestFile
 
   alias Rail.Git
@@ -26,6 +28,22 @@ defmodule RailWeb.Live.DiffView do
   alias RailWeb.Live.DiffFile
   alias RailWeb.Live.DiffFileTree
   alias RailWeb.Live.DiffToolbar
+
+  # The comment box's pictures live here, where its form sends its events, though a file draws the box.
+  @impl true
+  def mount(socket) do
+    socket =
+      socket
+      |> assign(:comment_image_error, nil)
+      |> allow_upload(:comment_images,
+        accept: [".png", ".jpg", ".jpeg", ".gif", ".webp"],
+        max_entries: 10,
+        max_file_size: 10_000_000,
+        progress: &comment_image_progress/3
+      )
+
+    {:ok, socket}
+  end
 
   # Another of the reader's tabs saved, removed, sent or resolved comments. Only
   # they moved, so the diff is not read again.
@@ -289,7 +307,7 @@ defmodule RailWeb.Live.DiffView do
               context_text: DiffComment.calculate_context_text(rows, row)
             })
 
-          socket |> assign(:draft, draft) |> sync_pane()
+          socket |> cancel_comment_images() |> assign(:draft, draft) |> sync_pane()
 
         _no_such_line ->
           socket
@@ -299,34 +317,52 @@ defmodule RailWeb.Live.DiffView do
   end
 
   def handle_event("cancel_diff_comment", _params, socket) do
-    socket = socket |> assign(:draft, nil) |> sync_pane()
+    socket = socket |> cancel_comment_images() |> assign(:draft, nil) |> sync_pane()
 
     {:noreply, socket}
   end
 
   def handle_event("change_diff_comment", _params, %{assigns: %{draft: nil}} = socket), do: {:noreply, socket}
 
-  # What is typed is kept, so the file being drawn again does not lose it.
-  def handle_event("change_diff_comment", %{"body" => body}, socket) do
-    socket = socket |> assign(:draft, Map.put(socket.assigns.draft, :body, body)) |> sync_pane()
+  # What is typed is kept, so the file being drawn again does not lose it. A picture the box cannot take comes
+  # straight back out, with why.
+  def handle_event("change_diff_comment", %{"body" => body} = params, socket) do
+    socket = assign(socket, :draft, Map.put(socket.assigns.draft, :body, body))
+
+    socket =
+      if params["_target"] == ["comment_images"] do
+        {socket, error} = refuse_images(socket, :comment_images)
+        assign(socket, :comment_image_error, error)
+      else
+        socket
+      end
+
+    socket = sync_pane(socket)
+    {:noreply, socket}
+  end
+
+  def handle_event("remove_comment_image", %{"ref" => ref}, socket) do
+    socket = socket |> cancel_upload(:comment_images, ref) |> assign(:comment_image_error, nil) |> sync_pane()
 
     {:noreply, socket}
   end
 
   def handle_event("save_diff_comment", _params, %{assigns: %{draft: nil}} = socket), do: {:noreply, socket}
 
-  # A blank comment is refused and the composer stays open on what was typed.
+  # A comment with neither words nor pictures is refused and the composer stays open on what was typed.
   # The list is read back so it is in the order a reload would show it.
   def handle_event("save_diff_comment", %{"body" => body}, socket) do
     %{current_scope: scope, task: task, draft: draft} = socket.assigns
+    images = consume_images(socket, :comment_images)
 
-    case Pipeline.create_diff_comment(scope, task, Map.put(draft, :body, body)) do
+    case Pipeline.create_diff_comment(scope, task, Map.put(draft, :body, body), images) do
       {:ok, _comment} ->
-        socket = socket |> assign_comments() |> assign(:draft, nil) |> sync_pane()
+        socket =
+          socket |> assign_comments() |> assign(:draft, nil) |> assign(:comment_image_error, nil) |> sync_pane()
 
         {:noreply, socket}
 
-      {:error, _changeset} ->
+      {:error, _changeset_or_reason} ->
         {:noreply, socket}
     end
   end
@@ -431,8 +467,20 @@ defmodule RailWeb.Live.DiffView do
     |> assign(:collapsed, [])
     |> assign(:auto_collapsed, MapSet.new())
     |> assign(:selected_file, socket.assigns.focus_file)
+    |> cancel_comment_images()
     |> assign(:draft, nil)
   end
+
+  # Pictures waiting in the box were for the line it was open on. Not after a save, whose pictures it consumed.
+  defp cancel_comment_images(socket) do
+    socket =
+      Enum.reduce(socket.assigns.uploads.comment_images.entries, socket, &cancel_upload(&2, :comment_images, &1.ref))
+
+    assign(socket, :comment_image_error, nil)
+  end
+
+  # The box is drawn by its file, which only hears what the pane sends it, so a picture's progress is sent on.
+  defp comment_image_progress(:comment_images, _entry, socket), do: {:noreply, sync_pane(socket)}
 
   # A commit the branch no longer has, after a rebase say, is the whole branch again.
   defp load_diff(socket, followed? \\ false) do
@@ -523,7 +571,9 @@ defmodule RailWeb.Live.DiffView do
         |> assign(:tree, pane.tree)
         |> assign(:sections, pane.sections)
       else
-        for {key, part} <- parts, Map.get(told, key) != part, do: tell(key, part)
+        # The file losing the comment box is told before the one gaining it, so the box's picture input, named for
+        # the upload, is never on the page twice.
+        for {key, part} <- Enum.sort_by(parts, &holds_box?(elem(&1, 1))), Map.get(told, key) != part, do: tell(key, part)
 
         socket
       end
@@ -545,6 +595,9 @@ defmodule RailWeb.Live.DiffView do
   end
 
   defp parts(_never_drawn), do: %{}
+
+  defp holds_box?(%{segments: segments}), do: Enum.any?(segments, & &1.draft)
+  defp holds_box?(_part), do: false
 
   # Gone from the pane, or the file list while there are no files.
   defp tell(_key, nil), do: :ok
@@ -578,10 +631,15 @@ defmodule RailWeb.Live.DiffView do
       open_comments: assigns.open_comments,
       comment_list: assigns.comment_list,
       selected_comment: assigns.selected_comment,
-      draft: assigns.draft,
+      draft: assigns.draft && Map.merge(assigns.draft, comment_upload(assigns)),
       commentable?: commentable?(assigns)
     }
   end
+
+  # The box's pictures ride on the draft to the file that draws it. A cancelled picture leaves the upload only once its
+  # channel closes, which nothing sends on to the file, so it leaves the box at once.
+  defp comment_upload(%{uploads: %{comment_images: upload}, comment_image_error: error}),
+    do: %{upload: %{upload | entries: Enum.reject(upload.entries, & &1.cancelled?)}, image_error: error}
 
   # A comment only stays unfolded while it is resolved, so one resolved again later
   # comes back folded.

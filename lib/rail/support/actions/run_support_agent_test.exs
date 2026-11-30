@@ -345,6 +345,10 @@ defmodule Rail.Support.Actions.RunSupportAgentTest do
       Users.register_oauth_user(%{github_id: "nm_#{conversation.id}", login: "nameless", email: "nm@example.com"})
 
     {:ok, _chat} = Support.send_support_chat(scope, conversation, %{"text" => "Drop the workaround."})
+    on_exit(fn -> File.rm_rf(Path.join(Conversation.scratch_path(conversation), "chat-images")) end)
+
+    {:ok, %ChatMessage{images: [file]}} =
+      Support.send_support_chat(scope, conversation, %{"text" => "This one"}, [%{name: "s.png", data: "png"}])
 
     {:ok, _chat} =
       Support.send_support_chat(Scope.for_user(%{nameless | admin: true}), conversation, %{"text" => "And be brief."})
@@ -352,15 +356,19 @@ defmodule Rail.Support.Actions.RunSupportAgentTest do
     Repo.insert!(%ChatMessage{conversation_id: conversation.id, author: :person, text: "From a deleted user."})
     Repo.insert!(%ChatMessage{conversation_id: conversation.id, author: :agent, text: "Earlier answer."})
 
-    expect(Tools, :run_agent, fn _role, _argv, _opts ->
+    expect(Tools, :run_agent, fn _role, argv, _opts ->
+      assert Enum.any?(argv, &(&1 =~ "every picture they attached"))
       File.write!(result_path, Jason.encode!(%{"message" => "Done.", "reply" => "Hi", "items" => []}))
       {:ok, ""}
     end)
 
     assert :ok = Support.run_support_agent(conversation)
 
-    chat = conversation |> Conversation.scratch_path() |> Path.join("chat.md") |> File.read!()
+    dir = Conversation.scratch_path(conversation)
+    chat = dir |> Path.join("chat.md") |> File.read!()
     assert chat =~ "### Dana Whitfield\n\nDrop the workaround."
+    assert chat =~ "### Dana Whitfield\n\nThis one\n\nImage attached: #{Path.join([dir, "chat-images", file])}\n"
+    assert File.read!(Path.join([dir, "chat-images", file])) == "png"
     assert chat =~ "### nameless\n\nAnd be brief."
     assert chat =~ "### Support\n\nFrom a deleted user."
     assert chat =~ "### You\n\nEarlier answer."

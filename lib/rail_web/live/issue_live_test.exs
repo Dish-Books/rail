@@ -2033,6 +2033,31 @@ defmodule RailWeb.IssueLiveTest do
       refute has_element?(view, "#issue-chat-text[disabled]")
     end
 
+    test "a picture alone goes to the agent and shows in the chat", %{conn: conn, issue: %Issue{id: issue_id} = issue} do
+      on_exit(fn -> File.rm_rf(Issue.chat_scratch_path(issue)) end)
+      {:ok, view, _html} = live(conn, ~p"/issues/#{issue_id}")
+      render_async(view)
+
+      view
+      |> file_input("#issue-chat-form", :chat_images, [%{name: "shot.gif", content: "gif bytes", type: "image/gif"}])
+      |> render_upload("shot.gif")
+
+      view
+      |> file_input("#issue-chat-form", :chat_images, [%{name: "extra.png", content: "png", type: "image/png"}])
+      |> render_upload("extra.png")
+
+      view |> form("#issue-chat-form") |> render_change(%{"_target" => ["chat_images"]})
+      view |> element("#issue-chat-attachments [title='extra.png'] [data-qa='image-chip-remove']") |> render_click()
+      assert has_element?(view, "#issue-chat-attachments [title='shot.gif']")
+      refute has_element?(view, "#issue-chat-attachments [title='extra.png']")
+      view |> form("#issue-chat-form", chat_message: %{text: ""}) |> render_submit()
+
+      assert [%ChatMessage{text: "", images: [file]}] = Repo.all(ChatMessage)
+      assert File.read!(Path.join([Issue.chat_scratch_path(issue), "chat-images", file])) == "gif bytes"
+      assert has_element?(view, "[data-qa='issue-chat-line-images'] img[src='/issues/#{issue_id}/chat-images/#{file}']")
+      assert has_element?(view, "#issue-chat-running")
+    end
+
     test "a second teammate with the issue open sees each line, who wrote it, and the answer, without a reload", %{
       conn: conn,
       chat_project: chat_project,

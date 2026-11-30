@@ -91,6 +91,33 @@ defmodule RailWeb.Components.DiffCommentTest do
     refute open =~ "diff_comment_remove"
   end
 
+  test "a resolved comment of pictures alone counts them on its folded line" do
+    comment = %DiffComment{
+      id: "dcm_pictures",
+      path: "lib/rail/feature.ex",
+      line_kind: :added,
+      line: 1,
+      line_text: "def feature, do: :ok",
+      filter: :branch,
+      body: "",
+      images: ["one.png"],
+      status: :resolved
+    }
+
+    one = render_component(&Card.diff_comment/1, comment: comment, mine?: true)
+    assert [row] = one |> Floki.parse_fragment!() |> Floki.find("button[data-qa='diff_comment']")
+    assert Floki.text(row) =~ ~r/Resolved.*1 picture/s
+
+    several =
+      render_component(&Card.diff_comment/1,
+        comment: %{comment | body: nil, images: ["one.png", "two.png", "three.png"]},
+        mine?: true
+      )
+
+    assert [row] = several |> Floki.parse_fragment!() |> Floki.find("button[data-qa='diff_comment']")
+    assert Floki.text(row) =~ ~r/Resolved.*3 pictures/s
+  end
+
   test "lifted off an unchanged line, it quotes the line as it read" do
     comment = %{
       %DiffComment{

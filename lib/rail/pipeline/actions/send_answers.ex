@@ -45,9 +45,15 @@ defmodule Rail.Pipeline.Actions.SendAnswers do
         from = if Enum.all?(round, & &1.answered_by_rail), do: :past_answers
         text = Question.calculate_answers_message(round, citations(round))
 
-        # A person's answers are learned from once they have gone out, since until then they can change.
-        with {:ok, _delivery, _run} = sent <- Pipeline.send_message(scope, run, text, from: from) do
-          answered = Enum.filter(round, &(&1.status == :answered and not &1.answered_by_rail))
+        # The answers' pictures go after the words, in the order asked, each named in its own answer.
+        images = for %Question{status: :answered, images: images} <- round, file <- images, do: file
+
+        # A person's answers are learned from once they have gone out, since until then they can change. One given
+        # only as pictures has no words to learn.
+        with {:ok, _delivery, _run} = sent <- Pipeline.send_message(scope, run, text, from: from, attachments: images) do
+          answered =
+            Enum.filter(round, &(&1.status == :answered and not &1.answered_by_rail and &1.answer not in [nil, ""]))
+
           {:ok, _learned} = Learnings.record_corrections(Repo.get!(Task, run.task_id), answered)
           sent
         end

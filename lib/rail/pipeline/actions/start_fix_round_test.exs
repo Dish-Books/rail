@@ -403,6 +403,39 @@ defmodule Rail.Pipeline.Actions.StartFixRoundTest do
                run |> Pipeline.list_run_events() |> Enum.filter(&(&1.line =~ "[human] 2. On a screen:"))
     end
 
+    test "a comment's pictures go under it by their paths, the lead is told to open them, and the plan and the card keep them",
+         %{task: task, run: run, crash: crash, ada: ada, diff: diff} do
+      {:ok, _ruled} = Pipeline.decide_finding(system_scope(), crash, :fix)
+
+      {:ok, %{images: [first, second]}} =
+        Pipeline.create_diff_comment(ada, task, Map.put(diff, :body, ""), [
+          %{name: "before.png", data: "PNG"},
+          %{name: "after.jpg", data: "JPEG"}
+        ])
+
+      attachments = Path.join(task.scratch_path, "attachments")
+      test_pid = self()
+
+      expect(Tools, :start_os_process, fn %Run{} = spawned, ["-p", prompt | _rest] ->
+        send(test_pid, {:prompt, prompt})
+        {:ok, %OsProcess{run: spawned}}
+      end)
+
+      assert {:ok, %Run{status: :running}} = Pipeline.start_fix_round(ada, run)
+      assert_received {:prompt, prompt}
+
+      assert prompt =~
+               "1. On the diff:\n<diff_comment>\nlib/a.ex, line 3\n+ x = 1\n\n</diff_comment>\n" <>
+                 "Image attached: #{Path.join(attachments, first)}\nImage attached: #{Path.join(attachments, second)}\n"
+
+      assert prompt =~ "open every picture a comment attaches, at each `Image attached:` path under it"
+
+      assert %FixPlan{comments: [%FixPlan.Comment{number: 1, text: nil, images: [^first, ^second]}]} =
+               Pipeline.read_fix_plan(task)
+
+      assert %{comments: [%{number: 1, text: "", images: [^first, ^second]}]} = FixPlan.parse_note(prompt)
+    end
+
     # The tray lists finding comments first among the comments, so the note numbers them the same.
     test "finding comments go after the Fix findings and before the diff's and the screens', numbered as the tray does",
          %{

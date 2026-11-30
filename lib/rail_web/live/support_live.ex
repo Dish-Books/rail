@@ -2,6 +2,9 @@ defmodule RailWeb.SupportLive do
   @moduledoc false
   use RailWeb, :live_view
 
+  import RailWeb.Utils.ConsumeImages
+  import RailWeb.Utils.RefuseImages
+
   alias Phoenix.LiveView.JS
   alias Rail.Learnings.Schemas.LearningProposal
   alias Rail.Scope
@@ -40,6 +43,12 @@ defmodule RailWeb.SupportLive do
       |> assign(:page_title, "Support")
       |> assign(:current_section, :support)
       |> assign(:reload_scheduled, false)
+      |> assign(:chat_image_error, nil)
+      |> allow_upload(:chat_images,
+        accept: [".png", ".jpg", ".jpeg", ".gif", ".webp"],
+        max_entries: 10,
+        max_file_size: 10_000_000
+      )
 
     {:ok, socket}
   end
@@ -55,6 +64,8 @@ defmodule RailWeb.SupportLive do
       |> assign(:conversation, nil)
       |> assign(:send_error, nil)
       |> assign(:chat_form, Ecto.Changeset.change(%ChatMessage{}))
+      |> assign(:chat_image_error, nil)
+      |> clear_chat_images()
       |> assign(:message_form, to_form(%{"text" => ""}, as: :support_message))
       |> assign(:message_error, nil)
       |> assign(:open_image, nil)
@@ -123,6 +134,9 @@ defmodule RailWeb.SupportLive do
           lines={Conversation.calculate_chat_lines(@conversation)}
           running={Conversation.drafting?(@conversation)}
           form={@chat_form}
+          upload={@uploads.chat_images}
+          image_error={@chat_image_error}
+          image_src={fn file -> ~p"/support/#{@conversation.id}/chat-images/#{file}" end}
           empty="The agent reads the conversation, the code and the tickets when you ask for a draft, or when you ask it anything here."
           placeholder="Ask the agent to change the reply or the list"
           gone_author="Support"
@@ -183,17 +197,40 @@ defmodule RailWeb.SupportLive do
   end
 
   # What is typed in the chat stays through the reloads broadcasts bring.
-  def handle_event("chat_change", %{"chat_message" => attrs}, socket),
-    do: {:noreply, assign(socket, :chat_form, Ecto.Changeset.change(%ChatMessage{}, text: attrs["text"]))}
+  def handle_event("chat_change", %{"chat_message" => attrs} = params, socket) do
+    socket = assign(socket, :chat_form, Ecto.Changeset.change(%ChatMessage{}, text: attrs["text"]))
+
+    # A picture the box cannot take comes straight back out, with why, so what is left is what sends.
+    socket =
+      if params["_target"] == ["chat_images"] do
+        {socket, error} = refuse_images(socket, :chat_images)
+        assign(socket, :chat_image_error, error)
+      else
+        socket
+      end
+
+    {:noreply, socket}
+  end
 
   # A reconnect while the agent works recovers the disabled chat box with no text: nothing changed.
   def handle_event("chat_change", _params, socket), do: {:noreply, socket}
 
+  def handle_event("remove_chat_image", %{"ref" => ref}, socket) do
+    socket = socket |> cancel_upload(:chat_images, ref) |> assign(:chat_image_error, nil)
+    {:noreply, socket}
+  end
+
   def handle_event("chat", %{"chat_message" => attrs}, socket) do
+    %{current_scope: scope, conversation: conversation} = socket.assigns
+
     socket =
-      case Support.send_support_chat(socket.assigns.current_scope, socket.assigns.conversation, attrs) do
+      case Support.send_support_chat(scope, conversation, attrs, consume_images(socket, :chat_images)) do
         {:ok, _message} ->
-          socket |> assign(:chat_form, Ecto.Changeset.change(%ChatMessage{})) |> assign(:send_error, nil) |> load()
+          socket
+          |> assign(:chat_form, Ecto.Changeset.change(%ChatMessage{}))
+          |> assign(:send_error, nil)
+          |> assign(:chat_image_error, nil)
+          |> load()
 
         {:error, %Ecto.Changeset{} = changeset} ->
           assign(socket, :chat_form, changeset)
@@ -357,4 +394,8 @@ defmodule RailWeb.SupportLive do
       assign(socket, :open_image, open && resolve_image(conversation, open.message_id, open.index, 0))
     end)
   end
+
+  # Opening another record empties the box of its pictures as of its words, so none goes to the wrong agent.
+  defp clear_chat_images(socket),
+    do: Enum.reduce(socket.assigns.uploads.chat_images.entries, socket, &cancel_upload(&2, :chat_images, &1.ref))
 end

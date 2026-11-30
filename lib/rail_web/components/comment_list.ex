@@ -113,6 +113,13 @@ defmodule RailWeb.Components.CommentList do
                   data-qa="comment_body"
                   class="mt-1 block text-[14px] leading-relaxed text-slate-700 dark:text-slate-200 max-w-[72ch] whitespace-pre-line wrap-anywhere"
                 >{entry.comment.body}</span>
+                <span
+                  :if={pictures_note(entry.comment)}
+                  data-qa="comment_pictures"
+                  class="mt-1 inline-flex items-center gap-1 text-[12px] text-slate-500 dark:text-slate-400"
+                >
+                  <.icon name="pi-image" class="size-3.5" />{pictures_note(entry.comment)}
+                </span>
               </span>
               <span
                 data-qa="comment_opens"
@@ -241,4 +248,10 @@ defmodule RailWeb.Components.CommentList do
 
   defp shot_gone?(%{kind: :screen, comment: %{key: key}}, screen_keys), do: key not in screen_keys
   defp shot_gone?(_entry, _screen_keys), do: false
+
+  # The row is a button, so a comment's pictures are counted rather than drawn as links inside it.
+  defp pictures_note(%{images: [_some | _more] = images}),
+    do: if(length(images) == 1, do: "1 picture", else: "#{length(images)} pictures")
+
+  defp pictures_note(_comment), do: nil
 end

@@ -7,6 +7,7 @@ defmodule Rail.Pipeline.Actions.CreatePlanComment do
   """
 
   import Rail.Pipeline.Utils.BroadcastPlanComments
+  import Rail.Pipeline.Utils.CommentImages
 
   alias Rail.Pipeline
   alias Rail.Pipeline.Schemas.FixPlan
@@ -23,9 +24,12 @@ defmodule Rail.Pipeline.Actions.CreatePlanComment do
 
   Returns `{:ok, comment}`, `{:error, changeset}`, or `{:error, reason}` when the run cannot be messaged, the
   design has no pick or the comment is not on it, or the ticket or plan it is on is not saved.
+
+  `images` are the `%{name:, data:}` pictures from the comment's box, saved in the task's attachments folder; with
+  any, the body may be blank.
   """
-  def create_plan_comment(%Scope{user: %{id: user_id}}, %Run{} = run, attrs) do
-    changeset = PlanComment.changeset(%PlanComment{user_id: user_id}, attrs)
+  def create_plan_comment(%Scope{user: %{id: user_id}}, %Run{} = run, attrs, images \\ []) do
+    changeset = %PlanComment{user_id: user_id} |> with_comment_images(images) |> PlanComment.changeset(attrs)
 
     # Read again, so a page drawn before the chat closed cannot write after it.
     with %Run{} = run <- Repo.get(Run, run.id),
@@ -35,6 +39,7 @@ defmodule Rail.Pipeline.Actions.CreatePlanComment do
          :ok <- validate_run(run, changeset),
          # An output comment names the stage whose file it is on, so the Comments item opens it there later.
          stage = if(Ecto.Changeset.get_field(changeset, :target) == :output, do: task.custom_stage),
+         {:ok, changeset} <- put_comment_images(changeset, task, images),
          {:ok, comment} <-
            changeset |> Ecto.Changeset.change(task_id: run.task_id, custom_stage: stage) |> Repo.insert() do
       broadcast_plan_comments(run.task_id, user_id)

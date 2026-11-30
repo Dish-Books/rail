@@ -195,6 +195,9 @@ defmodule RailWeb.Live.DiffFile do
         cancel="cancel_diff_comment"
         target={@target}
         reopen={@reopen}
+        upload={@draft[:upload]}
+        image_error={@draft[:image_error]}
+        remove_image={@draft[:upload] && "remove_comment_image"}
       />
     </div>
     """
