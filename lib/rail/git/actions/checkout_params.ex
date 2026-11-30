@@ -14,19 +14,17 @@ defmodule Rail.Git.Actions.CheckoutParams do
 
   @doc """
   Returns `{:ok, %{"path" => path, "branch" => branch, "config" => config, "files" => files}}`, each file a
-  `%{"path" => relative path, "data" => base64, "mode" => mode}`, or `{:error, "<path>: <reason>"}` when the project's
-  `.env` cannot be read. The `.env` goes only to a project with no setup script, which otherwise writes it itself.
+  `%{"path" => relative path, "data" => base64, "mode" => mode}`. The project's sandbox env goes into `.env` only for a
+  project with no setup script, whose checkout otherwise gets it once setup has run.
   """
   def checkout_params(%Project{} = project, %Task{worktree_path: path} = task) when is_binary(path) do
-    with {:ok, env} <- env_files(project) do
-      {:ok,
-       %{
-         "path" => path,
-         "branch" => task_branch(task),
-         "config" => config(task),
-         "files" => [file(".git/info/exclude", "/.env\n") | env]
-       }}
-    end
+    {:ok,
+     %{
+       "path" => path,
+       "branch" => task_branch(task),
+       "config" => config(task),
+       "files" => [file(".git/info/exclude", "/.env\n") | env_files(project)]
+     }}
   end
 
   defp config(%Task{} = task) do
@@ -45,17 +43,10 @@ defmodule Rail.Git.Actions.CheckoutParams do
 
   defp signing(_unsigned), do: %{"commit.gpgsign" => "false"}
 
-  defp env_files(%Project{clone_path: clone, worktree_setup_script: script}) when script in [nil, ""] do
-    source = Path.join(clone, ".env")
+  defp env_files(%Project{sandbox_env: env, worktree_setup_script: script}) when script in [nil, ""] and is_binary(env),
+    do: [file(".env", merge_env_block(env, nil))]
 
-    case File.read(source) do
-      {:ok, project_env} -> {:ok, [file(".env", merge_env_block(project_env, nil))]}
-      {:error, :enoent} -> {:ok, []}
-      {:error, reason} -> {:error, "#{source}: #{:file.format_error(reason)}"}
-    end
-  end
-
-  defp env_files(%Project{}), do: {:ok, []}
+  defp env_files(%Project{}), do: []
 
   defp file(path, text), do: %{"path" => path, "data" => Base.encode64(text), "mode" => 0o644}
 end

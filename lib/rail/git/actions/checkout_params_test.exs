@@ -64,22 +64,23 @@ defmodule Rail.Git.Actions.CheckoutParamsTest do
     refute inspect(config) =~ "secret"
   end
 
-  test "gives a project with no setup script its .env, and one with a script none", %{project: project, task: task} do
-    File.write!(Path.join(project.clone_path, ".env"), "FOO=bar\n")
+  test "gives a project with no setup script its sandbox env as .env, and one with a script none", %{
+    project: project,
+    task: task
+  } do
+    File.write!(Path.join(project.clone_path, ".env"), "PROD_KEY=never\n")
+    project = %{project | sandbox_env: "FOO=bar\n"}
 
     assert {:ok, %{"files" => [%{"path" => ".git/info/exclude"}, %{"path" => ".env", "data" => env, "mode" => 0o644}]}} =
              Git.checkout_params(project, task)
 
     assert Base.decode64!(env) =~ "\nFOO=bar\n# <<< Rail: the project's .env <<<\n"
+    refute Base.decode64!(env) =~ "PROD_KEY"
+
+    assert {:ok, %{"files" => [%{"path" => ".git/info/exclude"}]}} =
+             Git.checkout_params(%{project | sandbox_env: nil}, task)
 
     assert {:ok, %{"files" => [%{"path" => ".git/info/exclude"}]}} =
              Git.checkout_params(%{project | worktree_setup_script: "bin/setup"}, task)
-  end
-
-  test "says which file it could not read", %{project: project, task: task} do
-    File.mkdir_p!(Path.join(project.clone_path, ".env"))
-    source = Path.join(project.clone_path, ".env")
-
-    assert {:error, ^source <> ": illegal operation on a directory"} = Git.checkout_params(project, task)
   end
 end

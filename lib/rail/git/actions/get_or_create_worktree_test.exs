@@ -262,12 +262,11 @@ defmodule Rail.Git.Actions.GetOrCreateWorktreeTest do
     refute git!(repo, ["branch", "--list"]) =~ "feature-no-clone"
   end
 
-  test "a new clone of a project with no setup script has the clone's .env at once, never as a change", %{
-    repo: repo,
+  test "a new clone of a project with no setup script has its sandbox env at once, never as a change", %{
     tasks: tasks,
     project: project
   } do
-    File.write!(Path.join(repo, ".env"), "FOO=bar\n")
+    project = %{project | sandbox_env: "FOO=bar\n"}
     wt_path = Path.join([tasks, "feature-env", "repo"])
 
     assert {:ok, ^wt_path} =
@@ -278,17 +277,20 @@ defmodule Rail.Git.Actions.GetOrCreateWorktreeTest do
   end
 
   test "a new clone whose .env cannot be written is not left, so the next attempt makes it again", %{
-    repo: repo,
     tasks: tasks,
     project: project
   } do
-    File.mkdir_p!(Path.join(repo, ".env"))
+    project = %{project | sandbox_env: "FOO=bar\n"}
     wt_path = Path.join([tasks, "feature-env-refused", "repo"])
+
+    stub(File, :write, fn path, data ->
+      if Path.basename(path) == ".env", do: {:error, :eacces}, else: call_original(File, :write, [path, data])
+    end)
 
     assert {:error, "Failed to create the task's clone at " <> reason} =
              Git.get_or_create_worktree(project, %Task{worktree_path: wt_path, worktree_name: "feature-env-refused"})
 
-    assert reason =~ Path.join(repo, ".env")
+    assert reason =~ "/.env: "
     refute File.exists?(wt_path)
     refute File.exists?(wt_path <> ".new")
   end
@@ -337,11 +339,10 @@ defmodule Rail.Git.Actions.GetOrCreateWorktreeTest do
   end
 
   test "a new clone of a project with a setup script waits for it to succeed for its .env", %{
-    repo: repo,
     tasks: tasks,
     project: project
   } do
-    File.write!(Path.join(repo, ".env"), "FOO=bar\n")
+    project = %{project | sandbox_env: "FOO=bar\n"}
     wt_path = Path.join([tasks, "feature-scripted", "repo"])
 
     assert {:ok, ^wt_path} =

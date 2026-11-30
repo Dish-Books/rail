@@ -1110,9 +1110,9 @@ defmodule RailWeb.Settings.ProjectsLiveTest do
     refute has_element?(view, "#learnings-channel-picker-options button[phx-value-channel_id]")
   end
 
-  describe "a project's .env" do
-    # Each project on a clone of its own, so no other test's worktree sees its .env. Reading and saving
-    # the .env only touch files, so the clone and its worktrees are plain directories.
+  describe "a project's sandbox env" do
+    # Each project on a clone of its own, so no other test's worktree sees its .env. Saving only writes files into
+    # the worktrees, so they are plain directories.
     setup do
       projects =
         for {name, worktree_count} <- [two: 2, one: 1, none: 0], into: %{} do
@@ -1167,13 +1167,13 @@ defmodule RailWeb.Settings.ProjectsLiveTest do
       admin_conn: conn,
       env: %{two: %{project: project, worktrees: worktrees}}
     } do
-      File.write!(Path.join(project.clone_path, ".env"), "# Secrets\nFOO=bar\nexport BAZ=\"q x\"\n")
+      project = project |> Project.sandbox_env_changeset("# Secrets\nFOO=bar\nexport BAZ=\"q x\"\n") |> Repo.update!()
       assert {:ok, view, _html} = live(conn, ~p"/settings/projects")
 
       view |> element("#env-file-project-#{project.id}") |> render_click()
 
       assert has_element?(view, "#env-file-title", project.name)
-      assert has_element?(view, "#env-file-path", Path.join(project.clone_path, ".env"))
+      assert has_element?(view, "#env-file-path", "never production's")
       assert has_element?(view, "input[aria-label=Name][value=FOO]")
       assert has_element?(view, "input[type=password][aria-label='Value of FOO'][value=bar]")
       assert has_element?(view, "input[type=password][aria-label='Value of BAZ'][value='\"q x\"']")
@@ -1194,24 +1194,25 @@ defmodule RailWeb.Settings.ProjectsLiveTest do
       |> form("#env-file-form", %{"env_file" => %{"variables" => %{"2" => %{"name" => "NEW", "value" => "1"}}}})
       |> render_submit()
 
-      assert has_element?(view, "#env-file-saved", "Saved to the clone and 2 worktrees")
-      assert File.read!(Path.join(project.clone_path, ".env")) == "FOO=bar\nBAZ=\"q x\"\nNEW=1\n"
+      assert has_element?(view, "#env-file-saved", "Saved, and written to 2 worktrees")
+      assert %Project{sandbox_env: "FOO=bar\nBAZ=\"q x\"\nNEW=1\n"} = Repo.reload!(project)
       for worktree <- worktrees, do: assert(File.read!(Path.join(worktree, ".env")) =~ "\nBAZ=\"q x\"\nNEW=1\n")
 
       view |> form("#env-file-form") |> render_change()
       refute has_element?(view, "#env-file-saved")
     end
 
-    test "a project with no .env says it has no variables yet, saves the rows added, and reopened reads it afresh", %{
-      admin_conn: conn,
-      env: %{none: %{project: project}}
-    } do
+    test "a project with no sandbox env says it has no variables yet, saves the rows added, and reopened reads it afresh",
+         %{
+           admin_conn: conn,
+           env: %{none: %{project: project}}
+         } do
       assert {:ok, view, _html} = live(conn, ~p"/settings/projects")
       view |> element("#env-file-project-#{project.id}") |> render_click()
       assert has_element?(view, "#env-file-modal")
 
       assert has_element?(view, "#env-file-empty", "No variables yet.")
-      assert has_element?(view, "#env-file-empty", Path.join(project.clone_path, ".env"))
+      assert has_element?(view, "#env-file-empty", "Nothing comes from the clone's own")
 
       view |> form("#env-file-form") |> render_change(%{"env_file" => %{"variables_sort" => ["new"]}})
       refute has_element?(view, "#env-file-empty")
@@ -1221,23 +1222,22 @@ defmodule RailWeb.Settings.ProjectsLiveTest do
       |> render_submit()
 
       assert view |> element("#env-file-saved") |> render() |> Floki.parse_fragment!() |> Floki.text() |> String.trim() ==
-               "Saved to the clone"
+               "Saved"
 
-      assert File.read!(Path.join(project.clone_path, ".env")) == "ONLY=\n"
+      assert %Project{sandbox_env: "ONLY=\n"} = Repo.reload!(project)
 
       view |> element("#close-env-file-button") |> render_click()
       refute has_element?(view, "#env-file-modal")
 
-      File.write!(Path.join(project.clone_path, ".env"), "LATER=1\n")
       view |> element("#env-file-project-#{project.id}") |> render_click()
-      assert has_element?(view, "input[aria-label=Name][value=LATER]")
+      assert has_element?(view, "input[aria-label=Name][value=ONLY]")
     end
 
-    test "a removed row is gone from the file, and every row removed empties it", %{
+    test "a removed row is gone from the sandbox env, and every row removed empties it", %{
       admin_conn: conn,
       env: %{two: %{project: project}}
     } do
-      File.write!(Path.join(project.clone_path, ".env"), "FOO=1\nBAR=2\n")
+      project = project |> Project.sandbox_env_changeset("FOO=1\nBAR=2\n") |> Repo.update!()
       assert {:ok, view, _html} = live(conn, ~p"/settings/projects")
       view |> element("#env-file-project-#{project.id}") |> render_click()
 
@@ -1246,20 +1246,20 @@ defmodule RailWeb.Settings.ProjectsLiveTest do
       assert has_element?(view, "input[aria-label=Name][value=BAR]")
 
       view |> form("#env-file-form") |> render_submit()
-      assert File.read!(Path.join(project.clone_path, ".env")) == "BAR=2\n"
+      assert %Project{sandbox_env: "BAR=2\n"} = Repo.reload!(project)
 
       view |> form("#env-file-form") |> render_change(%{"env_file" => %{"variables_drop" => ["0"]}})
       assert has_element?(view, "#env-file-empty")
 
       view |> form("#env-file-form") |> render_submit()
-      assert File.read!(Path.join(project.clone_path, ".env")) == ""
+      assert %Project{sandbox_env: ""} = Repo.reload!(project)
     end
 
     test "a repeated name or one that is no variable name is shown on its row, and nothing is written", %{
       admin_conn: conn,
       env: %{two: %{project: project, worktrees: [worktree | _others]}}
     } do
-      File.write!(Path.join(project.clone_path, ".env"), "FOO=1\nBAR=2\n")
+      project = project |> Project.sandbox_env_changeset("FOO=1\nBAR=2\n") |> Repo.update!()
       assert {:ok, view, _html} = live(conn, ~p"/settings/projects")
       view |> element("#env-file-project-#{project.id}") |> render_click()
 
@@ -1276,7 +1276,7 @@ defmodule RailWeb.Settings.ProjectsLiveTest do
       assert has_element?(view, "[id^=env-name-error-]", "FOO is already set above")
       assert has_element?(view, "input[aria-label=Name][aria-invalid=true][value=FOO]")
       refute has_element?(view, "#env-file-saved")
-      assert File.read!(Path.join(project.clone_path, ".env")) == "FOO=1\nBAR=2\n"
+      assert %Project{sandbox_env: "FOO=1\nBAR=2\n"} = Repo.reload!(project)
       refute File.exists?(Path.join(worktree, ".env"))
 
       view
@@ -1286,70 +1286,18 @@ defmodule RailWeb.Settings.ProjectsLiveTest do
       assert has_element?(view, "[id^=env-name-error-]", "Use letters, digits and _, not starting with a digit")
     end
 
-    test "a clone whose .env cannot be written says so, and a later save goes through", %{
-      admin_conn: conn,
-      env: %{one: %{project: project, worktrees: [worktree]}}
-    } do
-      assert {:ok, view, _html} = live(conn, ~p"/settings/projects")
-      view |> element("#env-file-project-#{project.id}") |> render_click()
-      File.mkdir_p!(Path.join(project.clone_path, ".env"))
-
-      view |> form("#env-file-form") |> render_change(%{"env_file" => %{"variables_sort" => ["new"]}})
-
-      view
-      |> form("#env-file-form", %{"env_file" => %{"variables" => %{"0" => %{"name" => "FOO", "value" => "1"}}}})
-      |> render_submit()
-
-      assert has_element?(
-               view,
-               "#env-file-error",
-               "Could not write #{project.clone_path}/.env: illegal operation on a directory. Nothing was saved."
-             )
-
-      refute File.exists?(Path.join(worktree, ".env"))
-
-      File.rm_rf!(Path.join(project.clone_path, ".env"))
-      view |> form("#env-file-form") |> render_submit()
-
-      refute has_element?(view, "#env-file-error")
-      assert has_element?(view, "#env-file-saved", "Saved to the clone and 1 worktree")
-    end
-
-    test "a clone whose .env cannot be read says why, offers no Save, and closes", %{
-      admin_conn: conn,
-      env: %{none: %{project: project}}
-    } do
-      File.mkdir_p!(Path.join(project.clone_path, ".env"))
-      assert {:ok, view, _html} = live(conn, ~p"/settings/projects")
-
-      view |> element("#env-file-project-#{project.id}") |> render_click()
-
-      assert has_element?(
-               view,
-               "#env-file-read-error",
-               "Could not read #{project.clone_path}/.env: illegal operation on a directory. " <>
-                 "Fix the file on the machine, then open it again."
-             )
-
-      refute has_element?(view, "#env-file-form")
-      refute has_element?(view, "#save-env-file-button")
-
-      view |> element("#close-env-read-error-button") |> render_click()
-      refute has_element?(view, "#env-file-modal")
-    end
-
     test "a worktree whose .env cannot be written is named, the others are written, and a change clears it", %{
       admin_conn: conn,
       env: %{two: %{project: project, worktrees: [refused, written]}}
     } do
-      File.write!(Path.join(project.clone_path, ".env"), "FOO=1\n")
+      project = project |> Project.sandbox_env_changeset("FOO=1\n") |> Repo.update!()
       File.mkdir_p!(Path.join(refused, ".env"))
       assert {:ok, view, _html} = live(conn, ~p"/settings/projects")
 
       view |> element("#env-file-project-#{project.id}") |> render_click()
       view |> form("#env-file-form") |> render_submit()
 
-      assert has_element?(view, "#env-file-saved", "Saved to the clone and 1 worktree")
+      assert has_element?(view, "#env-file-saved", "Saved, and written to 1 worktree")
 
       assert has_element?(
                view,

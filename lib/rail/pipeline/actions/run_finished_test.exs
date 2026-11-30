@@ -775,15 +775,14 @@ defmodule Rail.Pipeline.Actions.RunFinishedTest do
   end
 
   describe "a worktree setup on a project with a .env" do
-    # A clone of its own, since a .env in the shared project's would reach other tests' worktrees. The .env is
-    # read and written as a plain file, so the clone is a plain directory beside the worktree.
+    # A project of its own, since a sandbox env on the shared project's would reach other tests' worktrees. The .env
+    # is written as a plain file, so the clone is a plain directory beside the worktree.
     setup %{task: task, worktree: worktree} do
       clone = Path.join(task.scratch_path, "clone")
       File.mkdir_p!(clone)
-      File.write!(Path.join(clone, ".env"), "FOO=bar\n")
       unique = System.unique_integer([:positive])
 
-      {:ok, %Project{id: project_id}} =
+      {:ok, %Project{id: project_id} = project} =
         Projects.create_project(system_scope(), %{
           name: "Setup Env",
           github_repo: "example/setup-env-#{unique}",
@@ -794,13 +793,15 @@ defmodule Rail.Pipeline.Actions.RunFinishedTest do
           worktree_setup_script: "scripts/setup.sh"
         })
 
+      project |> Project.sandbox_env_changeset("FOO=bar\n") |> Repo.update!()
+
       {:ok, task} = Pipeline.update_task(task, %{stage: :review, worktree_path: worktree})
       Repo.update_all(from(t in Task, where: t.id == ^task.id), set: [project_id: project_id])
 
       :ok
     end
 
-    test "that succeeded leaves the clone's lines in the worktree's .env", %{worktree: worktree, exited: exited} do
+    test "that succeeded leaves the sandbox env's lines in the worktree's .env", %{worktree: worktree, exited: exited} do
       {_run, os_process} = exited.(:engineer, %{})
       os_process = os_process |> OsProcess.changeset(%{kind: :setup}) |> Repo.update!()
 
@@ -943,7 +944,7 @@ defmodule Rail.Pipeline.Actions.RunFinishedTest do
       assert Enum.any?(Pipeline.list_run_events(run), &(&1.line =~ "The worktree setup was stopped"))
     end
 
-    # A project of its own, as the .env cases above have, so no other test's worktree sees its clone's .env.
+    # A project of its own, as the .env cases above have, so no other test's worktree sees its sandbox env.
     test "whose .env cannot be written is not set up, and fails the plan", %{
       task: task,
       worktree: worktree,
@@ -952,11 +953,10 @@ defmodule Rail.Pipeline.Actions.RunFinishedTest do
     } do
       clone = Path.join(task.scratch_path, "clone")
       File.mkdir_p!(clone)
-      File.write!(Path.join(clone, ".env"), "FOO=bar\n")
       File.mkdir_p!(Path.join(worktree, ".env"))
       unique = System.unique_integer([:positive])
 
-      {:ok, %Project{id: project_id}} =
+      {:ok, %Project{id: project_id} = project} =
         Projects.create_project(system_scope(), %{
           name: "Setup Env Beside",
           github_repo: "example/setup-env-beside-#{unique}",
@@ -966,6 +966,8 @@ defmodule Rail.Pipeline.Actions.RunFinishedTest do
           clone_path: clone,
           worktree_setup_script: "scripts/setup.sh"
         })
+
+      project |> Project.sandbox_env_changeset("FOO=bar\n") |> Repo.update!()
 
       Repo.update_all(from(t in Task, where: t.id == ^task.id), set: [project_id: project_id])
 

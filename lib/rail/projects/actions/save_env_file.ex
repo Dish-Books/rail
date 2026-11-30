@@ -4,16 +4,18 @@ defmodule Rail.Projects.Actions.SaveEnvFile do
   alias Rail.Git
   alias Rail.Projects.Schemas.EnvFile
   alias Rail.Projects.Schemas.Project
+  alias Rail.Repo
 
   @doc """
-  Writes the rows in `attrs` as `project`'s `.env`, in its clone and every set-up worktree.
+  Keeps the rows in `attrs` as `project`'s sandbox env, then writes them into every set-up checkout's `.env`.
 
-  Returns `{:ok, %{written: count, refused: [{worktree_path, message}]}}`, `{:error, changeset}` with nothing
-  written when a row is wrong, or `{:error, reason}` when the clone's file could not be written.
+  Returns `{:ok, %{written: count, refused: [{worktree_path, message}]}}`, or `{:error, changeset}` with nothing
+  saved when a row is wrong.
   """
   def save_env_file(_scope, %Project{} = project, attrs) do
     with {:ok, %EnvFile{} = env_file} <- %EnvFile{} |> EnvFile.changeset(attrs) |> Ecto.Changeset.apply_action(:save) do
-      Git.save_env_file(project, EnvFile.to_text(env_file))
+      saved = project |> Project.sandbox_env_changeset(EnvFile.to_text(env_file)) |> Repo.update!()
+      Git.save_env_file(saved)
     end
   end
 end
