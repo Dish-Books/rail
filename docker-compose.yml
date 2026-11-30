@@ -124,7 +124,7 @@ services:
 
   # Only started when .env carries POSTHOG_API_KEY; scripts/deploy.sh turns the profile on.
   otel-collector:
-    image: otel/opentelemetry-collector-contrib:0.165.0
+    image: otel/opentelemetry-collector-contrib:0.166.0
     profiles: [posthog]
     restart: unless-stopped
     network_mode: host
