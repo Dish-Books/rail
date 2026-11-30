@@ -271,14 +271,21 @@ defmodule RailWeb.Settings.ProjectsLiveTest do
 
     view
     |> form("#project-form", %{
-      "project" => %{"worktree_setup_script" => "scripts/setup-worktree.sh", "toolchain_command" => "mise install"}
+      "project" => %{
+        "worktree_setup_script" => "scripts/setup-worktree.sh",
+        "toolchain_command" => "mise install",
+        "mac_setup_command" => "bin/setup --ci"
+      }
     })
     |> render_submit()
 
     refute has_element?(view, "#project-modal")
 
-    assert %Project{worktree_setup_script: "scripts/setup-worktree.sh", toolchain_command: "mise install"} =
-             Repo.get!(Project, project_id)
+    assert %Project{
+             worktree_setup_script: "scripts/setup-worktree.sh",
+             toolchain_command: "mise install",
+             mac_setup_command: "bin/setup --ci"
+           } = Repo.get!(Project, project_id)
   end
 
   test "sets the image a project's sandboxes run, and refuses one that is no image reference", %{

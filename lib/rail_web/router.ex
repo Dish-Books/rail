@@ -62,6 +62,8 @@ defmodule RailWeb.Router do
   scope "/sandbox", RailWeb do
     get "/socket", SandboxSocketController, :connect
     get "/socket/host", SandboxSocketController, :host
+    get "/socket/host/archive", SandboxSocketController, :archive
+    get "/socket/host/runner", SandboxSocketController, :runner
   end
 
   # Before `/mcp`, whose forward would otherwise take it.

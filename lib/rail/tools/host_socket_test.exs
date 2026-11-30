@@ -304,4 +304,66 @@ defmodule Rail.Tools.HostSocketTest do
     Repo.delete!(Repo.reload!(host))
     assert :ok = HostSocket.terminate(:normal, %{state | calls: %{}})
   end
+
+  describe "caches" do
+    setup %{tasks: [task | _rest]} do
+      project = Repo.preload(task, :project).project
+      head = String.duplicate("ab", 20)
+
+      stub(Tools, :run, fn
+        "git", ["rev-parse", "--verify", "--quiet", "refs/remotes/origin/main"], _opts -> {head <> "\n", 0}
+      end)
+
+      {:ok, %{id: project_id}} = Projects.update_project(system_scope(), project, %{mac_setup_command: "bin/setup"})
+      %{project_id: project_id, head: head}
+    end
+
+    test "a host that says hello is told to build each project's cache", %{
+      state: state,
+      project_id: project_id,
+      head: head
+    } do
+      {:ok, state} = HostSocket.init(state)
+      hello = Jason.encode!(%{"t" => "hello", "sandboxes" => []})
+      assert {:push, [_welcome | calls], _state} = HostSocket.handle_in({hello, opcode: :text}, state)
+
+      assert %{"method" => "cache", "params" => %{"project" => ^project_id, "commit" => ^head, "command" => "bin/setup"}} =
+               calls |> runner_frames() |> Enum.find(&(&1["method"] == "cache"))
+    end
+
+    test "tell/3 sends a call nobody waits on to a connected host, and nothing to one that isn't", %{
+      host: host,
+      state: state
+    } do
+      assert :ok = HostSocket.tell(host.id, "cache", %{project: "prj_1"})
+      refute_received {:tell, _method, _params}
+
+      {:ok, state} = HostSocket.init(state)
+      assert :ok = HostSocket.tell(host.id, "cache", %{project: "prj_1"})
+      assert_received {:tell, "cache", %{project: "prj_1"}} = told
+      assert {:push, [frame], state} = HostSocket.handle_info(told, state)
+      assert [%{"t" => "call", "id" => "c1", "method" => "cache"}] = runner_frames([frame])
+      assert %{"c1" => nil} = state.calls
+    end
+
+    test "a cache the host could not build is logged", %{state: state} do
+      ok = Jason.encode!(%{"t" => "cached", "project" => "prj_1", "commit" => "abc", "ok" => true})
+      assert {:ok, ^state} = HostSocket.handle_in({ok, opcode: :text}, state)
+
+      failed =
+        Jason.encode!(%{"t" => "cached", "project" => "prj_1", "commit" => "abc", "ok" => false, "error" => "it broke"})
+
+      log =
+        ExUnit.CaptureLog.capture_log(fn ->
+          assert {:ok, ^state} = HostSocket.handle_in({failed, opcode: :text}, state)
+        end)
+
+      assert log =~ "could not build project prj_1's cache at abc: it broke"
+    end
+  end
+
+  test "authorize/2 names the host a request's token opens", %{host_id: host_id, token: token} do
+    assert {:ok, %SandboxHost{id: ^host_id}} = HostSocket.authorize([{"x-rail-host-token", token}], {:access, nil})
+    assert :error = HostSocket.authorize([{"x-rail-host-token", token}], :private)
+  end
 end

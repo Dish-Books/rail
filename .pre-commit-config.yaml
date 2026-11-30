@@ -54,6 +54,14 @@ repos:
         priority: 1
         pass_filenames: false
 
+      - id: lane-host
+        name: "host: gofmt, vet, go test at 100%"
+        entry: scripts/ci-lanes.sh lane host
+        language: system
+        stages: [pre-push]
+        priority: 1
+        pass_filenames: false
+
       - id: receipt
         name: "write and push the receipt"
         entry: scripts/ci-lanes.sh receipt

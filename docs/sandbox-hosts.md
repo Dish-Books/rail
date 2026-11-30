@@ -74,6 +74,7 @@ Rail refuses before upgrading when the token names no host, the host is removed,
 |---|---|---|
 | `hello` | `version`, `os`, `arch`, `cpus`, `memory_gb`, `slots`, `sandboxes: [{id, state: "running" \| "stopped"}]` | first, on every connection. `cpus` and `memory_gb` are what sandboxes may use; `slots` how many may run at once (1 on the Mac mini) |
 | `capacity` | `cpus`, `memory_gb`, `slots` | when any of them changes |
+| `cached` | `project`, `commit`, `ok`, `error` | when a project's cache build ends (RAIL-230); Rail logs a failure |
 | `state` | `sandbox`, `state: "running" \| "stopped" \| "gone"`, `reason` | when a sandbox's runner exits or its user goes without Rail asking |
 | `reply` | `id`, `ok`, `result` or `error` | the answer to a `call` |
 
@@ -90,14 +91,22 @@ Each is idempotent for its sandbox, so Rail may repeat one after a reconnect.
 
 | `method` | `params` | Does, on the host |
 |---|---|---|
-| `create` | `sandbox`, `path`, `project` | Makes a standard, non-admin macOS user for sandbox `sandbox`, with a fresh home, and the folder `path` owned by that user, for the checkout. `project` names whose cache to clone in (RAIL-230). Returns `{user, home}`. A sandbox that has a user already returns it. |
+| `create` | `sandbox`, `path`, `scratch`, `project` | Makes a standard, non-admin macOS user for sandbox `sandbox`, with a fresh home, and the folders `path` (the checkout) and `scratch` (the task's scratch folder) owned by that user alone. Both must be under the host's `path_roots`. `project` names whose cache to clone in. Returns `{user, home}`. A sandbox that has a user already returns it. |
 | `start` | `sandbox`, `token`, `env` | Starts `rail-runner` as the sandbox's user with `RAIL_SANDBOX_TOKEN` = `token`, `RAIL_SANDBOX_URL` = Rail's socket, `RAIL_SANDBOX_UNIX_SOCKET` = the relay below, and `env`. A runner already running for it is stopped first. Returns `{pid}`. |
 | `stop` | `sandbox`, `grace_ms` | Sends TERM to the user's processes, KILL after `grace_ms`. Keeps the user and its home. |
-| `delete` | `sandbox` | Stops the user's processes, deletes the user and its home, and removes `path`. A sandbox with no user is already done. |
+| `delete` | `sandbox` | Stops the user's processes, deletes the user and its home, and removes `path` and `scratch`. A sandbox with no user is already done. |
+| `cache` | `project`, `commit`, `command` | Queues a build of `project`'s cache: `command` run on its default branch at `commit` (RAIL-230, docs/mac-host.md). Returns `{state: "cached"}` when the host has it at that commit, `{state: "queued"}` otherwise; `cached` says how it went. Rail tells each host on hello, for every active project with a Mac setup command, and when a project's default branch moves. |
 
 ### The relay
 
-`rail-host` serves `RAIL_SANDBOX_UNIX_SOCKET` for each sandbox user, readable by that user only, and relays each WebSocket upgrade on it to `RAIL_SANDBOX_URL` as its own connection, adding `CF-Access-Client-Id`, `CF-Access-Client-Secret` and `X-Rail-Host-Token`. Rail lets a sandbox on a Mac host connect only with its host's token beside its own, so a sandbox token that leaks off the Mac is no use. Each sandbox's socket stays its own WebSocket, so `RunnerSocket` is unchanged, and the control socket carries only control. The runner never holds the Access token or the host token.
+`rail-host` serves `RAIL_SANDBOX_UNIX_SOCKET` for each sandbox user, readable by that user only, and relays each WebSocket upgrade on it to Rail's sandbox socket as its own connection, adding `CF-Access-Client-Id`, `CF-Access-Client-Secret` and `X-Rail-Host-Token`. The runner speaks plain HTTP to the relay and `rail-host` makes the TLS connection, so `RAIL_SANDBOX_URL` is Rail's socket with a `ws` scheme. Whatever path the runner asks for, the relay reaches `/sandbox/socket` alone, so the host's token never opens its control socket; it drops any `Cf-*`, `X-Forwarded-*` or host token header the runner sent. After the upgrade it passes bytes both ways unchanged, pings included. Rail lets a sandbox on a Mac host connect only with its host's token beside its own, so a sandbox token that leaks off the Mac is no use. Each sandbox's socket stays its own WebSocket, so `RunnerSocket` is unchanged, and the control socket carries only control. The runner never holds the Access token or the host token.
+
+### What rail-host fetches
+
+Over HTTPS, under the same path and Access application, with the same headers as the control socket; Rail refuses (403) a request whose token or connection doesn't match a host, as it does the socket.
+
+- `GET /sandbox/socket/host/runner`: Rail's darwin/arm64 `rail-runner`, which the image builds beside the Linux ones, with its SHA-256 as `ETag`. The host sends the hash of the one it has as `If-None-Match` before each start and gets 304 while it matches.
+- `GET /sandbox/socket/host/archive?project=&commit=`: the project's default branch at `commit`, as `git archive`'s tar, streamed. Only for an active project with a Mac setup command, and only at the commit its fetched default branch is at; 404 otherwise.
 
 ## The Hosts tab
 
@@ -110,7 +119,7 @@ Settings › Hosts, for admins, laid out as RAIL-90's option A (`host-table`): a
 
 ## Left to other tickets
 
-- RAIL-230: `rail-host` itself, the Mac's setup, caches, and the folder `path` names on the Mac (Rail's `worktree_path` sits under `/srv/rail`, which macOS needs `synthetic.conf` for).
+- RAIL-230 built `rail-host` (`host/`, docs/mac-host.md): the Mac's setup, caches, and `/srv` through `synthetic.conf`.
 - RAIL-231: tasks naming platforms, so sandboxes ask for `ios` and `android`, and more than one sandbox per task.
 - RAIL-228: everything a sandbox is still mounted or networked with.
 - A k8s engine.

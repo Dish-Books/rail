@@ -9,7 +9,8 @@ ARG GO_IMAGE="golang:1.27.4-trixie"
 # ------------------------------------------------------------------------------
 # Runner Build Stage
 # ------------------------------------------------------------------------------
-# rail-runner for each Linux architecture: Rail puts the host's into every sandbox it starts, whatever its image.
+# rail-runner for each Linux architecture: Rail puts the host's into every sandbox it starts, whatever its image. And
+# for darwin/arm64, which a Mac host's rail-host fetches from Rail (docs/mac-host.md).
 FROM ${GO_IMAGE} AS runner-build
 
 WORKDIR /runner
@@ -18,7 +19,8 @@ RUN go mod download
 COPY runner ./
 RUN for arch in amd64 arm64; do \
       CGO_ENABLED=0 GOOS=linux GOARCH=$arch go build -trimpath -ldflags "-s -w" -o /out/linux-$arch/rail-runner . ; \
-    done
+    done && \
+    CGO_ENABLED=0 GOOS=darwin GOARCH=arm64 go build -trimpath -ldflags "-s -w" -o /out/darwin-arm64/rail-runner .
 
 # Node for the sandbox. Trixie's is 20, and the browser driver agents run needs the global
 # WebSocket that arrived in 22.

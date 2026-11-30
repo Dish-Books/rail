@@ -158,4 +158,65 @@ defmodule RailWeb.SandboxSocketControllerTest do
       assert host.connection == :private
     end
   end
+
+  describe "what rail-host fetches" do
+    setup %{conn: conn} do
+      {_host, token} = mac_host(%{"connection" => "private"})
+      %{conn: put_req_header(conn, "x-rail-host-token", token)}
+    end
+
+    test "a project's default branch, as a tar, at the commit the host was told to cache", %{conn: conn} do
+      clone = create_temp_git_repo(prefix: "rail_host_archive")
+      git!(clone, ["update-ref", "refs/remotes/origin/main", "HEAD"])
+      {head, 0} = Rail.Tools.run("git", ["rev-parse", "HEAD"], cd: clone)
+      head = String.trim(head)
+      key = "HA#{System.unique_integer([:positive])}"
+
+      {:ok, project} =
+        Rail.Projects.create_project(system_scope(), %{
+          name: "Archive",
+          github_repo: "example/#{key}",
+          github_installation_id: 1,
+          key: key,
+          default_branch: "main",
+          clone_path: clone,
+          mac_setup_command: "bin/setup"
+        })
+
+      archived = get(conn, ~p"/sandbox/socket/host/archive?project=#{project.id}&commit=#{head}")
+      assert archived.status == 200
+      assert ["application/x-tar"] = get_resp_header(archived, "content-type")
+      assert archived.resp_body =~ "tracked.txt"
+
+      other = String.duplicate("0", 40)
+      assert conn |> get(~p"/sandbox/socket/host/archive?project=#{project.id}&commit=#{other}") |> response(404)
+      assert conn |> get(~p"/sandbox/socket/host/archive?project=#{project.id}") |> response(404)
+
+      assert conn
+             |> put_req_header("x-rail-host-token", "nope")
+             |> get(~p"/sandbox/socket/host/archive?project=#{project.id}&commit=#{head}")
+             |> response(403)
+    end
+
+    test "Rail's darwin runner, sent again only when the host's differs", %{conn: conn} do
+      dir = Path.join(System.tmp_dir!(), "rail_runner_dir_#{System.unique_integer([:positive])}")
+      on_exit(fn -> File.rm_rf(dir) end)
+      stub(Rail, :runner_dir, fn -> dir end)
+      assert conn |> get(~p"/sandbox/socket/host/runner") |> response(404)
+
+      File.mkdir_p!(Path.join(dir, "darwin-arm64"))
+      File.write!(Path.join([dir, "darwin-arm64", "rail-runner"]), "runner")
+      fetched = get(conn, ~p"/sandbox/socket/host/runner")
+      assert response(fetched, 200) == "runner"
+      etag = ~s("#{Base.encode16(:crypto.hash(:sha256, "runner"), case: :lower)}")
+      assert [^etag] = get_resp_header(fetched, "etag")
+
+      assert conn |> put_req_header("if-none-match", etag) |> get(~p"/sandbox/socket/host/runner") |> response(304)
+
+      assert conn
+             |> put_req_header("x-rail-host-token", "nope")
+             |> get(~p"/sandbox/socket/host/runner")
+             |> response(403)
+    end
+  end
 end

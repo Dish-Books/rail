@@ -415,6 +415,26 @@ defmodule RailWeb.Settings.ProjectsLive do
                 </span>
               </div>
 
+              <div>
+                <label
+                  for="project-mac-setup-command-input"
+                  class="block text-sm font-medium text-slate-900 dark:text-slate-100"
+                >
+                  Mac Setup Command
+                </label>
+                <input
+                  type="text"
+                  name="project[mac_setup_command]"
+                  id="project-mac-setup-command-input"
+                  value={Ecto.Changeset.get_field(@changeset, :mac_setup_command)}
+                  placeholder="bin/setup"
+                  class="mt-1 block w-full rounded-md border-slate-200 dark:border-slate-700 shadow-sm font-mono focus:border-indigo-500 focus:ring-indigo-500 sm:text-sm"
+                />
+                <p class="mt-1 text-xs text-slate-500 dark:text-slate-400">
+                  Runs on each Mac host in a copy of the default branch each time it moves, to build the cache its iOS and Android sandboxes start from: deps and _build, DerivedData, and the CocoaPods, SwiftPM and Gradle caches. Empty for none.
+                </p>
+              </div>
+
               <section
                 id="project-ci-section"
                 class="pt-4 border-t border-slate-200 dark:border-slate-700 space-y-3"

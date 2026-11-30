@@ -37,7 +37,7 @@ STATE="_build/ci-lanes/$TREE"
 COVERED="$STATE/covered"
 
 # One per priority-1 hook in .pre-commit-config.yaml.
-LANES="dev tests tooling credo runner"
+LANES="dev tests tooling credo runner host"
 
 slug() { printf '%s' "$1" | tr -cs 'a-zA-Z0-9' '_'; }
 
@@ -159,10 +159,18 @@ lane_runner() {
     "test" "cd runner && go test -race ./..."
 }
 
+# No mix: rail-host's Go module, coverage held at 100%.
+lane_host() {
+  staged_gate host \
+    "gofmt" "cd host && test -z \"\$(gofmt -l .)\"" \
+    "vet" "cd host && go vet ./..." \
+    "test" "cd host && ./coverage.sh"
+}
+
 # ── modes ───────────────────────────────────────────────────────────────────
 
 usage() {
-  echo "usage: ci-lanes.sh prelude | lane <dev|tests|tooling|credo|runner> | receipt" >&2
+  echo "usage: ci-lanes.sh prelude | lane <dev|tests|tooling|credo|runner|host> | receipt" >&2
   exit 2
 }
 

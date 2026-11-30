@@ -74,7 +74,7 @@ defmodule Rail.Tools.Utils.StartSandbox do
   # A Mac sandbox is a macOS user of its own that the host's rail-host makes once and starts the runner as.
   defp start(%Sandbox{engine: :mac} = sandbox, %OsProcess{task: %Task{} = task}, _cpus, _new?) do
     token = 32 |> :crypto.strong_rand_bytes() |> Base.url_encode64(padding: false)
-    create = %{sandbox: sandbox.id, path: task.worktree_path, project: task.project_id}
+    create = %{sandbox: sandbox.id, path: task.worktree_path, scratch: task.scratch_path, project: task.project_id}
 
     with {:ok, %{"home" => home}} <- HostSocket.call(sandbox.host_id, "create", create),
          {:ok, _started} <- HostSocket.call(sandbox.host_id, "start", %{sandbox: sandbox.id, token: token, env: %{}}) do
