@@ -25,6 +25,9 @@ defmodule Rail.Projects.Schemas.Project do
     field :toolchain_command, :string
     # The image its sandboxes run, built by the project's own CI with its toolchain and build cache; nil for Rail's.
     field :sandbox_image, :string
+    # What each task's checkout gets in its .env, as `NAME=value` lines: keys for QA of the project's own service in a
+    # sandbox, never production's. Edited on its own, never cast with the rest.
+    field :sandbox_env, Rail.Types.EncryptedBinary, redact: true
     # Run on every commit the engineer finishes, before it is pushed or reviewed.
     field :ci_command, :string
     field :ci_timeout_minutes, :integer, default: 30
@@ -86,6 +89,9 @@ defmodule Rail.Projects.Schemas.Project do
     :clone_path,
     :ci_reserved_cpus
   ]
+
+  @doc "Sets the variables a task's checkout gets in its .env, as the text of that file."
+  def sandbox_env_changeset(project, text) when is_binary(text), do: change(project, sandbox_env: text)
 
   def changeset(project, attrs) do
     project

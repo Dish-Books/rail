@@ -8,12 +8,12 @@ defmodule Rail.Git.Actions.CopyEnvFileTest do
     create_task_checkout(project: [worktree_setup_script: "bin/setup"])
   end
 
-  test "a checkout with no .env of its own gets the clone's lines between Rail's markers, ignored by git", %{
+  test "a checkout with no .env of its own gets the project's sandbox env between Rail's markers, ignored by git", %{
     project: project,
     task: task,
     checkout: checkout
   } do
-    File.write!(Path.join(project.clone_path, ".env"), "# A comment\n\nFOO=bar\n")
+    project = %{project | sandbox_env: "# A comment\n\nFOO=bar\n"}
 
     assert :ok = Git.copy_env_file(project, task)
 
@@ -33,7 +33,7 @@ defmodule Rail.Git.Actions.CopyEnvFileTest do
     task: task,
     checkout: checkout
   } do
-    File.write!(Path.join(project.clone_path, ".env"), "FOO=bar\n")
+    project = %{project | sandbox_env: "FOO=bar\n"}
     File.write!(Path.join(checkout, ".env"), "PORT=4100\nexport FOO=mine\n")
 
     assert :ok = Git.copy_env_file(project, task)
@@ -52,7 +52,7 @@ defmodule Rail.Git.Actions.CopyEnvFileTest do
     task: task,
     clone: clone
   } do
-    File.write!(Path.join(clone, ".env"), "FOO=bar\n")
+    project = %{project | sandbox_env: "FOO=bar\n"}
     worktree = Path.join(clone, ".worktrees/copy-env")
     git!(clone, ["worktree", "add", "--quiet", "-b", "copy-env", worktree])
 
@@ -60,7 +60,7 @@ defmodule Rail.Git.Actions.CopyEnvFileTest do
     assert git!(worktree, ["status", "--porcelain"]) == ""
   end
 
-  test "a clone with no .env gives the checkout none", %{project: project, task: task, checkout: checkout} do
+  test "a project with no sandbox env gives the checkout none", %{project: project, task: task, checkout: checkout} do
     assert :ok = Git.copy_env_file(project, task)
     refute File.exists?(Path.join(checkout, ".env"))
   end
@@ -70,7 +70,7 @@ defmodule Rail.Git.Actions.CopyEnvFileTest do
     task: task,
     checkout: checkout
   } do
-    File.write!(Path.join(project.clone_path, ".env"), "FOO=bar\n")
+    project = %{project | sandbox_env: "FOO=bar\n"}
     File.mkdir_p!(Path.join(checkout, ".env"))
     message = "#{checkout}/.env: illegal operation on a directory"
     assert {:error, ^message} = Git.copy_env_file(project, task)
@@ -85,18 +85,10 @@ defmodule Rail.Git.Actions.CopyEnvFileTest do
     assert {:error, "#{checkout}/.git/info: not a directory"} == Git.copy_env_file(project, task)
   end
 
-  test "a clone whose .env cannot be read says which file", %{project: project, task: task} do
-    File.mkdir_p!(Path.join(project.clone_path, ".env"))
-    source = Path.join(project.clone_path, ".env")
-
-    assert {:error, ^source <> ": " <> _reason} = Git.copy_env_file(project, task)
-  end
-
   describe "in a sandbox" do
     setup %{project: project} do
       stub(Rail, :sandbox_runtime, fn -> :docker end)
-      File.write!(Path.join(project.clone_path, ".env"), "FOO=bar\n")
-      :ok
+      %{project: %{project | sandbox_env: "FOO=bar\n"}}
     end
 
     test "reads the sandbox's .env and exclude file and writes both back, merged", %{

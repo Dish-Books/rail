@@ -8,20 +8,17 @@ defmodule Rail.Git.Utils.WriteEnvBlock do
   alias Rail.Tools
 
   @doc """
-  Writes the clone's `.env` into the top of `task`'s checkout's, between Rail's markers, keeping each of the
-  checkout's own lines that sets no variable the clone's does, and has git ignore it. The checkout is on Rail's disk
-  under the `:local` runtime and in the task's sandbox otherwise. Returns `:ok`, `{:error, :not_running}` when the
-  sandbox is not there to write in, or `{:error, "<path>: <reason>"}`.
+  Writes the project's sandbox env into the top of `task`'s checkout's `.env`, between Rail's markers, keeping each of
+  the checkout's own lines that sets no variable the sandbox env does, and has git ignore it. The clone's own `.env`,
+  which may hold production's keys, is never read. The checkout is on Rail's disk under the `:local` runtime and in
+  the task's sandbox otherwise. Returns `:ok`, `{:error, :not_running}` when the sandbox is not there to write in, or
+  `{:error, "<path>: <reason>"}`.
   """
   # Takes no lock: callers hold the clone's.
-  def write_env_block(%Project{clone_path: clone}, %Task{} = task) do
-    source = Path.join(clone, ".env")
+  def write_env_block(%Project{sandbox_env: nil}, %Task{}), do: :ok
 
-    case File.read(source) do
-      {:ok, project_env} -> write(Rail.sandbox_runtime(), project_env, clone, task)
-      {:error, :enoent} -> :ok
-      {:error, reason} -> said({:error, reason}, source)
-    end
+  def write_env_block(%Project{clone_path: clone, sandbox_env: project_env}, %Task{} = task) do
+    write(Rail.sandbox_runtime(), project_env, clone, task)
   end
 
   defp write(:local, project_env, clone, %Task{worktree_path: worktree_path}) do

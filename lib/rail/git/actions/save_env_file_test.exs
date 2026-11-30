@@ -84,7 +84,8 @@ defmodule Rail.Git.Actions.SaveEnvFileTest do
     OWN=mine
     """)
 
-    assert {:ok, %{written: 1, refused: []}} = Git.save_env_file(project, "API_KEY=new\nFOO=\"two words\"\n")
+    assert {:ok, %{written: 1, refused: []}} =
+             Git.save_env_file(%{project | sandbox_env: "API_KEY=new\nFOO=\"two words\"\n"})
 
     written = """
     # >>> Rail: the project's .env, rewritten on every save >>>
@@ -101,12 +102,14 @@ defmodule Rail.Git.Actions.SaveEnvFileTest do
     """
 
     assert File.read!(Path.join(worktree, ".env")) == written
-    assert File.read!(Path.join(project.clone_path, ".env")) == "API_KEY=new\nFOO=\"two words\"\n"
+    refute File.exists?(Path.join(project.clone_path, ".env"))
 
-    assert {:ok, %{written: 1, refused: []}} = Git.save_env_file(project, "API_KEY=new\nFOO=\"two words\"\n")
+    assert {:ok, %{written: 1, refused: []}} =
+             Git.save_env_file(%{project | sandbox_env: "API_KEY=new\nFOO=\"two words\"\n"})
+
     assert File.read!(Path.join(worktree, ".env")) == written
 
-    assert {:ok, %{written: 1, refused: []}} = Git.save_env_file(project, "FOO=three\n")
+    assert {:ok, %{written: 1, refused: []}} = Git.save_env_file(%{project | sandbox_env: "FOO=three\n"})
     assert File.read!(Path.join(worktree, ".env")) =~ ~r/\A# >>> Rail[^\n]*\nFOO=three\n# <<< Rail/
     refute File.read!(Path.join(worktree, ".env")) =~ "API_KEY"
   end
@@ -122,7 +125,7 @@ defmodule Rail.Git.Actions.SaveEnvFileTest do
     # <<< Rail: the project's .env <<<
     """)
 
-    assert {:ok, %{written: 1, refused: []}} = Git.save_env_file(project, "FOO=new\n")
+    assert {:ok, %{written: 1, refused: []}} = Git.save_env_file(%{project | sandbox_env: "FOO=new\n"})
 
     assert File.read!(Path.join(worktree, ".env")) == """
            # >>> Rail: the project's .env, rewritten on every save >>>
@@ -138,7 +141,7 @@ defmodule Rail.Git.Actions.SaveEnvFileTest do
   } do
     File.write!(Path.join(worktrees.other, ".env"), "OTHER=1\n")
 
-    assert {:ok, %{written: 1, refused: []}} = Git.save_env_file(project, "FOO=bar\n")
+    assert {:ok, %{written: 1, refused: []}} = Git.save_env_file(%{project | sandbox_env: "FOO=bar\n"})
 
     assert File.read!(Path.join(worktrees.set_up, ".env")) =~ "\nFOO=bar\n"
     assert git!(worktrees.set_up, ["status", "--porcelain"]) == ""
@@ -154,7 +157,7 @@ defmodule Rail.Git.Actions.SaveEnvFileTest do
   } do
     File.rm_rf!(Path.join(project.clone_path, ".git/info"))
 
-    assert {:ok, %{written: 1, refused: []}} = Git.save_env_file(project, "FOO=bar\n")
+    assert {:ok, %{written: 1, refused: []}} = Git.save_env_file(%{project | sandbox_env: "FOO=bar\n"})
     assert File.read!(Path.join(worktree, ".env")) =~ "\nFOO=bar\n"
     assert File.read!(Path.join(project.clone_path, ".git/info/exclude")) == "/.env\n"
   end
@@ -162,7 +165,7 @@ defmodule Rail.Git.Actions.SaveEnvFileTest do
   test "a worktree whose directory is gone is skipped", %{projects: %{scripted: project}, worktrees: worktrees} do
     git!(project.clone_path, ["worktree", "remove", "--force", worktrees.set_up])
 
-    assert {:ok, %{written: 0, refused: []}} = Git.save_env_file(project, "FOO=bar\n")
+    assert {:ok, %{written: 0, refused: []}} = Git.save_env_file(%{project | sandbox_env: "FOO=bar\n"})
   end
 
   test "a worktree whose .env cannot be written is named, and the others are still written", %{
@@ -201,7 +204,7 @@ defmodule Rail.Git.Actions.SaveEnvFileTest do
 
     message = "#{first}/.env: illegal operation on a directory"
 
-    assert {:ok, %{written: 1, refused: [{^first, ^message}]}} = Git.save_env_file(project, "FOO=bar\n")
+    assert {:ok, %{written: 1, refused: [{^first, ^message}]}} = Git.save_env_file(%{project | sandbox_env: "FOO=bar\n"})
     assert File.read!(Path.join(second, ".env")) =~ "\nFOO=bar\n"
   end
 
@@ -214,7 +217,9 @@ defmodule Rail.Git.Actions.SaveEnvFileTest do
     File.mkdir_p!(exclude)
     message = "#{exclude}: illegal operation on a directory"
 
-    assert {:ok, %{written: 0, refused: [{^worktree, ^message}]}} = Git.save_env_file(project, "FOO=bar\n")
+    assert {:ok, %{written: 0, refused: [{^worktree, ^message}]}} =
+             Git.save_env_file(%{project | sandbox_env: "FOO=bar\n"})
+
     refute File.exists?(Path.join(worktree, ".env"))
   end
 
@@ -224,23 +229,11 @@ defmodule Rail.Git.Actions.SaveEnvFileTest do
     exclude = Path.join(project.clone_path, ".git/info/exclude")
     File.write!(exclude, "# mine\n*.log\n\n")
 
-    assert {:ok, %{written: 1, refused: []}} = Git.save_env_file(project, "FOO=bar\n")
-    assert {:ok, %{written: 1, refused: []}} = Git.save_env_file(project, "FOO=baz\n")
+    assert {:ok, %{written: 1, refused: []}} = Git.save_env_file(%{project | sandbox_env: "FOO=bar\n"})
+    assert {:ok, %{written: 1, refused: []}} = Git.save_env_file(%{project | sandbox_env: "FOO=baz\n"})
     assert File.read!(exclude) == "# mine\n*.log\n/.env\n"
   end
 
-  test "a clone whose .env cannot be written writes no worktree", %{
-    projects: %{scripted: project},
-    worktrees: %{set_up: worktree}
-  } do
-    File.mkdir_p!(Path.join(project.clone_path, ".env"))
-    File.write!(Path.join(worktree, ".env"), "OWN=mine\n")
-
-    assert {:error, :eisdir} = Git.save_env_file(project, "FOO=bar\n")
-    assert File.read!(Path.join(worktree, ".env")) == "OWN=mine\n"
-  end
-
-  # A sandbox that is not running is written nothing; one with no script gets the .env with its checkout on start.
   test "under the docker runtime writes each task with a repository through its sandbox", %{
     projects: %{scripted: scripted, unscripted: unscripted},
     worktrees: %{set_up: set_up, waiting: waiting, unscripted: unscripted_path}
@@ -249,15 +242,15 @@ defmodule Rail.Git.Actions.SaveEnvFileTest do
     Enum.each([set_up, waiting, unscripted_path], &File.mkdir_p!(&1 <> ".git"))
 
     assert {:ok, %{written: 0, refused: [{^set_up, "The task's sandbox is not running, so its .env was not written."}]}} =
-             Git.save_env_file(scripted, "FOO=bar\n")
+             Git.save_env_file(%{scripted | sandbox_env: "FOO=bar\n"})
 
-    assert {:ok, %{written: 1, refused: []}} = Git.save_env_file(unscripted, "FOO=bar\n")
+    assert {:ok, %{written: 1, refused: []}} = Git.save_env_file(%{unscripted | sandbox_env: "FOO=bar\n"})
 
     stub(Rail.Tools, :call_sandbox, fn
       _task, "read", _params -> {:ok, %{"missing" => true}}
       _task, "write", %{"files" => [_env, _exclude]} -> {:ok, %{}}
     end)
 
-    assert {:ok, %{written: 1, refused: []}} = Git.save_env_file(scripted, "FOO=bar\n")
+    assert {:ok, %{written: 1, refused: []}} = Git.save_env_file(%{scripted | sandbox_env: "FOO=bar\n"})
   end
 end

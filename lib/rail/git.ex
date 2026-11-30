@@ -51,8 +51,7 @@ defmodule Rail.Git do
   defdelegate list_default_branch_files(project, directory), to: Actions.ListDefaultBranchFiles
   defdelegate list_default_branch_paths(project, paths), to: Actions.ListDefaultBranchPaths
   defdelegate list_branch_paths(task, paths), to: Actions.ListBranchPaths
-  defdelegate read_env_file(project), to: Actions.ReadEnvFile
-  defdelegate save_env_file(project, content), to: Actions.SaveEnvFile
+  defdelegate save_env_file(project), to: Actions.SaveEnvFile
   defdelegate copy_env_file(project, task), to: Actions.CopyEnvFile
 
   # `filter` is `:branch`, `:uncommitted`, or `{:commit, sha}` for one commit against its first parent.
