@@ -28,6 +28,8 @@ defmodule Rail.Tools do
       Rail.Tools.FollowerSupervisor,
       {DynamicSupervisor, name: Rail.Tools.LoginSupervisor, strategy: :one_for_one},
       {Registry, keys: :unique, name: Rail.Tools.BrowserRegistry},
+      {Registry, keys: :unique, name: Rail.Tools.BridgeRegistry},
+      {DynamicSupervisor, name: Rail.Tools.BridgeSupervisor, strategy: :one_for_one},
       {Registry, keys: :unique, name: Rail.Tools.RecorderRegistry},
       {DynamicSupervisor, name: Rail.Tools.BrowserSupervisor, strategy: :one_for_one},
       Rail.Tools.Boot
@@ -50,7 +52,8 @@ defmodule Rail.Tools do
   defdelegate get_browser_frame(task, name), to: Actions.GetBrowserFrame
   defdelegate get_browser_url(task, name), to: Actions.GetBrowserUrl
   defdelegate stop_browser_session(task, name \\ nil), to: Actions.StopBrowserSession
-  defdelegate list_browser_contexts(), to: Actions.ListBrowserContexts
+  defdelegate list_browser_contexts(task), to: Actions.ListBrowserContexts
+  defdelegate ensure_sandbox_network(), to: Actions.EnsureSandboxNetwork
   defdelegate reconcile_browser_sessions(opts \\ []), to: Actions.ReconcileBrowserSessions
 
   defdelegate capture_browser_evidence(session, task, name, opts \\ []), to: Actions.CaptureBrowserEvidence

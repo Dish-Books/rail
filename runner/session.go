@@ -339,8 +339,13 @@ func (d *daemon) handle(s *session, m inMsg) {
 			c.onClose(m)
 		}
 	case "open":
-		// Rail opens proc channels with exec and resume; any other kind is
-		// one this runner does not serve.
+		// Rail opens proc channels with exec and resume, and devtools ones to
+		// reach the sandbox's browser; any other kind is one this runner does
+		// not serve.
+		if m.Kind == "devtools" {
+			d.serveDevtools(s, m)
+			return
+		}
 		_ = s.sendJSON(closeMsg{T: "close", Ch: m.Ch, Error: "unsupported"})
 	default:
 		d.log.Printf("unknown control message %q", m.T)

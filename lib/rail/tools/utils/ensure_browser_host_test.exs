@@ -5,6 +5,8 @@ defmodule Rail.Tools.Utils.EnsureBrowserHostTest do
 
   alias Rail.Tools
   alias Rail.Tools.Clients.Docker
+  alias Rail.Tools.DevtoolsBridge
+  alias Rail.Tools.Schemas.Sandbox
 
   # Each test gets a browser root of its own, so the Chrome the rest of the suite
   # shares is neither found nor disturbed here.
@@ -120,87 +122,126 @@ defmodule Rail.Tools.Utils.EnsureBrowserHostTest do
   end
 
   describe "under Docker" do
-    setup %{profile: profile} do
+    setup %{project: project} do
       stub(Rail, :sandbox_runtime, fn -> :docker end)
-      reject(Tools, :spawn_os_process, 3)
 
-      {:ok, listening} = :gen_tcp.listen(0, [])
-      {:ok, port} = :inet.port(listening)
-      File.mkdir_p!(profile)
+      {:ok, issue} = Rail.Issues.create_issue(system_scope(), project, %{title: "Browser", description: "x"})
+      {:ok, task} = Rail.Pipeline.create_task(issue, :plan)
 
-      # What Chrome does once the container is up.
-      announce = fn -> File.write!(Path.join(profile, "DevToolsActivePort"), "#{port}\n/devtools/browser/boxed\n") end
+      sandbox =
+        Repo.insert!(%Sandbox{
+          task_id: task.id,
+          engine: :docker,
+          image: "rail-sandbox:latest",
+          volume: "rail-v-browser",
+          status: :running,
+          container_id: "c-sbx"
+        })
 
-      %{port: port, announce: announce}
+      on_exit(fn -> DevtoolsBridge.stop(sandbox.id) end)
+
+      Req.Test.stub(DevtoolsBridge, fn conn ->
+        assert conn.request_path == "/json/version"
+        Req.Test.json(conn, %{"webSocketDebuggerUrl" => "ws://127.0.0.1:9222/devtools/browser/b-1"})
+      end)
+
+      %{sandbox: sandbox, task: task}
     end
 
-    # Its own container, outliving Rail: host networking so every sandbox reaches
-    # it on localhost, restarted by Docker if Chrome dies, and held to what it
-    # was given.
-    test "a browser container that does not exist is created and started", %{
-      port: port,
-      announce: announce,
-      root: root
+    test "a task's sandbox gets a Chrome of its own beside it, which Rail reaches through the sandbox's socket", %{
+      sandbox: %{id: sandbox_id} = sandbox,
+      task: %{scratch_path: scratch_path} = task
     } do
       test_pid = self()
+      name = "/containers/rail-#{sandbox.id}-browser/json"
 
-      Req.Test.stub(Docker, fn
-        %{method: "GET", request_path: "/containers/rail-browser/json"} = conn ->
-          conn |> Plug.Conn.put_status(404) |> Req.Test.json(%{"message" => "No such container"})
+      Req.Test.stub(Docker, fn conn ->
+        case {conn.method, conn.request_path} do
+          {"GET", ^name} ->
+            conn |> Plug.Conn.put_status(404) |> Req.Test.json(%{"message" => "No such container"})
 
-        %{method: "POST", request_path: "/containers/create"} = conn ->
-          {:ok, body, conn} = Plug.Conn.read_body(conn)
-          send(test_pid, {:created, conn.query_string, Jason.decode!(body)})
-          Req.Test.json(conn, %{"Id" => "browser1"})
+          {"POST", "/containers/create"} ->
+            {:ok, body, conn} = Plug.Conn.read_body(conn)
+            send(test_pid, {:created, conn.query_string, Jason.decode!(body)})
+            conn |> Plug.Conn.put_status(201) |> Req.Test.json(%{"Id" => "b-1"})
 
-        %{method: "POST", request_path: "/containers/browser1/start"} = conn ->
-          announce.()
-          Plug.Conn.send_resp(conn, 204, "")
+          {"POST", "/containers/b-1/start"} ->
+            Plug.Conn.send_resp(conn, 204, "")
+        end
       end)
 
-      assert {:ok, %{port: ^port}} = ensure_browser_host()
+      # The bridge already up is the one used.
+      assert {:ok, bridge} = DevtoolsBridge.ensure(sandbox.id, 9222)
+      url = "ws://127.0.0.1:#{bridge}/devtools/browser/b-1"
+      assert {:ok, %{url: ^url, port: 9222}} = ensure_browser_host(task: task)
 
-      assert_received {:created, "name=rail-browser", body}
-      assert %{"NetworkMode" => "host", "RestartPolicy" => %{"Name" => "unless-stopped"}} = body["HostConfig"]
-      # Chrome reads and writes nothing on the host but its own folder.
-      assert body["HostConfig"]["Binds"] == ["#{root}:#{root}"]
-      refute Map.has_key?(body["HostConfig"], "Memory")
-      assert body["HostConfig"]["CpuShares"] == Rail.browser_cpus() * 1024
-      refute Map.has_key?(body["HostConfig"], "NanoCpus")
-      assert body["Image"] == Rail.sandbox_image()
-      assert ["/bin/sh", "-c", _script, _profile, "--headless=new" | _flags] = body["Cmd"]
-      # Not a sandbox, so the sweep of settled sandboxes never removes it.
-      refute Map.has_key?(body["Labels"], "dev.railai.sandbox")
+      created = "name=rail-#{sandbox.id}-browser"
+
+      assert_received {:created, ^created,
+                       %{
+                         "Cmd" => ["chromium", "--headless=new", "--remote-debugging-port=9222" | _flags],
+                         "User" => "1000:1000",
+                         "Labels" => %{"dev.railai.sidecar" => ^sandbox_id},
+                         "HostConfig" => %{
+                           "NetworkMode" => "container:c-sbx",
+                           "Mounts" => [
+                             %{"Source" => "rail-v-browser-scratch", "Target" => ^scratch_path, "ReadOnly" => true}
+                           ]
+                         }
+                       }}
     end
 
-    test "a browser container that stopped is started again", %{port: port, announce: announce} do
-      Req.Test.stub(Docker, fn
-        %{method: "GET", request_path: "/containers/rail-browser/json"} = conn ->
-          Req.Test.json(conn, %{"Id" => "browser1", "State" => %{"Running" => false}})
+    test "a Chrome that stopped is started again, and a running one is used as it is", %{sandbox: sandbox, task: task} do
+      test_pid = self()
+      name = "/containers/rail-#{sandbox.id}-browser/json"
+      {:ok, running} = Agent.start_link(fn -> false end)
 
-        %{method: "POST", request_path: "/containers/browser1/start"} = conn ->
-          announce.()
-          Plug.Conn.send_resp(conn, 204, "")
+      Req.Test.stub(Docker, fn conn ->
+        case {conn.method, conn.request_path} do
+          {"GET", ^name} ->
+            Req.Test.json(conn, %{"Id" => "b-1", "State" => %{"Running" => Agent.get(running, & &1)}})
+
+          {"POST", "/containers/b-1/start"} ->
+            send(test_pid, :started)
+            Agent.update(running, fn _stopped -> true end)
+            Plug.Conn.send_resp(conn, 204, "")
+        end
       end)
 
-      assert {:ok, %{port: ^port}} = ensure_browser_host()
+      assert {:ok, %{port: 9222}} = ensure_browser_host(task: task)
+      assert_received :started
+      assert {:ok, %{port: 9222}} = ensure_browser_host(task: task)
+      refute_received :started
     end
 
-    # Docker restarting a crashed Chrome is a container that is running and not
-    # answering yet, which is a wait rather than another container.
-    test "a running container not answering yet is waited for", %{port: port, announce: announce} do
-      Req.Test.stub(Docker, fn %{method: "GET", request_path: "/containers/rail-browser/json"} = conn ->
-        announce.()
-        Req.Test.json(conn, %{"Id" => "browser1", "State" => %{"Running" => true}})
-      end)
+    test "asked only, nothing is started: no Chrome, a stopped one or no running sandbox is down", %{
+      sandbox: sandbox,
+      task: task
+    } do
+      name = "/containers/rail-#{sandbox.id}-browser/json"
 
-      assert {:ok, %{port: ^port}} = ensure_browser_host()
+      for answer <- [
+            &(&1 |> Plug.Conn.put_status(404) |> Req.Test.json(%{})),
+            &Req.Test.json(&1, %{"Id" => "b-1", "State" => %{"Running" => false}})
+          ] do
+        Req.Test.stub(Docker, fn %{method: "GET", request_path: ^name} = conn -> answer.(conn) end)
+        assert {:error, :down} = ensure_browser_host(task: task, start: false)
+      end
+
+      Repo.update!(Sandbox.changeset(sandbox, %{status: :stopped}))
+      assert {:error, :down} = ensure_browser_host(task: task)
     end
 
-    test "a Docker that cannot be reached says why" do
-      Req.Test.stub(Docker, fn conn -> Req.Test.transport_error(conn, :econnrefused) end)
+    test "a Chrome that never answers, or a Docker that cannot be reached, says so", %{sandbox: sandbox, task: task} do
+      name = "/containers/rail-#{sandbox.id}-browser/json"
+      Req.Test.stub(Docker, fn conn -> Req.Test.json(conn, %{"Id" => "b-1", "State" => %{"Running" => true}}) end)
+      Req.Test.stub(DevtoolsBridge, &Plug.Conn.send_resp(&1, 500, ""))
 
-      assert {:error, %Req.TransportError{reason: :econnrefused}} = ensure_browser_host()
+      assert {:error, :devtools_never_answered} = ensure_browser_host(task: task, ready_timeout_ms: 200)
+      assert {:error, :devtools_never_answered} = ensure_browser_host(task: task, start: false)
+
+      Req.Test.stub(Docker, fn %{request_path: ^name} = conn -> Req.Test.transport_error(conn, :econnrefused) end)
+      assert {:error, %Req.TransportError{reason: :econnrefused}} = ensure_browser_host(task: task)
     end
   end
 end

@@ -144,8 +144,14 @@ defmodule Rail.Pipeline.Actions.StartPlanRun do
 
   defp brief(%Task{issue: %Issue{} = issue} = task, %Run{} = run) do
     dir = Path.join(task.scratch_path, "design")
-    # Agents share Rail's host, so they dial its port: the public URL sits behind Cloudflare Access.
-    kit = "http://localhost:#{RailWeb.Endpoint.config(:http)[:port]}/design-kit"
+    # A sandbox reaches nothing of Rail's, so its turn brings a copy of the kit into the scratch folder; beside Rail an
+    # agent dials Rail's port. Rail serves either address as its own when it shows a page.
+    kit =
+      case Rail.sandbox_runtime() do
+        :docker -> "file://#{Path.join(task.scratch_path, "design-kit")}"
+        :local -> "http://localhost:#{RailWeb.Endpoint.config(:http)[:port]}/design-kit"
+      end
+
     on? = &(not Issue.skips_step?(issue, &1))
 
     String.trim("""

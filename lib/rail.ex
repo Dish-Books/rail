@@ -10,8 +10,32 @@ defmodule Rail do
   @doc "The image a Docker sandbox is created from."
   def sandbox_image, do: sandbox(:image, "rail-sandbox:latest")
 
-  @doc "Where a sandbox's runner dials Rail's socket."
+  @doc "Where a sandbox's runner dials Rail's socket: under Docker, the socket's own listener on the sandbox network."
   def sandbox_url, do: sandbox(:url, "ws://localhost:4000/sandbox/socket")
+
+  @doc """
+  The Docker network every sandbox is on, `%{name: name, subnet: cidr, gateway: ip}`: a bridge of its own, whose
+  sandboxes reach neither each other nor anything of the host's but the socket's listener on its gateway.
+  """
+  def sandbox_network do
+    %{
+      name: sandbox(:network, "rail-sandboxes"),
+      subnet: sandbox(:network_subnet, "172.30.0.0/24"),
+      gateway: sandbox(:network_gateway, "172.30.0.1")
+    }
+  end
+
+  @doc "The port on the sandbox network's gateway where Rail serves `/sandbox/socket` and nothing else."
+  def sandbox_listen_port, do: sandbox(:listen_port, 4001)
+
+  @doc "The image of the Postgres each Docker sandbox gets of its own, on its loopback."
+  def sandbox_postgres_image, do: sandbox(:postgres_image, "pgvector/pgvector:pg17-trixie")
+
+  @doc "Where Rail's design kit is built, which a design turn in a sandbox gets a copy of."
+  def design_kit_dir, do: Application.app_dir(:rail, "priv/static/design-kit")
+
+  @doc "How long a sandbox's Postgres has to answer before its sandbox fails to start, in milliseconds."
+  def sandbox_postgres_ready_ms, do: sandbox(:postgres_ready_ms, 60_000)
 
   @doc "How many sandboxes' containers this host runs at once, or nil for no cap beyond the CPUs commands reserve."
   def max_sandboxes, do: sandbox(:max_sandboxes, nil)

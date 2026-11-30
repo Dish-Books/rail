@@ -3,7 +3,7 @@ defmodule Rail.Tools.Actions.StopBrowserSession do
   Closes every tab a task was being driven in, or the one an agent named, and
   the contexts they lived in.
 
-  The shared Chrome stays up for everybody else; what goes is each of this task's
+  The Chrome stays up; what goes is each of this task's
   contexts, whatever its name, and everything signed into it. A tab still open that nothing
   is connected to - Rail restarted since it was opened - is closed over a
   connection of its own, because a context nobody closes is a tab left open in a
@@ -34,7 +34,7 @@ defmodule Rail.Tools.Actions.StopBrowserSession do
     for %BrowserSession{} = session <- sessions do
       case Tools.get_browser_session(task, session.name) do
         pid when is_pid(pid) -> :ok = GenServer.stop(pid, :normal, 10_000)
-        nil -> close(session)
+        nil -> close(task, session)
       end
     end
 
@@ -56,13 +56,13 @@ defmodule Rail.Tools.Actions.StopBrowserSession do
 
   defp live(%Task{} = task, "" <> name), do: where(live(task, nil), [s], s.name == ^name)
 
-  defp close(%BrowserSession{browser_context_id: context}) when is_binary(context) do
-    with {:ok, %{url: url}} <- ensure_browser_host(start: false),
+  defp close(%Task{} = task, %BrowserSession{browser_context_id: context}) when is_binary(context) do
+    with {:ok, %{url: url}} <- ensure_browser_host(task: task, start: false),
          {:ok, connection} <- Browser.start_link(url: url) do
       _disposed = Browser.call(connection, "Target.disposeBrowserContext", %{browserContextId: context})
       GenServer.stop(connection, :normal, 1_000)
     end
   end
 
-  defp close(%BrowserSession{}), do: :ok
+  defp close(%Task{}, %BrowserSession{}), do: :ok
 end

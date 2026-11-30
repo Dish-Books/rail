@@ -20,6 +20,19 @@ defmodule Rail.Tools.Utils.AdmitSandboxesTest do
 
     Req.Test.stub(Docker, fn conn ->
       case {conn.method, conn.request_path} do
+        # A sandbox's own Postgres, beside it, answers as soon as it is asked.
+        {"DELETE", "/containers/rail-sbx_" <> _sidecar} ->
+          Plug.Conn.send_resp(conn, 204, "")
+
+        {"POST", "/containers/" <> _id = path} when binary_part(path, byte_size(path) - 5, 5) == "/exec" ->
+          Req.Test.json(conn, %{"Id" => "pg-ready"})
+
+        {"POST", "/exec/pg-ready/start"} ->
+          Plug.Conn.send_resp(conn, 200, "")
+
+        {"GET", "/exec/pg-ready/json"} ->
+          Req.Test.json(conn, %{"ExitCode" => 0})
+
         # A sandbox that has started before has its scratch folder's disk already.
         {"GET", "/volumes/" <> _name} ->
           Req.Test.json(conn, %{})

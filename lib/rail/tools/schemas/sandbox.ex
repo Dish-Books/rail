@@ -90,6 +90,9 @@ defmodule Rail.Tools.Schemas.Sandbox do
   @doc "The volume a sandbox keeps its scratch folder on, beside its checkout's: Rail's own scratch is never mounted."
   def scratch_volume(%__MODULE__{volume: volume}), do: "#{volume}-scratch"
 
+  @doc "The volume a Docker sandbox's own Postgres keeps its data on."
+  def postgres_volume(%__MODULE__{volume: volume}), do: "#{volume}-postgres"
+
   @doc "True while it has a container."
   def live?(%__MODULE__{status: status}), do: status in [:starting, :running]
 

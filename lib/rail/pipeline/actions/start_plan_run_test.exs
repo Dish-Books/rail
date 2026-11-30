@@ -119,6 +119,22 @@ defmodule Rail.Pipeline.Actions.StartPlanRunTest do
     %{project: project, roles: roles, issue: issue}
   end
 
+  test "in a sandbox the page loads Rail's kit from the copy in the task's scratch folder", %{issue: issue} do
+    stub(Rail, :sandbox_runtime, fn -> :docker end)
+    test_pid = self()
+
+    expect(Tools, :start_os_process, fn %Run{} = run, ["-p", prompt | _flags] ->
+      send(test_pid, {:prompt, prompt})
+      {:ok, %OsProcess{task_id: run.task_id, run: run, task: run.task}}
+    end)
+
+    assert {:ok, %OsProcess{task_id: task_id}} = Pipeline.start_plan_run(system_scope(), issue)
+    %Task{scratch_path: scratch_path} = Repo.get!(Task, task_id)
+    assert_received {:prompt, prompt}
+    assert prompt =~ ~s(<script src="file://#{scratch_path}/design-kit/tailwind.js"></script>)
+    refute prompt =~ "http://localhost"
+  end
+
   test "creates the task at Plan, queues its advance and spawns one process that has its plan checked", %{
     roles: %{plan: %Role{id: role_id}},
     issue: %Issue{id: issue_id} = issue

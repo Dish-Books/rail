@@ -42,6 +42,21 @@ if ! docker volume inspect rail-mise >/dev/null 2>&1; then
   docker run --rm --user 0:0 -v /srv/rail/mise:/from:ro -v rail-mise:/to rail-sandbox:latest cp -a /from/. /to/
 fi
 
-echo "Agent runs, setup, CI and the browser keep running in their sandboxes while rail restarts." >&2
+# Sandboxes are on a network of their own, rail-sandboxes, which Rail makes on its bridge of the same name. Of the host
+# they reach only the sandbox socket's own listener on the bridge's gateway, so neither Rail's port, nor its Postgres,
+# nor anything else the host serves. The rules go back in on every deploy, since a reboot drops them.
+SANDBOX_BRIDGE=rail-sandboxes
+SANDBOX_SOCKET_PORT=4001
+iptables -C INPUT -i "$SANDBOX_BRIDGE" -j DROP 2>/dev/null || iptables -I INPUT 1 -i "$SANDBOX_BRIDGE" -j DROP
+iptables -C INPUT -i "$SANDBOX_BRIDGE" -p tcp --dport "$SANDBOX_SOCKET_PORT" -j ACCEPT 2>/dev/null \
+  || iptables -I INPUT 1 -i "$SANDBOX_BRIDGE" -p tcp --dport "$SANDBOX_SOCKET_PORT" -j ACCEPT
+if command -v ip6tables >/dev/null; then
+  ip6tables -C INPUT -i "$SANDBOX_BRIDGE" -j DROP 2>/dev/null || ip6tables -I INPUT 1 -i "$SANDBOX_BRIDGE" -j DROP
+fi
+
+# Each sandbox has a browser of its own now, so the one every task shared goes.
+docker rm -f rail-browser >/dev/null 2>&1 || true
+
+echo "Agent runs, setup, CI and their browsers keep running in their sandboxes while rail restarts." >&2
 docker compose up -d --build --remove-orphans
 docker image prune -f

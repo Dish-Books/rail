@@ -16,6 +16,17 @@ A sandbox is a task's **disk** and, while the task has work, its **compute**.
 
 **What is no longer mounted:** the checkout (now the volume), the project's clone, the account's login, the task's scratch folder, and the mise folder (a read-only `rail-mise` Docker volume instead, for projects with no image of their own). No sandbox binds anything of Rail's disk, a pass's included (below).
 
+**A network of its own.** Under Docker every sandbox, a pass's included, is on `rail-sandboxes`, a Docker bridge network Rail makes on its own bridge of that name (`Tools.ensure_sandbox_network/0`; `172.30.0.0/24` by default), with its sandboxes cut off from each other (`enable_icc=false`). Of the host they reach only the socket's own listener on the network's gateway, `172.30.0.1:4001`, which serves `/sandbox/socket` and nothing else (`RailWeb.SandboxListener`); `scripts/deploy.sh` firewalls the rest of the host from that bridge, so a sandbox reaches neither Rail's port nor the shared Postgres. A runner on that network is let into the socket by its peer address, as one on loopback is. A sandbox still reaches the internet, for its dependencies.
+
+**Its own Postgres and browser.** Beside a task's container, in its network namespace, so on its loopback where a project's config looks:
+
+- a Postgres of its own (`pgvector/pgvector:pg17-trixie`, `postgres`/`postgres`), its data on a volume beside the checkout's, started with the container, which Rail waits for before the sandbox is used;
+- once an agent asks for a browser, a headless Chrome of its own, listening on `127.0.0.1:9222`, which reads the sandbox's scratch folder so a page an agent wrote there opens from its path. The agent's scripts drive it there. Rail drives it over `devtools` channels: `Rail.Tools.DevtoolsBridge` listens on a loopback port of Rail's own for the sandbox and carries each connection to it over a channel of its own, so `Rail.Tools.Browser` speaks to it as to a Chrome beside Rail.
+
+Both go when the container does, and their volumes when the checkout's does. Rail beside a project's own checkout, with no Docker, keeps one Chrome for every task and the machine's Postgres.
+
+**The design kit.** A design page loads Rail's design kit (Tailwind, Phosphor, the phone frames). A sandbox cannot reach Rail's port, so a Plan or Review lead turn gets a copy in `<scratch>/design-kit` with its `exec`, and its brief has the page load it from `file://` there; Rail serves either address as its own `/design-kit` when it shows a page.
+
 **A pass's sandbox.** Triage, support, issue chat and curator passes (`Rail.Tools.run_agent/3`) run in a sandbox of their own: a `sandboxes` row of kind `:pass`, owned by no task, with its project, the account it runs on, where its checkout goes and the hash of its MCP token, and a container with the runner that lasts the one run.
 
 - Its runner checks the project's default branch out with `checkout`, through a `git` channel Rail answers with `git upload-pack` on the clone of the default branch it made for the pass, with that clone's own branches hidden so the runner takes `origin`'s (`Git.pass_git_service/2`). It may not push, and Rail signs nothing for it. A pass that reads no code has no checkout, and is ready on its hello.
@@ -49,7 +60,7 @@ A sandbox is a task's **disk** and, while the task has work, its **compute**.
 
 | Variable | |
 |---|---|
-| `RAIL_SANDBOX_URL` | `ws://localhost:4000/sandbox/socket` on Rail's host; in-cluster, the service's private address |
+| `RAIL_SANDBOX_URL` | `ws://172.30.0.1:4001/sandbox/socket` on Rail's host, the socket's own listener on the sandbox network; in-cluster, the service's private address |
 | `RAIL_SANDBOX_UNIX_SOCKET` | a unix socket to reach `RAIL_SANDBOX_URL` through: on the Mac, the one `rail-host` relays to Rail |
 | `RAIL_SANDBOX_TOKEN` | this container's token |
 | `RAIL_ACCESS_CLIENT_ID`, `RAIL_ACCESS_CLIENT_SECRET` | a Cloudflare Access service token, only where the runner itself goes through Cloudflare; on the Mac `rail-host` adds them and only root can read them |
@@ -81,7 +92,7 @@ A channel is a byte stream in each direction. Rail numbers the channels it opens
 | `git` | runner, for `git-remote-rail` | `git-upload-pack` or `git-receive-pack` against Rail's repo for the task, stream 0 both ways |
 | `claude` | runner, for a request to its HTTP listener's `/v1/*` | one HTTP request and its answer (below) |
 | `mcp` | runner, for a request to its HTTP listener's `/mcp` | the same |
-| `devtools` | runner | reserved for RAIL-228; Rail answers `close` with `"error": "unsupported"` |
+| `devtools` | Rail, with `port` | bytes both ways between a connection to Rail's `DevtoolsBridge` and one the runner dials to `127.0.0.1:<port>` in the sandbox, the sandbox's browser; stream 0 both ways, `eof` when the browser closes its side |
 
 ### Control messages
 
@@ -172,9 +183,9 @@ The runner starts each command with its stdout and stderr going straight to file
 
 ## The hostname
 
-**`rail.dishbooks.com/sandbox/socket`**, on the hostname and tunnel Rail already has. Cloudflare Access takes an application scoped to a path, and the most specific path wins, so `/sandbox/socket` gets one of its own that allows only Service Auth (a service token per host) from the hosts' IP allowlist, while the rest of `rail.dishbooks.com` keeps its sign-in for people. Rail checks it too: a request that came through Cloudflare (it carries `Cf-Ray`) must also carry a `Cf-Access-Jwt-Assertion` the team signed for that app's audience tag (`CF_ACCESS_SANDBOX_AUD`), and one without `Cf-Ray` is let in only from a loopback peer or one in `RAIL_PRIVATE_NETWORKS`, the socket's own address, not a forwarded one. Anything else is refused before the sandbox token is looked at, so a request that reached Rail's port some other way gets nowhere. Sandboxes on Rail's own host use `ws://localhost:4000/sandbox/socket`, and in-cluster hosts the service's private address. On the Mac the runner dials `rail-host`'s local socket, and `rail-host` relays it through the tunnel's path with the host's service token and its own control token, which Rail requires beside the sandbox's for a sandbox on that host (docs/sandbox-hosts.md).
+**`rail.dishbooks.com/sandbox/socket`**, on the hostname and tunnel Rail already has. Cloudflare Access takes an application scoped to a path, and the most specific path wins, so `/sandbox/socket` gets one of its own that allows only Service Auth (a service token per host) from the hosts' IP allowlist, while the rest of `rail.dishbooks.com` keeps its sign-in for people. Rail checks it too: a request that came through Cloudflare (it carries `Cf-Ray`) must also carry a `Cf-Access-Jwt-Assertion` the team signed for that app's audience tag (`CF_ACCESS_SANDBOX_AUD`), and one without `Cf-Ray` is let in only from a loopback peer or one in `RAIL_PRIVATE_NETWORKS`, the socket's own address, not a forwarded one. Anything else is refused before the sandbox token is looked at, so a request that reached Rail's port some other way gets nowhere. Sandboxes on Rail's own host dial the socket's own listener on their network's gateway, `ws://172.30.0.1:4001/sandbox/socket`, and in-cluster hosts the service's private address. On the Mac the runner dials `rail-host`'s local socket, and `rail-host` relays it through the tunnel's path with the host's service token and its own control token, which Rail requires beside the sandbox's for a sandbox on that host (docs/sandbox-hosts.md).
 
 ## Left to other tickets
 
-- RAIL-228, still: a Postgres and a browser of each sandbox's own, through the `devtools` channel, and sandboxes off host networking.
+- RAIL-230 and RAIL-231: the same isolation on the Mac's `rail-host` and in k8s.
 - RAIL-229 (docs/sandbox-hosts.md): hosts as rows with their engine and platforms, placement by platform, and Rail's side of `rail-host`'s control socket. RAIL-230 builds `rail-host`; a k8s engine comes later.

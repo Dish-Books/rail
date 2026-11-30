@@ -892,7 +892,9 @@ defmodule Rail.Tools.BootTest do
             Req.Test.json(conn, [
               %{"Id" => "c-settled", "State" => "running", "Labels" => %{"dev.railai.sandbox" => settled.id}},
               %{"Id" => "c-unknown", "State" => "exited", "Labels" => %{"dev.railai.sandbox" => "proc_nobody"}},
-              %{"Id" => "c-live", "State" => "running", "Labels" => %{"dev.railai.sandbox" => live.id}}
+              %{"Id" => "c-live", "State" => "running", "Labels" => %{"dev.railai.sandbox" => live.id}},
+              # A browser whose sandbox ended is in a namespace that went with it.
+              %{"Id" => "c-orphan", "State" => "running", "Labels" => %{"dev.railai.sidecar" => "sbx_ended"}}
             ])
 
           {"GET", "/containers/c-live/json"} ->
@@ -909,6 +911,7 @@ defmodule Rail.Tools.BootTest do
 
       assert_received {:removed, "c-settled", "force=true"}
       assert_received {:removed, "c-unknown", "force=true"}
+      assert_received {:removed, "c-orphan", "force=true"}
       refute_received {:removed, "c-live", _query}
     end
 
@@ -935,6 +938,9 @@ defmodule Rail.Tools.BootTest do
             Req.Test.json(conn, [])
 
           {"GET", "/containers/json", %{"filters" => ~s({"label":["dev.railai.task-sandbox"]})}} ->
+            Req.Test.json(conn, [])
+
+          {"GET", "/containers/json", %{"filters" => ~s({"label":["dev.railai.sidecar"]})}} ->
             Req.Test.json(conn, [])
 
           {"DELETE", "/containers/" <> id, _params} ->

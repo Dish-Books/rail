@@ -1,26 +1,26 @@
 defmodule Rail.Tools.Utils.EnsureBrowserHost do
   @moduledoc """
-  Makes sure the one Chrome every task's browser lives in is up, and says where
-  to reach it.
+  Makes sure the Chrome a task's browsers live in is up, and says where to reach it.
 
-  One Chrome, a browser context and a tab per task: each task gets cookies and
-  storage of its own, and there is one process to keep alive rather than one per
-  pass. It runs where sandboxes do - its own `rail-browser` container under
-  Docker, a detached process beside Rail otherwise - so it outlives Rail, and a
-  deploy leaves every tab where it was.
+  Under Docker it is the task's own: a Chrome container in its sandbox's network namespace, so it sees the task's app
+  on localhost and nothing of anyone else's, and the agent's scripts dial it there too. Rail reaches it through
+  `Rail.Tools.DevtoolsBridge`, over the sandbox's socket. It stops with the sandbox's container.
 
-  Its profile lives under `Rail.browser_root/0`, which is how it is found again:
-  Chrome writes the port it took and its own websocket path into
-  `DevToolsActivePort` once it is listening. A port that still answers is a
-  Chrome that is still up. Nothing here speaks HTTP to it, so there is nothing to
-  mock and nothing to race.
+  Beside Rail it is one Chrome for every task, a detached process that outlives Rail. Its profile lives under
+  `Rail.browser_root/0`, which is how it is found again: Chrome writes the port it took and its own websocket path
+  into `DevToolsActivePort` once it is listening. Starting it is serialised across the cluster.
 
-  Starting is serialised across the cluster, so two tasks asking at once get one
-  Chrome between them.
+  Either way, each of an agent's browsers is a context and a tab of its own.
   """
 
+  import Ecto.Query
+
+  alias Rail.Pipeline.Schemas.Task
+  alias Rail.Repo
   alias Rail.Tools
   alias Rail.Tools.Clients.Docker
+  alias Rail.Tools.DevtoolsBridge
+  alias Rail.Tools.Schemas.Sandbox
 
   @chrome_candidates [
     "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
@@ -29,28 +29,119 @@ defmodule Rail.Tools.Utils.EnsureBrowserHost do
     "/usr/bin/chromium-browser"
   ]
 
-  @container "rail-browser"
+  # Where a sandbox's Chrome listens, on the sandbox's own loopback.
+  @devtools_port 9222
   @gib 1024 ** 3
   @ready_timeout_ms 15_000
   @launch_attempts 2
   @poll_interval_ms 100
 
   @doc """
-  Returns `{:ok, %{url: url, port: port}}` for the shared Chrome, starting it if
-  it is not answering. `url` is its browser-level websocket.
+  Returns `{:ok, %{url: url, port: port}}`, starting the Chrome if it is not answering: `url` is its browser-level
+  websocket as Rail reaches it, and `port` the one an agent's own scripts dial on their loopback.
 
-  `opts` takes `:ready_timeout_ms` for how long a Chrome that was just started
-  gets to answer, and `start: false` to only ask - `{:error, :down}` rather than
-  a Chrome started just to be told something about the tabs it does not have.
+  `opts` takes `:task`, whose sandbox's Chrome it is under Docker, `:ready_timeout_ms` for how long a Chrome that was
+  just started gets to answer, and `start: false` to only ask: `{:error, :down}` rather than a Chrome started just to
+  be told something about the tabs it does not have. Under Docker a task with no running sandbox has none.
   """
   def ensure_browser_host(opts \\ []) do
-    :global.trans({:rail_browser_host, self()}, fn ->
-      case {answering(), Keyword.get(opts, :start, true)} do
-        {{:ok, host}, _start} -> {:ok, host}
-        {:down, false} -> {:error, :down}
-        {:down, true} -> start(Rail.sandbox_runtime(), opts)
-      end
-    end)
+    case Rail.sandbox_runtime() do
+      :docker ->
+        sandbox_host(Keyword.fetch!(opts, :task), opts)
+
+      :local ->
+        :global.trans({:rail_browser_host, self()}, fn ->
+          case {answering(), Keyword.get(opts, :start, true)} do
+            {{:ok, host}, _start} -> {:ok, host}
+            {:down, false} -> {:error, :down}
+            {:down, true} -> start_local(opts, @launch_attempts)
+          end
+        end)
+    end
+  end
+
+  defp sandbox_host(%Task{id: task_id} = task, opts) do
+    start? = Keyword.get(opts, :start, true)
+    deadline = System.monotonic_time(:millisecond) + Keyword.get(opts, :ready_timeout_ms, @ready_timeout_ms)
+
+    sandbox =
+      Repo.one(
+        from s in Sandbox,
+          where: s.task_id == ^task_id and s.kind == :task and s.engine == :docker and s.status == :running
+      )
+
+    with %Sandbox{} <- sandbox || {:error, :down},
+         :ok <- :global.trans({:rail_browser_host, sandbox.id}, fn -> chrome(sandbox, task, start?) end),
+         {:ok, port} <- DevtoolsBridge.ensure(sandbox.id, @devtools_port),
+         {:ok, path} <- browser_path(port, deadline, start?) do
+      {:ok, %{url: "ws://127.0.0.1:#{port}#{path}", port: @devtools_port}}
+    end
+  end
+
+  # The sandbox's own Chrome, in its network namespace, from Rail's image, which has Chrome whatever the project's has.
+  defp chrome(%Sandbox{} = sandbox, %Task{} = task, start?) do
+    name = "rail-#{sandbox.id}-browser"
+
+    case Docker.inspect_container(name) do
+      {:ok, %{"State" => %{"Running" => true}}} ->
+        :ok
+
+      {:ok, %{"Id" => id}} when start? ->
+        with {:ok, _started} <- Docker.start_container(id), do: :ok
+
+      {:error, {:docker_api_error, 404, _body}} when start? ->
+        with {:ok, %{"Id" => id}} <- Docker.create_sidecar(name, sandbox.id, container(sandbox, task)),
+             {:ok, _started} <- Docker.start_container(id),
+             do: :ok
+
+      {:ok, _stopped} ->
+        {:error, :down}
+
+      {:error, {:docker_api_error, 404, _body}} ->
+        {:error, :down}
+
+      {:error, reason} ->
+        {:error, reason}
+    end
+  end
+
+  # Its CPUs are a share rather than a cap, the way a sandbox's are: Chrome renders and JPEG-encodes every screencast
+  # frame in software, and held to a reservation the stream falls seconds behind. It reads the sandbox's scratch
+  # folder, so a page an agent wrote there, such as a design, opens from its path.
+  defp container(%Sandbox{container_id: container_id} = sandbox, %Task{scratch_path: scratch}) do
+    %{
+      "Image" => Rail.sandbox_image(),
+      "Cmd" => ["chromium" | chrome_args("/tmp/rail-browser", @devtools_port)],
+      "User" => "1000:1000",
+      "HostConfig" => %{
+        "NetworkMode" => "container:#{container_id}",
+        "Mounts" => [
+          %{"Type" => "volume", "Source" => Sandbox.scratch_volume(sandbox), "Target" => scratch, "ReadOnly" => true}
+        ],
+        "CpuShares" => Rail.browser_cpus() * 1024,
+        "OomScoreAdj" => 500,
+        "ShmSize" => Rail.browser_shm_size_gb() * @gib,
+        "Init" => true
+      }
+    }
+  end
+
+  # Chrome says its browser websocket's path over HTTP, which the bridge carries like the websocket itself.
+  defp browser_path(port, deadline, start?) do
+    request = [url: "http://127.0.0.1:#{port}/json/version", retry: false, receive_timeout: 2_000]
+
+    case Req.request(request ++ Keyword.get(Application.get_env(:rail, :devtools, []), :req_options, [])) do
+      {:ok, %{status: 200, body: %{"webSocketDebuggerUrl" => url}}} ->
+        {:ok, URI.parse(url).path}
+
+      _not_yet ->
+        if start? and System.monotonic_time(:millisecond) < deadline do
+          Process.sleep(@poll_interval_ms)
+          browser_path(port, deadline, start?)
+        else
+          {:error, :devtools_never_answered}
+        end
+    end
   end
 
   defp profile, do: Path.join(Rail.browser_root(), "profile")
@@ -77,9 +168,6 @@ defmodule Rail.Tools.Utils.EnsureBrowserHost do
     for lock <- Path.wildcard(Path.join(profile(), "Singleton*")), do: File.rm(lock)
   end
 
-  defp start(:local, opts), do: start_local(opts, @launch_attempts)
-  defp start(:docker, opts), do: start_container(opts)
-
   # Chrome now and then hangs before it listens, a forked child stuck on a lock it
   # inherited, so one that never answers is killed with its children and started again.
   defp start_local(opts, attempts_left) do
@@ -88,7 +176,7 @@ defmodule Rail.Tools.Utils.EnsureBrowserHost do
 
     with {:ok, executable} <- executable(),
          {:ok, _port, os_pid} <-
-           Tools.spawn_os_process(executable, chrome_args(profile()), stdout_path: log_path(), stderr_path: log_path()) do
+           Tools.spawn_os_process(executable, chrome_args(profile(), 0), stdout_path: log_path(), stderr_path: log_path()) do
       case await(opts) do
         {:ok, host} ->
           {:ok, host}
@@ -104,75 +192,15 @@ defmodule Rail.Tools.Utils.EnsureBrowserHost do
     end
   end
 
-  # The container restarts Chrome itself if it dies, so the only thing left to
-  # do for one that exists is make sure it is running and wait for it.
-  defp start_container(opts) do
-    with :ok <- container_running() do
-      await(opts)
-    end
-  end
-
-  defp container_running do
-    case Docker.inspect_container(@container) do
-      {:ok, %{"State" => %{"Running" => true}}} ->
-        :ok
-
-      {:ok, %{"Id" => id}} ->
-        with {:ok, _started} <- Docker.start_container(id), do: :ok
-
-      {:error, {:docker_api_error, 404, _body}} ->
-        clear_profile()
-
-        with {:ok, %{"Id" => id}} <- Docker.create_browser_container(container()),
-             {:ok, _started} <- Docker.start_container(id) do
-          :ok
-        end
-
-      {:error, reason} ->
-        {:error, reason}
-    end
-  end
-
-  # Host networking, so Rail and every agent sandbox reach it on localhost, and only
-  # its own folder, at the path Rail sees it, so its profile is where Rail reads the address from.
-  # The locks are cleared on every start, because Docker restarting a crashed
-  # Chrome is also a start. Its CPUs are a share rather than a cap, the way a
-  # sandbox's are: Chrome renders and JPEG-encodes every screencast frame in
-  # software, and held to its reservation the stream falls seconds behind.
-  defp container do
-    root = Rail.browser_root()
-
-    %{
-      "Image" => Rail.sandbox_image(),
-      "Cmd" => [
-        "/bin/sh",
-        "-c",
-        ~s(rm -f "$0"/Singleton* "$0"/DevToolsActivePort; exec chromium "$@"),
-        profile() | chrome_args(profile())
-      ],
-      "User" => "1000:1000",
-      "Labels" => %{"dev.railai.browser" => "true"},
-      "HostConfig" => %{
-        "NetworkMode" => "host",
-        "Binds" => ["#{root}:#{root}"],
-        "CpuShares" => Rail.browser_cpus() * 1024,
-        "OomScoreAdj" => 500,
-        "ShmSize" => Rail.browser_shm_size_gb() * @gib,
-        "Init" => true,
-        "RestartPolicy" => %{"Name" => "unless-stopped"}
-      }
-    }
-  end
-
   # Every flag here is about making the browser Rail's rather than the machine's:
   # its own profile, no first-run interruptions, nothing throttled because no
   # window is in front, and nothing shared with a Chrome a human has open.
-  defp chrome_args(profile) do
+  # Beside Rail, Chrome picks the port and writes it into the profile, so it can never collide with a Chrome somebody
+  # else started on the usual one; in a sandbox's namespace the port is its own.
+  defp chrome_args(profile, port) do
     [
       "--headless=new",
-      # Chrome picks the port and writes it into the profile, so it can never
-      # collide with a Chrome somebody else started on the usual one.
-      "--remote-debugging-port=0",
+      "--remote-debugging-port=#{port}",
       "--remote-allow-origins=*",
       "--user-data-dir=#{profile}",
       "--no-first-run",
@@ -214,8 +242,7 @@ defmodule Rail.Tools.Utils.EnsureBrowserHost do
     end
   end
 
-  # Chrome's log says why it never came up. Beside Rail it is a file in the
-  # browser's root; in a container it is the container's own output.
+  # Chrome's log says why it never came up: a file in the browser's root.
   defp last_words do
     case File.read(log_path()) do
       {:ok, log} -> log |> String.split("\n", trim: true) |> Enum.take(-20) |> Enum.join("\n")

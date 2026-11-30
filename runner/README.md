@@ -73,6 +73,11 @@ Where `docs/sandbox-socket.md` left something open, this is the reading taken.
 - Bytes are acked once written to the shim, at least every quarter window and whenever the queue empties. Frames sent twice are trimmed by offset; a gap closes the channel with `"missing bytes"`.
 - The shim half-closing becomes `eof`; Rail's `eof` half-closes the socket, and Rail's `close` closes it once everything before it is written. The runner sends `close` itself only when the shim goes away first.
 
+**Devtools channels**
+
+- Rail opens one with `port`; the runner registers the channel before dialing `127.0.0.1:<port>`, so bytes Rail sends straight after `open` wait in its queue. A dial that fails gets `close` with the error.
+- Bytes go both ways as on a git channel, acks and offsets included; the browser closing its side becomes `eof`, and Rail's `close` closes the connection.
+
 **Commands and the runner's git**
 
 - A command's environment is the daemon's own minus `RAIL_SANDBOX_TOKEN`, `RAIL_SANDBOX_URL`, `RAIL_SANDBOX_UNIX_SOCKET` and `RAIL_ACCESS_CLIENT_*`, plus `RAIL_RUNNER_STATE` (the shims need it), then `HOME`/`USER`/`LOGNAME` from `/etc/passwd` when switching users, then the exec's `env`, and finally `$RAIL_RUNNER_STATE/bin` put first on `PATH`. The runner's own git gets the same, plus `GIT_TERMINAL_PROMPT=0`.

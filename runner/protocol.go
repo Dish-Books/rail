@@ -83,6 +83,8 @@ type inMsg struct {
 	// open
 	Kind    string `json:"kind"`
 	Service string `json:"service"`
+	// devtools: the loopback port of the sandbox's browser to bridge to
+	Port int `json:"port"`
 
 	// head: Rail's answer to an http channel's request
 	Status  int                 `json:"status"`

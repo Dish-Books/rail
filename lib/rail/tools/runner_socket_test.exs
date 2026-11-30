@@ -602,6 +602,85 @@ defmodule Rail.Tools.RunnerSocketTest do
     refute Port.info(port)
   end
 
+  test "a devtools channel Rail opens carries a handler's bytes to the sandbox's browser and back", %{
+    sandbox: sandbox,
+    state: state
+  } do
+    handler = self()
+    assert {:error, :not_running} = RunnerSocket.open_devtools(sandbox.id, handler, 9222)
+    assert {:ok, ^state} = RunnerSocket.handle_info({:open_devtools, self(), :not_yet, handler, 9222}, state)
+    assert_received {:not_yet, {:error, :not_running}}
+
+    state = runner_ready(state, [])
+
+    assert {:push, [{:text, open}], state} =
+             RunnerSocket.handle_info({:open_devtools, self(), :ref, handler, 9222}, state)
+
+    assert_received {:ref, {:ok, conn, ch}}
+    assert conn == self()
+    assert %{"t" => "open", "ch" => ^ch, "kind" => "devtools", "port" => 9222} = Jason.decode!(open)
+
+    assert {:push, [{:binary, <<^ch::32, 0::8, 0::64, "GET /">>}], state} =
+             RunnerSocket.handle_info({:devtools_send, ch, "GET /"}, state)
+
+    assert {:push, [{:text, ack}], state} =
+             RunnerSocket.handle_in({<<ch::32, 0::8, 0::64, "HTTP/1.1">>, opcode: :binary}, state)
+
+    assert %{"t" => "ack", "ch" => ^ch, "offset" => 8} = Jason.decode!(ack)
+    assert_received {:devtools_data, ^ch, "HTTP/1.1"}
+
+    # The browser closing its side ends the channel for the handler.
+    assert {:push, [{:text, close}], state} = runner_message(state, %{"t" => "eof", "ch" => ch, "stream" => 0})
+    assert %{"t" => "close", "ch" => ^ch} = Jason.decode!(close)
+    assert_received {:devtools_closed, ^ch}
+    refute Map.has_key?(state.chans, ch)
+
+    # The runner closing one, the handler closing one, and a handler that goes, each end it.
+    {:push, _open, state} = RunnerSocket.handle_info({:open_devtools, self(), :a, handler, 9222}, state)
+    assert_received {:a, {:ok, _conn, a}}
+    assert {:ok, state} = runner_message(state, %{"t" => "close", "ch" => a})
+    assert_received {:devtools_closed, ^a}
+
+    {:push, _open, state} = RunnerSocket.handle_info({:open_devtools, self(), :b, handler, 9222}, state)
+    assert_received {:b, {:ok, _conn, b}}
+    assert {:push, [{:text, closed}], state} = RunnerSocket.handle_info({:devtools_close, b}, state)
+    assert %{"t" => "close", "ch" => ^b} = Jason.decode!(closed)
+
+    for message <- [{:devtools_send, b, "late"}, {:devtools_close, b}],
+        do: assert({:ok, ^state} = RunnerSocket.handle_info(message, state))
+
+    gone = spawn(fn -> :ok end)
+    {:push, _open, state} = RunnerSocket.handle_info({:open_devtools, self(), :c, gone, 9222}, state)
+    assert_received {:c, {:ok, _conn, c}}
+
+    assert {:push, [{:text, closed}], state} =
+             RunnerSocket.handle_info({:DOWN, make_ref(), :process, gone, :normal}, state)
+
+    assert %{"t" => "close", "ch" => ^c} = Jason.decode!(closed)
+
+    {:push, _open, state} = RunnerSocket.handle_info({:open_devtools, self(), :d, handler, 9222}, state)
+    assert_received {:d, {:ok, _conn, d}}
+    assert :ok = RunnerSocket.terminate(:closed, state)
+    assert_received {:devtools_closed, ^d}
+
+    # Asked of the connection, the open waits for its answer; asked of one that goes, it is not running.
+    asking = Elixir.Task.async(fn -> RunnerSocket.open_devtools(sandbox.id, handler, 9222) end)
+    assert_receive {:open_devtools, from, ref, ^handler, 9222}
+    send(from, {ref, {:ok, self(), 3}})
+    assert {:ok, _conn, 3} = Elixir.Task.await(asking)
+
+    owner = self()
+
+    spawn(fn ->
+      {:ok, _owner} = Registry.register(RunnerRegistry, "sbx_going", nil)
+      send(owner, :registered)
+      receive(do: ({:open_devtools, _from, _ref, _handler, _port} -> :ok))
+    end)
+
+    assert_receive :registered
+    assert {:error, :not_running} = RunnerSocket.open_devtools("sbx_going", handler, 9222)
+  end
+
   describe "a pass's sandbox" do
     setup %{project: project} do
       {:ok, backend} =

@@ -6,7 +6,10 @@ defmodule Rail.Tools.Utils.LaunchSandbox do
   import Rail.Tools.Utils.ScratchFiles
   import Rail.Tools.Utils.StartSandbox
 
+  alias Rail.Pipeline.Schemas.Run
+  alias Rail.Pipeline.Schemas.Task
   alias Rail.Repo
+  alias Rail.Roles.Schemas.Role
   alias Rail.Tools
   alias Rail.Tools.FollowerSupervisor
   alias Rail.Tools.Schemas.Backend
@@ -131,8 +134,21 @@ defmodule Rail.Tools.Utils.LaunchSandbox do
   defp claude_files(%OsProcess{}, _spec), do: []
 
   # An agent turn finds what Rail wrote for it in the scratch folder, as it did when that folder was shared.
-  defp turn_files(%OsProcess{kind: :agent, task: task}, %{"args" => args}), do: scratch_files(task, args)
+  defp turn_files(%OsProcess{kind: :agent, task: task} = os_process, %{"args" => args}),
+    do: scratch_files(task, args) ++ kit_files(os_process)
+
   defp turn_files(%OsProcess{}, _spec), do: []
+
+  # A sandbox reaches nothing of Rail's port, so a design page loads Rail's kit from a copy in the scratch folder.
+  defp kit_files(%OsProcess{run: %Run{role: %Role{stage: stage}}, task: %Task{scratch_path: scratch}})
+       when stage in [:plan, :review_lead] do
+    for path <- Path.wildcard(Path.join(Rail.design_kit_dir(), "*")), File.regular?(path) do
+      target = Path.join([scratch, "design-kit", Path.basename(path)])
+      %{"path" => target, "data" => Base.encode64(File.read!(path)), "mode" => 0o644}
+    end
+  end
+
+  defp kit_files(%OsProcess{}), do: []
 
   defp encode(map), do: map |> Jason.encode!() |> Base.encode64()
 

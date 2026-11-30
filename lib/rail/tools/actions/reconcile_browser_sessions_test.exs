@@ -20,7 +20,7 @@ defmodule Rail.Tools.Actions.ReconcileBrowserSessionsTest do
     on_exit(fn -> File.rm_rf(task.scratch_path) end)
 
     # No test here has a Chrome to ask, and one a browser test left up would answer for it.
-    stub(Tools, :list_browser_contexts, fn -> :unknown end)
+    stub(Tools, :list_browser_contexts, fn _task -> :unknown end)
 
     {:ok, role} = Roles.get_role(project_id: project.id, stage: :review_lead)
 
@@ -147,7 +147,7 @@ defmodule Rail.Tools.Actions.ReconcileBrowserSessionsTest do
       |> Repo.insert()
 
     _run = running.()
-    stub(Tools, :list_browser_contexts, fn -> {:ok, MapSet.new(["here"])} end)
+    stub(Tools, :list_browser_contexts, fn _task -> {:ok, MapSet.new(["here"])} end)
     expect(Tools, :start_browser_session, fn _task, "explorer-2", [existing: true] -> {:ok, self()} end)
     reject(Tools, :stop_browser_session, 1)
     Phoenix.PubSub.subscribe(Rail.PubSub, "browser:#{task_id}:explorer-1")
@@ -168,7 +168,7 @@ defmodule Rail.Tools.Actions.ReconcileBrowserSessionsTest do
 
     _run = running.()
     {:ok, holder} = Agent.start(fn -> Registry.register(BrowserRegistry, {task.id, "qa"}, nil) end)
-    stub(Tools, :list_browser_contexts, fn -> {:ok, MapSet.new()} end)
+    stub(Tools, :list_browser_contexts, fn _task -> {:ok, MapSet.new()} end)
 
     assert [%BrowserSession{ended_reason: :browser_gone}] = Tools.reconcile_browser_sessions()
     refute Process.alive?(holder)

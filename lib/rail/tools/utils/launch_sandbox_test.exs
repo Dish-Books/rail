@@ -25,6 +25,19 @@ defmodule Rail.Tools.Utils.LaunchSandboxTest do
 
     Req.Test.stub(Docker, fn conn ->
       case {conn.method, conn.request_path} do
+        # A sandbox's own Postgres, beside it, answers as soon as it is asked.
+        {"DELETE", "/containers/rail-sbx_" <> _sidecar} ->
+          Plug.Conn.send_resp(conn, 204, "")
+
+        {"POST", "/containers/" <> _id = path} when binary_part(path, byte_size(path) - 5, 5) == "/exec" ->
+          Req.Test.json(conn, %{"Id" => "pg-ready"})
+
+        {"POST", "/exec/pg-ready/start"} ->
+          Plug.Conn.send_resp(conn, 200, "")
+
+        {"GET", "/exec/pg-ready/json"} ->
+          Req.Test.json(conn, %{"ExitCode" => 0})
+
         # A sandbox that has started before has its scratch folder's disk already.
         {"GET", "/volumes/" <> _name} ->
           Req.Test.json(conn, %{})
@@ -223,6 +236,94 @@ defmodule Rail.Tools.Utils.LaunchSandboxTest do
              Repo.get!(Sandbox, sandbox_id)
   end
 
+  test "a task's sandbox is on the sandbox network, with a Postgres of its own in its namespace that answers first", %{
+    run: run
+  } do
+    assert {:ok, %OsProcess{sandbox_id: sandbox_id}} = Tools.start_os_process(run, ["-p", "Build it."])
+
+    assert_received {:created, "name=rail-" <> _sandbox, %{"HostConfig" => %{"NetworkMode" => "rail-sandboxes"}}}
+    postgres = "name=rail-#{sandbox_id}-postgres"
+    volume = "rail-#{sandbox_id}-postgres"
+
+    assert_received {:created, ^postgres,
+                     %{
+                       "Image" => "pgvector/pgvector:pg17-trixie",
+                       "Cmd" => ["postgres", "-c", "listen_addresses=localhost" | _flags],
+                       "Labels" => %{"dev.railai.sidecar" => ^sandbox_id},
+                       "HostConfig" => %{
+                         "NetworkMode" => "container:c0ffee",
+                         "Mounts" => [%{"Type" => "volume", "Source" => ^volume}]
+                       }
+                     }}
+
+    assert_received {:volume, %{"Name" => ^volume}}
+  end
+
+  test "a sandbox whose Postgres is still starting waits for it, and one that never answers starts nothing", %{
+    run: run
+  } do
+    test_pid = self()
+    {:ok, answers} = Agent.start_link(fn -> [2, 0] end)
+    stub(Rail, :sandbox_postgres_ready_ms, fn -> 5_000 end)
+
+    Req.Test.stub(Docker, fn conn ->
+      case {conn.method, conn.request_path} do
+        {"GET", "/volumes/" <> _name} ->
+          Req.Test.json(conn, %{})
+
+        {"GET", "/info"} ->
+          Req.Test.json(conn, %{"NCPU" => 16, "MemTotal" => 64 * @gib, "Architecture" => "aarch64"})
+
+        {"POST", "/volumes/create"} ->
+          conn |> Plug.Conn.put_status(201) |> Req.Test.json(%{})
+
+        {"POST", "/containers/create"} ->
+          conn |> Plug.Conn.put_status(201) |> Req.Test.json(%{"Id" => "c0ffee"})
+
+        {"PUT", "/containers/c0ffee/archive"} ->
+          Plug.Conn.send_resp(conn, 200, "")
+
+        {"POST", "/containers/c0ffee/start"} ->
+          Plug.Conn.send_resp(conn, 204, "")
+
+        {"DELETE", "/" <> _container_or_volume} ->
+          Plug.Conn.send_resp(conn, 204, "")
+
+        {"POST", "/containers/c0ffee/exec"} ->
+          send(test_pid, :asked)
+          Req.Test.json(conn, %{"Id" => "pg"})
+
+        {"POST", "/exec/pg/start"} ->
+          Plug.Conn.send_resp(conn, 200, "")
+
+        {"GET", "/exec/pg/json"} ->
+          case Agent.get_and_update(answers, fn [now | rest] -> {now, if(rest == [], do: [now], else: rest)} end) do
+            :refused -> conn |> Plug.Conn.put_status(500) |> Req.Test.json(%{"message" => "exec failed"})
+            code -> Req.Test.json(conn, %{"ExitCode" => code})
+          end
+      end
+    end)
+
+    assert {:ok, %OsProcess{status: :running}} = Tools.start_os_process(run, ["-p", "Build it."])
+    assert_received :asked
+    assert_received :asked
+
+    Agent.update(answers, fn _ready -> [2] end)
+    stub(Rail, :sandbox_postgres_ready_ms, fn -> 0 end)
+    task = Repo.preload(run, :task).task
+    Tools.end_task_sandbox(task)
+
+    assert {:error, {:spawn_failed, "The sandbox's Postgres did not answer in time", _run}} =
+             Tools.start_os_process(run, ["-p", "Build it."])
+
+    # A Docker that cannot run the check fails the start too.
+    Agent.update(answers, fn _ready -> [:refused] end)
+    Tools.end_task_sandbox(task)
+
+    assert {:error, {:spawn_failed, {:docker_api_error, 500, _body}, _run}} =
+             Tools.start_os_process(run, ["-p", "Build it."])
+  end
+
   test "an agent's Claude keeps no login: it reaches its account through the runner, with the checkout trusted", %{
     run: run,
     worktree_path: worktree_path
@@ -273,6 +374,40 @@ defmodule Rail.Tools.Utils.LaunchSandboxTest do
     refute Map.has_key?(sent, Path.join(scratch_path, "reviews/big.json"))
   end
 
+  test "a design turn gets a copy of Rail's design kit in its scratch folder, and no other turn does", %{
+    project: project,
+    role: role,
+    run: run,
+    scratch_path: scratch_path
+  } do
+    kit = Path.join(scratch_path, "../kit-source")
+    File.mkdir_p!(kit)
+    File.write!(Path.join(kit, "tailwind.js"), "tw")
+    assert Rail.design_kit_dir() =~ ~r{priv/static/design-kit$}
+    stub(Rail, :design_kit_dir, fn -> kit end)
+
+    {:ok, plan} =
+      Roles.create_role(system_scope(), project, %{
+        stage: :plan,
+        cli: :claude,
+        name: "Plan",
+        model: role.model,
+        system_prompt: "Plan it."
+      })
+
+    {:ok, plan_run} =
+      Pipeline.create_run(%{task_id: run.task_id, role_id: plan.id, status: :starting, started_at: DateTime.utc_now()})
+
+    assert {:ok, %OsProcess{} = designing} =
+             Tools.start_os_process(Repo.preload(plan_run, [:role, task: :project]), ["-p", "Design it."])
+
+    sent = Map.new(Jason.decode!(Repo.reload!(designing).launch)["files"], &{&1["path"], &1["data"]})
+    assert Base.decode64!(sent[Path.join([scratch_path, "design-kit", "tailwind.js"])]) == "tw"
+
+    assert {:ok, %OsProcess{} = building} = Tools.start_os_process(run, ["-p", "Build it."])
+    refute Enum.any?(Jason.decode!(Repo.reload!(building).launch)["files"], &(&1["path"] =~ "design-kit"))
+  end
+
   test "a turn that resumes a conversation finds it where its CLI looks, put back from the account's copy", %{
     backend: backend,
     run: run,
@@ -318,6 +453,7 @@ defmodule Rail.Tools.Utils.LaunchSandboxTest do
              Tools.start_command_process(run, :setup, "./setup.sh")
 
     assert_received {:created, _name, %{"HostConfig" => %{"CpuShares" => 2048}}}
+    assert_received {:created, "name=rail-sbx_" <> _postgres, %{"Image" => "pgvector/" <> _tag}}
 
     assert {:ok, %OsProcess{kind: :ci, sandbox_id: ^sandbox_id} = ci} =
              Tools.start_command_process(run, :ci, "mix test", reserved_cpus: 1)
@@ -344,6 +480,19 @@ defmodule Rail.Tools.Utils.LaunchSandboxTest do
 
     Req.Test.stub(Docker, fn conn ->
       case {conn.method, conn.request_path} do
+        # A sandbox's own Postgres, beside it, answers as soon as it is asked.
+        {"DELETE", "/containers/rail-sbx_" <> _sidecar} ->
+          Plug.Conn.send_resp(conn, 204, "")
+
+        {"POST", "/containers/" <> _id = path} when binary_part(path, byte_size(path) - 5, 5) == "/exec" ->
+          Req.Test.json(conn, %{"Id" => "pg-ready"})
+
+        {"POST", "/exec/pg-ready/start"} ->
+          Plug.Conn.send_resp(conn, 200, "")
+
+        {"GET", "/exec/pg-ready/json"} ->
+          Req.Test.json(conn, %{"ExitCode" => 0})
+
         # A sandbox that has started before has its scratch folder's disk already.
         {"GET", "/volumes/" <> _name} ->
           Req.Test.json(conn, %{})
@@ -399,6 +548,19 @@ defmodule Rail.Tools.Utils.LaunchSandboxTest do
 
     Req.Test.stub(Docker, fn conn ->
       case {conn.method, conn.request_path} do
+        # A sandbox's own Postgres, beside it, answers as soon as it is asked.
+        {"DELETE", "/containers/rail-sbx_" <> _sidecar} ->
+          Plug.Conn.send_resp(conn, 204, "")
+
+        {"POST", "/containers/" <> _id = path} when binary_part(path, byte_size(path) - 5, 5) == "/exec" ->
+          Req.Test.json(conn, %{"Id" => "pg-ready"})
+
+        {"POST", "/exec/pg-ready/start"} ->
+          Plug.Conn.send_resp(conn, 200, "")
+
+        {"GET", "/exec/pg-ready/json"} ->
+          Req.Test.json(conn, %{"ExitCode" => 0})
+
         {"GET", "/volumes/" <> name} ->
           send(test_pid, {:asked, name})
           conn |> Plug.Conn.put_status(404) |> Req.Test.json(%{"message" => "no such volume"})
@@ -460,6 +622,19 @@ defmodule Rail.Tools.Utils.LaunchSandboxTest do
         ] do
       Req.Test.stub(Docker, fn conn ->
         case {conn.method, conn.request_path} do
+          # A sandbox's own Postgres, beside it, answers as soon as it is asked.
+          {"DELETE", "/containers/rail-sbx_" <> _sidecar} ->
+            Plug.Conn.send_resp(conn, 204, "")
+
+          {"POST", "/containers/" <> _id = path} when binary_part(path, byte_size(path) - 5, 5) == "/exec" ->
+            Req.Test.json(conn, %{"Id" => "pg-ready"})
+
+          {"POST", "/exec/pg-ready/start"} ->
+            Plug.Conn.send_resp(conn, 200, "")
+
+          {"GET", "/exec/pg-ready/json"} ->
+            Req.Test.json(conn, %{"ExitCode" => 0})
+
           {"GET", "/volumes/" <> _name} ->
             volume.(conn)
 
@@ -493,6 +668,19 @@ defmodule Rail.Tools.Utils.LaunchSandboxTest do
 
     Req.Test.stub(Docker, fn conn ->
       case {conn.method, conn.request_path} do
+        # A sandbox's own Postgres, beside it, answers as soon as it is asked.
+        {"DELETE", "/containers/rail-sbx_" <> _sidecar} ->
+          Plug.Conn.send_resp(conn, 204, "")
+
+        {"POST", "/containers/" <> _id = path} when binary_part(path, byte_size(path) - 5, 5) == "/exec" ->
+          Req.Test.json(conn, %{"Id" => "pg-ready"})
+
+        {"POST", "/exec/pg-ready/start"} ->
+          Plug.Conn.send_resp(conn, 200, "")
+
+        {"GET", "/exec/pg-ready/json"} ->
+          Req.Test.json(conn, %{"ExitCode" => 0})
+
         # A sandbox that has started before has its scratch folder's disk already.
         {"GET", "/volumes/" <> _name} ->
           Req.Test.json(conn, %{})
@@ -530,6 +718,19 @@ defmodule Rail.Tools.Utils.LaunchSandboxTest do
 
     Req.Test.stub(Docker, fn conn ->
       case {conn.method, conn.request_path} do
+        # A sandbox's own Postgres, beside it, answers as soon as it is asked.
+        {"DELETE", "/containers/rail-sbx_" <> _sidecar} ->
+          Plug.Conn.send_resp(conn, 204, "")
+
+        {"POST", "/containers/" <> _id = path} when binary_part(path, byte_size(path) - 5, 5) == "/exec" ->
+          Req.Test.json(conn, %{"Id" => "pg-ready"})
+
+        {"POST", "/exec/pg-ready/start"} ->
+          Plug.Conn.send_resp(conn, 200, "")
+
+        {"GET", "/exec/pg-ready/json"} ->
+          Req.Test.json(conn, %{"ExitCode" => 0})
+
         # A sandbox that has started before has its scratch folder's disk already.
         {"GET", "/volumes/" <> _name} ->
           Req.Test.json(conn, %{})
@@ -605,6 +806,19 @@ defmodule Rail.Tools.Utils.LaunchSandboxTest do
 
     Req.Test.stub(Docker, fn conn ->
       case {conn.method, conn.request_path} do
+        # A sandbox's own Postgres, beside it, answers as soon as it is asked.
+        {"DELETE", "/containers/rail-sbx_" <> _sidecar} ->
+          Plug.Conn.send_resp(conn, 204, "")
+
+        {"POST", "/containers/" <> _id = path} when binary_part(path, byte_size(path) - 5, 5) == "/exec" ->
+          Req.Test.json(conn, %{"Id" => "pg-ready"})
+
+        {"POST", "/exec/pg-ready/start"} ->
+          Plug.Conn.send_resp(conn, 200, "")
+
+        {"GET", "/exec/pg-ready/json"} ->
+          Req.Test.json(conn, %{"ExitCode" => 0})
+
         # A sandbox that has started before has its scratch folder's disk already.
         {"GET", "/volumes/" <> _name} ->
           Req.Test.json(conn, %{})
@@ -644,6 +858,7 @@ defmodule Rail.Tools.Utils.LaunchSandboxTest do
              Tools.start_command_process(run, :setup, "./setup.sh")
 
     assert_received {:created, _name, _body}
+    assert_received {:created, "name=rail-sbx_" <> _postgres, %{"Image" => "pgvector/" <> _tag}}
 
     assert {:ok, %OsProcess{kind: :agent, status: :running, sandbox_id: ^sandbox_id}} =
              Tools.start_os_process(run, ["-p", "Build it."])

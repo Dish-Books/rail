@@ -8,8 +8,9 @@ defmodule RailWeb.SandboxSocketController do
   # Rail closes a socket it has heard nothing on for this long; the runner and rail-host ping well inside it.
   @timeout_ms 60_000
 
+  # A sandbox's runner may come from the sandbox network as well, through the socket's own listener on its gateway.
   def connect(conn, _params) do
-    with {:ok, _via} <- via(conn),
+    with {:ok, _via} <- via(conn, sandbox_networks() ++ Rail.private_networks()),
          {:ok, state} <- RunnerSocket.connect(conn.req_headers) do
       conn
       |> WebSockAdapter.upgrade(RunnerSocket, state, timeout: @timeout_ms)
@@ -20,7 +21,7 @@ defmodule RailWeb.SandboxSocketController do
   end
 
   def host(conn, _params) do
-    with {:ok, via} <- via(conn),
+    with {:ok, via} <- via(conn, Rail.private_networks()),
          {:ok, state} <- HostSocket.connect(conn.req_headers, via, address(conn, via)) do
       conn
       |> WebSockAdapter.upgrade(HostSocket, state, timeout: @timeout_ms)
@@ -33,10 +34,10 @@ defmodule RailWeb.SandboxSocketController do
   # A request from loopback or a private network is let in on its own token. Any other must come through Cloudflare
   # and carry the sandbox socket app's token: a direct connection could leave `Cf-Ray` off, so the socket's own peer
   # decides, not anything a proxy header says.
-  defp via(conn) do
+  defp via(conn, networks) do
     case {get_req_header(conn, "cf-ray"), get_req_header(conn, "cf-access-jwt-assertion")} do
       {[], _assertion} ->
-        if private?(Plug.Conn.get_peer_data(conn).address), do: {:ok, :private}, else: {:error, :not_private}
+        if private?(Plug.Conn.get_peer_data(conn).address, networks), do: {:ok, :private}, else: {:error, :not_private}
 
       {_cloudflare, [assertion | _rest]} ->
         with {:ok, claims} <- Users.verify_sandbox_access(assertion), do: {:ok, {:access, claims["common_name"]}}
@@ -51,8 +52,12 @@ defmodule RailWeb.SandboxSocketController do
   defp address(conn, :private),
     do: conn |> Plug.Conn.get_peer_data() |> Map.fetch!(:address) |> :inet.ntoa() |> to_string()
 
-  defp private?({0, 0, 0, 0, 0, 0xFFFF, a, b}), do: private?({div(a, 256), rem(a, 256), div(b, 256), rem(b, 256)})
-  defp private?(address), do: loopback?(address) or Enum.any?(Rail.private_networks(), &within?(address, &1))
+  defp sandbox_networks, do: if(Rail.sandbox_runtime() == :docker, do: [Rail.sandbox_network().subnet], else: [])
+
+  defp private?({0, 0, 0, 0, 0, 0xFFFF, a, b}, networks),
+    do: private?({div(a, 256), rem(a, 256), div(b, 256), rem(b, 256)}, networks)
+
+  defp private?(address, networks), do: loopback?(address) or Enum.any?(networks, &within?(address, &1))
 
   defp loopback?({127, _b, _c, _d}), do: true
   defp loopback?({0, 0, 0, 0, 0, 0, 0, 1}), do: true

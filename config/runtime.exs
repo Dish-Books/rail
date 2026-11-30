@@ -92,12 +92,27 @@ if config_env() == :prod do
   if tasks_root = System.get_env("RAIL_TASKS_ROOT"), do: config(:rail, tasks_root: tasks_root)
   if backends_root = System.get_env("RAIL_BACKENDS_ROOT"), do: config(:rail, backends_root: backends_root)
 
-  # Compose sets `docker`, so every agent, setup and CI command gets a sandbox of its own.
+  # Compose sets `docker`, so every agent, setup and CI command gets a sandbox of its own, on a network of its own whose
+  # gateway is the only address of the host it reaches: the socket's own listener there.
+  docker? = System.get_env("RAIL_SANDBOX_RUNTIME") == "docker"
+  sandbox_gateway = System.get_env("RAIL_SANDBOX_NETWORK_GATEWAY", "172.30.0.1")
+  sandbox_listen_port = String.to_integer(System.get_env("RAIL_SANDBOX_LISTEN_PORT", "4001"))
+
+  sandbox_url =
+    if docker?,
+      do: "ws://#{sandbox_gateway}:#{sandbox_listen_port}/sandbox/socket",
+      else: "ws://localhost:#{System.get_env("PORT", "4000")}/sandbox/socket"
+
   config :rail, :sandbox,
-    runtime: if(System.get_env("RAIL_SANDBOX_RUNTIME") == "docker", do: :docker, else: :local),
+    runtime: if(docker?, do: :docker, else: :local),
     image: System.get_env("RAIL_SANDBOX_IMAGE", "rail-sandbox:latest"),
     headroom_cpus: String.to_integer(System.get_env("RAIL_SANDBOX_HEADROOM_CPUS", "2")),
-    url: System.get_env("RAIL_SANDBOX_URL", "ws://localhost:#{System.get_env("PORT", "4000")}/sandbox/socket"),
+    url: System.get_env("RAIL_SANDBOX_URL", sandbox_url),
+    network: System.get_env("RAIL_SANDBOX_NETWORK", "rail-sandboxes"),
+    network_subnet: System.get_env("RAIL_SANDBOX_NETWORK_SUBNET", "172.30.0.0/24"),
+    network_gateway: sandbox_gateway,
+    listen_port: sandbox_listen_port,
+    postgres_image: System.get_env("RAIL_SANDBOX_POSTGRES_IMAGE", "pgvector/pgvector:pg17-trixie"),
     max_sandboxes: if(max = System.get_env("RAIL_MAX_SANDBOXES"), do: String.to_integer(max)),
     idle_minutes: String.to_integer(System.get_env("RAIL_SANDBOX_IDLE_MINUTES", "2")),
     runner_dir: System.get_env("RAIL_RUNNER_DIR", "/app/runner"),
@@ -105,11 +120,10 @@ if config_env() == :prod do
     # CIDRs a host or runner may dial Rail from directly, without Cloudflare; loopback always may.
     private_networks: "RAIL_PRIVATE_NETWORKS" |> System.get_env("") |> String.split([",", " "], trim: true)
 
-  # Under /srv/rail, so the profile and the address Chrome writes into it outlive Rail's container.
+  # Beside Rail, where the Chrome every task shares keeps its profile and the address it writes into it.
   if browser_root = System.get_env("RAIL_BROWSER_ROOT"), do: config(:rail, :browser, root: browser_root)
 
-  # What the shared Chrome's container reserves, and how many tabs one task holds open in it at once.
-  # A container that already exists keeps what it was created with: remove `rail-browser` to apply a change.
+  # What each sandbox's Chrome is weighed at, and how many tabs one task holds open in it at once.
   config :rail, :browser,
     cpus: String.to_integer(System.get_env("RAIL_BROWSER_CPUS", "2")),
     max_per_task: String.to_integer(System.get_env("RAIL_BROWSER_MAX_PER_TASK", "6"))
