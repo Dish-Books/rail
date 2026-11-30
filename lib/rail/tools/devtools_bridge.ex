@@ -130,6 +130,7 @@ defmodule Rail.Tools.DevtoolsBridge do
   defp stopped(pid) do
     GenServer.stop(pid, :normal)
   catch
+    # coveralls-ignore-next-line (a bridge that went between the lookup and the stop)
     :exit, _gone -> :ok
   end
 end
