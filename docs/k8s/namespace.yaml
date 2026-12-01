@@ -1,0 +1,18 @@
+# The namespace a k8s host's sandboxes run in (docs/k8s-host.md). Rail makes its pods and claims here and nowhere else.
+# Pod Security's restricted profile holds every pod to what Rail's already are: non-root, no privilege escalation, no
+# capabilities, the runtime's seccomp profile.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: rail-sandboxes
+  labels:
+    pod-security.kubernetes.io/enforce: restricted
+    pod-security.kubernetes.io/enforce-version: latest
+---
+# Sandboxes run as the namespace's default service account, which mounts no token and is bound to nothing.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: default
+  namespace: rail-sandboxes
+automountServiceAccountToken: false

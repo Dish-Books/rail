@@ -28,6 +28,12 @@ defmodule Rail do
   @doc "The port on the sandbox network's gateway where Rail serves `/sandbox/socket` and nothing else."
   def sandbox_listen_port, do: sandbox(:listen_port, 4001)
 
+  @doc """
+  The addresses besides the sandbox network's gateway where the same listener serves `/sandbox/socket`: `0.0.0.0` in
+  Rail's own pod, where a k8s host's pods dial it through a Service (docs/k8s-host.md). None by default.
+  """
+  def sandbox_listen_addresses, do: sandbox(:listen_addresses, [])
+
   @doc "The image of the Postgres each Docker sandbox gets of its own, on its loopback."
   def sandbox_postgres_image, do: sandbox(:postgres_image, "pgvector/pgvector:pg17-trixie")
 
@@ -36,6 +42,11 @@ defmodule Rail do
 
   @doc "How long a sandbox's Postgres has to answer before its sandbox fails to start, in milliseconds."
   def sandbox_postgres_ready_ms, do: sandbox(:postgres_ready_ms, 60_000)
+
+  @doc """
+  How long a k8s sandbox's pod has to be scheduled, pull its images and have its Postgres answer, in milliseconds.
+  """
+  def k8s_ready_ms, do: sandbox(:k8s_ready_ms, 180_000)
 
   @doc "How many sandboxes' containers this host runs at once, or nil for no cap beyond the CPUs commands reserve."
   def max_sandboxes, do: sandbox(:max_sandboxes, nil)

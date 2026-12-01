@@ -19,7 +19,7 @@ defmodule Rail.Tools.Schemas.Sandbox do
 
   @statuses [:starting, :running, :stopped, :ended]
   @kinds [:task, :pass]
-  @engines [:docker, :mac]
+  @engines [:docker, :mac, :k8s]
   @platforms [:web, :ios, :android]
 
   @primary_key {:id, UXID, autogenerate: true, prefix: "sbx"}
@@ -27,9 +27,10 @@ defmodule Rail.Tools.Schemas.Sandbox do
     field :kind, Ecto.Enum, values: @kinds, default: :task
     field :engine, Ecto.Enum, values: @engines
     field :platform, Ecto.Enum, values: @platforms, default: :web
-    # Docker's only: a Mac sandbox runs on the Mac itself, with the project's cache.
+    # Docker's and k8s's: a Mac sandbox runs on the Mac itself, with the project's cache.
     field :image, :string
-    # Where the task's checkout lives between containers: a Docker volume's name, or the Mac user's home.
+    # Where the task's checkout lives between containers: a Docker volume's name, a k8s claim's, or the Mac user's
+    # home.
     field :volume, :string
     field :status, Ecto.Enum, values: @statuses
     field :container_id, :string
@@ -87,7 +88,10 @@ defmodule Rail.Tools.Schemas.Sandbox do
     |> common_validations()
   end
 
-  @doc "The volume a sandbox keeps its scratch folder on, beside its checkout's: Rail's own scratch is never mounted."
+  @doc """
+  The volume, or on k8s the claim, a sandbox keeps its scratch folder on, beside its checkout's: Rail's own scratch is
+  never mounted.
+  """
   def scratch_volume(%__MODULE__{volume: volume}), do: "#{volume}-scratch"
 
   @doc "The volume a Docker sandbox's own Postgres keeps its data on."
@@ -109,7 +113,7 @@ defmodule Rail.Tools.Schemas.Sandbox do
 
     disk =
       case {get_field(changeset, :engine), get_field(changeset, :kind)} do
-        {:docker, :task} -> [:image, :volume]
+        {engine, :task} when engine in [:docker, :k8s] -> [:image, :volume]
         {:docker, :pass} -> [:image]
         {_mac, _kind} -> []
       end

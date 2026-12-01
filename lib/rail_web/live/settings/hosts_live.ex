@@ -4,10 +4,12 @@ defmodule RailWeb.Settings.HostsLive do
 
   alias Rail.Tools
   alias Rail.Tools.Schemas.SandboxHost
+  alias Rail.Tools.Schemas.SandboxHostK8s
 
   @setup_url "https://github.com/Dish-Books/rail/blob/main/docs/sandbox-hosts.md"
+  @k8s_setup_url "https://github.com/Dish-Books/rail/blob/main/docs/k8s-host.md"
   @platforms [web: {"pi-globe", "Web"}, ios: {"pi-apple-logo", "iOS"}, android: {"pi-android-logo", "Android"}]
-  @engines %{mac: "Mac, run by rail-host", k8s: "k8s"}
+  @engines %{mac: "Mac, run by rail-host", k8s: "k8s, run through its API"}
 
   def mount(_params, _session, socket) do
     if connected?(socket) do
@@ -163,13 +165,20 @@ defmodule RailWeb.Settings.HostsLive do
               name="sandbox_host[engine]"
               id="host-engine-input"
               value={Ecto.Changeset.get_field(@changeset, :engine)}
-              options={[
-                {"Mac, run by rail-host", "mac"},
-                [key: "k8s, coming later", value: "k8s", disabled: true]
-              ]}
+              options={[{"Mac, run by rail-host", "mac"}, {"k8s, run through its API", "k8s"}]}
             />
-            <p class="mt-1.5 text-xs text-slate-500 dark:text-slate-400">
+            <p
+              :if={Ecto.Changeset.get_field(@changeset, :engine) != :k8s}
+              class="mt-1.5 text-xs text-slate-500 dark:text-slate-400"
+            >
               rail-host runs each task as a macOS user of its own, with no VM. Docker is Rail's own host only.
+            </p>
+            <p
+              :if={Ecto.Changeset.get_field(@changeset, :engine) == :k8s}
+              id="host-engine-k8s-note"
+              class="mt-1.5 text-xs text-slate-500 dark:text-slate-400"
+            >
+              Each task runs as a pod in the cluster Rail runs in, in a namespace of its own, on disks of its own. Rail drives it as its Google service account.
             </p>
           </div>
           <.host_fields changeset={@changeset} placeholders={true} />
@@ -183,8 +192,13 @@ defmodule RailWeb.Settings.HostsLive do
             <.icon name="pi-plus" class="h-3.5 w-3.5" /> Add host
           </.button>
           <p class="text-xs text-slate-500 dark:text-slate-400">
-            Rail makes the host a token for its control socket and shows it next, once.
-            <.setup_link id="add-host-setup-link" />
+            {if Ecto.Changeset.get_field(@changeset, :engine) == :k8s,
+              do: "Rail drives the cluster through its API, so the host needs no token.",
+              else: "Rail makes the host a token for its control socket and shows it next, once."}
+            <.setup_link
+              id="add-host-setup-link"
+              k8s={Ecto.Changeset.get_field(@changeset, :engine) == :k8s}
+            />
           </p>
         </.form>
       </.side_sheet>
@@ -259,8 +273,19 @@ defmodule RailWeb.Settings.HostsLive do
               {slots(@sheet_status)}
             </dd>
           </div>
+          <div
+            :if={@sheet_status.host.reported["nodes"]}
+            class="flex justify-between gap-4 py-1.5"
+          >
+            <dt class="text-slate-500 dark:text-slate-400">Nodes</dt>
+            <dd id="host-sheet-nodes" class="font-mono text-slate-800 dark:text-slate-200 text-right">
+              {@sheet_status.host.reported["nodes"]}
+            </dd>
+          </div>
           <div :if={@sheet_status.host.reported["version"]} class="flex justify-between gap-4 py-1.5">
-            <dt class="text-slate-500 dark:text-slate-400">rail-host</dt>
+            <dt class="text-slate-500 dark:text-slate-400">
+              {if @sheet_status.host.engine == :k8s, do: "Kubernetes", else: "rail-host"}
+            </dt>
             <dd
               id="host-sheet-version"
               class="font-mono text-slate-800 dark:text-slate-200 text-right"
@@ -298,7 +323,12 @@ defmodule RailWeb.Settings.HostsLive do
               Save
             </.button>
             <div class="flex items-center gap-1">
-              <.button variant="ghost" id="new-token-button" phx-click="confirm_token">
+              <.button
+                :if={SandboxHost.control_socket?(@sheet_status.host)}
+                variant="ghost"
+                id="new-token-button"
+                phx-click="confirm_token"
+              >
                 <.icon name="pi-key" class="h-3.5 w-3.5" /> New token
               </.button>
               <.button variant="ghost_danger" id="remove-host-button" phx-click="confirm_remove">
@@ -307,7 +337,7 @@ defmodule RailWeb.Settings.HostsLive do
             </div>
           </div>
         </.form>
-        <.setup_link id="host-sheet-setup-link" />
+        <.setup_link id="host-sheet-setup-link" k8s={@sheet_status.host.engine == :k8s} />
       </.side_sheet>
     </Layouts.app>
 
@@ -582,6 +612,15 @@ defmodule RailWeb.Settings.HostsLive do
       </td>
       <td class="px-4 py-3 max-w-0">
         <p
+          :if={@status.host.engine == :k8s}
+          id={"host-image-#{@status.host.id}"}
+          class="font-mono text-xs text-slate-600 dark:text-slate-300 truncate"
+          title={@status.host.k8s && @status.host.k8s.image}
+        >
+          {@status.host.k8s && @status.host.k8s.image}
+        </p>
+        <p
+          :if={@status.host.engine != :k8s}
           id={"host-image-#{@status.host.id}"}
           class="text-xs text-slate-500 dark:text-slate-400 truncate"
         >
@@ -668,10 +707,13 @@ defmodule RailWeb.Settings.HostsLive do
   attr :placeholders, :boolean, required: true
 
   defp host_fields(assigns) do
+    k8s? = Ecto.Changeset.get_field(assigns.changeset, :engine) == :k8s
+
     assigns =
       assigns
       |> assign(:chosen, Ecto.Changeset.get_field(assigns.changeset, :platforms))
-      |> assign(:platform_options, @platforms)
+      |> assign(:k8s?, k8s?)
+      |> assign(:platform_options, if(k8s?, do: Keyword.take(@platforms, [:web]), else: @platforms))
 
     ~H"""
     <.input
@@ -716,7 +758,9 @@ defmodule RailWeb.Settings.HostsLive do
         Rail puts a sandbox only on a host that offers its platform.
       </p>
     </fieldset>
-    <div>
+    <input :if={@k8s?} type="hidden" name="sandbox_host[connection]" value="private" />
+    <.k8s_fields :if={@k8s?} changeset={@changeset} placeholders={@placeholders} />
+    <div :if={!@k8s?}>
       <.input
         type="select"
         label="Connects"
@@ -732,7 +776,7 @@ defmodule RailWeb.Settings.HostsLive do
         A host outside Rail's network reaches it only through the tunnel, with its service token, from its allowed IP.
       </p>
     </div>
-    <div :if={Ecto.Changeset.get_field(@changeset, :connection) == :access}>
+    <div :if={!@k8s? and Ecto.Changeset.get_field(@changeset, :connection) == :access}>
       <.input
         label="Access client ID"
         name="sandbox_host[access_client_id]"
@@ -749,10 +793,65 @@ defmodule RailWeb.Settings.HostsLive do
     """
   end
 
+  attr :changeset, Ecto.Changeset, required: true
+  attr :placeholders, :boolean, required: true
+
+  # Where in the cluster its sandboxes go and what they run (docs/k8s-host.md).
+  defp k8s_fields(assigns) do
+    k8s = Ecto.Changeset.get_field(assigns.changeset, :k8s) || %SandboxHostK8s{}
+    errors = k8s_errors(assigns.changeset)
+
+    fields = [
+      {:namespace, "Namespace", "rail-sandboxes", "Where its pods and disks go; Rail may touch nothing outside it."},
+      {:node_selector, "Node pool", "cloud.google.com/gke-nodepool=rail-sandboxes",
+       "The label of the nodes sandboxes run on, as key=value. Its CPUs and memory are the host's."},
+      {:taint, "Taint", "railai.dev/sandboxes=true:NoSchedule",
+       "The pool's taint, which sandboxes tolerate. Empty for none."},
+      {:arch, "Architecture", "arm64", "The pool's CPUs, arm64 or amd64. Every image a pod runs needs a variant for it."},
+      {:image, "Sandbox image", "us-docker.pkg.dev/project/rail/rail-sandbox:latest",
+       "Rail's sandbox image as the cluster pulls it, for a project with none of its own and for browsers."},
+      {:runner_image, "Runner image", "us-docker.pkg.dev/project/rail/rail-runner:<commit>",
+       "Rail's runner-image build, which holds the runner its pods start with."},
+      {:sandbox_url, "Rail's socket", "ws://rail-sandbox-socket.rail.svc.cluster.local:4001/sandbox/socket",
+       "Where a pod's runner dials Rail: the Service in front of Rail's socket listener."},
+      {:storage_class, "Storage class", "hyperdisk-balanced",
+       "Empty for the cluster's default. C4A nodes take Hyperdisk only (docs/k8s/storageclass.yaml)."},
+      {:disk_gb, "Checkout disk, GB", "50", "Each sandbox's checkout, with its Postgres's data."},
+      {:scratch_gb, "Scratch disk, GB", "10", "Each sandbox's scratch folder."},
+      {:memory_gb, "Memory, GB", "4",
+       "What each sandbox's pod asks the scheduler for, or its first command's reservation when that is more."}
+    ]
+
+    values = for {field, label, placeholder, hint} <- fields, do: {field, label, placeholder, hint, Map.get(k8s, field)}
+    assigns = assigns |> assign(:fields, values) |> assign(:errors, errors)
+
+    ~H"""
+    <fieldset id="host-k8s-input" class="space-y-4">
+      <legend class="mb-1.5 block text-sm font-medium text-slate-700 dark:text-slate-200">
+        Cluster
+      </legend>
+      <div :for={{field, label, placeholder, hint, value} <- @fields}>
+        <.input
+          label={label}
+          name={"sandbox_host[k8s][#{field}]"}
+          id={"host-k8s-#{field}-input"}
+          value={value}
+          placeholder={@placeholders && placeholder}
+          class="font-mono"
+          errors={Keyword.get_values(@errors, field)}
+          phx-debounce="300"
+        />
+        <p class="mt-1.5 text-xs text-slate-500 dark:text-slate-400">{hint}</p>
+      </div>
+    </fieldset>
+    """
+  end
+
   attr :id, :string, required: true
+  attr :k8s, :boolean, default: false
 
   defp setup_link(assigns) do
-    assigns = assign(assigns, :url, @setup_url)
+    assigns = assign(assigns, :url, if(assigns.k8s, do: @k8s_setup_url, else: @setup_url))
 
     ~H"""
     <a
@@ -783,8 +882,20 @@ defmodule RailWeb.Settings.HostsLive do
   defp state(%{host: nil, error: error}),
     do: %{dot: "bg-red-500", label: "Unreachable", since: nil, since_label: nil, detail: inspect(error)}
 
-  defp state(%{host: %SandboxHost{engine: :k8s}}),
-    do: %{dot: "bg-slate-400", label: "No engine yet", since: nil, since_label: nil, detail: nil}
+  defp state(%{host: %SandboxHost{engine: :k8s} = host, online?: true} = status),
+    do: %{
+      dot: "bg-emerald-500",
+      label: "Answering",
+      since: host.connected_at,
+      since_label: "since",
+      detail: slots(status)
+    }
+
+  defp state(%{host: %SandboxHost{engine: :k8s, seen_at: nil}, error: error}),
+    do: %{dot: "bg-slate-400", label: "Never reached", since: nil, since_label: nil, detail: error}
+
+  defp state(%{host: %SandboxHost{engine: :k8s} = host, error: error}),
+    do: %{dot: "bg-amber-500", label: "Unreachable", since: host.seen_at, since_label: "last seen", detail: error}
 
   defp state(%{host: %SandboxHost{} = host, online?: true} = status),
     do: %{
@@ -841,6 +952,24 @@ defmodule RailWeb.Settings.HostsLive do
   defp refused(socket, %Ecto.Changeset{} = changeset), do: assign(socket, :changeset, changeset)
   defp refused(socket, :not_authorized), do: assign(socket, :error_message, "Only admins can change hosts.")
 
+  defp refused(socket, :no_control_socket),
+    do: assign(socket, :error_message, "A k8s host has no control token: Rail drives it through the cluster's API.")
+
+  defp k8s_errors(%Ecto.Changeset{action: nil}), do: []
+
+  defp k8s_errors(%Ecto.Changeset{changes: %{k8s: %Ecto.Changeset{} = k8s}} = changeset),
+    do: errors(%{k8s | action: changeset.action}, nil)
+
+  defp k8s_errors(_changeset), do: []
+
   defp errors(%Ecto.Changeset{action: nil}, _field), do: []
+
+  # Every field's, as `[field: message]`, for a nested form's changeset.
+  defp errors(changeset, nil) do
+    for {field, {message, opts}} <- changeset.errors do
+      {field, Regex.replace(~r/%{(\w+)}/, message, fn _match, key -> to_string(opts[String.to_existing_atom(key)]) end)}
+    end
+  end
+
   defp errors(changeset, field), do: changeset.errors |> Keyword.get_values(field) |> Enum.map(&elem(&1, 0))
 end

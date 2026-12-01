@@ -24,11 +24,15 @@ defmodule Rail.Tools.Utils.SandboxState do
     end
   end
 
-  # A Mac sandbox's process lives as long as its sandbox does: its host says when its user's runner went.
+  # A Mac or k8s sandbox's process lives as long as its sandbox does: its host says when its user's runner went, and
+  # reconciling when its pod did.
   def sandbox_state(%OsProcess{sandbox_id: sandbox_id, container_id: nil}) when is_binary(sandbox_id) do
     case Repo.get(Sandbox, sandbox_id) do
-      %Sandbox{engine: :mac} = sandbox -> if Sandbox.live?(sandbox), do: :running, else: :gone
-      _docker_or_none -> :gone
+      %Sandbox{engine: engine} = sandbox when engine in [:mac, :k8s] ->
+        if Sandbox.live?(sandbox), do: :running, else: :gone
+
+      _docker_or_none ->
+        :gone
     end
   end
 

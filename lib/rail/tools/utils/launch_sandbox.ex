@@ -103,7 +103,9 @@ defmodule Rail.Tools.Utils.LaunchSandbox do
 
       exec = Map.merge(exec, follow_branch(sandbox, os_process))
 
-      {:ok, %{sandbox_id: sandbox.id, container_id: sandbox.container_id, launch: Jason.encode!(exec)}, nil}
+      # Only a Docker container is one Rail asks Docker about; a pod or a Mac user is its sandbox's to answer for.
+      container_id = if sandbox.engine == :docker, do: sandbox.container_id
+      {:ok, %{sandbox_id: sandbox.id, container_id: container_id, launch: Jason.encode!(exec)}, nil}
     end
   end
 

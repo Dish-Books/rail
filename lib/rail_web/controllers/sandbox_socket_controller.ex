@@ -11,8 +11,8 @@ defmodule RailWeb.SandboxSocketController do
 
   # A sandbox's runner may come from the sandbox network as well, through the socket's own listener on its gateway.
   def connect(conn, _params) do
-    with {:ok, _via} <- via(conn, sandbox_networks() ++ Rail.private_networks()),
-         {:ok, state} <- RunnerSocket.connect(conn.req_headers) do
+    with {:ok, via} <- via(conn, sandbox_networks() ++ Rail.private_networks()),
+         {:ok, state} <- RunnerSocket.connect(conn.req_headers, via) do
       conn
       |> WebSockAdapter.upgrade(RunnerSocket, state, timeout: @timeout_ms)
       |> halt()

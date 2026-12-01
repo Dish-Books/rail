@@ -7,12 +7,13 @@ defmodule Rail.Tools.Utils.StopSandbox do
   alias Rail.Tools.Clients.Docker
   alias Rail.Tools.DevtoolsBridge
   alias Rail.Tools.HostSocket
+  alias Rail.Tools.KubeEngine
   alias Rail.Tools.Schemas.Sandbox
 
   @stop_grace_seconds 10
 
   @doc """
-  Stops `sandbox`'s container, or its Mac user's processes, and keeps its disk, its task's repo brought up to date with the checkout first so what
+  Stops `sandbox`'s container, its Mac user's processes or its pod, and keeps its disk, its task's repo brought up to date with the checkout first so what
   Rail shows of the task stays true while nothing runs. Its token goes with it. Returns the stopped sandbox.
   """
   def stop_sandbox(%Sandbox{container_id: id} = sandbox) do
@@ -21,7 +22,12 @@ defmodule Rail.Tools.Utils.StopSandbox do
     if sandbox.engine == :mac,
       do: HostSocket.call(sandbox.host_id, "stop", %{sandbox: sandbox.id, grace_ms: @stop_grace_seconds * 1000})
 
-    if is_binary(id) do
+    if sandbox.engine == :k8s and is_binary(id) do
+      DevtoolsBridge.stop(sandbox.id)
+      _deleted = KubeEngine.stop(sandbox)
+    end
+
+    if sandbox.engine == :docker and is_binary(id) do
       # Its browser and Postgres live in its network namespace, which goes with it.
       for sidecar <- ["browser", "postgres"], do: Docker.remove_container("rail-#{sandbox.id}-#{sidecar}", force: true)
       DevtoolsBridge.stop(sandbox.id)

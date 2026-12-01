@@ -1187,5 +1187,114 @@ defmodule Rail.Tools.BootTest do
       assert Enum.any?(adopted, &match?({:adopted_dead, %OsProcess{id: ^gone_id}}, &1))
       Process.exit(follower, :kill)
     end
+
+    test "brings a k8s host's sandboxes in line with its pods, and stops the ones left idle", %{
+      project: project,
+      role: role
+    } do
+      stub(Rail, :sandbox_runtime, fn -> :docker end)
+      stub(Rail.Git, :sync_checkout, fn _task -> :ok end)
+      follower = spawn(fn -> Process.sleep(:infinity) end)
+      on_exit(fn -> Process.exit(follower, :kill) end)
+      stub(FollowerSupervisor, :start_follower, fn _os_process -> {:ok, follower} end)
+
+      Req.Test.stub(Docker, fn conn ->
+        case {conn.method, conn.request_path} do
+          {"GET", "/info"} -> Req.Test.json(conn, %{"NCPU" => 4, "MemTotal" => 8 * 1024 ** 3})
+          {"GET", "/containers/json"} -> Req.Test.json(conn, [])
+        end
+      end)
+
+      kube = RailTest.FakeKube.start(%{nodes: [RailTest.FakeKube.node("pool-1", "8", "32Gi")]})
+      host = k8s_host()
+      long_ago = DateTime.shift(DateTime.utc_now(), hour: -1)
+      exited = put_in(RailTest.FakeKube.ready(), ["containerStatuses", Access.at(0), "state"], %{"terminated" => %{}})
+
+      [busy, gone, dead, failed, idle] =
+        for name <- ["busy", "gone", "dead", "failed", "idle"] do
+          issue =
+            %Issue{}
+            |> Issue.changeset(%{project_id: project.id, identifier: "BOO-k8s-#{name}", title: name, state: :todo})
+            |> Repo.insert!()
+
+          task =
+            %Task{}
+            |> Task.changeset(
+              %{
+                issue_id: issue.id,
+                stage: :engineer,
+                worktree_name: "k8s-#{name}",
+                worktree_path: "/w/k8s-#{name}",
+                scratch_path: "/s/k8s-#{name}"
+              },
+              project.id
+            )
+            |> Repo.insert!()
+
+          sandbox =
+            Repo.insert!(%Sandbox{
+              task_id: task.id,
+              host_id: host.id,
+              engine: :k8s,
+              image: "registry.test/rail/rail-sandbox:1",
+              volume: "rail-#{name}",
+              status: :running,
+              container_id: "pod-#{name}",
+              started_at: long_ago
+            })
+
+          labels = %{"railai.dev/sandbox" => sandbox.id}
+          if name == "dead", do: RailTest.FakeKube.put_pod(kube, "pod-dead", labels, exited)
+          if name == "failed", do: RailTest.FakeKube.put_pod(kube, "pod-failed", labels, %{"phase" => "Failed"})
+          if name in ["busy", "idle"], do: RailTest.FakeKube.put_pod(kube, "pod-#{name}", labels)
+
+          if name == "busy" do
+            {:ok, run} =
+              Pipeline.create_run(%{task_id: task.id, role_id: role.id, status: :running, started_at: DateTime.utc_now()})
+
+            Repo.insert!(%OsProcess{
+              run_id: run.id,
+              task_id: task.id,
+              sandbox_id: sandbox.id,
+              runtime: :docker,
+              kind: :setup,
+              stream_path: "/dev/null",
+              status: :running,
+              started_at: DateTime.utc_now()
+            })
+          end
+
+          sandbox
+        end
+
+      # A pod nobody owns goes, unless it is young enough to be one a sandbox is starting now.
+      RailTest.FakeKube.put_pod(kube, "pod-stray", %{"railai.dev/sandbox" => "sbx_stray"})
+
+      RailTest.FakeKube.put_pod(
+        kube,
+        "pod-starting",
+        %{"railai.dev/sandbox" => "sbx_new"},
+        RailTest.FakeKube.ready(),
+        DateTime.utc_now()
+      )
+
+      # One whose age can't be read is no sandbox's starting one.
+      RailTest.FakeKube.put_pod(kube, "pod-unread", %{"railai.dev/sandbox" => "sbx_unread"})
+      RailTest.FakeKube.put_pod(kube, "pod-ageless", %{"railai.dev/sandbox" => "sbx_ageless"})
+
+      RailTest.FakeKube.update(kube, fn state ->
+        state
+        |> put_in([:pods, "pod-unread", "metadata", "creationTimestamp"], "soon")
+        |> update_in([:pods, "pod-ageless", "metadata"], &Map.delete(&1, "creationTimestamp"))
+      end)
+
+      Boot.reconcile()
+
+      assert ["pod-busy", "pod-starting"] = kube |> RailTest.FakeKube.get(:pods) |> Map.keys() |> Enum.sort()
+      assert %{status: :running, container_id: "pod-busy"} = Repo.reload!(busy)
+
+      for sandbox <- [gone, dead, failed, idle],
+          do: assert(%{status: :stopped, container_id: nil, token_hash: nil} = Repo.reload!(sandbox))
+    end
   end
 end

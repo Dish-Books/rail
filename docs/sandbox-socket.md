@@ -1,6 +1,6 @@
 # Sandboxes over one socket (RAIL-227)
 
-Each sandbox runs `rail-runner`, which holds one WebSocket to Rail and reaches Rail over nothing else. The same binary runs in a Docker container on Rail's host, as a macOS user of its own on the Mac mini, and later in a k8s pod. This file is the design and the wire protocol; the plan it belongs to is "Rail sandboxes over an API".
+Each sandbox runs `rail-runner`, which holds one WebSocket to Rail and reaches Rail over nothing else. The same binary runs in a Docker container on Rail's host, as a macOS user of its own on the Mac mini, and in a k8s host's pod (docs/k8s-host.md). This file is the design and the wire protocol; the plan it belongs to is "Rail sandboxes over an API".
 
 ## What a sandbox is
 
@@ -60,11 +60,11 @@ Both go when the container does, and their volumes when the checkout's does. Rai
 
 | Variable | |
 |---|---|
-| `RAIL_SANDBOX_URL` | `ws://172.30.0.1:4001/sandbox/socket` on Rail's host, the socket's own listener on the sandbox network; in-cluster, the service's private address |
+| `RAIL_SANDBOX_URL` | `ws://172.30.0.1:4001/sandbox/socket` on Rail's host, the socket's own listener on the sandbox network; in a k8s host's pod, the same listener on Rail's own pods, through the `rail-sandbox-socket` Service (docs/k8s-host.md) |
 | `RAIL_SANDBOX_UNIX_SOCKET` | a unix socket to reach `RAIL_SANDBOX_URL` through: on the Mac, the one `rail-host` relays to Rail |
 | `RAIL_SANDBOX_TOKEN` | this container's token |
 | `RAIL_ACCESS_CLIENT_ID`, `RAIL_ACCESS_CLIENT_SECRET` | a Cloudflare Access service token, only where the runner itself goes through Cloudflare; on the Mac `rail-host` adds them and only root can read them |
-| `RAIL_RUNNER_STATE` | its own folder: by default `/var/lib/rail-runner` as root in a container, `~/.rail-runner` as an ordinary user |
+| `RAIL_RUNNER_STATE` | its own folder: by default `/var/lib/rail-runner` as root in a container, `~/.rail-runner` as an ordinary user; `/opt/rail/state`, an `emptyDir`, in a k8s pod |
 | `RAIL_RUNNER_UID`, `RAIL_RUNNER_GID` | who commands run as, default 1000 |
 | `RAIL_RUNNER_HTTP` | the address its HTTP listener takes, default `127.0.0.1:0` |
 
@@ -187,5 +187,5 @@ The runner starts each command with its stdout and stderr going straight to file
 
 ## Left to other tickets
 
-- RAIL-230 and RAIL-231: the same isolation on the Mac's `rail-host` and in k8s.
-- RAIL-229 (docs/sandbox-hosts.md): hosts as rows with their engine and platforms, placement by platform, and Rail's side of `rail-host`'s control socket. RAIL-230 builds `rail-host`; a k8s engine comes later.
+- RAIL-230 and RAIL-231: the same isolation on the Mac's `rail-host`; docs/k8s-host.md in k8s.
+- RAIL-229 (docs/sandbox-hosts.md): hosts as rows with their engine and platforms, placement by platform, and Rail's side of `rail-host`'s control socket. RAIL-230 builds `rail-host`; the k8s engine is docs/k8s-host.md.

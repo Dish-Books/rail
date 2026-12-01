@@ -1,0 +1,58 @@
+# What Rail may do in the cluster (docs/k8s-host.md). Rail runs in the cluster and reaches its API as its Google
+# service account, through Workload Identity, so the subject here is that account's email: put in Rail's own.
+# Inside `rail-sandboxes` it may manage pods and PersistentVolumeClaims and add a browser to one of its pods; outside
+# it, only read nodes, which is how it knows what the sandbox pool allocates. Nothing else.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: rail
+  namespace: rail-sandboxes
+rules:
+  - apiGroups: [""]
+    resources: ["pods"]
+    verbs: ["get", "list", "create", "delete"]
+  # A browser joins a running pod as an ephemeral container.
+  - apiGroups: [""]
+    resources: ["pods/ephemeralcontainers"]
+    verbs: ["patch"]
+  - apiGroups: [""]
+    resources: ["persistentvolumeclaims"]
+    verbs: ["get", "list", "create", "delete"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: rail
+  namespace: rail-sandboxes
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: rail
+subjects:
+  - apiGroup: rbac.authorization.k8s.io
+    kind: User
+    name: rail@PROJECT_ID.iam.gserviceaccount.com
+---
+# Nodes are cluster-wide, so reading them is the one thing Rail does outside its namespace. Rail filters them by the
+# host's node selector and architecture; it changes none of them.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: rail-sandbox-nodes
+rules:
+  - apiGroups: [""]
+    resources: ["nodes"]
+    verbs: ["get", "list"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: rail-sandbox-nodes
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: rail-sandbox-nodes
+subjects:
+  - apiGroup: rbac.authorization.k8s.io
+    kind: User
+    name: rail@PROJECT_ID.iam.gserviceaccount.com

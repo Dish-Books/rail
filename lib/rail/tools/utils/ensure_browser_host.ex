@@ -4,7 +4,8 @@ defmodule Rail.Tools.Utils.EnsureBrowserHost do
 
   Under Docker it is the task's own: a Chrome container in its sandbox's network namespace, so it sees the task's app
   on localhost and nothing of anyone else's, and the agent's scripts dial it there too. Rail reaches it through
-  `Rail.Tools.DevtoolsBridge`, over the sandbox's socket. It stops with the sandbox's container.
+  `Rail.Tools.DevtoolsBridge`, over the sandbox's socket. It stops with the sandbox's container. On a k8s host it is an
+  ephemeral container added to the sandbox's pod, which shares the pod's loopback the same way and goes with it.
 
   Beside Rail it is one Chrome for every task, a detached process that outlives Rail. Its profile lives under
   `Rail.browser_root/0`, which is how it is found again: Chrome writes the port it took and its own websocket path
@@ -20,6 +21,7 @@ defmodule Rail.Tools.Utils.EnsureBrowserHost do
   alias Rail.Tools
   alias Rail.Tools.Clients.Docker
   alias Rail.Tools.DevtoolsBridge
+  alias Rail.Tools.KubeEngine
   alias Rail.Tools.Schemas.Sandbox
 
   @chrome_candidates [
@@ -67,7 +69,7 @@ defmodule Rail.Tools.Utils.EnsureBrowserHost do
     sandbox =
       Repo.one(
         from s in Sandbox,
-          where: s.task_id == ^task_id and s.kind == :task and s.engine == :docker and s.status == :running
+          where: s.task_id == ^task_id and s.kind == :task and s.engine in [:docker, :k8s] and s.status == :running
       )
 
     with %Sandbox{} <- sandbox || {:error, :down},
@@ -79,6 +81,9 @@ defmodule Rail.Tools.Utils.EnsureBrowserHost do
   end
 
   # The sandbox's own Chrome, in its network namespace, from Rail's image, which has Chrome whatever the project's has.
+  defp chrome(%Sandbox{engine: :k8s} = sandbox, %Task{} = task, start?),
+    do: KubeEngine.browser(sandbox, task, start?, ["chromium" | chrome_args("/tmp/rail-browser", @devtools_port)])
+
   defp chrome(%Sandbox{} = sandbox, %Task{} = task, start?) do
     name = "rail-#{sandbox.id}-browser"
 

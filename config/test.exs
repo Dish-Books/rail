@@ -35,6 +35,13 @@ config :rail, :devtools, req_options: [plug: {Req.Test, Rail.Tools.DevtoolsBridg
 config :rail, :docker, req_options: [plug: {Req.Test, Rail.Tools.Clients.Docker}, retry: false]
 config :rail, :github, req_options: [plug: {Req.Test, Rail.GitHub.Client}]
 config :rail, :intercom, req_options: [plug: {Req.Test, Rail.Intercom}, retry: false]
+# A fake cluster for Rail to run in, whose API is `RailTest.FakeKube`, which each test stubs with Goth's token.
+config :rail, :kube,
+  service_host: "kube.test",
+  service_port: "443",
+  service_account_dir: Path.expand("../test/fixtures/kube", __DIR__),
+  req_options: [plug: {Req.Test, Rail.Tools.Clients.Kube}]
+
 config :rail, :mcp, req_options: [plug: {Req.Test, Rail.Mcp}, retry: false]
 config :rail, :object_storage, req_options: [plug: {Req.Test, Rail.Issues.Clients.ObjectStorage}, retry: false]
 

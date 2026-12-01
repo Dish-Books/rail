@@ -1,0 +1,30 @@
+# What Rail's own pods need for the k8s engine (docs/k8s-host.md); Rail's Deployment itself is not here. Its pods run
+# in the `rail` namespace as the `rail` Kubernetes service account, labeled `app.kubernetes.io/name: rail`.
+#
+# Workload Identity: the service account stands for Rail's Google service account, so Goth, asking the GKE metadata
+# server, gets that account's token, which Rail sends to the cluster's API and to every other Google API it uses. Its
+# Kubernetes token stays mounted, unused, beside the cluster's CA (ca.crt), which Rail does read.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: rail
+  namespace: rail
+  annotations:
+    iam.gke.io/gcp-service-account: rail@PROJECT_ID.iam.gserviceaccount.com
+---
+# Where a sandbox's runner dials Rail: the listener on port 4001 of Rail's pods, which serves /sandbox/socket and
+# nothing else (RAIL_SANDBOX_LISTEN_ADDRESSES=0.0.0.0). Its address is the host's socket:
+# ws://rail-sandbox-socket.rail.svc.cluster.local:4001/sandbox/socket
+apiVersion: v1
+kind: Service
+metadata:
+  name: rail-sandbox-socket
+  namespace: rail
+spec:
+  selector:
+    app.kubernetes.io/name: rail
+  ports:
+    - name: sandbox-socket
+      protocol: TCP
+      port: 4001
+      targetPort: 4001

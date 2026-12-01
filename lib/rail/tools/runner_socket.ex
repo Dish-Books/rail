@@ -141,9 +141,10 @@ defmodule Rail.Tools.RunnerSocket do
   @doc """
   The state of a connection whose request carried `headers` (lowercase names, as Plug has them), or `:error` when they
   name no sandbox that may connect: its token must be one a live sandbox was started with, and a sandbox on a host of
-  its own comes relayed by that host, with the host's token beside its own.
+  its own comes relayed by that host, with the host's token beside its own. A k8s host has no relay: its pods dial Rail
+  on its private address, so one of its sandboxes connects on its own token and only `via` a private peer.
   """
-  def connect(headers) when is_list(headers) do
+  def connect(headers, via \\ :private) when is_list(headers) do
     with {_name, token} <- List.keyfind(headers, "x-rail-sandbox-token", 0),
          %Sandbox{} = sandbox <-
            Repo.one(
@@ -151,7 +152,7 @@ defmodule Rail.Tools.RunnerSocket do
                where: s.token_hash == ^:crypto.hash(:sha256, token) and s.status in [:starting, :running],
                preload: :host
            ),
-         true <- relayed?(sandbox, List.keyfind(headers, "x-rail-host-token", 0)) do
+         true <- relayed?(sandbox, List.keyfind(headers, "x-rail-host-token", 0), via) do
       runner = with {_name, version} <- List.keyfind(headers, "x-rail-runner", 0), do: version
       pass = if sandbox.kind == :pass, do: %{checkout: sandbox.checkout_path}
       {:ok, %__MODULE__{sandbox_id: sandbox.id, task_id: sandbox.task_id, pass: pass, runner: runner}}
@@ -775,12 +776,13 @@ defmodule Rail.Tools.RunnerSocket do
     ArgumentError -> :ok
   end
 
-  defp relayed?(%Sandbox{host: nil}, _host_token), do: true
+  defp relayed?(%Sandbox{host: nil}, _host_token, _via), do: true
+  defp relayed?(%Sandbox{host: %SandboxHost{engine: :k8s}}, _host_token, via), do: via == :private
 
-  defp relayed?(%Sandbox{host: %SandboxHost{token_hash: hash}}, {_name, token}) when is_binary(hash),
+  defp relayed?(%Sandbox{host: %SandboxHost{token_hash: hash}}, {_name, token}, _via) when is_binary(hash),
     do: Plug.Crypto.secure_compare(SandboxHost.hash_token(token), hash)
 
-  defp relayed?(%Sandbox{}, _no_token), do: false
+  defp relayed?(%Sandbox{}, _no_token, _via), do: false
 
   defp json(map), do: {:text, Jason.encode!(map)}
 end
