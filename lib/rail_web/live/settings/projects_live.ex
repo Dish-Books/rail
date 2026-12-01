@@ -1457,8 +1457,8 @@ defmodule RailWeb.Settings.ProjectsLive do
         </label>
       </div>
       <p class="text-xs text-slate-500 dark:text-slate-400">
-        The toolchain command runs on each Mac host in a copy of the default branch each time it moves, to build the cache {@label} sandboxes start from.
-        The setup script runs once in a sandbox of this platform's, and CI runs in it on every commit, beside the other platforms'.
+        The toolchain command runs on each Mac host in a copy of the default branch each time it moves, to build the cache a task's {@label} work starts from.
+        The setup script runs once per task on the Mac, and CI runs there on every commit, beside the other platforms', with this env.
       </p>
       <p
         :for={{error, i} <- Enum.with_index(@errors)}

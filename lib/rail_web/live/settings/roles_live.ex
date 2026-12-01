@@ -228,12 +228,12 @@ defmodule RailWeb.Settings.RolesLive do
                     <span>•</span>
                     <span
                       id={"bound-role-reservation-#{stage}"}
-                      title="What each of its sandboxes reserves"
+                      title="What each of its pods asks the cluster for"
                       class="inline-flex items-center gap-1 font-mono text-[11px] text-slate-700 dark:text-slate-300"
                     >
                       <.icon name="pi-cpu" class="size-3.5 text-slate-400" />{format_reservation(
                         bound_role
-                      )}
+                      )} · {bound_role.reserved_memory_gb} GB
                     </span>
                     <span :if={bound_role.prompt_path}>•</span>
                     <span
