@@ -71,7 +71,7 @@ defmodule Rail.Git.Actions.FetchDefaultBranchTest do
     assert output =~ "does not appear to be a git repository"
   end
 
-  test "says so when GitHub will not mint a token", %{project: project, repo: repo} do
+  test "says so when GitHub will not mint a token", %{project: project} do
     Req.Test.expect(Client, &(&1 |> Plug.Conn.put_status(404) |> Req.Test.json(%{"message" => "Not Found"})))
 
     assert {:error, {:github_api_error, 404, _body}} = Git.fetch_default_branch(project, :clone)
