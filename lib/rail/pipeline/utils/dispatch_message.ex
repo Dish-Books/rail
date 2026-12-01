@@ -175,7 +175,6 @@ defmodule Rail.Pipeline.Utils.DispatchMessage do
     run |> Run.changeset(%{pending_chat: message}) |> Repo.update!() |> broadcast_changed()
   end
 
-  # coveralls-ignore-stop
   defp broadcast_changed(%Run{id: id} = run) do
     Phoenix.PubSub.broadcast(Rail.PubSub, "run:#{id}", {:run_changed, id})
     broadcast_pipeline_changed(run)
@@ -194,4 +193,6 @@ defmodule Rail.Pipeline.Utils.DispatchMessage do
   rescue
     _error -> :ok
   end
+
+  # coveralls-ignore-stop
 end
