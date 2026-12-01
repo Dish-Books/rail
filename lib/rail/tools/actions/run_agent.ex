@@ -2,7 +2,7 @@ defmodule Rail.Tools.Actions.RunAgent do
   @moduledoc false
 
   import Rail.Tools.Utils.BackendEnv
-  import Rail.Tools.Utils.Env
+  import Rail.Tools.Utils.PodEnv
   import Rail.Tools.Utils.PickBackend
   import Rail.Tools.Utils.RejectToken
 
@@ -145,7 +145,7 @@ defmodule Rail.Tools.Actions.RunAgent do
 
     %{
       "argv" => argv,
-      "env" => env(claude),
+      "env" => pod_env(claude),
       "cwd" => cd,
       "files" => [
         %{

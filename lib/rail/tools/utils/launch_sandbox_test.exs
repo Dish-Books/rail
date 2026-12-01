@@ -93,8 +93,8 @@ defmodule Rail.Tools.Utils.LaunchSandboxTest do
            } = Jason.decode!(Repo.reload!(os_process).launch)
 
     assert Base.decode64!(stdin) =~ "Build it."
-    assert %{"RAIL_MCP_TOKEN" => "" <> _token, "PATH" => "" <> _path} = env
-    refute Enum.any?(["MIX_ENV", "DATABASE_URL", "SECRET_KEY_BASE"], &Map.has_key?(env, &1))
+    assert %{"RAIL_MCP_TOKEN" => "" <> _token, "MISE_AUTO_INSTALL" => "false"} = env
+    refute Enum.any?(["MIX_ENV", "DATABASE_URL", "SECRET_KEY_BASE", "HOME", "PATH", "TMPDIR"], &Map.has_key?(env, &1))
   end
 
   test "setup and CI run in the sandbox the task already has, their clocks started as each starts", %{run: run} do

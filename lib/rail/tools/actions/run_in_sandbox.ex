@@ -9,7 +9,7 @@ defmodule Rail.Tools.Actions.RunInSandbox do
   """
 
   import Rail.Tools.Utils.DecodeUtf8Lenient
-  import Rail.Tools.Utils.Env
+  import Rail.Tools.Utils.PodEnv
 
   alias Rail.Repo
   alias Rail.Tools.RunnerSocket
@@ -43,7 +43,7 @@ defmodule Rail.Tools.Actions.RunInSandbox do
     with conn when is_pid(conn) <- RunnerSocket.whereis(sandbox_id) || {:error, :not_running} do
       id = UXID.generate!(prefix: "exec")
       argv = ["timeout", "-k", "5", "#{timeout_ms / 1000}", "/bin/sh", "-c", command]
-      exec = %{"argv" => argv, "env" => env(%{}), "cwd" => task.checkout_path, "stderr" => "merge"}
+      exec = %{"argv" => argv, "env" => pod_env(%{}), "cwd" => task.checkout_path, "stderr" => "merge"}
       RunnerSocket.follow(conn, id, self(), 0, 0, exec)
       deadline = System.monotonic_time(:millisecond) + timeout_ms
       result = collect(conn, id, [], 0, deadline)

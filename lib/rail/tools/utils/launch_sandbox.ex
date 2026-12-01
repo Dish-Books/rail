@@ -1,7 +1,7 @@
 defmodule Rail.Tools.Utils.LaunchSandbox do
   @moduledoc false
 
-  import Rail.Tools.Utils.Env
+  import Rail.Tools.Utils.PodEnv
   import Rail.Tools.Utils.ScratchFiles
   import Rail.Tools.Utils.StartSandbox
 
@@ -61,7 +61,7 @@ defmodule Rail.Tools.Utils.LaunchSandbox do
           spec["env"]
           |> Map.merge(Project.platform_settings(project, os_process.platform).env)
           |> claude_env(os_process)
-          |> env()
+          |> pod_env()
           |> schedulers(os_process),
         "cwd" => spec["cwd"],
         "files" => claude_files(os_process, spec) ++ turn_files(os_process, spec) ++ Enum.map(files, &encode_file/1),
