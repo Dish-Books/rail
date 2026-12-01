@@ -98,7 +98,7 @@ func TestBuildCache(t *testing.T) {
 		t.Fatal(string(log))
 	}
 	// The build user is gone, and the cache is there for the next ask.
-	if len(env.sys.ran("sysadminctl -deleteUser rail700")) != 1 {
+	if len(env.sys.ran("dscl . -delete /Users/rail700")) != 1 {
 		t.Fatal("build user kept")
 	}
 	if res, _ := env.h.cache(context.Background(), job()); res.(map[string]string)["state"] != "cached" {
@@ -165,7 +165,7 @@ func TestBuildCacheFails(t *testing.T) {
 		"no log":     func(e *testEnv, _ *fakeRail) { os.Chmod(e.h.dir("logs"), 0o500) },
 		"cp":         func(e *testEnv, _ *fakeRail) { e.sys.fail("cp -c -R") },
 		"no caches":  func(e *testEnv, _ *fakeRail) { os.Chmod(e.h.dir("caches"), 0o500) },
-		"user stays": func(e *testEnv, _ *fakeRail) { e.sys.setOutput("sysadminctl -deleteUser", "") },
+		"user stays": func(e *testEnv, _ *fakeRail) { e.sys.setOutput("dscl . -delete", "") },
 		"setup": func(e *testEnv, _ *fakeRail) {
 			e.sys.setHook(func(c Cmd, inner []string, _ string) ([]byte, error, bool) {
 				if inner[0] == "/bin/sh" && inner[2] == "bin/setup" {

@@ -117,7 +117,7 @@ defmodule Rail.Tools.Utils.AdmitSandboxesTest do
         run
       end
 
-    {mac, _token} = mac_host(%{"name" => "ice"})
+    {mac, _token} = mac_host(%{"name" => "dishbooks-mac-mini"})
 
     mac =
       mac

@@ -47,7 +47,7 @@ defmodule Rail.Tools.HostSocketTest do
         |> Repo.insert!()
       end
 
-    {%SandboxHost{id: host_id} = host, token} = mac_host(%{"name" => "ice"})
+    {%SandboxHost{id: host_id} = host, token} = mac_host(%{"name" => "dishbooks-mac-mini"})
     Phoenix.PubSub.subscribe(Rail.PubSub, "sandbox_hosts")
     Phoenix.PubSub.subscribe(Rail.PubSub, "sandboxes")
 
@@ -76,9 +76,14 @@ defmodule Rail.Tools.HostSocketTest do
       assert :error = HostSocket.connect([{"x-rail-host-token", token}], {:access, nil}, nil)
 
       {:ok, _host} =
-        Tools.update_sandbox_host(system_scope(), host, %{"connection" => "access", "access_client_id" => "ice.access"})
+        Tools.update_sandbox_host(system_scope(), host, %{
+          "connection" => "access",
+          "access_client_id" => "dishbooks-mac-mini.access"
+        })
 
-      assert {:ok, %HostSocket{}} = HostSocket.connect([{"x-rail-host-token", token}], {:access, "ice.access"}, nil)
+      assert {:ok, %HostSocket{}} =
+               HostSocket.connect([{"x-rail-host-token", token}], {:access, "dishbooks-mac-mini.access"}, nil)
+
       assert :error = HostSocket.connect([{"x-rail-host-token", token}], {:access, "other.access"}, nil)
     end
   end

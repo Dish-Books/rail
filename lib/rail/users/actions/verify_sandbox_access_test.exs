@@ -19,7 +19,7 @@ defmodule Rail.Users.Actions.VerifySandboxAccessTest do
     # What Access issues for a service token: no one's email, the token's client id as its name.
     claims = %{
       "email" => "",
-      "common_name" => "host-ice.access",
+      "common_name" => "host-dishbooks-mac-mini.access",
       "iss" => "https://team.cloudflareaccess.com",
       "aud" => ["sandbox-aud"],
       "exp" => System.os_time(:second) + 300
@@ -32,7 +32,7 @@ defmodule Rail.Users.Actions.VerifySandboxAccessTest do
   end
 
   test "takes a host's service token for the sandbox socket's application", %{key: key, claims: claims, sign: sign} do
-    assert {:ok, %{"common_name" => "host-ice.access"}} = Users.verify_sandbox_access(sign.(key, claims))
+    assert {:ok, %{"common_name" => "host-dishbooks-mac-mini.access"}} = Users.verify_sandbox_access(sign.(key, claims))
   end
 
   test "refuses a forged, expired, other application's or other team's token, and a string that is no token", %{

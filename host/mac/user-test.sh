@@ -1,7 +1,8 @@
 #!/bin/bash
 # Can a macOS user who has never logged in boot an iOS simulator and the
 # Android emulator, started in its own launchd domain the way rail-host starts
-# a runner? It makes a throwaway non-admin user, tries both, and deletes it.
+# a runner? It makes a throwaway non-admin user the way rail-host does (dscl, on
+# a UID in its range), tries both, and deletes it.
 # docs/mac-host.md.
 #
 #   sudo bash user-test.sh
@@ -9,6 +10,7 @@ set -u
 [ "$(id -u)" = 0 ] || { echo "run it with sudo" >&2; exit 1; }
 
 U=railtest
+UID_=${TEST_UID:-799}
 ANDROID_HOME=${ANDROID_HOME:-/opt/rail/android}
 JAVA_HOME=${JAVA_HOME:-/opt/homebrew/opt/openjdk@21}
 SIM=no
@@ -19,17 +21,27 @@ cleanup() {
   pkill -u "$U" 2>/dev/null
   sleep 2
   pkill -9 -u "$U" 2>/dev/null
-  sysadminctl -deleteUser "$U" 2>&1 | tail -1
-  if id "$U" >/dev/null 2>&1; then echo "WARNING: $U is still there"; else echo "$U deleted"; fi
+  dscl . -delete "/Users/$U"
+  rm -rf "/Users/$U"
+  if dscl . -read "/Users/$U" >/dev/null 2>&1; then echo "WARNING: $U is still there"; else echo "$U deleted"; fi
 }
 trap cleanup EXIT
 
-echo "== make $U, not an admin"
-id "$U" >/dev/null 2>&1 && sysadminctl -deleteUser "$U" >/dev/null 2>&1
-sysadminctl -addUser "$U" -fullName "Rail test" -password "$(openssl rand -hex 24)" 2>&1 | tail -1
+echo "== make $U, not an admin, with UID $UID_"
+dscl . -list /Users UniqueID | awk -v u="$UID_" -v n="$U" '$2 == u && $1 != n { exit 1 }' || { echo "UID $UID_ is taken"; exit 1; }
+dscl . -delete "/Users/$U" 2>/dev/null
+R=/Users/$U
+dscl . -create "$R"
+dscl . -create "$R" UniqueID "$UID_"
+dscl . -create "$R" PrimaryGroupID 20
+dscl . -create "$R" UserShell /bin/zsh
+dscl . -create "$R" RealName "Rail test"
+dscl . -create "$R" NFSHomeDirectory "/Users/$U"
+dscl . -create "$R" IsHidden 1
+dscl . -passwd "$R" "$(openssl rand -hex 24)"
 createhomedir -c -u "$U" >/dev/null 2>&1
-UID_=$(id -u "$U")
-echo "uid $UID_"
+chmod 700 "/Users/$U"
+dscl . -read "$R" UniqueID
 
 as_user() {
   launchctl asuser "$UID_" sudo -u "$U" -H env HOME="/Users/$U" \

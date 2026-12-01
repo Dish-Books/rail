@@ -18,19 +18,19 @@ defmodule Rail.Tools.Schemas.SandboxHostTest do
     changeset =
       SandboxHost.create_changeset(%SandboxHost{}, %{
         "engine" => "mac",
-        "name" => "  ice  ",
+        "name" => "  dishbooks-mac-mini  ",
         "platforms" => ["", "ios", "android"],
         "access_client_id" => " abc.access "
       })
 
     assert changeset.valid?
 
-    assert %{name: "ice", platforms: [:ios, :android], access_client_id: "abc.access", connection: :access} =
+    assert %{name: "dishbooks-mac-mini", platforms: [:ios, :android], access_client_id: "abc.access", connection: :access} =
              Ecto.Changeset.apply_changes(changeset)
   end
 
   test "an engine stays as it was made" do
-    host = %SandboxHost{engine: :mac, name: "ice", platforms: [:ios], connection: :access}
+    host = %SandboxHost{engine: :mac, name: "dishbooks-mac-mini", platforms: [:ios], connection: :access}
     refute Map.has_key?(SandboxHost.changeset(host, %{"engine" => "k8s"}).changes, :engine)
   end
 

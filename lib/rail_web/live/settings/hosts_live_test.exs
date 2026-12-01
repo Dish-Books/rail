@@ -123,15 +123,15 @@ defmodule RailWeb.Settings.HostsLiveTest do
     |> render_submit(%{
       "sandbox_host" => %{
         "engine" => "mac",
-        "name" => "ice",
+        "name" => "dishbooks-mac-mini",
         "platforms" => ["", "ios", "android"],
         "connection" => "access",
-        "access_client_id" => "ice.access"
+        "access_client_id" => "dishbooks-mac-mini.access"
       }
     })
 
-    assert %SandboxHost{id: id, platforms: [:ios, :android], access_client_id: "ice.access"} =
-             Repo.get_by!(SandboxHost, name: "ice")
+    assert %SandboxHost{id: id, platforms: [:ios, :android], access_client_id: "dishbooks-mac-mini.access"} =
+             Repo.get_by!(SandboxHost, name: "dishbooks-mac-mini")
 
     assert has_element?(view, "#host-sheet")
     assert has_element?(view, "#host-row-#{id}[aria-selected=true]")
@@ -148,7 +148,7 @@ defmodule RailWeb.Settings.HostsLiveTest do
   end
 
   test "edits a host, makes it a new token and removes it, each after asking", %{admin_conn: conn} do
-    {host, old} = mac_host(%{"name" => "ice"})
+    {host, old} = mac_host(%{"name" => "dishbooks-mac-mini"})
     {:ok, view, _html} = live(conn, ~p"/settings/hosts")
     render_async(view)
 
@@ -160,14 +160,14 @@ defmodule RailWeb.Settings.HostsLiveTest do
 
     view
     |> element("#edit-host-form")
-    |> render_submit(%{"sandbox_host" => %{"name" => "ice", "platforms" => ["", "android"]}})
+    |> render_submit(%{"sandbox_host" => %{"name" => "dishbooks-mac-mini", "platforms" => ["", "android"]}})
 
     assert %SandboxHost{platforms: [:android]} = Repo.reload!(host)
     assert has_element?(view, "#host-platforms-#{host.id}", "Android")
 
     # Escape with a modal open closes only the modal.
     view |> element("#new-token-button") |> render_click()
-    assert has_element?(view, "#host-modal-title", "New token for ice")
+    assert has_element?(view, "#host-modal-title", "New token for dishbooks-mac-mini")
     render_keydown(view, "close_sheet", %{"key" => "Escape"})
     refute has_element?(view, "#host-modal")
     assert has_element?(view, "#host-sheet")
@@ -195,7 +195,7 @@ defmodule RailWeb.Settings.HostsLiveTest do
   end
 
   test "follows hosts as they connect and drop, without a reload", %{admin_conn: conn} do
-    {host, _token} = mac_host(%{"name" => "ice"})
+    {host, _token} = mac_host(%{"name" => "dishbooks-mac-mini"})
     {:ok, view, _html} = live(conn, ~p"/settings/hosts")
     render_async(view)
     assert has_element?(view, "#host-status-#{host.id}", "Never connected")
@@ -212,7 +212,7 @@ defmodule RailWeb.Settings.HostsLiveTest do
   end
 
   test "says so when a change is refused, until it is put away", %{admin_conn: conn} do
-    {host, _token} = mac_host(%{"name" => "ice"})
+    {host, _token} = mac_host(%{"name" => "dishbooks-mac-mini"})
     stub(Tools, :reset_sandbox_host_token, fn _scope, _host -> {:error, :not_authorized} end)
     stub(Tools, :remove_sandbox_host, fn _scope, _host -> {:error, :not_authorized} end)
     stub(Tools, :update_sandbox_host, fn _scope, _host, _attrs -> {:error, :not_authorized} end)

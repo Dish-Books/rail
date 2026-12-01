@@ -4,7 +4,7 @@ A Mac runs Rail's iOS and Android sandboxes directly, with no VM: each sandbox i
 
 ## What a sandbox gets
 
-- **A user per sandbox.** Standard, never an admin, hidden from the login window, UID 700 to 799, its home (`/Users/rail<uid>`) readable by it alone. Its simulators, keychain, Postgres data and Android AVD all live in that home. `rail-host` keeps one user made ahead, so a task doesn't wait for `sysadminctl`.
+- **A user per sandbox.** Standard, never an admin, hidden from the login window, UID 700 to 799, its home (`/Users/rail<uid>`) readable by it alone. Its simulators, keychain, Postgres data and Android AVD all live in that home. `rail-host` keeps one user made ahead, so a task doesn't wait for one to be made. Users are made with `dscl`, not `sysadminctl`, whose `-UID` macOS 27 ignores.
 - **Its runner, as that user, in its own launchd domain** (`launchctl asuser <uid> sudo -u <user> -H ...`), as a user who logged in would run it. `rail-host` fetches the runner from Rail (`/sandbox/socket/host/runner`, Rail's own darwin build), so it always speaks Rail's protocol.
 - **Its socket through `rail-host`.** The runner's `RAIL_SANDBOX_UNIX_SOCKET` is a unix socket only its user can open. `rail-host` carries each WebSocket on it to Rail's sandbox socket, adding the host's token and its Cloudflare Access headers. No sandbox user can read either: they are in `rail-host`'s config, which is root's alone.
 - **A Postgres of its own** on its loopback, started as the user, its data in its home, with loopback connections trusted (so Docker's `postgres`/`postgres` works as well).

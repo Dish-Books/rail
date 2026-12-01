@@ -116,45 +116,45 @@ func (f *fakeSys) Run(ctx context.Context, c Cmd) ([]byte, error) {
 			return []byte(out), nil
 		}
 	}
-	arg := func(flag string) string {
-		for i, a := range inner {
-			if a == flag && i+1 < len(inner) {
-				return inner[i+1]
-			}
-		}
-		return ""
-	}
 	switch inner[0] {
 	case "dscl":
-		if inner[2] == "-list" {
+		name := ""
+		if len(inner) > 3 {
+			name = strings.TrimPrefix(inner[3], "/Users/")
+		}
+		switch inner[2] {
+		case "-list":
 			var lines []string
 			for uid, name := range f.users {
 				lines = append(lines, fmt.Sprintf("%-20s %d", name, uid))
 			}
 			sort.Strings(lines)
 			return []byte("junk\n" + strings.Join(lines, "\n") + "\nname notanumber\n"), nil
-		}
-	case "sysadminctl":
-		if inner[1] == "-addUser" {
-			uid, _ := strconv.Atoi(arg("-UID"))
-			f.users[uid] = inner[2]
-			return nil, os.MkdirAll(arg("-home"), 0o755)
-		}
-		for uid, name := range f.users {
-			if name == inner[2] {
-				delete(f.users, uid)
+		case "-create":
+			if len(inner) == 6 && inner[4] == "UniqueID" {
+				uid, _ := strconv.Atoi(inner[5])
+				f.users[uid] = name
+			}
+			if len(inner) == 6 && inner[4] == "NFSHomeDirectory" {
+				return nil, os.MkdirAll(inner[5], 0o755)
+			}
+		case "-read":
+			for uid, n := range f.users {
+				if n == name {
+					return []byte(fmt.Sprintf("UniqueID: %d\n", uid)), nil
+				}
+			}
+			return nil, errors.New("eDSRecordNotFound")
+		case "-delete":
+			for uid, n := range f.users {
+				if n == name {
+					delete(f.users, uid)
+				}
 			}
 		}
 	case "chmod":
 		mode, _ := strconv.ParseUint(inner[1], 8, 32)
 		return nil, os.Chmod(inner[2], os.FileMode(mode))
-	case "id":
-		for uid, name := range f.users {
-			if name == inner[2] {
-				return []byte(strconv.Itoa(uid) + "\n"), nil
-			}
-		}
-		return nil, errors.New("id: no such user")
 	case "dseditgroup":
 		if f.admins[inner[4]] {
 			return nil, nil
