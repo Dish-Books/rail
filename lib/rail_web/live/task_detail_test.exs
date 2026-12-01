@@ -1115,7 +1115,12 @@ defmodule RailWeb.Live.TaskDetailTest do
     view |> element("#review-item-demo") |> render_click()
 
     assert has_element?(view, "#review-demo [data-qa=review_demo_header]", "None recorded")
-    assert has_element?(view, "[data-qa=review_demo_none]", "No demo was recorded.")
+
+    assert has_element?(
+             view,
+             "[data-qa=review_demo_none]",
+             "No demo was recorded: this round's plan did not ask for one."
+           )
 
     view |> element("#review-item-browser") |> render_click()
 

@@ -147,7 +147,7 @@ defmodule Rail.Learnings.Actions.CurateLearningsTest do
     observation = sighting.(one, %{})
     expect(Tools, :run_agent, fn _role, _argv, _opts -> {:error, {:exit, 2, "broke\n"}} end)
 
-    assert {:error, {{:exit, 2, nil}, %CuratorPass{finished_at: nil, error: "Curator exited with code 2."}}} =
+    assert {:error, {{:exit, 2, "broke"}, %CuratorPass{finished_at: nil, error: "Curator exited with code 2: broke"}}} =
              Learnings.curate_learnings(project)
 
     assert %Observation{curator_pass_id: nil} = Repo.reload!(observation)
