@@ -7,6 +7,7 @@ defmodule Rail.Tools.Actions.StartOsProcess do
   alias Rail.Pipeline
   alias Rail.Pipeline.Schemas.Run
   alias Rail.Pipeline.Schemas.Task
+  alias Rail.Projects.Schemas.Project
   alias Rail.Repo
   alias Rail.Roles.Schemas.Role
   alias Rail.Tools.Schemas.OsProcess
@@ -93,8 +94,17 @@ defmodule Rail.Tools.Actions.StartOsProcess do
     {:error, {:spawn_failed, reason, run}}
   end
 
-  defp insert_os_process(run, stream_path, token_hash) do
+  # A platform's QA and demo run in that platform's sandbox, web's when it names none; every other agent in the
+  # engineer's.
+  defp insert_os_process(%Run{task: %Task{project: %Project{} = project} = task} = run, stream_path, token_hash) do
+    platform =
+      if match?(%Run{role: %Role{stage: stage}} when stage in [:qa, :demo], run),
+        do: run.platform || :web,
+        else: Task.sandbox_platform(task)
+
     attrs = %{
+      platform: platform,
+      reserved_memory_gb: Project.platform_settings(project, platform).reserved_memory_gb,
       run_id: run.id,
       task_id: run.task_id,
       stream_path: stream_path,

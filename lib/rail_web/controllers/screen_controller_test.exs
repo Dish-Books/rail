@@ -63,4 +63,23 @@ defmodule RailWeb.ScreenControllerTest do
 
     assert conn |> get(~p"/tasks/#{task.id}/screens/toolbar") |> response(404)
   end
+
+  # An iOS state's key names its platform, whose folder holds its picture.
+  test "serves an iOS state's picture from iOS's folder by its key", %{conn: conn, task: task} do
+    folder = Path.join([task.scratch_path, "qa", "ios", "screens", "ios-toolbar"])
+    File.mkdir_p!(folder)
+    File.write!(Path.join(folder, "1.jpg"), "ios jpeg")
+    expect(Git, :branch_fingerprint, fn _task -> %{head_sha: "abc1234", dirty_digest: "d1"} end)
+
+    {:ok, _shot} =
+      Pipeline.save_screen(task, %{
+        key: "ios-toolbar",
+        label: "Toolbar",
+        file: "ios/screens/ios-toolbar/1.jpg",
+        platform: :ios
+      })
+
+    assert conn |> get(~p"/tasks/#{task.id}/screens/ios-toolbar") |> response(200) == "ios jpeg"
+    assert conn |> get(~p"/tasks/#{task.id}/screens/android-toolbar") |> response(404)
+  end
 end

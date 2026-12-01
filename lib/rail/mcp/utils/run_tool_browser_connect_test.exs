@@ -94,6 +94,16 @@ defmodule Rail.Mcp.Utils.RunToolBrowserConnectTest do
     }
   end
 
+  # An iOS or Android agent's sandbox is on the Mac, where its app runs on a device rather than in Chrome.
+  test "an iOS agent is sent to its device and opens no browser", %{task: task} do
+    reject(Tools, :start_browser_session, 3)
+
+    assert {:refused, said} =
+             run_tool_browser_connect(task, %{}, stage: :qa, os_process: %OsProcess{platform: :ios, task_id: task.id})
+
+    assert said =~ "call device_connect"
+  end
+
   test "each name is a browser of its own, signed in once as an account of its own", %{
     task: task,
     project: project,

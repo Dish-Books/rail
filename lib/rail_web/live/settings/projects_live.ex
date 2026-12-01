@@ -4,6 +4,7 @@ defmodule RailWeb.Settings.ProjectsLive do
 
   alias Rail.Projects
   alias Rail.Projects.Schemas.EnvFile
+  alias Rail.Projects.Schemas.PlatformSettings
   alias Rail.Projects.Schemas.Project
   alias Rail.Slack
   alias Rail.Triage
@@ -415,25 +416,46 @@ defmodule RailWeb.Settings.ProjectsLive do
                 </span>
               </div>
 
-              <div>
-                <label
-                  for="project-mac-setup-command-input"
-                  class="block text-sm font-medium text-slate-900 dark:text-slate-100"
-                >
-                  Mac Setup Command
-                </label>
-                <input
-                  type="text"
-                  name="project[mac_setup_command]"
-                  id="project-mac-setup-command-input"
-                  value={Ecto.Changeset.get_field(@changeset, :mac_setup_command)}
-                  placeholder="bin/setup"
-                  class="mt-1 block w-full rounded-md border-slate-200 dark:border-slate-700 shadow-sm font-mono focus:border-indigo-500 focus:ring-indigo-500 sm:text-sm"
+              <section
+                id="project-platforms-section"
+                class="pt-4 border-t border-slate-200 dark:border-slate-700 space-y-3"
+              >
+                <h3 class="font-mono text-xs uppercase tracking-[0.2em] text-slate-500 dark:text-slate-400">
+                  Platforms
+                </h3>
+                <div>
+                  <label
+                    for="project-platform-paths-input"
+                    class="block text-sm font-medium text-slate-900 dark:text-slate-100"
+                  >
+                    Paths
+                  </label>
+                  <textarea
+                    name="project[platform_paths]"
+                    id="project-platform-paths-input"
+                    rows="3"
+                    placeholder="mobile/ios/** ios\nmobile/android/** android"
+                    class="mt-1 block w-full rounded-md border-slate-200 dark:border-slate-700 shadow-sm font-mono focus:border-indigo-500 focus:ring-indigo-500 sm:text-sm"
+                  >{platform_paths_text(@changeset)}</textarea>
+                  <p class="mt-1 text-xs text-slate-500 dark:text-slate-400">
+                    One `glob platform` to a line, the platform web, ios or android; the first that matches a path wins, and a path none matches is web's.
+                    A task spans the platforms its plan and its diff touch, and gets CI, QA and a demo on each. The settings above and the CI below are web's.
+                  </p>
+                  <span
+                    :if={@changeset.errors[:platform_paths] || platform_paths_invalid?(@changeset)}
+                    class="text-xs text-red-600"
+                    id="project-platform-paths-error"
+                  >
+                    Each line needs a glob and one of web, ios or android.
+                  </span>
+                </div>
+                <.platform_fields
+                  :for={{platform, index} <- Enum.with_index([:ios, :android])}
+                  platform={platform}
+                  index={index}
+                  changeset={@changeset}
                 />
-                <p class="mt-1 text-xs text-slate-500 dark:text-slate-400">
-                  Runs on each Mac host in a copy of the default branch each time it moves, to build the cache its iOS and Android sandboxes start from: deps and _build, DerivedData, and the CocoaPods, SwiftPM and Gradle caches. Empty for none.
-                </p>
-              </div>
+              </section>
 
               <section
                 id="project-ci-section"
@@ -525,6 +547,33 @@ defmodule RailWeb.Settings.ProjectsLive do
                       />
                       <span class="shrink-0 text-sm text-slate-500 dark:text-slate-400">CPUs</span>
                     </div>
+                  </div>
+                  <div class="min-w-0 col-span-2">
+                    <label
+                      for="project-ci-memory-input"
+                      class="block text-sm font-medium text-slate-900 dark:text-slate-100"
+                    >
+                      Memory
+                    </label>
+                    <div class="mt-1 flex items-center pr-3 rounded-md border bg-white dark:bg-slate-900 shadow-sm border-slate-200 dark:border-slate-700/80">
+                      <input
+                        type="number"
+                        min="1"
+                        name="project[ci_reserved_memory_gb]"
+                        id="project-ci-memory-input"
+                        value={Ecto.Changeset.get_field(@changeset, :ci_reserved_memory_gb)}
+                        placeholder="none reserved"
+                        class="block w-full min-w-0 !border-0 !bg-transparent text-sm focus:outline-none focus:ring-0"
+                      />
+                      <span class="shrink-0 text-sm text-slate-500 dark:text-slate-400">GB</span>
+                    </div>
+                    <p
+                      :if={@changeset.errors[:ci_reserved_memory_gb]}
+                      class="mt-1 text-xs text-red-600 dark:text-red-400"
+                      id="project-ci-memory-error"
+                    >
+                      {elem(@changeset.errors[:ci_reserved_memory_gb], 0)}
+                    </p>
                   </div>
                 </div>
                 <p id="project-ci-cpus-help" class="mt-1 text-xs text-slate-500 dark:text-slate-400">
@@ -1316,6 +1365,141 @@ defmodule RailWeb.Settings.ProjectsLive do
   defp saved_message(worktrees), do: "Saved to the clone and #{worktrees} worktrees"
 
   defp assign_changeset(socket, changeset), do: assign(socket, :changeset, changeset)
+
+  # The rules one to a line, as the form edits them.
+  defp platform_paths_text(changeset) do
+    changeset |> Ecto.Changeset.get_field(:platform_paths) |> Enum.map_join("\n", &"#{&1.glob} #{&1.platform}")
+  end
+
+  defp platform_paths_invalid?(%Ecto.Changeset{changes: %{platform_paths: rules}}), do: Enum.any?(rules, &(not &1.valid?))
+
+  defp platform_paths_invalid?(%Ecto.Changeset{}), do: false
+
+  attr :platform, :atom, required: true
+  attr :index, :integer, required: true
+  attr :changeset, :any, required: true
+
+  # iOS's or Android's own settings, each field named for its place in the embedded list.
+  defp platform_fields(assigns) do
+    settings =
+      Enum.find(Ecto.Changeset.get_field(assigns.changeset, :platform_settings), &(&1.platform == assigns.platform)) ||
+        %PlatformSettings{platform: assigns.platform}
+
+    errors =
+      case assigns.changeset.changes do
+        %{platform_settings: changes} ->
+          for %{valid?: false} = change <- changes,
+              Ecto.Changeset.get_field(change, :platform) == assigns.platform,
+              {field, {message, _opts}} <- change.errors,
+              do: "#{Phoenix.Naming.humanize(field)} #{message}"
+
+        %{} ->
+          []
+      end
+
+    assigns =
+      assigns
+      |> assign(:settings, settings)
+      |> assign(:errors, errors)
+      |> assign(:name, "project[platform_settings][#{assigns.index}]")
+      |> assign(:label, if(assigns.platform == :ios, do: "iOS", else: "Android"))
+      |> assign(:env, Enum.map_join(settings.env, "\n", fn {name, value} -> "#{name}=#{value}" end))
+
+    ~H"""
+    <fieldset
+      id={"project-platform-#{@platform}"}
+      class="rounded-md border border-slate-200 dark:border-slate-700 p-3 space-y-2"
+    >
+      <legend class="px-1 text-sm font-medium text-slate-900 dark:text-slate-100">{@label}</legend>
+      <input type="hidden" name={"#{@name}[platform]"} value={@platform} />
+      <div class="grid grid-cols-2 gap-2">
+        <label class="text-xs text-slate-500 dark:text-slate-400">
+          Setup script
+          <input
+            type="text"
+            name={"#{@name}[setup_script]"}
+            id={"project-#{@platform}-setup-script-input"}
+            value={@settings.setup_script}
+            class="mt-1 block w-full rounded-md border-slate-200 dark:border-slate-700 font-mono sm:text-sm"
+          />
+        </label>
+        <label class="text-xs text-slate-500 dark:text-slate-400">
+          Toolchain command
+          <input
+            type="text"
+            name={"#{@name}[toolchain_command]"}
+            id={"project-#{@platform}-toolchain-command-input"}
+            value={@settings.toolchain_command}
+            class="mt-1 block w-full rounded-md border-slate-200 dark:border-slate-700 font-mono sm:text-sm"
+          />
+        </label>
+        <label class="col-span-2 text-xs text-slate-500 dark:text-slate-400">
+          CI command
+          <input
+            type="text"
+            name={"#{@name}[ci_command]"}
+            id={"project-#{@platform}-ci-command-input"}
+            value={@settings.ci_command}
+            class="mt-1 block w-full rounded-md border-slate-200 dark:border-slate-700 font-mono sm:text-sm"
+          />
+        </label>
+        <label class="text-xs text-slate-500 dark:text-slate-400">
+          CI timeout, minutes
+          <input
+            type="number"
+            min="1"
+            name={"#{@name}[ci_timeout_minutes]"}
+            id={"project-#{@platform}-ci-timeout-input"}
+            value={@settings.ci_timeout_minutes}
+            class="mt-1 block w-full rounded-md border-slate-200 dark:border-slate-700 sm:text-sm"
+          />
+        </label>
+        <label class="text-xs text-slate-500 dark:text-slate-400">
+          CPUs
+          <input
+            type="number"
+            min="1"
+            name={"#{@name}[reserved_cpus]"}
+            id={"project-#{@platform}-cpus-input"}
+            value={@settings.reserved_cpus}
+            class="mt-1 block w-full rounded-md border-slate-200 dark:border-slate-700 sm:text-sm"
+          />
+        </label>
+        <label class="text-xs text-slate-500 dark:text-slate-400">
+          Memory, GB
+          <input
+            type="number"
+            min="1"
+            name={"#{@name}[reserved_memory_gb]"}
+            id={"project-#{@platform}-memory-input"}
+            value={@settings.reserved_memory_gb}
+            class="mt-1 block w-full rounded-md border-slate-200 dark:border-slate-700 sm:text-sm"
+          />
+        </label>
+        <label class="col-span-2 text-xs text-slate-500 dark:text-slate-400">
+          Sandbox env, one NAME=value to a line <textarea
+            name={"#{@name}[env]"}
+            id={"project-#{@platform}-env-input"}
+            rows="2"
+            placeholder={
+              if @platform == :ios,
+                do: "DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer",
+                else: "ANDROID_HOME=/opt/rail/android"
+            }
+            class="mt-1 block w-full rounded-md border-slate-200 dark:border-slate-700 font-mono sm:text-sm"
+          >{@env}</textarea>
+        </label>
+      </div>
+      <p class="text-xs text-slate-500 dark:text-slate-400">
+        The toolchain command runs on each Mac host in a copy of the default branch each time it moves, to build the cache {@label} sandboxes start from.
+        The setup script runs once in a sandbox of this platform's, and CI runs in it on every commit, beside the other platforms'.
+      </p>
+      <p :for={error <- @errors} id={"project-#{@platform}-error"} class="text-xs text-red-600">
+        {error}
+      </p>
+    </fieldset>
+    """
+  end
 
   defp ci_reservation(%Project{ci_command: command}) when command in [nil, ""], do: "No CI"
   defp ci_reservation(%Project{ci_reserved_cpus: cpus}), do: format_reservation(%{reserved_cpus: cpus})

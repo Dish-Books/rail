@@ -6,6 +6,7 @@ defmodule Rail.Mcp.Utils.RunToolQaShotTest do
   alias Rail.Pipeline.Schemas.Task
   alias Rail.Tools
   alias Rail.Tools.BrowserSession
+  alias Rail.Tools.Schemas.OsProcess
 
   setup do
     unique = System.unique_integer([:positive])
@@ -128,5 +129,23 @@ defmodule Rail.Mcp.Utils.RunToolQaShotTest do
       assert {:refused, "`width` is the width to lay the page out at" <> _rest} =
                run_tool_qa_shot(task, %{"name" => "Narrow", "browser" => "explorer-1", "width" => width}, stage: :qa)
     end
+  end
+
+  # The device has one width, its own, and the picture is its screen.
+  test "on Android the shot is the emulator's screen", %{task: task} do
+    android = %OsProcess{platform: :android}
+    reject(Tools, :start_browser_session, 3)
+
+    expect(Tools, :capture_device_evidence, fn ^android, "Bill list" -> {:ok, "android/shots/bill-list-1.jpg", "jpeg"} end)
+
+    assert {:ok, "Saved as android/shots/bill-list-1.jpg" <> said, "jpeg"} =
+             run_tool_qa_shot(task, %{"name" => "Bill list"}, stage: :qa, os_process: android)
+
+    refute said =~ "back at its own width"
+
+    expect(Tools, :capture_device_evidence, fn ^android, "Bill list" -> {:error, {:failed, "no device"}} end)
+
+    assert {:refused, said} = run_tool_qa_shot(task, %{"name" => "Bill list"}, stage: :qa, os_process: android)
+    assert said =~ "Call device_connect first"
   end
 end

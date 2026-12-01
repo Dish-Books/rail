@@ -10,8 +10,8 @@ defmodule Rail.Mcp.Utils.RunToolCarryScreen do
   @doc """
   Carries the state `arguments["key"]` on `task` forward, and says which commit its picture is still of.
   """
-  def run_tool_carry_screen(%Task{} = task, %{"key" => key}, _opts) when is_binary(key) do
-    case Pipeline.carry_screen(task, key) do
+  def run_tool_carry_screen(%Task{} = task, %{"key" => key}, opts) when is_binary(key) do
+    case Pipeline.carry_screen(task, key, opts[:os_process] && opts[:os_process].platform) do
       {:ok, %{commit: commit, file: file}} ->
         {:ok,
          "Carried #{key} into this round as it is: #{file}, the picture on #{String.slice(commit || "no commit", 0, 7)}."}

@@ -120,6 +120,6 @@ Settings › Hosts, for admins, laid out as RAIL-90's option A (`host-table`): a
 ## Left to other tickets
 
 - RAIL-230 built `rail-host` (`host/`, docs/mac-host.md): the Mac's setup, caches, and `/srv` through `synthetic.conf`.
-- RAIL-231: tasks naming platforms, so sandboxes ask for `ios` and `android`, and more than one sandbox per task.
+- RAIL-231 (docs/mac-host.md, "Tasks on the Mac"): tasks span platforms, so a command asks for its platform's sandbox, and a task has a sandbox per host it needs. Placement picks the host of the task's sandbox that runs the command's platform, else the first host offering it, and holds memory reservations as it does CPUs.
 - RAIL-228: everything a sandbox is still mounted or networked with.
 - A k8s engine.

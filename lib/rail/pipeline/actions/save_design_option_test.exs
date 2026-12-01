@@ -42,8 +42,11 @@ defmodule Rail.Pipeline.Actions.SaveDesignOptionTest do
     png = Path.join(dir, "sandboxed.png")
 
     stub(Rail.Tools, :call_sandbox, fn
-      %{id: id}, "read", %{"path" => ^html} when id == task.id -> {:ok, %{"data" => Base.encode64("<main>new</main>")}}
-      %{id: id}, "read", %{"path" => ^png} when id == task.id -> {:ok, %{"data" => Base.encode64("png")}}
+      %{id: id}, "read", %{"path" => ^html}, [] when id == task.id ->
+        {:ok, %{"data" => Base.encode64("<main>new</main>")}}
+
+      %{id: id}, "read", %{"path" => ^png}, [] when id == task.id ->
+        {:ok, %{"data" => Base.encode64("png")}}
     end)
 
     assert {:ok, %{key: "sandboxed", html: "<main>new</main>"}} =

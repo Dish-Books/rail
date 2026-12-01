@@ -1193,6 +1193,58 @@ defmodule RailWeb.Live.TaskDetailTest do
     assert has_element?(view, "#review-pane[data-item=findings]")
   end
 
+  test "the task's platforms show with where each one's CI stands, and a person adds one the task lacks", %{
+    conn: conn,
+    task: task
+  } do
+    {:ok, task} = Pipeline.update_task(task, %{platforms: [:web, :ios]})
+
+    stub(Pipeline, :get_ci_status, fn _run ->
+      %{
+        state: :failed,
+        os_process: nil,
+        failures: 1,
+        platforms: [%{platform: :web, state: :passed}, %{platform: :ios, state: :failed}]
+      }
+    end)
+
+    {:ok, view, _html} = live(conn, ~p"/tasks/#{task.id}?item=diff")
+    assert has_element?(view, "#task-platform-web", "CI passed")
+    assert has_element?(view, "#task-platform-ios", "CI failed")
+    refute has_element?(view, "#add-platform-ios")
+
+    # Its plan and its diff name no platform here, so what it spans is what a person added.
+    view |> element("#add-platform-android") |> render_click()
+    assert %Task{added_platforms: [:android], platforms: [:android]} = Repo.reload!(task)
+  end
+
+  test "Screens shows each platform's QA verdict, and Demo plays the platform picked", %{conn: conn, task: task} do
+    {:ok, task} = Pipeline.update_task(task, %{platforms: [:web, :ios]})
+
+    {:ok, _checklist} =
+      Pipeline.write_qa_checklist(
+        task,
+        [%{"key" => "saves", "title" => "The bill saves"}, %{"key" => "total", "title" => "The total adds up"}],
+        :ios
+      )
+
+    {:ok, _passed} = Pipeline.record_qa_check(task, "saves", "pass", nil, :ios)
+    {:ok, _failed} = Pipeline.record_qa_check(task, "total", "fail", "off by a cent", :ios)
+
+    {:ok, view, _html} = live(conn, ~p"/tasks/#{task.id}?item=screens")
+    assert has_element?(view, "#qa-verdict-ios", "QA on iOS:")
+    assert has_element?(view, "#qa-verdict-ios", "1 passed, 1 failed, 0 left")
+    assert has_element?(view, "#qa-verdict-ios", "The total adds up")
+    refute has_element?(view, "#qa-verdict-web")
+
+    {:ok, view, _html} = live(conn, ~p"/tasks/#{task.id}?item=demo")
+    assert has_element?(view, "#demo-platform-web[aria-pressed=true]")
+    view |> element("#demo-platform-ios") |> render_click()
+    assert has_element?(view, "#demo-platform-ios[aria-pressed=true]")
+    view |> element("#demo-platform-web") |> render_click()
+    assert has_element?(view, "#demo-platform-web[aria-pressed=true]")
+  end
+
   test "the Browser item offers each tab by QA explorer N or Demo recorder with its account, and the demo's beats", %{
     conn: conn,
     task: task,
@@ -1213,7 +1265,10 @@ defmodule RailWeb.Live.TaskDetailTest do
     stub(Tools, :get_browser_recording, fn _task -> recorder end)
     stub(Tools, :get_browser_session, fn _task, "explorer-1" -> self() end)
     stub(Tools, :get_browser_url, fn _task, _name -> "localhost:4012/tasks" end)
-    stub(Pipeline, :list_demo_beats, fn _task -> [%DemoBeat{at_ms: 0, text: "One"}, %DemoBeat{at_ms: 1, text: "Two"}] end)
+
+    stub(Pipeline, :list_demo_beats, fn _task, _platform ->
+      [%DemoBeat{at_ms: 0, text: "One"}, %DemoBeat{at_ms: 1, text: "Two"}]
+    end)
 
     {:ok, view, _html} = live(conn, ~p"/tasks/#{task.id}")
 
@@ -1448,7 +1503,7 @@ defmodule RailWeb.Live.TaskDetailTest do
   } do
     recorder = spawn(fn -> Process.sleep(:infinity) end)
     stub(Tools, :get_browser_recording, fn _task -> recorder end)
-    stub(Pipeline, :list_demo_beats, fn _task -> [%DemoBeat{at_ms: 0, text: "One"}] end)
+    stub(Pipeline, :list_demo_beats, fn _task, _platform -> [%DemoBeat{at_ms: 0, text: "One"}] end)
 
     {:ok, view, _html} = live(conn, ~p"/tasks/#{task.id}")
     assert has_element?(view, "#review-item-demo[title='Demo: Recording · 1 beat said so far']")
@@ -2330,16 +2385,16 @@ defmodule RailWeb.Live.TaskDetailTest do
 
       assert has_element?(view, "#demo-stale button", short)
       assert has_element?(view, "#demo-stale", "1 commit ago; may be out of date")
-      expect(Pipeline, :record_demo, fn _scope, _task -> {:ok, run} end)
+      expect(Pipeline, :record_demo, fn _scope, _task, nil -> {:ok, run} end)
       view |> element("#demo-rerecord") |> render_click()
       refute has_element?(view, "#review-error")
 
-      expect(Pipeline, :record_demo, fn _scope, _task -> {:error, :stage_running} end)
+      expect(Pipeline, :record_demo, fn _scope, _task, nil -> {:error, :stage_running} end)
       view |> element("#demo-rerecord") |> render_click()
       assert has_element?(view, "#review-error", "Something is still running on this task.")
 
       # A page drawn before the task's demo was turned off still offers Re-record, which is refused.
-      expect(Pipeline, :record_demo, fn _scope, _task -> {:error, {:step_off, :demo}} end)
+      expect(Pipeline, :record_demo, fn _scope, _task, nil -> {:error, {:step_off, :demo}} end)
       view |> element("#demo-rerecord") |> render_click()
       assert has_element?(view, "#review-error", "The demo is off for this workflow.")
 
@@ -2447,7 +2502,7 @@ defmodule RailWeb.Live.TaskDetailTest do
             no_stage_run: "Review has no run to ask yet.",
             chat_unavailable: "The Review lead has no conversation to ask yet."
           ] do
-        expect(Pipeline, :record_demo, fn _scope, _task -> {:error, reason} end)
+        expect(Pipeline, :record_demo, fn _scope, _task, nil -> {:error, reason} end)
         view |> element("#demo-rerecord") |> render_click()
 
         assert has_element?(view, "#review-error", said)

@@ -9,6 +9,7 @@ defmodule RailWeb.Components.DemoPlayer do
   alias Rail.Pipeline.Schemas.DemoBeat
 
   attr :task, :any, required: true
+  attr :platform, :atom, default: nil, doc: "whose demo it is, nil for web's"
   attr :demo, :any, default: nil
   attr :beats, :list, required: true
   attr :recorded, :boolean, required: true
@@ -145,7 +146,11 @@ defmodule RailWeb.Components.DemoPlayer do
                   data-qa="demo_video"
                   controls
                   preload="metadata"
-                  data-src={~p"/tasks/#{@task.id}/demo/video"}
+                  data-src={
+                    if @platform,
+                      do: ~p"/tasks/#{@task.id}/demo/video?#{[platform: @platform]}",
+                      else: ~p"/tasks/#{@task.id}/demo/video"
+                  }
                   class="block w-full aspect-video bg-slate-900"
                 />
                 <p

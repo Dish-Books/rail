@@ -145,6 +145,47 @@ defmodule Rail.Mcp.Utils.McpTools do
     }
   ]
 
+  @device_tools [
+    %{
+      "name" => "device_connect",
+      "description" =>
+        "For QA and the demo on iOS or Android, the device version of browser_connect. Boots your sandbox's own " <>
+          "iOS simulator or Android emulator, installs and opens the app you built, and signs it in with the " <>
+          "project's account seed's test sign-in link. Drive it with Maestro (`maestro test <flow>.yaml`); " <>
+          "`qa_shot`, `save_screen` and the demo tools take their pictures and video from it.",
+      "inputSchema" => %{
+        "type" => "object",
+        "properties" => %{
+          "app" => %{
+            "type" => "string",
+            "description" =>
+              "The absolute path of the app you built: an `.app` bundle for the simulator or an `.apk` for the " <>
+                "emulator. Left out, the device boots with nothing installed."
+          }
+        }
+      }
+    }
+  ]
+
+  @platform_tools [
+    %{
+      "name" => "run_platform_check",
+      "description" =>
+        "Run a build or test command for another platform this change spans, in that platform's own sandbox, " <>
+          "against the commit your checkout is on: commit what it should see first. Waits for it and returns the " <>
+          "end of its output and its exit status. Use it for what your own sandbox cannot build, such as " <>
+          "`xcodebuild` from the web sandbox or the web tests from the Mac.",
+      "inputSchema" => %{
+        "type" => "object",
+        "properties" => %{
+          "platform" => %{"type" => "string", "enum" => ["web", "ios", "android"]},
+          "command" => %{"type" => "string", "description" => "A shell command, run from the checkout's root."}
+        },
+        "required" => ["platform", "command"]
+      }
+    }
+  ]
+
   @qa_tools [
     %{
       "name" => "qa_plan",
@@ -776,13 +817,15 @@ defmodule Rail.Mcp.Utils.McpTools do
         @design_tools ++ @plan_tools ++ @support_tools ++ @question_tools ++ @knowledge_tools ++ @issue_tools
 
   def mcp_tools(%Role{stage: :engineer}),
-    do: @browser_tools ++ @report_tools ++ @question_tools ++ @knowledge_tools ++ @issue_tools
+    do: @browser_tools ++ @platform_tools ++ @report_tools ++ @question_tools ++ @knowledge_tools ++ @issue_tools
 
-  def mcp_tools(%Role{stage: :qa}), do: @browser_tools ++ @qa_tools ++ @report_tools ++ @knowledge_tools ++ @issue_tools
+  def mcp_tools(%Role{stage: :qa}),
+    do: @browser_tools ++ @device_tools ++ @qa_tools ++ @report_tools ++ @knowledge_tools ++ @issue_tools
+
   def mcp_tools(%Role{stage: :review}), do: @report_tools ++ @knowledge_tools ++ @issue_tools
 
   def mcp_tools(%Role{stage: :demo}),
-    do: @browser_tools ++ @demo_tools ++ @demo_report_tools ++ @knowledge_tools ++ @issue_tools
+    do: @browser_tools ++ @device_tools ++ @demo_tools ++ @demo_report_tools ++ @knowledge_tools ++ @issue_tools
 
   def mcp_tools(%Role{stage: :review_lead}),
     do: @review_lead_tools ++ @design_tools ++ @question_tools ++ @knowledge_tools ++ @issue_tools

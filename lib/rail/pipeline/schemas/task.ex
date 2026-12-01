@@ -31,6 +31,8 @@ defmodule Rail.Pipeline.Schemas.Task do
     :split
   ]
 
+  @platforms [:web, :ios, :android]
+
   @primary_key {:id, UXID, autogenerate: true, prefix: "tsk"}
   schema "tasks" do
     field :stage, Ecto.Enum, values: @stages, default: :plan
@@ -43,6 +45,12 @@ defmodule Rail.Pipeline.Schemas.Task do
     # A block of ports on this machine, unique across every project's tasks.
     field :worktree_slot, :integer
     field :worktree_setup_at, :utc_datetime_usec
+    # What its plan expects to touch, what a person added, and those with what its diff touches.
+    field :planned_platforms, {:array, Ecto.Enum}, values: @platforms, default: []
+    field :added_platforms, {:array, Ecto.Enum}, values: @platforms, default: []
+    field :platforms, {:array, Ecto.Enum}, values: @platforms, default: [:web]
+    # The platform the engineer's sandbox was placed for, its hardest at its first turn, kept for the task's life.
+    field :sandbox_platform, Ecto.Enum, values: @platforms
     # The pull request Rail opened, as a draft, the first time the branch was pushed.
     field :pr_number, :integer
     field :pr_url, :string
@@ -90,6 +98,10 @@ defmodule Rail.Pipeline.Schemas.Task do
     :cleaned_up_at,
     :worktree_slot,
     :worktree_setup_at,
+    :planned_platforms,
+    :added_platforms,
+    :platforms,
+    :sandbox_platform,
     :pr_number,
     :pr_url,
     :pr_is_draft,
@@ -277,8 +289,8 @@ defmodule Rail.Pipeline.Schemas.Task do
   def merge_claim_seconds, do: @merge_claim_seconds
 
   @doc "True when Review's demo recorder has a video on disk for `task`."
-  def demo_recorded?(%__MODULE__{scratch_path: scratch_path}) do
-    File.regular?(Path.join([scratch_path, "demo", "demo.webm"]))
+  def demo_recorded?(%__MODULE__{} = task, platform \\ nil) do
+    File.regular?(Path.join(platform_folder(task, "demo", platform), "demo.webm"))
   end
 
   @doc """
@@ -321,6 +333,29 @@ defmodule Rail.Pipeline.Schemas.Task do
   def cast_stage(_other), do: :error
 
   # A child waits only on siblings before it, so the order it is listed in is an order it can run in.
+  @doc """
+  Where a platform's QA or demo keeps `folder` in the task's scratch folder: web's where a task with one platform
+  always kept it, and iOS's and Android's in a folder of their own under it.
+  """
+  def platform_folder(%__MODULE__{scratch_path: scratch}, folder, platform) when platform in [nil, :web],
+    do: Path.join(scratch, folder)
+
+  def platform_folder(%__MODULE__{scratch_path: scratch}, folder, platform),
+    do: Path.join([scratch, folder, "#{platform}"])
+
+  @doc "Every platform a task can span, hardest first."
+  def platforms, do: [:ios, :android, :web]
+
+  @doc "The hardest of `platforms`: iOS or Android need the Mac, so either goes before web."
+  def hardest_platform(platforms) when is_list(platforms), do: Enum.find([:ios, :android, :web], :web, &(&1 in platforms))
+
+  @doc "The platform the task's engineer, and every agent but a platform's QA and demo, works in."
+  def sandbox_platform(%__MODULE__{sandbox_platform: nil}), do: :web
+  def sandbox_platform(%__MODULE__{sandbox_platform: platform}), do: platform
+
+  @doc "The task's platforms in the order Rail shows them: web, then iOS, then Android."
+  def ordered_platforms(%__MODULE__{platforms: platforms}), do: Enum.filter([:web, :ios, :android], &(&1 in platforms))
+
   defp validate_builds_on(changeset) do
     position = get_field(changeset, :split_position)
 

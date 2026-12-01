@@ -240,7 +240,7 @@ defmodule Rail.Tools.HostSocket do
   defp message(%{"t" => _other}, state), do: {:ok, state}
 
   defp cache_params do
-    from(p in Project, where: p.active and not is_nil(p.mac_setup_command) and p.mac_setup_command != "")
+    from(p in Project, where: p.active)
     |> Repo.all()
     |> Enum.map(&host_cache_params/1)
     |> Enum.reject(&is_nil/1)

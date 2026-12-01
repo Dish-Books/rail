@@ -1015,6 +1015,18 @@ defmodule Rail.Pipeline.Actions.RunFinishedTest do
     end
   end
 
+  test "an engineer's platform check settles nothing of its run, which its agent is still working in", %{
+    exited: exited
+  } do
+    {run, os_process} = exited.(:engineer, %{})
+    check = os_process |> OsProcess.changeset(%{kind: :check, platform: :ios}) |> Repo.update!()
+    reject(Git, :push_branch, 3)
+
+    assert {:ok, %Run{status: :running, stage_outcome: :in_progress}} = Pipeline.run_finished(check, %{exit_code: 65})
+    assert %OsProcess{status: :finished} = Repo.reload!(check)
+    assert %Run{status: :running} = Repo.reload!(run)
+  end
+
   test "CI that passed pushes the branch and has the engineer's run done", %{task: task, exited: exited} do
     {:ok, _task} = Pipeline.update_task(task, %{stage: :engineer})
     {_run, os_process} = exited.(:engineer, %{ci_failure_streak: 2})

@@ -13,12 +13,12 @@ defmodule Rail.Pipeline.Actions.ReadDemo do
   alias Rail.Pipeline.Schemas.Task
 
   @doc """
-  Returns the demo `task`'s run wrote, or `nil` when there is none to read.
+  Returns the demo `task`'s run wrote for `platform`, web's by default, or `nil` when there is none to read.
 
   Requires `issue` to be preloaded.
   """
-  def read_demo(%Task{scratch_path: scratch_path, issue: %Issue{identifier: identifier}}) do
-    path = Path.join([scratch_path, "demo", "#{identifier}.json"])
+  def read_demo(%Task{issue: %Issue{identifier: identifier}} = task, platform \\ nil) do
+    path = Path.join(Task.platform_folder(task, "demo", platform), "#{identifier}.json")
 
     with {:ok, content} <- File.read(path),
          {:ok, %{"summary" => summary} = demo} when is_binary(summary) <- Jason.decode(content) do

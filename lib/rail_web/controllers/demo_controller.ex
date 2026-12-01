@@ -18,10 +18,13 @@ defmodule RailWeb.DemoController do
   alias Rail.Pipeline.Schemas.Task
   alias Rail.Scope
 
-  def video(conn, %{"task_id" => task_id}) do
+  # iOS's and Android's demos are each in their platform's folder, which only a known platform names.
+  def video(conn, %{"task_id" => task_id} = params) do
+    platform = Map.get(%{"ios" => :ios, "android" => :android}, params["platform"])
+
     with {:ok, %Task{} = task} <- Pipeline.get_task(task_id),
          true <- Scope.can_access_project?(conn.assigns.current_scope, task.project_id),
-         file = Path.join([task.scratch_path, "demo", "demo.webm"]),
+         file = Path.join(Task.platform_folder(task, "demo", platform), "demo.webm"),
          %File.Stat{size: size} <- stat(file) do
       send_video(conn, file, size)
     else

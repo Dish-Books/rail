@@ -7,6 +7,7 @@ defmodule Rail.Mcp.Utils.RunToolDemoStartTest do
   alias Rail.Pipeline.Schemas.Task
   alias Rail.Tools
   alias Rail.Tools.BrowserRecorder
+  alias Rail.Tools.Schemas.OsProcess
 
   setup do
     unique = System.unique_integer([:positive])
@@ -91,5 +92,37 @@ defmodule Rail.Mcp.Utils.RunToolDemoStartTest do
 
     assert BrowserRecorder.elapsed_ms(Tools.get_browser_recording(task)) == 0
     refute File.exists?(frames)
+  end
+
+  # On a device the take is the device's own recording, its clock and captions beside it in the platform's folder.
+  test "a take on iOS records the simulator and starts its clock and captions again", %{task: task} do
+    ios = %OsProcess{platform: :ios}
+    folder = Path.join([task.scratch_path, "demo", "ios"])
+    File.mkdir_p!(folder)
+    File.write!(Path.join(folder, "captions.jsonl"), "{}\n")
+    take = Path.join(folder, "take.mp4")
+    expect(Tools, :run_device, 2, fn ^ios, "record-start", [file: ^take] -> {:ok, ""} end)
+    reject(Tools, :start_browser_session, 3)
+
+    assert {:ok, "Recording the device's screen." <> _rest} =
+             run_tool_demo_start(task, %{}, stage: :demo, os_process: ios)
+
+    refute File.exists?(Path.join(folder, "captions.jsonl"))
+    assert %{"started_ms" => started} = folder |> Path.join("take.json") |> File.read!() |> Jason.decode!()
+    assert is_integer(started)
+
+    # A second take while the first records starts over.
+    assert {:ok, _again} = run_tool_demo_start(task, %{}, stage: :demo, os_process: ios)
+  end
+
+  test "a device that cannot record is said, and no clock starts", %{task: task} do
+    android = %OsProcess{platform: :android}
+    expect(Tools, :run_device, fn ^android, "record-start", _opts -> {:error, {:failed, "no device"}} end)
+    assert {:refused, said} = run_tool_demo_start(task, %{}, stage: :demo, os_process: android)
+    assert said =~ "Call device_connect first"
+    refute File.exists?(Path.join([task.scratch_path, "demo", "android", "take.json"]))
+
+    expect(Tools, :run_device, fn ^android, "record-start", _opts -> {:error, :not_running} end)
+    assert {:error, :not_running} = run_tool_demo_start(task, %{}, stage: :demo, os_process: android)
   end
 end

@@ -35,7 +35,8 @@ defmodule Rail.Pipeline.Utils.StartChecks do
   cleared and every checking run open again. Returns `:ok`. A role the project does not have starts nothing.
   """
   def start_checks(%Task{} = task) do
-    for role <- [:qa, :review, :coderabbit], do: File.rm(Path.join([task.scratch_path, "reports", "#{role}.md"]))
+    for role <- [:qa, :"qa-ios", :"qa-android", :review, :coderabbit],
+        do: File.rm(Path.join([task.scratch_path, "reports", "#{role}.md"]))
 
     # A run done in the last round reads as not done in this one, so nothing waiting on it starts early.
     Repo.update_all(
@@ -56,19 +57,27 @@ defmodule Rail.Pipeline.Utils.StartChecks do
           [:qa, :review | asked(Repo.preload(task, :issue).issue, Pipeline.read_plan(task))]
       end
 
-    roles =
-      for stage <- stages, {:ok, %Role{} = role} <- [Roles.get_role(project_id: task.project_id, stage: stage)], do: role
+    # QA and the demo check each platform the task spans, each in that platform's sandbox; web's is named by none.
+    runs =
+      for stage <- stages,
+          {:ok, %Role{} = role} <- [Roles.get_role(project_id: task.project_id, stage: stage)],
+          platform <- if(stage in [:qa, :demo], do: check_platforms(task), else: [nil]),
+          do: {role, platform}
 
     # A worktree not set up yet holds every check back: the first sets it up, and the setup's finish starts them all.
-    for role <- if(set_up?(task), do: roles, else: Enum.take(roles, 1)) do
-      {:ok, %Run{}} = start_role_run(task, role, fresh: true)
+    for {role, platform} <- if(set_up?(task), do: runs, else: Enum.take(runs, 1)) do
+      {:ok, %Run{}} = start_role_run(task, role, fresh: true, platform: platform)
     end
 
     :ok
   end
 
+  defp check_platforms(%Task{} = task), do: Enum.map(Task.ordered_platforms(task), &if(&1 == :web, do: nil, else: &1))
+
   defp set_up?(%Task{worktree_setup_at: %DateTime{}}), do: true
-  defp set_up?(%Task{project_id: project_id}), do: Repo.get!(Project, project_id).worktree_setup_script in [nil, ""]
+
+  defp set_up?(%Task{project_id: project_id} = task),
+    do: Project.platform_settings(Repo.get!(Project, project_id), Task.sandbox_platform(task)).setup_script in [nil, ""]
 
   # A demo is recorded only when the round's plan asks.
   defp asked(%Issue{skipped_steps: skipped}, %Round{record_demo: true}), do: if(:demo in skipped, do: [], else: [:demo])

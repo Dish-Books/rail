@@ -635,6 +635,49 @@ defmodule RailWeb.Live.RunConversationTest do
     assert html =~ "mise run ci"
   end
 
+  test "each platform's CI and an engineer's platform check name their platform", %{
+    task: task,
+    roles: roles,
+    roles_map: roles_map
+  } do
+    {:ok, run} =
+      Pipeline.create_run(%{
+        task_id: task.id,
+        role_id: roles[:engineer].id,
+        status: :finished,
+        started_at: DateTime.utc_now()
+      })
+
+    for {kind, platform, line} <- [
+          {:ci, :ios, "iOS tests passed"},
+          {:ci, :android, "lint failed"},
+          {:check, :web, "built"}
+        ] do
+      process =
+        %OsProcess{}
+        |> OsProcess.changeset(%{
+          run_id: run.id,
+          task_id: task.id,
+          kind: kind,
+          platform: platform,
+          command: "#{platform} #{kind}",
+          exit_code: 0,
+          stream_path: "/tmp/#{run.id}-#{platform}.log",
+          status: :finished,
+          started_at: DateTime.utc_now()
+        })
+        |> Repo.insert!()
+
+      Pipeline.append_run_events(run.id, process.id, [line])
+    end
+
+    html = render_component(RunConversation, id: "conv", task: task, runs: [run], roles_map: roles_map)
+
+    assert html =~ "CI · iOS"
+    assert html =~ "CI · Android"
+    assert html =~ "Platform check · web"
+  end
+
   test "an open CI block and an open Worktree setup block each render their output in a box that scrolls to its end",
        %{task: task, roles: roles, roles_map: roles_map} do
     {:ok, run} =

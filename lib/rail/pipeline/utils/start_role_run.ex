@@ -7,6 +7,7 @@ defmodule Rail.Pipeline.Utils.StartRoleRun do
 
   import Rail.Pipeline.Utils.BroadcastPipelineChanged
   import Rail.Pipeline.Utils.PrepareWorktree
+  import Rail.Pipeline.Utils.RefreshTaskPlatforms
   import Rail.Pipeline.Utils.StartWorktreeSetup
 
   alias Rail.Pipeline
@@ -24,6 +25,7 @@ defmodule Rail.Pipeline.Utils.StartRoleRun do
     # The run is started before the spawn is attempted, since starting it is what unlatches it, and every way
     # out settles it: a run left running with no process behind it is one nothing recovers.
     {task, worktree_path} = worktree(task)
+    task = if role.stage == :engineer and worktree_path, do: place_engineer(task), else: task
     {:ok, %Run{} = run} = Pipeline.start_or_resume_run(task, role, worktree_path, opts)
 
     {:ok, settled} =
@@ -39,6 +41,25 @@ defmodule Rail.Pipeline.Utils.StartRoleRun do
       end
 
     {:ok, broadcast_pipeline_changed(settled)}
+  end
+
+  # The engineer works in its task's hardest platform's sandbox, chosen at its first turn and kept: one placed on the Mac
+  # is a new sandbox, which the worktree's setup has not run in yet.
+  defp place_engineer(%Task{} = task) do
+    case refresh_task_platforms(task) do
+      %Task{sandbox_platform: nil, platforms: platforms} = task ->
+        attrs =
+          case Task.hardest_platform(platforms) do
+            :web -> %{sandbox_platform: :web}
+            hardest -> %{sandbox_platform: hardest, worktree_setup_at: nil}
+          end
+
+        {:ok, placed} = task |> Task.changeset(attrs) |> Repo.update()
+        placed
+
+      %Task{} = placed ->
+        placed
+    end
   end
 
   defp start_agent(%Run{} = run, opts) do

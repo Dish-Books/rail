@@ -59,12 +59,21 @@ defmodule Rail.Pipeline.Utils.ChangeContext do
 
   defp reports(%Task{} = task) do
     Enum.map_join(Pipeline.read_reports(task), fn {role, report} ->
-      "The report #{who(role)} saved this round:\n\n<report from=\"#{role}\">\n#{report}\n</report>\n\n"
+      "The report #{who(role)} saved this round:\n\n<report from=\"#{from(role)}\"#{platform(role)}>\n#{report}\n</report>\n\n"
     end)
   end
 
+  defp from(role) when role in [:qa_ios, :qa_android], do: "qa"
+  defp from(role), do: role
+
+  defp platform(:qa_ios), do: ~s( platform="ios")
+  defp platform(:qa_android), do: ~s( platform="android")
+  defp platform(_role), do: ""
+
   defp who(:engineer), do: "the engineer"
   defp who(:qa), do: "QA"
+  defp who(:qa_ios), do: "QA on iOS"
+  defp who(:qa_android), do: "QA on Android"
   defp who(:review), do: "the code reviewer"
   defp who(:coderabbit), do: "CodeRabbit"
 end

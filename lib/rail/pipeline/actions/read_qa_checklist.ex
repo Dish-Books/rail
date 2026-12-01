@@ -13,15 +13,15 @@ defmodule Rail.Pipeline.Actions.ReadQaChecklist do
   alias Rail.Pipeline.Schemas.Task
 
   @doc """
-  Returns `{:ok, checklist}` for `task`, or `{:error, :qa_checklist_not_found}`
+  Returns `{:ok, checklist}` for `task` on `platform`, web's by default, or `{:error, :qa_checklist_not_found}`
   when there is nothing readable to show.
 
   Named rather than `nil`, because the caller that marks a row off has two ways
   to find nothing - no checklist at all, and no such row on it - and they are
   different things to tell the agent.
   """
-  def read_qa_checklist(%Task{scratch_path: scratch_path}) do
-    path = Path.join([scratch_path, "qa", "checklist.json"])
+  def read_qa_checklist(%Task{} = task, platform \\ nil) do
+    path = Path.join(Task.platform_folder(task, "qa", platform), "checklist.json")
 
     with {:ok, content} <- File.read(path),
          {:ok, %{"checks" => checks}} when is_list(checks) <- Jason.decode(content),

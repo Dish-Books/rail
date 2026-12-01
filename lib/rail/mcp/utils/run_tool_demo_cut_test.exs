@@ -7,6 +7,7 @@ defmodule Rail.Mcp.Utils.RunToolDemoCutTest do
   alias Rail.Issues.Schemas.Issue
   alias Rail.Pipeline.Schemas.Task
   alias Rail.Tools
+  alias Rail.Tools.Schemas.OsProcess
 
   setup do
     unique = System.unique_integer([:positive])
@@ -41,5 +42,23 @@ defmodule Rail.Mcp.Utils.RunToolDemoCutTest do
 
     assert [%{"at_ms" => 0}, %{"at_ms" => 0}] =
              cuts |> File.read!() |> String.split("\n", trim: true) |> Enum.map(&Jason.decode!/1)
+  end
+
+  test "on a device a cut lands on the device take's clock, and none without a take", %{task: task} do
+    ios = %OsProcess{platform: :ios}
+    folder = Path.join([task.scratch_path, "demo", "ios"])
+    assert {:refused, _said} = run_tool_demo_cut(task, %{}, os_process: ios)
+
+    File.mkdir_p!(folder)
+    File.write!(Path.join(folder, "take.json"), Jason.encode!(%{started_ms: System.system_time(:millisecond)}))
+
+    assert {:ok, "Cut at 0:0" <> _rest} = run_tool_demo_cut(task, %{}, os_process: ios)
+
+    assert [%{"at_ms" => _at}] =
+             folder
+             |> Path.join("cuts.jsonl")
+             |> File.read!()
+             |> String.split("\n", trim: true)
+             |> Enum.map(&Jason.decode!/1)
   end
 end

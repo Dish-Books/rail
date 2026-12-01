@@ -14,8 +14,8 @@ defmodule Rail.Mcp.Utils.RunToolQaCheck do
   @doc """
   Records the outcome in `arguments` against the row it names on `task`.
   """
-  def run_tool_qa_check(%Task{} = task, %{"key" => key, "outcome" => outcome} = arguments, _opts) do
-    case Pipeline.record_qa_check(task, key, outcome, arguments["note"]) do
+  def run_tool_qa_check(%Task{} = task, %{"key" => key, "outcome" => outcome} = arguments, opts) do
+    case Pipeline.record_qa_check(task, key, outcome, arguments["note"], opts[:os_process] && opts[:os_process].platform) do
       {:ok, check} -> {:ok, "#{check.key}: #{QaCheck.outcome_label(check.outcome)}."}
       {:error, :qa_checklist_not_found} -> {:refused, "There is no checklist yet. Call qa_plan first."}
       {:error, :qa_check_not_found} -> {:refused, "No check called #{inspect(key)} is on the checklist."}

@@ -28,7 +28,7 @@ defmodule Rail.Pipeline.Utils.StartWorktreeSetup do
   `{:error, run}` with the run failed on why it could not start.
   """
   def start_worktree_setup(%Run{task: %Task{} = task} = run) do
-    %Project{worktree_setup_script: script} = Repo.get!(Project, task.project_id)
+    script = setup_script(task)
 
     cond do
       is_struct(task.worktree_setup_at, DateTime) -> :not_needed
@@ -46,7 +46,7 @@ defmodule Rail.Pipeline.Utils.StartWorktreeSetup do
   Returns `:not_needed`, `:already_running` or `{:ok, os_process}`, running or in line, or `{:error, reason}`.
   """
   def start_worktree_setup_beside(%Run{task: %Task{} = task} = run) do
-    %Project{worktree_setup_script: script} = Repo.get!(Project, task.project_id)
+    script = setup_script(task)
 
     cond do
       is_struct(task.worktree_setup_at, DateTime) -> :not_needed
@@ -65,6 +65,10 @@ defmodule Rail.Pipeline.Utils.StartWorktreeSetup do
             p.status in [:waiting_for_resources, :waiting_for_usage, :starting, :running]
     )
   end
+
+  # The setup the engineer's sandbox runs is its platform's.
+  defp setup_script(%Task{} = task),
+    do: Project.platform_settings(Repo.get!(Project, task.project_id), Task.sandbox_platform(task)).setup_script
 
   defp start_beside(%Run{} = run, script) do
     case Tools.start_command_process(run, :setup, "./#{script}", timeout_ms: @timeout_ms) do

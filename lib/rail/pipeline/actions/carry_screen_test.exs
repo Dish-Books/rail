@@ -54,4 +54,18 @@ defmodule Rail.Pipeline.Actions.CarryScreenTest do
 
     assert {:error, :current} = Pipeline.carry_screen(task, "toolbar")
   end
+
+  test "carries an iOS state forward in iOS's folder", %{task: task} do
+    folder = Path.join([task.scratch_path, "qa", "ios", "screens", "ios-toolbar"])
+    File.mkdir_p!(folder)
+    File.write!(Path.join(folder, "1.jpg"), "jpeg")
+    shot = %{label: "Toolbar", commit: "c1", taken_at: "2026-10-08T09:00:00Z", round: 1}
+    File.write!(Path.join(folder, "1.json"), Jason.encode!(shot))
+
+    assert {:error, :not_found} = Pipeline.carry_screen(task, "ios-toolbar")
+    assert {:ok, %{key: "ios-toolbar", round: 2}} = Pipeline.carry_screen(task, "ios-toolbar", :ios)
+
+    assert [%{key: "ios-toolbar", round: 2, file: "ios/screens/ios-toolbar/1.jpg"}] =
+             Pipeline.list_screens(task, platform: :ios)
+  end
 end

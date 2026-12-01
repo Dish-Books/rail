@@ -24,15 +24,15 @@ defmodule Rail.Pipeline.Actions.WriteQaChecklist do
   alias Rail.Pipeline.Schemas.Task
 
   @doc """
-  Records `checks` as `task`'s checklist and returns it, or the changeset that
+  Records `checks` as `task`'s checklist for `platform`, web's by default, and returns it, or the changeset that
   refused it.
   """
-  def write_qa_checklist(%Task{} = task, checks) when is_list(checks) do
+  def write_qa_checklist(%Task{} = task, checks, platform \\ nil) when is_list(checks) do
     changeset = QaChecklist.changeset(%QaChecklist{}, %{checks: checks})
 
     with {:ok, %QaChecklist{} = checklist} <- Ecto.Changeset.apply_action(changeset, :insert) do
-      checklist = %{checklist | checks: Enum.map(checklist.checks, &carry(&1, answered(task)))}
-      path = Path.join([task.scratch_path, "qa", "checklist.json"])
+      checklist = %{checklist | checks: Enum.map(checklist.checks, &carry(&1, answered(task, platform)))}
+      path = Path.join(Task.platform_folder(task, "qa", platform), "checklist.json")
 
       write_scratch_file(path, Jason.encode_to_iodata!(%{checks: Enum.map(checklist.checks, &row/1)}))
       Pipeline.broadcast_output_saved(task)
@@ -43,8 +43,8 @@ defmodule Rail.Pipeline.Actions.WriteQaChecklist do
 
   # What the list on disk already came to, by key. A first pass has none of this
   # and a re-plan mid-pass has whatever the pass has run so far.
-  defp answered(%Task{} = task) do
-    case Pipeline.read_qa_checklist(task) do
+  defp answered(%Task{} = task, platform) do
+    case Pipeline.read_qa_checklist(task, platform) do
       {:ok, %QaChecklist{checks: checks}} -> Map.new(checks, &{&1.key, &1})
       {:error, :qa_checklist_not_found} -> %{}
     end

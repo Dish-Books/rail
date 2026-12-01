@@ -32,10 +32,12 @@ defmodule Rail.Mcp.Utils.RunToolBrowserConnect do
   `priv` is not.
   """
 
+  import Rail.Mcp.Utils.AccountSeed
   import Rail.Mcp.Utils.BrowserName
   import Rail.Pipeline.Utils.FailPlanWithoutApp
   import Rail.Pipeline.Utils.StartWorktreeSetup, only: [setup_live?: 1]
 
+  alias Rail.Pipeline
   alias Rail.Pipeline.Schemas.Run
   alias Rail.Pipeline.Schemas.Task
   alias Rail.Projects.Schemas.Project
@@ -52,7 +54,8 @@ defmodule Rail.Mcp.Utils.RunToolBrowserConnect do
   def run_tool_browser_connect(%Task{} = task, arguments, opts) do
     stage = Keyword.fetch!(opts, :stage)
 
-    with {:ok, name} <- browser_name(arguments, opts),
+    with :ok <- web(opts[:os_process]),
+         {:ok, name} <- browser_name(arguments, opts),
          {:ok, account} <- account(arguments),
          :ok <- set_up(task, stage) do
       task |> connect(name, account, opts) |> failing_plan(stage, opts)
@@ -62,11 +65,15 @@ defmodule Rail.Mcp.Utils.RunToolBrowserConnect do
     end
   end
 
+  # An agent in a sandbox other than the engineer's, such as web's QA beside an engineer on the Mac, sets it up first.
   defp connect(%Task{} = task, name, account, opts) do
     driver = Path.join([task.scratch_path, "browser", "driver.mjs"])
+    os_process = Keyword.fetch!(opts, :os_process)
+    code = File.read!(Application.app_dir(:rail, "priv/browser/driver.mjs"))
 
-    with {:ok, session, signed_in} <- opened(task, name, account, opts),
-         :ok <- Tools.put_scratch_file(task, driver, File.read!(Application.app_dir(:rail, "priv/browser/driver.mjs"))) do
+    with :ok <- Pipeline.ensure_platform_setup(task, os_process),
+         {:ok, session, signed_in} <- opened(task, name, account, opts),
+         :ok <- Tools.put_scratch_file(task, driver, code, platform: os_process.platform) do
       %{page_url: page_url} = BrowserSession.details(session)
 
       {:ok,
@@ -90,6 +97,12 @@ defmodule Rail.Mcp.Utils.RunToolBrowserConnect do
        """}
     end
   end
+
+  # An iOS or Android agent drives a device, which its sandbox on the Mac has; the browser is web's.
+  defp web(%OsProcess{platform: platform}) when platform in [:ios, :android],
+    do: {:refused, "You check the #{platform} app: call device_connect for its device, not browser_connect."}
+
+  defp web(_web), do: :ok
 
   # Every other stage's agent starts once the setup has finished, so only Plan's can ask before it has.
   defp set_up(%Task{project: %Project{worktree_setup_script: script}} = task, :plan)
@@ -212,22 +225,7 @@ defmodule Rail.Mcp.Utils.RunToolBrowserConnect do
   end
 
   defp seed(session, seed, os_process) do
-    with {:ok, %{exit_code: 0, output: output}} <- Tools.run_in_sandbox(os_process, seed),
-         "" <> link <- link(output) || {:no_link, output} do
-      settle(session, link, email(output))
-    else
-      {:no_link, output} ->
-        {:refused, "The account seed `#{seed}` printed no link to sign in with. It printed:\n#{tail(output)}"}
-
-      {:ok, %{exit_code: code, output: output}} ->
-        {:refused, "The account seed `#{seed}` exited with #{code}, so nobody is signed in. It printed:\n#{tail(output)}"}
-
-      {:error, :timeout} ->
-        {:refused, "The account seed `#{seed}` did not finish within two minutes, so nobody is signed in."}
-
-      {:error, reason} ->
-        {:error, reason}
-    end
+    with {:ok, %{link: link, email: email}} <- account_seed(seed, os_process), do: settle(session, link, email)
   end
 
   defp settle(session, link, email) do
@@ -236,22 +234,4 @@ defmodule Rail.Mcp.Utils.RunToolBrowserConnect do
 
   defp said("" <> email), do: "Signed in as: #{email}, an account of this browser's own\n"
   defp said(nil), do: ""
-
-  # The link is the last one printed, since a seed that logs what it is doing
-  # prints its own paths on the way, and a sentence's full stop is not part of it.
-  defp link(output) do
-    case Regex.scan(~r{https?://[^\s"'<>]+}, output) do
-      [] -> nil
-      links -> links |> List.last() |> hd() |> String.trim_trailing(".") |> String.trim_trailing(",")
-    end
-  end
-
-  defp email(output) do
-    case Regex.run(~r/[\w.+-]+@[\w-]+(?:\.[\w-]+)+/u, output) do
-      [email] -> email
-      nil -> nil
-    end
-  end
-
-  defp tail(output), do: output |> String.split("\n") |> Enum.take(-20) |> Enum.join("\n") |> String.slice(-2_000..-1//1)
 end

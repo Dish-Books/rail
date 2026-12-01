@@ -2259,7 +2259,13 @@ defmodule RailWeb.Live.RunConversation do
   end
 
   defp command_label(%OsProcess{kind: :setup}), do: "Worktree setup"
-  defp command_label(%OsProcess{kind: :ci}), do: "CI"
+  defp command_label(%OsProcess{kind: :ci, platform: :web}), do: "CI"
+  defp command_label(%OsProcess{kind: :ci, platform: platform}), do: "CI · #{platform_label(platform)}"
+  defp command_label(%OsProcess{kind: :check, platform: platform}), do: "Platform check · #{platform_label(platform)}"
+
+  defp platform_label(:web), do: "web"
+  defp platform_label(:ios), do: "iOS"
+  defp platform_label(:android), do: "Android"
 
   defp command_status(%OsProcess{status: :waiting_for_resources}, _running), do: "Waiting for resources"
   defp command_status(%OsProcess{}, true), do: "Running"

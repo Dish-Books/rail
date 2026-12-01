@@ -25,6 +25,7 @@ defmodule Rail.Pipeline.Actions.StartFixRound do
   import Rail.Pipeline.Utils.BroadcastFindingComments
   import Rail.Pipeline.Utils.BroadcastPipelineChanged
   import Rail.Pipeline.Utils.BroadcastScreenComments
+  import Rail.Pipeline.Utils.CiPlatforms
   import Rail.Pipeline.Utils.FinishReview
   import Rail.Pipeline.Utils.PassingCi
   import Rail.Pipeline.Utils.ReopenReviewRun
@@ -42,7 +43,6 @@ defmodule Rail.Pipeline.Actions.StartFixRound do
   alias Rail.Pipeline.Schemas.Run
   alias Rail.Pipeline.Schemas.ScreenComment
   alias Rail.Pipeline.Schemas.Task
-  alias Rail.Projects.Schemas.Project
   alias Rail.Repo
   alias Rail.Roles
   alias Rail.Scope
@@ -126,8 +126,12 @@ defmodule Rail.Pipeline.Actions.StartFixRound do
   defp sendable(%Task{}, true, _fix, _comments), do: :ok
 
   # A fix whose commit has not passed CI is still waiting on it, however it was ruled.
-  defp sendable(%Task{project: %Project{ci_command: command}} = task, false, [], []) when command not in [nil, ""] do
-    if passing_ci(task), do: :ok, else: {:error, :ci_not_passed}
+  defp sendable(%Task{} = task, false, [], []) do
+    cond do
+      ci_platforms(task) == [] -> :ok
+      passing_ci(task) -> :ok
+      true -> {:error, :ci_not_passed}
+    end
   end
 
   defp sendable(%Task{}, false, _fix, _comments), do: :ok

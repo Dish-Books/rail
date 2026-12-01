@@ -54,6 +54,9 @@ defmodule Rail.Pipeline do
   defdelegate share_owner_with_children(issue), to: Actions.ShareOwnerWithChildren
 
   defdelegate start_engineer_run(run), to: Actions.StartEngineerRun
+  defdelegate add_task_platform(scope, task, platform), to: Actions.AddTaskPlatform
+  defdelegate run_platform_check(task, os_process, platform, command), to: Actions.RunPlatformCheck
+  defdelegate ensure_platform_setup(task, os_process), to: Actions.EnsurePlatformSetup
   defdelegate hand_over_work(scope, run), to: Actions.HandOverWork
   defdelegate send_to_next_stage(run), to: Actions.SendToNextStage
   defdelegate run_ci(scope, run), to: Actions.RunCi
@@ -66,7 +69,7 @@ defmodule Rail.Pipeline do
 
   defdelegate start_review_run(run), to: Actions.StartReviewRun
   defdelegate start_check_run(run), to: Actions.StartCheckRun
-  defdelegate save_report(task, role, report), to: Actions.SaveReport
+  defdelegate save_report(task, role, report, platform \\ nil), to: Actions.SaveReport
   defdelegate read_reports(task), to: Actions.ReadReports
   defdelegate save_finding(task, attrs), to: Actions.SaveFinding
   defdelegate list_findings(task), to: Actions.ListFindings
@@ -101,21 +104,21 @@ defmodule Rail.Pipeline do
   defdelegate time_out_coderabbit_review(review_id), to: Actions.TimeOutCoderabbitReview
   defdelegate list_coderabbit_reviews(task), to: Actions.ListCoderabbitReviews
 
-  defdelegate write_qa_checklist(task, checks), to: Actions.WriteQaChecklist
-  defdelegate read_qa_checklist(task), to: Actions.ReadQaChecklist
-  defdelegate record_qa_check(task, key, outcome, note \\ nil), to: Actions.RecordQaCheck
+  defdelegate write_qa_checklist(task, checks, platform \\ nil), to: Actions.WriteQaChecklist
+  defdelegate read_qa_checklist(task, platform \\ nil), to: Actions.ReadQaChecklist
+  defdelegate record_qa_check(task, key, outcome, note \\ nil, platform \\ nil), to: Actions.RecordQaCheck
   defdelegate get_finding_evidence(task, key, index), to: Actions.GetFindingEvidence
 
-  defdelegate read_demo(task), to: Actions.ReadDemo
+  defdelegate read_demo(task, platform \\ nil), to: Actions.ReadDemo
 
-  defdelegate save_demo(task, attrs), to: Actions.SaveDemo
-  defdelegate list_demo_beats(task), to: Actions.ListDemoBeats
-  defdelegate record_demo(scope, task), to: Actions.RecordDemo
+  defdelegate save_demo(task, attrs, os_process \\ nil), to: Actions.SaveDemo
+  defdelegate list_demo_beats(task, platform \\ nil), to: Actions.ListDemoBeats
+  defdelegate record_demo(scope, task, platform \\ nil), to: Actions.RecordDemo
   defdelegate check_base(task), to: Actions.CheckBase
   defdelegate update_branch(scope, task), to: Actions.UpdateBranch
   defdelegate retry_run(scope, run), to: Actions.RetryRun
   defdelegate save_screen(task, attrs), to: Actions.SaveScreen
-  defdelegate carry_screen(task, key), to: Actions.CarryScreen
+  defdelegate carry_screen(task, key, platform \\ nil), to: Actions.CarryScreen
   defdelegate list_screens(task, opts \\ []), to: Actions.ListScreens
 
   defdelegate start_task(scope, issue), to: Actions.StartTask

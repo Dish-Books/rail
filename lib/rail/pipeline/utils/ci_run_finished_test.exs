@@ -1,0 +1,164 @@
+defmodule Rail.Pipeline.Utils.CiRunFinishedTest do
+  use Rail.DataCase, async: true
+
+  import Rail.Pipeline.Utils.CiRunFinished
+
+  alias Rail.Git
+  alias Rail.Issues.Schemas.Issue
+  alias Rail.Pipeline
+  alias Rail.Pipeline.Schemas.Run
+  alias Rail.Pipeline.Schemas.Task
+  alias Rail.Projects.Schemas.Project
+  alias Rail.Roles
+  alias Rail.Tools
+  alias Rail.Tools.Schemas.OsProcess
+
+  @head String.duplicate("b", 40)
+
+  setup do
+    project =
+      %Project{}
+      |> Project.changeset(%{
+        name: "CI Finished",
+        github_repo: "org/ci-finished-#{System.unique_integer([:positive])}",
+        github_installation_id: 1,
+        key: "CIF#{System.unique_integer([:positive])}",
+        default_branch: "main",
+        clone_path: "/tmp/repos/ci-finished",
+        ci_command: "mise run ci",
+        platform_settings: [%{platform: :ios, ci_command: "bin/ios-ci"}]
+      })
+      |> Repo.insert!()
+
+    {:ok, role} =
+      Roles.create_role(system_scope(), project, %{
+        cli: :claude,
+        stage: :engineer,
+        name: "engineer",
+        model: "claude-opus-5-5",
+        system_prompt: "You are the engineer."
+      })
+
+    issue =
+      %Issue{}
+      |> Issue.changeset(%{project_id: project.id, identifier: "CIF-1", title: "Both", state: :todo})
+      |> Repo.insert!()
+
+    scratch = Path.join(System.tmp_dir!(), "ci_finished_#{System.unique_integer([:positive])}")
+    File.mkdir_p!(scratch)
+    on_exit(fn -> File.rm_rf(scratch) end)
+
+    task =
+      %Task{}
+      |> Task.changeset(
+        %{
+          issue_id: issue.id,
+          stage: :engineer,
+          worktree_name: "cif-1",
+          worktree_path: Path.join(scratch, "worktree"),
+          scratch_path: scratch,
+          platforms: [:web, :ios]
+        },
+        project.id
+      )
+      |> Repo.insert!()
+
+    {:ok, run} =
+      Pipeline.create_run(%{task_id: task.id, role_id: role.id, status: :finished, started_at: DateTime.utc_now()})
+
+    # Each platform's CI on HEAD, with its log beside it.
+    ci = fn platform, attrs ->
+      log = Path.join(scratch, "#{platform}.log")
+      File.write!(log, "#{platform} said why\n")
+
+      %OsProcess{}
+      |> OsProcess.changeset(
+        Map.merge(
+          %{
+            run_id: run.id,
+            task_id: task.id,
+            kind: :ci,
+            platform: platform,
+            command: "#{platform} ci",
+            stream_path: log,
+            status: :finished,
+            head_sha: @head,
+            started_at: DateTime.utc_now()
+          },
+          attrs
+        )
+      )
+      |> Repo.insert!()
+    end
+
+    # What run_finished hands on: the run settled on this process's exit, with its task and role.
+    settled = fn exit_code -> %{Repo.get!(Run, run.id) | exit_code: exit_code, task: Repo.reload!(task), role: role} end
+
+    stub(Git, :branch_fingerprint, fn _task -> %{head_sha: @head} end)
+    %{task: task, ci: ci, settled: settled}
+  end
+
+  test "a platform still running holds the run open, pushing nothing", %{ci: ci, settled: settled} do
+    web = ci.(:web, %{exit_code: 0})
+    ci.(:ios, %{status: :running})
+    reject(Git, :push_branch, 3)
+
+    assert %Run{status: :running, exit_code: nil, error: nil} = ci_run_finished(settled.(0), web)
+  end
+
+  test "a platform stopped part way sends nothing back", %{ci: ci, settled: settled} do
+    ci.(:web, %{exit_code: 0})
+    ios = ci.(:ios, %{exit_code: -1})
+    reject(Pipeline, :start_engineer_run, 1)
+
+    assert %Run{exit_code: -1, error: "CI was stopped before it finished. Run it again from the diff when ready."} =
+             ci_run_finished(settled.(-1), ios)
+  end
+
+  test "two platforms that failed both go back to the engineer, each named with the end of its log", %{
+    ci: ci,
+    settled: settled
+  } do
+    web = ci.(:web, %{exit_code: 1})
+    ci.(:ios, %{exit_code: 2})
+    test_pid = self()
+
+    expect(Pipeline, :start_engineer_run, fn %Run{pending_answer: note} = briefed ->
+      send(test_pid, {:note, note})
+      {:ok, %OsProcess{run: briefed}}
+    end)
+
+    assert %Run{ci_failure_streak: 1} = ci_run_finished(settled.(1), web)
+    assert_received {:note, note}
+    assert note =~ "CI failed on the last commit: web's CI exited with code 1."
+    assert note =~ "CI failed on the last commit: iOS's CI exited with code 2."
+    assert note =~ "web said why"
+    assert note =~ "ios said why"
+  end
+
+  test "a platform the task gained while CI ran has its CI started", %{ci: ci, settled: settled} do
+    web = ci.(:web, %{exit_code: 0})
+    test_pid = self()
+    stub(Git, :ci_env, fn _project, _task -> {:ok, %{}} end)
+
+    expect(Tools, :start_command_process, fn %Run{} = running, :ci, "bin/ios-ci", opts ->
+      send(test_pid, {:started, opts[:platform]})
+      {:ok, %OsProcess{run: running}}
+    end)
+
+    assert %Run{status: :running} = ci_run_finished(settled.(0), web)
+    assert_received {:started, :ios}
+
+    expect(Tools, :start_command_process, fn _run, :ci, _command, _opts -> {:error, :no_host} end)
+    assert %Run{error: "Could not start CI: :no_host"} = ci_run_finished(settled.(0), web)
+  end
+
+  test "every platform passing pushes the commit the last of them ran on", %{task: task, ci: ci, settled: settled} do
+    ci.(:web, %{exit_code: 0})
+    %OsProcess{id: ios_id} = ios = ci.(:ios, %{exit_code: 0})
+    {:ok, _task} = Pipeline.update_task(task, %{pr_number: 7})
+    expect(Git, :push_branch, fn _scope, _task, %OsProcess{id: ^ios_id} -> :ok end)
+
+    assert %Run{stage_outcome: :done, error: nil} = ci_run_finished(settled.(0), ios)
+  end
+end

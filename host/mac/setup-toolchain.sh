@@ -8,7 +8,7 @@
 # Homebrew reads stdin, so run it from a file, never piped into ssh:
 #   scp setup-toolchain.sh mac: && ssh mac 'bash setup-toolchain.sh < /dev/null'
 #
-# The versions are DishBooks': set ERLANG, ELIXIR, NODE, CLAUDE or ANDROID_API to change one.
+# The versions are DishBooks': set ERLANG, ELIXIR, NODE, CLAUDE, ANDROID_API or MAESTRO to change one.
 set -u
 ERLANG=${ERLANG:-29.1.2}
 ELIXIR=${ELIXIR:-1.20.5-otp-29}
@@ -57,6 +57,15 @@ IMG="system-images;android-$ANDROID_API;google_apis;arm64-v8a"
 $SDK "cmdline-tools;latest" "platform-tools" "emulator" "platforms;android-$ANDROID_API" "$IMG" >/tmp/rail-sdk.log 2>&1
 check $? "the Android SDK, see /tmp/rail-sdk.log"
 
+step "Maestro into /opt/rail/maestro"
+# QA and the demo drive the simulator and the emulator with it (RAIL-231). MAESTRO pins a release, such as 2.0.10.
+if [ -n "${MAESTRO:-}" ]; then RELEASE=download/cli-$MAESTRO; else RELEASE=latest/download; fi
+URL=https://github.com/mobile-dev-inc/maestro/releases/$RELEASE/maestro.zip
+rm -rf /opt/rail/maestro /tmp/rail-maestro.zip
+curl -fsSL -o /tmp/rail-maestro.zip "$URL" && unzip -q /tmp/rail-maestro.zip -d /opt/rail
+check $? "Maestro from $URL"
+ln -sf /opt/rail/maestro/bin/maestro /opt/rail/bin/maestro && JAVA_HOME=/opt/homebrew/opt/openjdk@21 /opt/rail/bin/maestro --version
+
 step "the emulator boots"
 export PATH=$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/emulator:$ANDROID_HOME/platform-tools:$PATH
 echo no | avdmanager create avd -n rail-check -k "$IMG" -d pixel_7 --force >/tmp/rail-avd.log 2>&1
@@ -79,7 +88,7 @@ adb kill-server 2>/dev/null
 avdmanager delete avd -n rail-check >/dev/null 2>&1
 
 step what is there
-for t in mise cloudflared ffmpeg psql sdkmanager; do printf "%s: " "$t"; command -v "$t" || echo missing; done
+for t in mise cloudflared ffmpeg psql sdkmanager /opt/rail/bin/maestro; do printf "%s: " "$t"; command -v "$t" || echo missing; done
 ls -d "/Applications/Google Chrome.app"
 MISE_DATA_DIR=/opt/rail/mise mise ls 2>&1 | head -5
 du -sh /opt/rail/* 2>/dev/null

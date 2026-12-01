@@ -182,6 +182,14 @@ func (d *daemon) start(s *session, p *proc, m inMsg) error {
 	if len(m.Argv) == 0 {
 		return errors.New("empty argv")
 	}
+	if m.Checkout != nil {
+		d.gitMu.Lock()
+		err := d.follow(*m.Checkout)
+		d.gitMu.Unlock()
+		if err != nil {
+			return err
+		}
+	}
 	if err := d.writeFilesAs(m.Cwd, m.Files); err != nil {
 		return err
 	}

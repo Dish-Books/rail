@@ -102,4 +102,17 @@ defmodule RailWeb.DemoControllerTest do
 
     assert conn |> get(~p"/tasks/#{task.id}/demo/video") |> response(404) == "Not found"
   end
+
+  test "serves iOS's recording from its own folder, and only for a platform Rail knows", %{
+    conn: conn,
+    task: task,
+    demo_dir: demo_dir
+  } do
+    File.mkdir_p!(Path.join(demo_dir, "ios"))
+    File.write!(Path.join([demo_dir, "ios", "demo.webm"]), "ios video")
+
+    assert conn |> get(~p"/tasks/#{task.id}/demo/video?platform=ios") |> response(200) == "ios video"
+    assert conn |> get(~p"/tasks/#{task.id}/demo/video?platform=android") |> response(404)
+    assert conn |> get(~p"/tasks/#{task.id}/demo/video?platform=..") |> response(200) == "0123456789"
+  end
 end

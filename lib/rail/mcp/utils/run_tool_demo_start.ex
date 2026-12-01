@@ -18,12 +18,14 @@ defmodule Rail.Mcp.Utils.RunToolDemoStart do
   for the next change to start the clock.
   """
 
+  import Rail.Mcp.Utils.DeviceTake
   import Rail.Mcp.Utils.NamedBrowser
 
   alias Rail.Issues.Schemas.Issue
   alias Rail.Pipeline.Schemas.Task
   alias Rail.Repo
   alias Rail.Tools
+  alias Rail.Tools.Schemas.OsProcess
 
   @doc """
   Begins recording the browser `arguments["browser"]` names on `task`, discarding
@@ -31,6 +33,7 @@ defmodule Rail.Mcp.Utils.RunToolDemoStart do
   """
   def run_tool_demo_start(%Task{} = task, arguments, opts) do
     with false <- Issue.skips_step?(Repo.preload(task, :issue).issue, :demo),
+         nil <- device_take(task, opts[:os_process]),
          {:ok, name} <- filmed(task, arguments, opts) do
       _discarded = Tools.stop_browser_recording(task)
       {:ok, recording} = Tools.start_browser_recording(task, name)
@@ -40,7 +43,29 @@ defmodule Rail.Mcp.Utils.RunToolDemoStart do
       {:ok, "Recording. Everything from here is in the video, so do the walkthrough you rehearsed."}
     else
       true -> {:refused, "Not recording: the demo is off for this task's workflow, so it has no demo."}
+      {:idle, folder} -> device(Keyword.fetch!(opts, :os_process), folder)
+      {:recording, folder, _elapsed_ms} -> device(Keyword.fetch!(opts, :os_process), folder)
       refused -> refused
+    end
+  end
+
+  # On iOS and Android the device records its own screen, `simctl io recordVideo` or `adb screenrecord`, and a new
+  # take starts the clock and the captions again.
+  defp device(%OsProcess{} = os_process, folder) do
+    for name <- ["captions.jsonl", "cuts.jsonl", "frames", "frames.jsonl", "take.json"],
+        do: File.rm_rf!(Path.join(folder, name))
+
+    case Tools.run_device(os_process, "record-start", file: Path.join(folder, "take.mp4")) do
+      {:ok, _output} ->
+        File.mkdir_p!(folder)
+        File.write!(Path.join(folder, "take.json"), Jason.encode!(%{started_ms: System.system_time(:millisecond)}))
+        {:ok, "Recording the device's screen. Everything from here is in the video, so do the walkthrough you rehearsed."}
+
+      {:error, {:failed, output}} ->
+        {:refused, "Not recording: the device could not record. Call device_connect first. It said: #{output}"}
+
+      {:error, reason} ->
+        {:error, reason}
     end
   end
 

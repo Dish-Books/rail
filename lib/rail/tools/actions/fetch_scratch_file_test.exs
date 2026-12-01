@@ -15,23 +15,23 @@ defmodule Rail.Tools.Actions.FetchScratchFileTest do
     stub(Rail, :sandbox_runtime, fn -> :docker end)
     path = Path.join(task.scratch_path, "design/plan-a.html")
 
-    expect(Tools, :call_sandbox, fn ^task, "read", %{"path" => ^path} ->
+    expect(Tools, :call_sandbox, fn ^task, "read", %{"path" => ^path}, [] ->
       {:ok, %{"data" => Base.encode64("<main>")}}
     end)
 
     assert :ok = Tools.fetch_scratch_file(task, path)
     assert File.read!(path) == "<main>"
 
-    expect(Tools, :call_sandbox, fn ^task, "read", _params -> {:ok, %{"missing" => true}} end)
+    expect(Tools, :call_sandbox, fn ^task, "read", _params, [] -> {:ok, %{"missing" => true}} end)
     assert {:error, :missing} = Tools.fetch_scratch_file(task, path)
     assert File.read!(path) == "<main>"
 
-    expect(Tools, :call_sandbox, fn ^task, "read", _params -> {:error, :not_running} end)
+    expect(Tools, :call_sandbox, fn ^task, "read", _params, [] -> {:error, :not_running} end)
     assert {:error, :not_running} = Tools.fetch_scratch_file(task, path)
   end
 
   test "beside Rail the folder is the same, and a path outside it is never fetched", %{task: task} do
-    reject(Tools, :call_sandbox, 3)
+    reject(Tools, :call_sandbox, 4)
     assert :ok = Tools.fetch_scratch_file(task, Path.join(task.scratch_path, "qa/log.txt"))
     assert {:error, :outside_scratch} = Tools.fetch_scratch_file(task, "/etc/passwd")
   end

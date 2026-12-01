@@ -20,8 +20,9 @@ defmodule Rail.Tools.Utils.StartSandbox do
   @postgres_poll_ms 250
 
   @doc """
-  Makes sure `os_process`'s task has a container running on its sandbox's disk that `os_process` can run in, and
-  returns `{:ok, sandbox}`, or `{:error, reason}` when none could be started.
+  Makes sure `os_process`'s task has a container running on the disk of its sandbox for `os_process`'s platform, and
+  returns `{:ok, sandbox}`, or `{:error, reason}` when none could be started. A task has a sandbox per host it needs:
+  the one on the host admission placed it on, which offers its platform, else a new one there.
 
   A running container is used as it is, with its CPU shares raised to what its commands now reserve. A sandbox with no
   container gets one. It carries no account's login: Claude reaches its account through Rail's proxy, whatever account
@@ -29,15 +30,17 @@ defmodule Rail.Tools.Utils.StartSandbox do
   it on, nil for Rail's own, where a task with no sandbox gets its first; a sandbox whose host was removed is ended and
   replaced the same way.
   """
-  def start_sandbox(%OsProcess{task: %Task{} = task} = os_process, %{cpus: cpus} = capacity) do
+  def start_sandbox(%OsProcess{task: %Task{} = task, platform: platform} = os_process, %{cpus: cpus} = capacity) do
     host = Map.get(capacity, :host)
+    host_id = host && host.id
+    sandboxes = Repo.all(from s in Sandbox, where: s.task_id == ^task.id and s.status != :ended, preload: :host)
 
     {sandbox, new?} =
-      case Repo.one(from s in Sandbox, where: s.task_id == ^task.id and s.status != :ended, preload: :host) do
+      case {Enum.find(sandboxes, &(&1.host_id == host_id)), Enum.find(sandboxes, &Sandbox.hosts?(&1, platform))} do
+        {%Sandbox{} = sandbox, _hosting} -> {sandbox, false}
         # Its disk went with its host; the checkout comes back from the task's repo.
-        %Sandbox{host: %SandboxHost{removed_at: %DateTime{}}} = gone -> {replace(gone, task, host), true}
-        %Sandbox{} = sandbox -> {sandbox, false}
-        nil -> {insert(task, host), true}
+        {nil, %Sandbox{host: %SandboxHost{removed_at: %DateTime{}}} = gone} -> {replace(gone, task, host, platform), true}
+        {nil, _none} -> {insert(task, host, platform), true}
       end
 
     if Sandbox.live?(sandbox) do
@@ -48,7 +51,7 @@ defmodule Rail.Tools.Utils.StartSandbox do
     end
   end
 
-  defp insert(%Task{project: %Project{} = project} = task, host) do
+  defp insert(%Task{project: %Project{} = project} = task, host, platform) do
     id = UXID.generate!(prefix: "sbx")
 
     attrs =
@@ -58,26 +61,37 @@ defmodule Rail.Tools.Utils.StartSandbox do
       end
 
     %Sandbox{id: id, task_id: task.id}
-    |> Sandbox.changeset(Map.put(attrs, :status, :stopped))
+    |> Sandbox.changeset(Map.merge(attrs, %{status: :stopped, platform: platform}))
     |> Repo.insert!()
     |> Repo.preload(:host)
   end
 
-  defp replace(%Sandbox{} = gone, %Task{} = task, host) do
+  defp replace(%Sandbox{} = gone, %Task{} = task, host, platform) do
     gone
     |> Sandbox.changeset(%{status: :ended, container_id: nil, token_hash: nil, ended_at: DateTime.utc_now()})
     |> Repo.update!()
 
-    insert(task, host)
+    insert(task, host, platform)
   end
 
-  # A Mac sandbox is a macOS user of its own that the host's rail-host makes once and starts the runner as.
-  defp start(%Sandbox{engine: :mac} = sandbox, %OsProcess{task: %Task{} = task}, _cpus, _new?) do
+  # A Mac sandbox is a macOS user of its own that the host's rail-host makes once and starts the runner as, with the
+  # env every platform it runs adds, such as DEVELOPER_DIR and ANDROID_HOME.
+  defp start(
+         %Sandbox{engine: :mac} = sandbox,
+         %OsProcess{task: %Task{project: %Project{} = project} = task},
+         _cpus,
+         _new?
+       ) do
     token = 32 |> :crypto.strong_rand_bytes() |> Base.url_encode64(padding: false)
     create = %{sandbox: sandbox.id, path: task.worktree_path, scratch: task.scratch_path, project: task.project_id}
 
+    env =
+      for platform <- sandbox.host.platforms,
+          reduce: %{},
+          do: (env -> Map.merge(env, Project.platform_settings(project, platform).env))
+
     with {:ok, %{"home" => home}} <- HostSocket.call(sandbox.host_id, "create", create),
-         {:ok, _started} <- HostSocket.call(sandbox.host_id, "start", %{sandbox: sandbox.id, token: token, env: %{}}) do
+         {:ok, _started} <- HostSocket.call(sandbox.host_id, "start", %{sandbox: sandbox.id, token: token, env: env}) do
       sandbox
       |> Sandbox.changeset(%{
         status: :starting,

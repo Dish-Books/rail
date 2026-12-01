@@ -54,6 +54,20 @@ defmodule RailWeb.Components.ScreenGridTest do
     assert doc |> Floki.find("[data-qa=review_screens_round]") |> Floki.text() =~ "round 2"
   end
 
+  test "an iOS or Android state's card says its platform, and web's says none", %{screens: [web | _rest]} do
+    ios = %{web | key: "ios-file-list"}
+    android = %{web | key: "android-file-list"}
+
+    doc =
+      (&ScreenGrid.screen_grid/1)
+      |> render_component(task_id: "tsk_1", screens: [web, ios, android], labels: %{}, unsent: %{}, target: nil)
+      |> Floki.parse_fragment!()
+
+    assert doc |> Floki.find("#screen-ios-file-list [data-qa=screen_card_platform]") |> Floki.text() =~ "iOS"
+    assert doc |> Floki.find("#screen-android-file-list [data-qa=screen_card_platform]") |> Floki.text() =~ "Android"
+    assert [] = Floki.find(doc, "#screen-file-list [data-qa=screen_card_platform]")
+  end
+
   test "with no screens it says so" do
     doc =
       (&ScreenGrid.screen_grid/1)

@@ -395,4 +395,18 @@ defmodule Rail.Pipeline.Schemas.TaskTest do
     assert {:ok, %Task{stage: :review, custom_stage: nil}} =
              licensed |> Task.changeset(%{stage: :review}) |> Repo.update()
   end
+
+  test "a task's platforms: the hardest goes to the Mac, web's folders are where they always were" do
+    task = %Task{scratch_path: "/s", platforms: [:android, :web], sandbox_platform: nil}
+
+    assert Task.platforms() == [:ios, :android, :web]
+    assert Task.hardest_platform([:web, :android]) == :android
+    assert Task.hardest_platform([]) == :web
+    assert Task.sandbox_platform(task) == :web
+    assert Task.sandbox_platform(%{task | sandbox_platform: :ios}) == :ios
+    assert Task.ordered_platforms(task) == [:web, :android]
+    assert Task.platform_folder(task, "qa", nil) == "/s/qa"
+    assert Task.platform_folder(task, "qa", :web) == "/s/qa"
+    assert Task.platform_folder(task, "demo", :ios) == "/s/demo/ios"
+  end
 end

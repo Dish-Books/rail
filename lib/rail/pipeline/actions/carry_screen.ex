@@ -11,17 +11,17 @@ defmodule Rail.Pipeline.Actions.CarryScreen do
   alias Rail.Pipeline.Schemas.Task
 
   @doc """
-  Stamps the newest shot of the state `key` on `task` with its current round. Returns `{:ok, shot}`, or
+  Stamps the newest shot of the state `key` on `task`, on `platform` for iOS's and Android's, with its current round. Returns `{:ok, shot}`, or
   `{:error, :not_found}` when no shot of it is left and `{:error, :current}` when this round already has it.
   """
-  def carry_screen(%Task{} = task, key) do
+  def carry_screen(%Task{} = task, key, platform \\ nil) do
     round =
       case Pipeline.read_plan(task) do
         %Round{number: number} -> number
         nil -> 0
       end
 
-    case Enum.find(Pipeline.list_screens(task, all_rounds: true), &(&1.key == key)) do
+    case Enum.find(Pipeline.list_screens(task, all_rounds: true, platform: platform), &(&1.key == key)) do
       %{round: ^round} ->
         {:error, :current}
 

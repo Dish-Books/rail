@@ -57,6 +57,7 @@ defmodule Rail.Tools do
   defdelegate reconcile_browser_sessions(opts \\ []), to: Actions.ReconcileBrowserSessions
 
   defdelegate capture_browser_evidence(session, task, name, opts \\ []), to: Actions.CaptureBrowserEvidence
+  defdelegate capture_device_evidence(os_process, name, opts \\ []), to: Actions.CaptureDeviceEvidence
 
   defdelegate list_browser_sessions(task), to: Actions.ListBrowserSessions
 
@@ -64,6 +65,7 @@ defmodule Rail.Tools do
   defdelegate get_browser_recording(task), to: Actions.GetBrowserRecording
   defdelegate stop_browser_recording(task), to: Actions.StopBrowserRecording
   defdelegate encode_recording(directory, marks, timing), to: Actions.EncodeRecording
+  defdelegate extract_recording_frames(video, directory), to: Actions.ExtractRecordingFrames
   defdelegate record_voice_over(directory, lines), to: Actions.RecordVoiceOver
   defdelegate mix_voice_over(directory, starts_ms), to: Actions.MixVoiceOver
 
@@ -73,9 +75,10 @@ defmodule Rail.Tools do
   defdelegate get_usage_wait(run), to: Actions.GetUsageWait
   defdelegate start_command_process(run, kind, command, opts \\ []), to: Actions.StartCommandProcess
   defdelegate run_in_sandbox(os_process, command, opts \\ []), to: Actions.RunInSandbox
+  defdelegate run_device(os_process, action, opts \\ []), to: Actions.RunDevice
   defdelegate call_sandbox(task, method, params, opts \\ []), to: Actions.CallSandbox
-  defdelegate fetch_scratch_file(task, path), to: Actions.FetchScratchFile
-  defdelegate put_scratch_file(task, path, data), to: Actions.PutScratchFile
+  defdelegate fetch_scratch_file(task, path, opts \\ []), to: Actions.FetchScratchFile
+  defdelegate put_scratch_file(task, path, data, opts \\ []), to: Actions.PutScratchFile
   defdelegate end_task_sandbox(task), to: Actions.EndTaskSandbox
   defdelegate stop_os_process(scope, os_process, opts \\ []), to: Actions.StopOsProcess
   defdelegate get_os_process(id), to: Actions.GetOsProcess

@@ -8,12 +8,14 @@ defmodule Rail.Tools.Utils.LaunchSandbox do
 
   alias Rail.Pipeline.Schemas.Run
   alias Rail.Pipeline.Schemas.Task
+  alias Rail.Projects.Schemas.Project
   alias Rail.Repo
   alias Rail.Roles.Schemas.Role
   alias Rail.Tools
   alias Rail.Tools.FollowerSupervisor
   alias Rail.Tools.Schemas.Backend
   alias Rail.Tools.Schemas.OsProcess
+  alias Rail.Tools.Schemas.Sandbox
 
   @doc """
   Starts a waiting process from its launch spec, marks it running and hands it to
@@ -82,11 +84,16 @@ defmodule Rail.Tools.Utils.LaunchSandbox do
 
   # The command goes to its task's sandbox, whose runner starts it from `launch` once its Follower asks: the row keeps
   # that until the runner says it started.
-  defp start(:docker, %OsProcess{} = os_process, spec, capacity) do
+  defp start(:docker, %OsProcess{task: %Task{project: %Project{} = project}} = os_process, spec, capacity) do
     with {:ok, sandbox} <- start_sandbox(os_process, capacity) do
       exec = %{
         "argv" => [spec["executable"] | spec["args"]],
-        "env" => spec["env"] |> claude_env(os_process) |> env() |> schedulers(os_process),
+        "env" =>
+          spec["env"]
+          |> Map.merge(Project.platform_settings(project, os_process.platform).env)
+          |> claude_env(os_process)
+          |> env()
+          |> schedulers(os_process),
         "cwd" => spec["cwd"],
         "files" => claude_files(os_process, spec) ++ turn_files(os_process, spec),
         "claude" => os_process.kind == :agent,
@@ -94,7 +101,21 @@ defmodule Rail.Tools.Utils.LaunchSandbox do
         "stderr" => if(spec["stdout_path"] == spec["stderr_path"], do: "merge", else: "separate")
       }
 
+      exec = Map.merge(exec, follow_branch(sandbox, os_process))
+
       {:ok, %{sandbox_id: sandbox.id, container_id: sandbox.container_id, launch: Jason.encode!(exec)}, nil}
+    end
+  end
+
+  # A sandbox other than the engineer's follows the branch: each command first resets its checkout to the commit it is
+  # for, or to the branch as Rail has it, keeping ignored files such as deps and builds.
+  defp follow_branch(%Sandbox{} = sandbox, %OsProcess{task: %Task{} = task} = os_process) do
+    if Sandbox.hosts?(Repo.preload(sandbox, :host), Task.sandbox_platform(task)) do
+      %{}
+    else
+      # The branch is named as the task's checkout names it.
+      branch = task.worktree_name || task.id
+      %{"checkout" => %{"path" => task.worktree_path, "branch" => branch, "head" => os_process.head_sha}}
     end
   end
 

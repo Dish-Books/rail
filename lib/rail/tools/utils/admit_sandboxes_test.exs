@@ -286,4 +286,82 @@ defmodule Rail.Tools.Utils.AdmitSandboxesTest do
     assert %OsProcess{status: :running} = Repo.reload!(first)
     assert %OsProcess{status: :waiting_for_resources} = Repo.reload!(second)
   end
+
+  test "a command reserving more memory than any host it could run on has is refused", %{
+    mac: mac,
+    replies: replies,
+    runs: [run | _rest]
+  } do
+    connect_host(mac.id, self(), replies)
+
+    assert {:error, "It needs 64 GB of memory, and no host it could run on has more than " <> _rest} =
+             Tools.start_command_process(run, :setup, "./setup.sh", reserved_cpus: 1, reserved_memory_gb: 64)
+  end
+
+  test "memory a running command reserves on a host holds a command that needs more off it", %{
+    mac: mac,
+    replies: replies,
+    runs: [one, two | _rest]
+  } do
+    {:ok, _mac} =
+      mac
+      |> SandboxHost.connection_changeset(%{reported: %{"cpus" => 6, "memory_gb" => 12, "slots" => 2}})
+      |> Repo.update()
+
+    connect_host(mac.id, self(), replies)
+
+    assert {:ok, %OsProcess{status: :running, reserved_memory_gb: 10}} =
+             Tools.start_command_process(one, :setup, "./setup.sh", reserved_cpus: 3, reserved_memory_gb: 10)
+
+    assert {:ok, %OsProcess{status: :waiting_for_resources}} =
+             Tools.start_command_process(two, :setup, "./setup.sh", reserved_cpus: 3, reserved_memory_gb: 4)
+
+    assert [_rail, %{reserved_memory_gb: 10, memory_gb: 12}] = Tools.list_sandbox_hosts()
+  end
+
+  test "a host that does not say its memory is not held to a command's", %{
+    mac: mac,
+    replies: replies,
+    runs: [run | _rest]
+  } do
+    {:ok, _mac} =
+      mac |> SandboxHost.connection_changeset(%{reported: %{"cpus" => 6, "slots" => 1}}) |> Repo.update()
+
+    connect_host(mac.id, self(), replies)
+
+    assert {:ok, %OsProcess{status: :running, container_id: nil}} =
+             Tools.start_command_process(run, :setup, "./setup.sh", reserved_cpus: 4, reserved_memory_gb: 8)
+  end
+
+  test "a task gets a sandbox per host its platforms need: iOS's on the Mac, started with iOS's env", %{
+    mac: %SandboxHost{id: mac_id} = mac,
+    replies: replies,
+    runs: [run | _rest]
+  } do
+    project = Repo.preload(run, task: :project).task.project
+    env = %{"DEVELOPER_DIR" => "/Applications/Xcode.app/Contents/Developer"}
+
+    {:ok, _project} =
+      Projects.update_project(system_scope(), project, %{platform_settings: [%{platform: :ios, env: env}]})
+
+    connect_host(mac.id, self(), replies)
+
+    assert {:ok, %OsProcess{sandbox_id: web_id, container_id: "c0ffee"}} =
+             Tools.start_command_process(run, :ci, "mix test", reserved_cpus: 1)
+
+    assert {:ok, %OsProcess{sandbox_id: ios_id, platform: :ios}} =
+             Tools.start_command_process(run, :ci, "xcodebuild test", reserved_cpus: 1, platform: :ios)
+
+    assert ios_id != web_id
+    assert_received {:host_call, "start", %{sandbox: ^ios_id, env: ^env}}
+    assert %Sandbox{engine: :mac, host_id: ^mac_id, platform: :ios} = Repo.get!(Sandbox, ios_id)
+
+    # Android runs in the sandbox the Mac already has for the task.
+    assert {:ok, %OsProcess{sandbox_id: ^ios_id}} =
+             Tools.start_command_process(run, :ci, "gradle test", reserved_cpus: 1, platform: :android)
+
+    # Rail's own host runs web alone.
+    assert Sandbox.hosts?(Repo.get!(Sandbox, web_id), :web)
+    refute Sandbox.hosts?(Repo.get!(Sandbox, web_id), :ios)
+  end
 end

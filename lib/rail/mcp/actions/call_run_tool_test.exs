@@ -347,10 +347,20 @@ defmodule Rail.Mcp.Actions.CallRunToolTest do
             {:ok, offered} = Mcp.list_run_tools(context)
             %{"inputSchema" => %{"properties" => properties}} = Enum.find(offered, &(&1["name"] == name))
 
-            expect(Pipeline, save, fn _task, attrs ->
-              send(test_pid, {:saved, name, attrs})
-              {:error, Ecto.Changeset.change({%{}, %{}})}
-            end)
+            refused = {:error, Ecto.Changeset.change({%{}, %{}})}
+
+            # The demo's save also takes the recorder's process, whose platform says which device recorded it.
+            if save == :save_demo do
+              expect(Pipeline, save, fn _task, attrs, %OsProcess{} ->
+                send(test_pid, {:saved, name, attrs})
+                refused
+              end)
+            else
+              expect(Pipeline, save, fn _task, attrs ->
+                send(test_pid, {:saved, name, attrs})
+                refused
+              end)
+            end
 
             {:error, {:refused, _nothing_saved}} =
               Mcp.call_run_tool(context, name, Map.new(properties, &{elem(&1, 0), 1}))
@@ -674,6 +684,44 @@ defmodule Rail.Mcp.Actions.CallRunToolTest do
                ~s([issues] open "12"),
                "[issues] open"
              ] = run |> Pipeline.list_run_events() |> Enum.map(& &1.line) |> Enum.filter(&(&1 =~ "[issues]"))
+    end
+  end
+
+  describe "the platform tools" do
+    setup %{project: project} do
+      task = learnings_task(project, "CRP-1")
+      {:ok, engineer} = Roles.get_role(project_id: project.id, stage: :engineer)
+      {:ok, qa} = Roles.get_role(project_id: project.id, stage: :qa)
+
+      {:ok, run} =
+        Pipeline.create_run(%{task_id: task.id, role_id: engineer.id, status: :running, started_at: DateTime.utc_now()})
+
+      os_process = %OsProcess{run_id: run.id, task_id: task.id}
+
+      %{
+        engineer: %RunContext{os_process: os_process, role: engineer},
+        qa: %RunContext{os_process: os_process, role: qa},
+        run: run
+      }
+    end
+
+    test "the engineer's platform check runs, and its line says which platform and command", %{
+      engineer: engineer,
+      run: run
+    } do
+      expect(Pipeline, :run_platform_check, fn _task, %OsProcess{}, :ios, "xcodebuild test" ->
+        {:ok, %{output: "ok\n", exit_code: 0}}
+      end)
+
+      assert {:ok, %{"content" => [%{"text" => "Exit status: 0\n\nok\n"}]}} =
+               Mcp.call_run_tool(engineer, "run_platform_check", %{"platform" => "ios", "command" => "xcodebuild test"})
+
+      assert [%{line: "[run] check ios: xcodebuild test"}] = Pipeline.list_run_events(run)
+    end
+
+    test "QA's device_connect reaches the device tool", %{qa: qa} do
+      assert {:error, {:refused, said}} = Mcp.call_run_tool(qa, "device_connect", %{})
+      assert said =~ "use browser_connect"
     end
   end
 end

@@ -108,6 +108,17 @@ type checkoutParams struct {
 	Branch string         `json:"branch"`
 	Config map[string]any `json:"config"`
 	Files  []fileSpec     `json:"files"`
+	// A sandbox other than the engineer's follows the branch and never takes
+	// the engineer's uncommitted work.
+	Follow bool `json:"follow"`
+}
+
+// followSpec is the commit a following sandbox's command runs against: Head,
+// or the branch as Rail has it when Head is empty.
+type followSpec struct {
+	Path   string `json:"path"`
+	Branch string `json:"branch"`
+	Head   string `json:"head"`
 }
 
 const (
@@ -133,7 +144,7 @@ func (d *daemon) checkout(p checkoutParams) (any, error) {
 	}
 	created := false
 	if _, err := os.Stat(filepath.Join(p.Path, ".git")); errors.Is(err, fs.ErrNotExist) {
-		if err := d.clone(p.Path, p.Branch); err != nil {
+		if err := d.clone(p.Path, p.Branch, p.Follow); err != nil {
 			return nil, err
 		}
 		created = true
@@ -176,7 +187,7 @@ func (d *daemon) checkout(p checkoutParams) (any, error) {
 // progress Rail kept for it restored, uncommitted. It is git init and fetch
 // rather than git clone so that it works in a folder that isn't empty (a
 // fresh volume's mount point) and with Rail's refspec from the start.
-func (d *daemon) clone(path, branch string) error {
+func (d *daemon) clone(path, branch string, follow bool) error {
 	if err := d.prepareDir(path); err != nil {
 		return err
 	}
@@ -206,6 +217,7 @@ func (d *daemon) clone(path, branch string) error {
 		fetch = append(fetch, "refs/heads/"+branch)
 	}
 	wip, hasWip := remote[wipRef]
+	hasWip = hasWip && !follow
 	if hasWip {
 		fetch = append(fetch, wipRef)
 	}
@@ -266,6 +278,50 @@ func (d *daemon) prepareDir(path string) error {
 type syncParams struct {
 	Path   string `json:"path"`
 	Branch string `json:"branch"`
+}
+
+const followRef = "refs/rail/follow"
+
+// follow resets a following sandbox's checkout to the commit its next command
+// is for. Ignored files, such as deps and builds, stay; everything else the
+// last command left goes.
+func (d *daemon) follow(f followSpec) error {
+	if !filepath.IsAbs(f.Path) {
+		return fmt.Errorf("path %q must be absolute", f.Path)
+	}
+	if err := validBranch(f.Branch); err != nil {
+		return err
+	}
+	if _, err := os.Stat(filepath.Join(f.Path, ".git")); errors.Is(err, fs.ErrNotExist) {
+		if err := d.clone(f.Path, f.Branch, true); err != nil {
+			return err
+		}
+	}
+	ls, err := d.git(f.Path, nil, "ls-remote", "origin", "refs/heads/"+f.Branch, wipRef)
+	if err != nil {
+		return err
+	}
+	fetch := []string{"fetch", "-q", "--no-tags", "origin"}
+	for _, line := range strings.Split(ls, "\n") {
+		if _, ref, ok := strings.Cut(line, "\t"); ok {
+			fetch = append(fetch, "+"+ref+":"+followRef+"/"+strings.TrimPrefix(ref, "refs/"))
+		}
+	}
+	if len(fetch) == 4 {
+		return fmt.Errorf("branch %s is not in %s", f.Branch, railURL)
+	}
+	if _, err := d.git(f.Path, nil, fetch...); err != nil {
+		return err
+	}
+	target := f.Head
+	if target == "" {
+		target = followRef + "/heads/" + f.Branch
+	}
+	if _, err := d.git(f.Path, nil, "checkout", "-q", "-f", "-B", f.Branch, target); err != nil {
+		return err
+	}
+	_, err = d.git(f.Path, nil, "clean", "-q", "-fd")
+	return err
 }
 
 func (d *daemon) sync(p syncParams) (any, error) {

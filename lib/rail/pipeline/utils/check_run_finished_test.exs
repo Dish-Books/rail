@@ -66,6 +66,50 @@ defmodule Rail.Pipeline.Utils.CheckRunFinishedTest do
     refute_received {:started, _stage, _resumed}
   end
 
+  test "QA on each platform the task spans owes its own report, and the review agent waits for every one", %{
+    project: project,
+    task: task,
+    runs: runs
+  } do
+    {:ok, task} = Pipeline.update_task(task, %{platforms: [:web, :ios]})
+    {:ok, qa} = Roles.get_role(project_id: project.id, stage: :qa)
+
+    {:ok, ios} =
+      Pipeline.create_run(%{
+        task_id: task.id,
+        role_id: qa.id,
+        platform: :ios,
+        status: :finished,
+        started_at: DateTime.utc_now()
+      })
+
+    ios = Repo.preload(ios, [:task, :role])
+    {:ok, _saved} = Pipeline.save_report(task, :qa, "Web saves.")
+    {:ok, _saved} = Pipeline.save_report(task, :review, "Nothing to report.")
+
+    assert %Run{error: "QA did not save its report."} = check_run_finished(ios, [])
+
+    assert %Run{stage_outcome: :done} = check_run_finished(runs.qa, [])
+    assert %Run{stage_outcome: :done} = check_run_finished(runs.review, [])
+    refute_received {:started, :review_lead, _resumed}
+
+    {:ok, _saved} = Pipeline.save_report(task, :qa, "The iPhone app saves.", :ios)
+    assert %Run{stage_outcome: :done, platform: :ios} = check_run_finished(ios, [])
+    assert_received {:started, :review_lead, false}
+
+    # Android's QA reads its own report too.
+    {:ok, android} =
+      Pipeline.create_run(%{
+        task_id: task.id,
+        role_id: qa.id,
+        platform: :android,
+        status: :finished,
+        started_at: DateTime.utc_now()
+      })
+
+    assert %Run{error: "QA did not save its report."} = check_run_finished(Repo.preload(android, [:task, :role]), [])
+  end
+
   test "the last of QA and the code reviewer to finish starts the review agent", %{task: task, runs: runs} do
     {:ok, _saved} = Pipeline.save_report(task, :qa, "Two rows.")
     {:ok, _saved} = Pipeline.save_report(task, :review, "Nothing to report.")

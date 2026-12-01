@@ -15,16 +15,19 @@ defmodule Rail.Pipeline.Actions.ListScreens do
   Returns `task`'s screen states of the newest round that has any, by label, the key breaking a tie, so a round's
   retakes never reorder them, as `%{key:, label:, file:, commit:, browser:, taken_at:, round:, findings:}` for each
   state's newest shot. `file` is relative to the QA folder, and `findings` are `%{key:, title:}` whose evidence cites
-  that picture. `all_rounds: true` lists earlier rounds' states too.
+  that picture. `all_rounds: true` lists earlier rounds' states too, and `platform:` iOS's or Android's, kept in the
+  platform's own folder, whose `file` starts with it.
   """
-  def list_screens(%Task{scratch_path: scratch_path} = task, opts \\ []) do
-    qa = Path.join(scratch_path, "qa")
+  def list_screens(%Task{} = task, opts \\ []) do
+    platform = opts[:platform]
+    qa = Task.platform_folder(task, "qa", platform)
+    prefix = if platform in [:ios, :android], do: "#{platform}/", else: ""
 
     shots =
       qa
       |> Path.join("screens/*/*.json")
       |> Path.wildcard()
-      |> Enum.flat_map(&read(qa, &1))
+      |> Enum.flat_map(&read(qa, &1, prefix))
 
     case shots do
       [] -> []
@@ -63,7 +66,7 @@ defmodule Rail.Pipeline.Actions.ListScreens do
     Enum.any?(names, &(&1 == file or String.ends_with?(&1, "-" <> file)))
   end
 
-  defp read(qa, record) do
+  defp read(qa, record, prefix) do
     key = record |> Path.dirname() |> Path.basename()
     file = "screens/#{key}/#{Path.basename(record, ".json")}.jpg"
 
@@ -82,7 +85,7 @@ defmodule Rail.Pipeline.Actions.ListScreens do
       [
         %{
           key: key,
-          file: file,
+          file: prefix <> file,
           label: label,
           commit: text(shot["commit"]),
           browser: text(shot["browser"]),
