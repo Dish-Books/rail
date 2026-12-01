@@ -37,7 +37,10 @@ STATE="_build/ci-lanes/$TREE"
 COVERED="$STATE/covered"
 
 # One per priority-1 hook in .pre-commit-config.yaml.
-LANES="dev tests tooling credo runner host"
+LANES=$(ci_lanes)
+
+# Decided once, by the prelude: a lane whose inputs match main's at the merge-base.
+unchanged() { [[ -e $STATE/unchanged.$1 ]]; }
 
 slug() { printf '%s' "$1" | tr -cs 'a-zA-Z0-9' '_'; }
 
@@ -194,12 +197,34 @@ prelude)
 
   rm -rf "$STATE"
   mkdir -p "$STATE"
+
+  # Without a base every lane runs, as it does when its inputs changed.
+  base=$(receipt_base)
+  if [[ -n $base ]]; then
+    echo "$base" >"$STATE/base"
+    skipped=()
+    for lane in $LANES; do
+      if ! lane_changed "$lane" "$base" "$TREE"; then
+        touch "$STATE/unchanged.$lane"
+        skipped+=("$lane")
+      fi
+    done
+    if [[ ${#skipped[@]} -gt 0 ]]; then
+      echo "unchanged since main at ${base:0:12}, not run: ${skipped[*]}"
+    fi
+  fi
+
   log="$STATE/prelude.log"
   : >"$log"
+  ok=1
+  if ! unchanged dev || ! unchanged tests; then
+    step "$log" "postgres" wait_for_postgres && step "$log" "deps.get" mix deps.get || ok=0
+  fi
   # pnpm install is here rather than in a gate, so the assets gate and the tooling lane never install at once.
-  if ! step "$log" "postgres" wait_for_postgres ||
-    ! step "$log" "deps.get" mix deps.get ||
-    ! step "$log" "pnpm install" bash -c 'cd assets && pnpm install --frozen-lockfile'; then
+  if [[ $ok -eq 1 ]] && { ! unchanged dev || ! unchanged tooling; }; then
+    step "$log" "pnpm install" bash -c 'cd assets && pnpm install --frozen-lockfile' || ok=0
+  fi
+  if [[ $ok -eq 0 ]]; then
     cat "$log"
     exit 1
   fi
@@ -211,6 +236,14 @@ lane)
   [[ $(type -t "lane_$LANE") == function ]] || usage
   [[ -e $COVERED ]] && exit 0
   mkdir -p "$STATE"
+
+  if unchanged "$LANE"; then
+    for g in $(lane_gates "$LANE"); do
+      echo "unchanged $g" >>"$STATE/results.$LANE"
+    done
+    echo "– unchanged since main at $(cut -c1-12 "$STATE/base"), not run"
+    exit 0
+  fi
 
   "lane_$LANE"
 
@@ -251,7 +284,7 @@ receipt)
     results+=("$f")
   done
 
-  incomplete=$(awk '$1 != "pass" { print $2 }' "${results[@]}" | sort -u | tr '\n' ' ')
+  incomplete=$(awk '$1 != "pass" && $1 != "unchanged" { print $2 }' "${results[@]}" | sort -u | tr '\n' ' ')
   if [[ -n ${incomplete// /} ]]; then
     echo "no receipt written — did not pass: $incomplete" >&2
     exit 1
@@ -276,9 +309,13 @@ receipt)
     --arg node "$NODE_V" \
     --arg pnpm "$PNPM_V" \
     --arg gates "$(awk '$1 == "pass" { print $2 }' "${results[@]}" | sort -u)" \
+    --arg unchanged "$(awk '$1 == "unchanged" { print $2 }' "${results[@]}" | sort -u)" \
+    --arg base "$(cat "$STATE/base" 2>/dev/null || true)" \
     '{spec: $spec, tree: $tree, commit: $commit, ran_at: $ran_at, ran_by: $ran_by,
       tools: {elixir: $elixir, otp: $otp, node: $node, pnpm: $pnpm},
-      gates: ($gates | split("\n") | map(select(length > 0)))}' >"$STATE/payload.json"
+      gates: ($gates | split("\n") | map(select(length > 0))),
+      base: (if $base == "" then null else $base end),
+      unchanged: ($unchanged | split("\n") | map(select(length > 0)))}' >"$STATE/payload.json"
 
   receipt_digest <"$STATE/payload.json" >"$STATE/sig"
 

@@ -24,6 +24,9 @@ jobs:
           # The default pull_request checkout is the merge commit, whose tree is not
           # the tree the developer tested.
           ref: ${{ github.event.pull_request.head.sha }}
+          # The full history, so the verifier can check that a receipt's base is on
+          # origin/main and diff it against this tree.
+          fetch-depth: 0
 
       - name: Verify receipt
         run: |

@@ -25,7 +25,7 @@ Keyed on `HEAD^{tree}`, so amend, rebase or reword of an unchanged tree keeps it
 
 The digest catches a corrupt or hand-edited payload, not a forged one: there is no key. Trust rests on push access to origin, since only writers can create `refs/ci-receipts/*` and they can push code anyway. This matches devhub's setup.
 
-`scripts/ci-verify-receipt.sh` rejects a receipt whose digest, tree, gate set or toolchain versions don't match. It cannot tell whether the gates passed, only that someone with push access says they did — a speed optimization on a trusted team, not a security boundary.
+`scripts/ci-verify-receipt.sh` rejects a receipt whose digest, tree, gate set or toolchain versions don't match, or whose unchanged lanes did change (see the pre-push hook below). It cannot tell whether the gates passed, only that someone with push access says they did — a speed optimization on a trusted team, not a security boundary.
 
 | Event | Workflow | What runs |
 |---|---|---|
@@ -37,6 +37,18 @@ A PR with no valid receipt fails, with no fallback, so fork and Dependabot PRs n
 ## The pre-push hook
 
 `prek` installs a `pre-push` shim (`.pre-commit-config.yaml`) that runs the same lanes through `scripts/ci-lanes.sh`, one hook per lane. The prelude checks for a receipt first: when one covers the tree, every later hook no-ops, so `mise run ci` then `git push` doesn't pay twice. Otherwise the lanes run, a failing gate blocks the push, and the receipt hook writes and pushes the receipt. A receipt that exists only in this clone gets published.
+
+The hook runs only the lanes whose files the branch changed since it left `origin/main` (the merge-base). The rest stand on main's own run of the full suite (`tests.yaml`):
+
+| Lane | Runs when the branch changes |
+|---|---|
+| dev, test | anything but `runner/`, `host/`, `docs/`, `.github/` and top-level `*.md` |
+| tooling | `assets/` |
+| `credo/` | `credo/` |
+| runner | `runner/` |
+| host | `host/` |
+
+A change to `scripts/`, `mise.toml` or `.pre-commit-config.yaml` runs every lane, and so does a branch with no merge-base with `origin/main`. The prelude skips Postgres and `deps.get` when neither app lane runs, and `pnpm install` when neither dev nor tooling does. The receipt lists the lanes it ran under `gates`, the rest under `unchanged`, with the merge-base as `base`; the verifier accepts that only when `base` is on `origin/main` and none of the unchanged lanes' files differ between it and the tree. The paths live in `lane_paths` in `scripts/ci-receipt.sh`, which both read. `mise run ci` still runs every lane.
 
 Staged or untracked changes block the hook, since the gates would test a tree other than the one being pushed. `git push --no-verify` skips it. It is HEAD-based, so push from the branch you tested.
 

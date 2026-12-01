@@ -33,8 +33,25 @@ jq -e --arg tree "$TREE" '.tree == $tree' "$PAYLOAD" >/dev/null \
   || fail "receipt is for a different tree"
 
 REQUIRED='["compile","format","credo","deps.audit","sobelow","assets","tests","biome","credo_subproject","runner","host"]'
-jq -e --argjson required "$REQUIRED" '$required - .gates == []' "$PAYLOAD" >/dev/null \
+jq -e --argjson required "$REQUIRED" '$required - .gates - .unchanged == []' "$PAYLOAD" >/dev/null \
   || fail "receipt does not cover every required gate"
+
+# A gate the hook did not run stands on main's run of it, so its lane's inputs must
+# be the same here as at a commit main contains.
+UNCHANGED=$(jq -r '.unchanged[]' "$PAYLOAD")
+if [[ -n $UNCHANGED ]]; then
+  BASE=$(jq -r '.base // empty' "$PAYLOAD")
+  [[ -n $BASE ]] || fail "unchanged gates with no base"
+  git merge-base --is-ancestor "$BASE" "$RECEIPT_MAIN_REF" 2>/dev/null \
+    || fail "base ${BASE:0:12} is not on $RECEIPT_MAIN_REF"
+  for lane in $(ci_lanes); do
+    for gate in $(lane_gates "$lane"); do
+      grep -qxF "$gate" <<<"$UNCHANGED" || continue
+      ! lane_changed "$lane" "$BASE" "$TREE" \
+        || fail "$gate was not run, but the $lane lane's files changed since ${BASE:0:12}"
+    done
+  done
+fi
 
 # A receipt from a stale toolchain proves the wrong thing.
 pin() { grep -E "^$1 *=" mise.toml | sed 's/.*"\(.*\)".*/\1/'; }

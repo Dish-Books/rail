@@ -241,7 +241,8 @@ jq -n \
   --arg gates "$(cut -d: -f1 <<<"$GATES")" \
   '{spec: $spec, tree: $tree, commit: $commit, ran_at: $ran_at, ran_by: $ran_by,
     tools: {elixir: $elixir, otp: $otp, node: $node, pnpm: $pnpm},
-    gates: ($gates | split("\n") | map(select(length > 0)))}' >"$LANEDIR/payload.json"
+    gates: ($gates | split("\n") | map(select(length > 0))),
+    base: null, unchanged: []}' >"$LANEDIR/payload.json"
 
 receipt_digest <"$LANEDIR/payload.json" >"$LANEDIR/sig"
 
