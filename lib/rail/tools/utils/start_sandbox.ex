@@ -190,8 +190,10 @@ defmodule Rail.Tools.Utils.StartSandbox do
     end
   end
 
+  # The check runs as the exec's UID, which the image has no user for, so it names the role: without one, pg_isready
+  # can't pick a default and answers "no attempt" forever.
   defp ready(id, deadline) do
-    case Docker.exec_in_container(id, ["pg_isready", "-q", "-h", "127.0.0.1"], %{}, "/") do
+    case Docker.exec_in_container(id, ["pg_isready", "-q", "-h", "127.0.0.1", "-U", "postgres"], %{}, "/") do
       {:ok, %{exit_code: 0}} ->
         :ok
 

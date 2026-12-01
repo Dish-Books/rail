@@ -290,7 +290,8 @@ defmodule Rail.Tools.Utils.LaunchSandboxTest do
           Plug.Conn.send_resp(conn, 204, "")
 
         {"POST", "/containers/c0ffee/exec"} ->
-          send(test_pid, :asked)
+          {:ok, body, conn} = Plug.Conn.read_body(conn)
+          send(test_pid, {:asked, Jason.decode!(body)["Cmd"]})
           Req.Test.json(conn, %{"Id" => "pg"})
 
         {"POST", "/exec/pg/start"} ->
@@ -305,8 +306,9 @@ defmodule Rail.Tools.Utils.LaunchSandboxTest do
     end)
 
     assert {:ok, %OsProcess{status: :running}} = Tools.start_os_process(run, ["-p", "Build it."])
-    assert_received :asked
-    assert_received :asked
+    # As the exec's UID, which the image has no user for, pg_isready needs a role named.
+    assert_received {:asked, ["pg_isready", "-q", "-h", "127.0.0.1", "-U", "postgres"]}
+    assert_received {:asked, _again}
 
     Agent.update(answers, fn _ready -> [2] end)
     stub(Rail, :sandbox_postgres_ready_ms, fn -> 0 end)
