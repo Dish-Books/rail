@@ -31,6 +31,7 @@ defmodule RailWeb.ConnCase do
       setup {Rail.DataCase, :stub_worktree_slot}
       setup {Rail.DataCase, :stub_worktree_databases}
       setup {Rail.DataCase, :stub_prepare_turn}
+      setup {Rail.DataCase, :stub_update_plan_branch}
     end
   end
 

@@ -189,6 +189,102 @@ func TestCheckoutAndSync(t *testing.T) {
 	}
 }
 
+// TestCheckoutAdvance: a checkout already on the disk whose branch is behind
+// the head Rail names moves up to it, carrying its uncommitted work, unless
+// the branch has commits of its own or the work conflicts.
+func TestCheckoutAdvance(t *testing.T) {
+	r := newFakeRail(t)
+	bare, _ := seedTaskRepo(t)
+	r.bare = bare
+	startDaemon(t, r, "")
+	fc := r.next(t)
+	work := filepath.Join(t.TempDir(), "task")
+	params := map[string]any{"path": work, "branch": "feature", "config": map[string]any{"user.email": "owner@example.com"}}
+	fc.callOK(t, "checkout", params)
+
+	// The default branch moves on in Rail's repo, as a fix merged after the
+	// task started.
+	upstream := t.TempDir()
+	gitT(t, upstream, "init", "-q")
+	gitT(t, upstream, "fetch", "-q", bare, "refs/remotes/origin/main:refs/heads/main")
+	gitT(t, upstream, "checkout", "-q", "main")
+	moveMain := func(file, data, msg string) string {
+		writeT(t, filepath.Join(upstream, file), data)
+		gitT(t, upstream, "commit", "-q", "-am", msg)
+		gitT(t, upstream, "push", "-q", bare, "main:refs/remotes/origin/main")
+		return gitT(t, upstream, "rev-parse", "HEAD")
+	}
+	writeT(t, filepath.Join(upstream, "c.txt"), "fixed\n")
+	gitT(t, upstream, "add", "c.txt")
+	fixed := moveMain("a.txt", "zero\none\n", "the fix")
+
+	// Uncommitted work: an edit main's change merges with, an untracked file
+	// and an ignored one.
+	writeT(t, filepath.Join(work, "a.txt"), "one\ntwo\n")
+	writeT(t, filepath.Join(work, "new.txt"), "untracked\n")
+	writeT(t, filepath.Join(work, "debug.log"), "ignored\n")
+
+	params["head"] = fixed
+	res := fc.callOK(t, "checkout", params)
+	if res["head"] != fixed || res["kept"] != nil {
+		t.Fatalf("advance %v, want head %s", res, fixed)
+	}
+	if got := gitT(t, work, "rev-parse", "refs/heads/feature"); got != fixed {
+		t.Fatalf("branch %s, want %s", got, fixed)
+	}
+	if got := readT(t, filepath.Join(work, "a.txt")); got != "zero\none\ntwo\n" {
+		t.Fatalf("a.txt %q", got)
+	}
+	if got := readT(t, filepath.Join(work, "c.txt")); got != "fixed\n" {
+		t.Fatalf("c.txt %q", got)
+	}
+	if got := readT(t, filepath.Join(work, "debug.log")); got != "ignored\n" {
+		t.Fatalf("debug.log %q", got)
+	}
+	if got := gitT(t, work, "status", "--porcelain"); got != "M a.txt\n?? new.txt" {
+		t.Fatalf("status after advance:\n%s", got)
+	}
+	// Its sync takes the new branch to Rail rather than the old.
+	fc.callOK(t, "sync", map[string]any{"path": work, "branch": "feature"})
+	if got := gitT(t, bare, "rev-parse", "refs/heads/feature"); got != fixed {
+		t.Fatalf("synced branch %s, want %s", got, fixed)
+	}
+
+	// Work that conflicts with the next change keeps the checkout where it is.
+	params["head"] = moveMain("a.txt", "zero\nONE\n", "a clash")
+	res = fc.callOK(t, "checkout", params)
+	if res["kept"] != "conflicts" || res["head"] != fixed {
+		t.Fatalf("conflicting advance %v", res)
+	}
+	if paths, _ := res["paths"].([]any); len(paths) != 1 || paths[0] != "a.txt" {
+		t.Fatalf("conflicting paths %v", res["paths"])
+	}
+	if got := readT(t, filepath.Join(work, "a.txt")); got != "zero\none\ntwo\n" {
+		t.Fatalf("a.txt after a conflict %q", got)
+	}
+
+	// A branch with a commit of its own is never moved, whatever its work.
+	gitT(t, work, "checkout", "-q", "--", "a.txt")
+	writeT(t, filepath.Join(work, "b.txt"), "mine\n")
+	gitT(t, work, "add", "b.txt")
+	gitT(t, work, "commit", "-q", "--no-gpg-sign", "-m", "mine")
+	mine := gitT(t, work, "rev-parse", "HEAD")
+	res = fc.callOK(t, "checkout", params)
+	if res["kept"] != "diverged" || res["head"] != mine {
+		t.Fatalf("diverged advance %v", res)
+	}
+
+	// Nor is one ahead of the head named, nor a following sandbox's.
+	for _, p := range []map[string]any{
+		{"path": work, "branch": "feature", "head": fixed},
+		{"path": work, "branch": "feature", "head": params["head"], "follow": true},
+	} {
+		if res := fc.callOK(t, "checkout", p); res["kept"] != nil || res["head"] != mine {
+			t.Fatalf("checkout %v: %v", p, res)
+		}
+	}
+}
+
 func TestCheckoutMissingBranch(t *testing.T) {
 	r := newFakeRail(t)
 	r.bare, _ = seedTaskRepo(t)

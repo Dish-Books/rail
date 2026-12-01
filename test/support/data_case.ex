@@ -31,6 +31,7 @@ defmodule Rail.DataCase do
       setup :stub_worktree_slot
       setup :stub_worktree_databases
       setup :stub_prepare_turn
+      setup :stub_update_plan_branch
     end
   end
 
@@ -141,6 +142,18 @@ defmodule Rail.DataCase do
 
   def stub_prepare_turn(_context) do
     Mimic.stub(Rail.Pipeline.Utils.PrepareTurn, :prepare_turn, fn _run -> "" end)
+
+    :ok
+  end
+
+  @doc """
+  Keeps every Plan turn off git: most tests' worktree is a plain directory, where bringing the branch up to the default
+  branch would only say it could not. `@tag :real_update_plan_branch` opts out.
+  """
+  def stub_update_plan_branch(%{real_update_plan_branch: true}), do: :ok
+
+  def stub_update_plan_branch(_context) do
+    Mimic.stub(Rail.Pipeline.Utils.UpdatePlanBranch, :update_plan_branch, fn _run -> :ok end)
 
     :ok
   end

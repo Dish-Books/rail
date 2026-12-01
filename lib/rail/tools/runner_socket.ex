@@ -643,7 +643,14 @@ defmodule Rail.Tools.RunnerSocket do
     {frame, %{state | next_call: state.next_call + 1, calls: Map.put(state.calls, id, waiter)}}
   end
 
-  defp replied({:checkout, held}, {:ok, _result}, state) do
+  defp replied({:checkout, held}, {:ok, result}, state) do
+    # Its branch stays behind Rail's, so its next sync puts it back: the checkout's work wins over Rail's move.
+    with %{"kept" => kept} <- result,
+         do:
+           Logger.warning(
+             "Sandbox #{state.sandbox_id} kept its checkout behind Rail's branch (#{kept}): #{inspect(result["paths"])}"
+           )
+
     sandbox = Repo.get!(Sandbox, state.sandbox_id)
     sandbox |> Sandbox.changeset(%{status: :running, ready_at: DateTime.utc_now()}) |> Repo.update!()
     Phoenix.PubSub.broadcast(Rail.PubSub, "sandboxes", :sandboxes_changed)

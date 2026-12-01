@@ -15,6 +15,8 @@ defmodule Rail.Pipeline.Utils.DispatchMessageTest do
   alias Rail.Tools
   alias Rail.Tools.Schemas.OsProcess
 
+  @moduletag :real_update_plan_branch
+
   setup %{project: project} do
     scope = system_scope()
 
@@ -59,6 +61,12 @@ defmodule Rail.Pipeline.Utils.DispatchMessageTest do
       "The branch is behind origin/main.\n\n"
     end)
 
+    # Says which task's branch a Plan turn brought up to the default branch; Git.fast_forward_branch has its own tests.
+    stub(Git, :fast_forward_branch, fn _project, %Task{id: task_id} ->
+      send(test_pid, {:fast_forwarded, task_id})
+      {:ok, :up_to_date}
+    end)
+
     %{project: project, task: task, run: run, run_id: run_id}
   end
 
@@ -71,8 +79,10 @@ defmodule Rail.Pipeline.Utils.DispatchMessageTest do
   end
 
   test "sends the queued message to the one Plan agent, with no subagents and the stored prompt the repo has no file for, and takes it off the run",
-       %{run: run, run_id: run_id} do
+       %{run: %{task_id: task_id} = run, run_id: run_id} do
     expect(Tools, :start_os_process, fn spawned, argv ->
+      # A fix merged since the task started reaches the turn, and the setup that starts beside it.
+      assert_received {:fast_forwarded, ^task_id}
       assert Enum.any?(argv, &(&1 =~ "Please also add a test"))
       refute Enum.any?(argv, &(&1 =~ "behind origin/main"))
       refute "--agents" in argv
@@ -219,6 +229,8 @@ defmodule Rail.Pipeline.Utils.DispatchMessageTest do
 
     expect(Tools, :start_os_process, fn spawned, argv ->
       assert_received {:prepared, ^task_id}
+      # The engineer's branch has its work on it, which Update merges the default branch into instead.
+      refute_received {:fast_forwarded, ^task_id}
       assert "The branch is behind origin/main.\n\nRename the button" in argv
       refute "--agents" in argv
       {:ok, %OsProcess{run: spawned}}

@@ -47,6 +47,7 @@ defmodule Rail.Git do
   defdelegate ci_env(project, task), to: Actions.CiEnv
   defdelegate fetch_default_branch(project, target), to: Actions.FetchDefaultBranch
   defdelegate copy_default_branch(project, target), to: Actions.CopyDefaultBranch
+  defdelegate fast_forward_branch(project, task), to: Actions.FastForwardBranch
   defdelegate fetch_branch(project, repo_path, branch), to: Actions.FetchBranch
   defdelegate delete_remote_branch(project, branch), to: Actions.DeleteRemoteBranch
   defdelegate read_default_branch_file(project, path), to: Actions.ReadDefaultBranchFile
