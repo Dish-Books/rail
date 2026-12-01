@@ -26,7 +26,9 @@
 # `deps` and `_build` are copied from the primary checkout (copy-on-write where
 # supported) so the first compile is incremental. `rail_dev<suffix>` is created as
 # a copy of `rail_dev`; anything that stops the copy exits non-zero rather than
-# leaving an empty database.
+# leaving an empty database. The one exception is a task Rail made whose Postgres
+# has no `rail_dev`: each task sandbox has a Postgres of its own, which starts
+# empty, so there the database is built from the migrations instead.
 #
 # Usage:
 #   scripts/setup-worktree.sh                    # .env, copy db
@@ -309,6 +311,14 @@ if [ "$probe_status" -ne 0 ]; then
   echo "Cannot copy rail_dev: could not query Postgres." >&2
   echo "  psql said: ${probe_out}" >&2
   exit 1
+elif [ "$(printf '%s' "$probe_out" | tr -d '[:space:]')" != "1" ] && [ -n "$rail_slot" ]; then
+  # A task sandbox's own Postgres starts empty, so there is no rail_dev to copy. The
+  # migrations build the same schema; ecto.create leaves a database already there.
+  echo "No rail_dev to copy: this task's Postgres is its own. Building ${dev_db} from the migrations..."
+  ( cd "$worktree_root" && mise exec -- mix do deps.get + ecto.create + ecto.migrate )
+  echo "  built ${dev_db}"
+  print_next_steps
+  exit 0
 elif [ "$(printf '%s' "$probe_out" | tr -d '[:space:]')" != "1" ]; then
   echo "Cannot copy rail_dev: there is no rail_dev database." >&2
   echo "  Run 'mise exec -- mix setup' in ${primary_root}, then rerun this script." >&2
