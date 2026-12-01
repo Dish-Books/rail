@@ -567,6 +567,7 @@ defmodule Rail.Triage.Actions.TriageThreadTest do
     test "when the agent fails, times out or is not dispatched", %{thread: %{id: thread_id} = thread} do
       for {outcome, error} <- [
             {{:error, {:exit, 2, "broke\n"}}, "Triage exited with code 2: broke"},
+            {{:error, {:exit, 2, ""}}, "Triage exited with code 2."},
             {{:error,
               {:exit, 1,
                ~s({"type":"result","is_error":true,"error":"authentication_failed",) <>

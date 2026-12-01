@@ -40,15 +40,13 @@ defmodule Rail.Tools.Utils.StartSandbox do
     end
   end
 
-  defp gone(%Sandbox{container_id: pod}) when is_binary(pod) do
+  defp gone(%Sandbox{container_id: pod}) do
     case KubeEngine.pod(pod) do
       {:ok, body} -> failed(KubeEngine.pod_state(body))
       {:error, {:kube_api_error, 404, _body}} -> "Its pod was gone."
       {:error, _unknown} -> nil
     end
   end
-
-  defp gone(%Sandbox{}), do: nil
 
   defp failed({:failed, why}), do: "Its pod failed: #{why}"
   defp failed(_running_or_waiting), do: nil
