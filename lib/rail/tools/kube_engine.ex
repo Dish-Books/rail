@@ -209,7 +209,12 @@ defmodule Rail.Tools.KubeEngine do
       "securityContext" => restricted(),
       "terminationMessagePolicy" => "FallbackToLogsOnError",
       "resources" => %{"requests" => @browser_requests},
-      "startupProbe" => %{"tcpSocket" => %{"port" => @devtools_port}, "periodSeconds" => 1, "failureThreshold" => 60},
+      "env" => [%{"name" => "HOME", "value" => "/tmp"}],
+      "startupProbe" => %{
+        "exec" => %{"command" => ["bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/#{@devtools_port}"]},
+        "periodSeconds" => 1,
+        "failureThreshold" => 60
+      },
       "volumeMounts" => [
         Map.put(disk.("scratch", task.scratch_path), "readOnly", true),
         %{"name" => "browser", "mountPath" => "/tmp"},

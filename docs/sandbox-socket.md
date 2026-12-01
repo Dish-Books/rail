@@ -61,7 +61,7 @@ containers:
 | `env` | a map of strings |
 | `data` | where the container's `data/<name>` subPath of the disk is mounted, so its data lasts as long as the task's checkout |
 | `cpu`, `memory` | its requests; no limits |
-| `ready` | `{tcp: <port>}` or `{exec: [...]}`: the startup probe the runner waits on |
+| `ready` | `{tcp: <port>}` or `{exec: [...]}`: the startup probe the runner waits on. A `tcp` check reaches the container on the pod's own address, so a service that listens on `localhost` alone needs an `exec` check, as Rail's Postgres has |
 
 Any other field, or a file that does not parse, fails the start with an error naming the file. Each container runs as user 1000 with the pod's security context, so an image that needs root at start does not run.
 

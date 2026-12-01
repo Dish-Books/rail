@@ -144,7 +144,8 @@ defmodule Rail.Tools.KubeEngineTest do
              "restartPolicy" => "Always",
              "securityContext" => ^restricted,
              "resources" => %{"requests" => %{"cpu" => "250m", "memory" => "512Mi"}},
-             "startupProbe" => %{"tcpSocket" => %{"port" => 9222}},
+             "env" => [%{"name" => "HOME", "value" => "/tmp"}],
+             "startupProbe" => %{"exec" => %{"command" => ["bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/9222"]}},
              "volumeMounts" => [
                %{"name" => "disk", "subPath" => "scratch", "mountPath" => "/scratch/app", "readOnly" => true},
                %{"name" => "browser", "mountPath" => "/tmp"},
