@@ -35,6 +35,11 @@ config :rail, :devtools, req_options: [plug: {Req.Test, Rail.Tools.DevtoolsBridg
 config :rail, :docker, req_options: [plug: {Req.Test, Rail.Tools.Clients.Docker}, retry: false]
 config :rail, :github, req_options: [plug: {Req.Test, Rail.GitHub.Client}]
 config :rail, :intercom, req_options: [plug: {Req.Test, Rail.Intercom}, retry: false]
+# A fake cluster: the kubeconfig names it, and its API is `RailTest.FakeKube`, which each test stubs.
+config :rail, :kube,
+  kubeconfig: Path.expand("../test/fixtures/kube/kubeconfig.yaml", __DIR__),
+  req_options: [plug: {Req.Test, Rail.Tools.Clients.Kube}]
+
 config :rail, :mcp, req_options: [plug: {Req.Test, Rail.Mcp}, retry: false]
 config :rail, :object_storage, req_options: [plug: {Req.Test, Rail.Issues.Clients.ObjectStorage}, retry: false]
 

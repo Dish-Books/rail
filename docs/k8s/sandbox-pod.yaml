@@ -1,0 +1,97 @@
+# For reference: the pod and claims Rail makes for one sandbox (Rail.Tools.KubeEngine), on an arm64 (C4A) pool, with
+# the node pool's selector and the tolerations of its taint and GKE's Arm taint as a host's settings give them. Rail
+# makes these itself; nobody applies this file.
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: rail-sbx-01jexample
+  namespace: rail-sandboxes
+  labels: {railai.dev/sandbox: sbx_01JEXAMPLE, app.kubernetes.io/managed-by: rail}
+spec:
+  accessModes: ["ReadWriteOnce"]
+  storageClassName: hyperdisk-balanced
+  resources: {requests: {storage: 50Gi}}
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: rail-sbx-01jexample-scratch
+  namespace: rail-sandboxes
+  labels: {railai.dev/sandbox: sbx_01JEXAMPLE, app.kubernetes.io/managed-by: rail}
+spec:
+  accessModes: ["ReadWriteOnce"]
+  storageClassName: hyperdisk-balanced
+  resources: {requests: {storage: 10Gi}}
+---
+apiVersion: v1
+kind: Pod
+metadata:
+  generateName: rail-sbx-01jexample-
+  namespace: rail-sandboxes
+  labels: {railai.dev/sandbox: sbx_01JEXAMPLE, app.kubernetes.io/managed-by: rail}
+spec:
+  restartPolicy: Never
+  automountServiceAccountToken: false
+  enableServiceLinks: false
+  terminationGracePeriodSeconds: 10
+  # The host's node pool and its architecture, and the tolerations of its taint and of the one GKE puts on every Arm
+  # node, so sandboxes run there and nothing else does.
+  nodeSelector:
+    cloud.google.com/gke-nodepool: rail-sandboxes
+    kubernetes.io/arch: arm64
+  tolerations:
+    - {key: railai.dev/sandboxes, operator: Equal, value: "true", effect: NoSchedule}
+    - {key: kubernetes.io/arch, operator: Equal, value: arm64, effect: NoSchedule}
+  securityContext:
+    runAsNonRoot: true
+    runAsUser: 1000
+    runAsGroup: 1000
+    fsGroup: 1000
+    fsGroupChangePolicy: OnRootMismatch
+    seccompProfile: {type: RuntimeDefault}
+  initContainers:
+    # Copies the runner in, and makes the checkout's and Postgres's folders on the disk as the sandbox's user.
+    - name: rail-runner
+      image: us-docker.pkg.dev/<project>/rail/rail-runner:<commit>
+      command: ["sh", "-c", "cp /rail-runner /opt/rail/rail-runner && chmod 755 /opt/rail/rail-runner && mkdir -p /disk/checkout /disk/postgres"]
+      securityContext: {allowPrivilegeEscalation: false, capabilities: {drop: ["ALL"]}}
+      volumeMounts:
+        - {name: rail, mountPath: /opt/rail}
+        - {name: disk, mountPath: /disk}
+  containers:
+    - name: runner
+      image: us-docker.pkg.dev/<project>/rail/rail-sandbox:<tag>
+      command: ["/opt/rail/rail-runner"]
+      env:
+        - {name: RAIL_SANDBOX_URL, value: "ws://10.128.0.2:4001/sandbox/socket"}
+        - {name: RAIL_SANDBOX_TOKEN, value: "<made for this pod, kept by Rail only as its hash>"}
+        - {name: RAIL_RUNNER_STATE, value: /opt/rail/state}
+      # Little CPU and no CPU limit: it uses what the node's other pods leave idle. Memory as the host or the first
+      # command asks.
+      resources: {requests: {cpu: 250m, memory: 4Gi}}
+      securityContext: {allowPrivilegeEscalation: false, capabilities: {drop: ["ALL"]}}
+      volumeMounts:
+        - {name: disk, subPath: checkout, mountPath: /srv/rail/tasks/<task>/repo}
+        - {name: scratch, mountPath: /srv/rail/scratch/<task>}
+        - {name: rail, mountPath: /opt/rail}
+        - {name: shm, mountPath: /dev/shm}
+    - name: postgres
+      image: pgvector/pgvector:pg17-trixie
+      args: ["postgres", "-c", "listen_addresses=localhost", "-c", "max_connections=200"]
+      env:
+        - {name: POSTGRES_PASSWORD, value: postgres}
+        - {name: PGDATA, value: /var/lib/postgresql/data/pgdata}
+      resources: {requests: {cpu: 100m, memory: 256Mi}}
+      securityContext: {allowPrivilegeEscalation: false, capabilities: {drop: ["ALL"]}}
+      readinessProbe:
+        exec: {command: ["pg_isready", "-q", "-h", "127.0.0.1", "-U", "postgres"]}
+        periodSeconds: 1
+        failureThreshold: 1
+      volumeMounts:
+        - {name: disk, subPath: postgres, mountPath: /var/lib/postgresql/data}
+        - {name: shm, mountPath: /dev/shm}
+  volumes:
+    - {name: disk, persistentVolumeClaim: {claimName: rail-sbx-01jexample}}
+    - {name: scratch, persistentVolumeClaim: {claimName: rail-sbx-01jexample-scratch}}
+    - {name: rail, emptyDir: {}}
+    - {name: shm, emptyDir: {medium: Memory, sizeLimit: 1Gi}}

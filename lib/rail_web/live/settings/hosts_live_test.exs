@@ -48,8 +48,8 @@ defmodule RailWeb.Settings.HostsLiveTest do
     |> SandboxHost.connection_changeset(%{connected_at: DateTime.utc_now(), seen_at: DateTime.utc_now()})
     |> Repo.update!()
 
-    {:ok, %{host: k8s}} =
-      Tools.create_sandbox_host(system_scope(), %{"name" => "d-k8s", "engine" => "k8s", "platforms" => ["web"]})
+    RailTest.FakeKube.start(%{down: true})
+    k8s = k8s_host(%{"name" => "d-k8s"})
 
     {:ok, view, _html} = live(conn, ~p"/settings/hosts")
     render_async(view)
@@ -74,13 +74,102 @@ defmodule RailWeb.Settings.HostsLiveTest do
     assert has_element?(view, "#host-memory-#{never.id}", "—")
     assert has_element?(view, "#host-status-#{dropped.id}", "Disconnected")
     assert has_element?(view, "#host-status-#{dropped.id}", "last seen")
-    assert has_element?(view, "#host-status-#{k8s.id}", "No engine yet")
+    assert has_element?(view, "#host-status-#{k8s.id}", "Never reached")
+    assert has_element?(view, "#host-status-#{k8s.id}", "503: the cluster is down")
+    assert has_element?(view, "#host-image-#{k8s.id}", "registry.test/rail/rail-sandbox:1")
 
     view |> element("#host-row-#{connected.id}") |> render_click()
     assert has_element?(view, "#host-sheet-version", "0.2.0")
     assert has_element?(view, "#host-sheet-address", "203.0.113.7")
     assert has_element?(view, "#host-sheet-slots", "0 of 1 running")
     refute has_element?(view, "#host-sheet-token")
+  end
+
+  test "adds a k8s host, which needs no token, and shows what its cluster answers", %{admin_conn: conn} do
+    kube = RailTest.FakeKube.start(%{nodes: [RailTest.FakeKube.node("pool-1", "8", "32Gi")]})
+    {:ok, view, _html} = live(conn, ~p"/settings/hosts")
+    render_async(view)
+
+    view |> element("#add-host-button") |> render_click()
+    view |> element("#add-host-form") |> render_change(%{"sandbox_host" => %{"engine" => "k8s", "name" => "gke"}})
+    assert has_element?(view, "#host-engine-k8s-note")
+    assert has_element?(view, "#host-k8s-input")
+    assert has_element?(view, "#host-platform-web")
+    refute has_element?(view, "#host-platform-ios")
+    refute has_element?(view, "#host-connection-input")
+    assert has_element?(view, "#add-host-setup-link[href$='k8s-host.md']")
+
+    view
+    |> element("#add-host-form")
+    |> render_change(%{
+      "sandbox_host" => %{"engine" => "k8s", "name" => "gke", "k8s" => %{"disk_gb" => "0", "namespace" => "Rail"}}
+    })
+
+    assert has_element?(view, "#host-k8s-disk_gb-input-error", "must be greater than 0")
+    assert has_element?(view, "#host-k8s-namespace-input-error", "lowercase")
+    assert has_element?(view, "#host-k8s-image-input-error", "can't be blank")
+
+    view
+    |> element("#add-host-form")
+    |> render_submit(%{
+      "sandbox_host" => %{
+        "engine" => "k8s",
+        "name" => "gke",
+        "platforms" => ["", "web"],
+        "connection" => "private",
+        "k8s" => %{
+          "namespace" => "rail-sandboxes",
+          "node_selector" => "cloud.google.com/gke-nodepool=rail-sandboxes",
+          "taint" => "railai.dev/sandboxes=true:NoSchedule",
+          "image" => "registry.test/rail/rail-sandbox:1",
+          "runner_image" => "registry.test/rail/rail-runner:1",
+          "sandbox_url" => "ws://10.128.0.2:4001/sandbox/socket",
+          "disk_gb" => "40",
+          "scratch_gb" => "5"
+        }
+      }
+    })
+
+    assert %SandboxHost{id: id, engine: :k8s, token_hash: nil, k8s: %{disk_gb: 40, namespace: "rail-sandboxes"}} =
+             Repo.get_by!(SandboxHost, name: "gke")
+
+    assert has_element?(view, "#host-sheet")
+    refute has_element?(view, "#host-sheet-token")
+    refute has_element?(view, "#new-token-button")
+    assert has_element?(view, "#host-sheet-nodes", "1")
+    assert has_element?(view, "#host-sheet-version", "v1.33.4-gke.1")
+    assert has_element?(view, "#host-sheet", "Kubernetes")
+    assert has_element?(view, "#host-status-#{id}", "Answering")
+    assert has_element?(view, "#host-cpus-#{id}", "of 8")
+    assert has_element?(view, "#host-memory-#{id}", "32 GB")
+    assert has_element?(view, "#host-sheet-setup-link[href$='k8s-host.md']")
+
+    # Its form edits its cluster's settings, and it never has a token to make.
+    view
+    |> element("#edit-host-form")
+    |> render_submit(%{"sandbox_host" => %{"k8s" => %{"image" => "registry.test/rail/rail-sandbox:2"}}})
+
+    assert %SandboxHost{k8s: %{image: "registry.test/rail/rail-sandbox:2", disk_gb: 40}} = Repo.get!(SandboxHost, id)
+
+    render_click(view, "confirm_token", %{})
+    render_click(view, "token", %{})
+    assert has_element?(view, "#hosts-error-text", "A k8s host has no control token")
+
+    # Once its cluster stops answering, it says since when, and why.
+    RailTest.FakeKube.update(kube, &%{&1 | down: true})
+    stale = Repo.get!(SandboxHost, id)
+
+    Repo.update!(
+      SandboxHost.connection_changeset(stale, %{
+        seen_at: ~U[2026-11-30 12:00:00Z],
+        reported: Map.delete(stale.reported, "checked_at")
+      })
+    )
+
+    send(view.pid, {:sandbox_host_changed, id})
+    render_async(view)
+    assert has_element?(view, "#host-status-#{id}", "Unreachable")
+    assert has_element?(view, "#host-status-#{id}", "last seen")
   end
 
   test "Rail's own host says when it cannot be read", %{admin_conn: conn} do

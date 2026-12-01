@@ -1,0 +1,57 @@
+# What a sandbox pod may reach (docs/k8s-host.md): Rail's socket on the VM, the cluster's DNS to resolve names, and the
+# public internet for its dependencies. Not the metadata server, not the cluster's or the VPC's private ranges, not
+# another sandbox. Nothing comes in. A pod's own Postgres and browser are on its loopback, which no policy touches.
+#
+# 10.128.0.2 stands for Rail's VM's private address: put in its own. The cluster must enforce NetworkPolicy (GKE
+# Dataplane V2, or network policy enforcement turned on).
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: rail-sandboxes
+  namespace: rail-sandboxes
+spec:
+  podSelector: {}
+  policyTypes: ["Ingress", "Egress"]
+  ingress: []
+  egress:
+    # Rail's socket, the listener on port 4001 of the VM's private address.
+    - to:
+        - ipBlock:
+            cidr: 10.128.0.2/32
+      ports:
+        - protocol: TCP
+          port: 4001
+    # The cluster's DNS. With NodeLocal DNSCache, add its address (169.254.20.10/32) on port 53 as well.
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: kube-system
+          podSelector:
+            matchLabels:
+              k8s-app: kube-dns
+      ports:
+        - protocol: UDP
+          port: 53
+        - protocol: TCP
+          port: 53
+    # The public internet, and nothing private, link-local (the metadata server's 169.254.169.254 among it), shared or
+    # multicast.
+    - to:
+        - ipBlock:
+            cidr: 0.0.0.0/0
+            except:
+              - 10.0.0.0/8
+              - 172.16.0.0/12
+              - 192.168.0.0/16
+              - 100.64.0.0/10
+              - 169.254.0.0/16
+              - 127.0.0.0/8
+              - 224.0.0.0/4
+              - 240.0.0.0/4
+        - ipBlock:
+            cidr: ::/0
+            except:
+              - fc00::/7
+              - fe80::/10
+              - ff00::/8
+              - ::1/128

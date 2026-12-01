@@ -120,6 +120,10 @@ if config_env() == :prod do
       do: "ws://#{sandbox_gateway}:#{sandbox_listen_port}/sandbox/socket",
       else: "ws://localhost:#{System.get_env("PORT", "4000")}/sandbox/socket"
 
+  # The cluster a k8s host's sandboxes run in, through a kubeconfig whose user is a service account's token; with none,
+  # the pod's own service account when Rail runs in the cluster (docs/k8s-host.md).
+  config :rail, :kube, kubeconfig: System.get_env("RAIL_KUBECONFIG")
+
   config :rail, :sandbox,
     runtime: if(docker?, do: :docker, else: :local),
     image: System.get_env("RAIL_SANDBOX_IMAGE", "rail-sandbox:latest"),
@@ -129,6 +133,9 @@ if config_env() == :prod do
     network_subnet: System.get_env("RAIL_SANDBOX_NETWORK_SUBNET", "172.30.0.0/24"),
     network_gateway: sandbox_gateway,
     listen_port: sandbox_listen_port,
+    # The VM's private address, say, where a k8s host's pods dial the same listener (docs/k8s-host.md).
+    listen_addresses: "RAIL_SANDBOX_LISTEN_ADDRESSES" |> System.get_env("") |> String.split([",", " "], trim: true),
+    k8s_ready_ms: String.to_integer(System.get_env("RAIL_K8S_READY_MS", "180000")),
     postgres_image: System.get_env("RAIL_SANDBOX_POSTGRES_IMAGE", "pgvector/pgvector:pg17-trixie"),
     max_sandboxes: if(max = System.get_env("RAIL_MAX_SANDBOXES"), do: String.to_integer(max)),
     idle_minutes: String.to_integer(System.get_env("RAIL_SANDBOX_IDLE_MINUTES", "2")),

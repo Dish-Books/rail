@@ -1,0 +1,14 @@
+# The disks a sandbox's claims get (docs/k8s-host.md). C4A (Axion, arm64) nodes take Hyperdisk only, not Persistent
+# Disk, so the host's storage class is this one. A disk is zonal and binds where its first pod lands
+# (WaitForFirstConsumer), so a sandbox's later pods go to that zone too: keep the pool in one zone. Deleting a claim
+# deletes its disk.
+apiVersion: storage.k8s.io/v1
+kind: StorageClass
+metadata:
+  name: hyperdisk-balanced
+provisioner: pd.csi.storage.gke.io
+parameters:
+  type: hyperdisk-balanced
+volumeBindingMode: WaitForFirstConsumer
+reclaimPolicy: Delete
+allowVolumeExpansion: true

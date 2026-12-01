@@ -67,4 +67,58 @@ defmodule Rail.Tools.Actions.EndTaskSandboxTest do
     assert :ok = Tools.end_task_sandbox(task)
     assert %Sandbox{status: :ended} = Repo.reload!(later)
   end
+
+  test "a k8s sandbox's pod and both its claims are deleted, and one the cluster no longer has is ended all the same",
+       %{task: task} do
+    kube = RailTest.FakeKube.start()
+    host = k8s_host()
+    RailTest.FakeKube.put_pod(kube, "rail-sbx-a-x1", %{"railai.dev/sandbox" => "sbx_a"})
+
+    for claim <- ["rail-sbx-a", "rail-sbx-a-scratch"],
+        do: RailTest.FakeKube.update(kube, &put_in(&1, [:pvcs, claim], %{}))
+
+    live =
+      Repo.insert!(%Sandbox{
+        task_id: task.id,
+        host_id: host.id,
+        engine: :k8s,
+        image: "registry.test/rail/rail-sandbox:1",
+        volume: "rail-sbx-a",
+        status: :running,
+        container_id: "rail-sbx-a-x1"
+      })
+
+    assert :ok = Tools.end_task_sandbox(task)
+
+    assert_received {:kube, "DELETE", "/api/v1/namespaces/rail-sandboxes/pods/rail-sbx-a-x1",
+                     %{"gracePeriodSeconds" => 10}}
+
+    assert RailTest.FakeKube.get(kube, :pods) == %{}
+    assert RailTest.FakeKube.get(kube, :pvcs) == %{}
+    assert %Sandbox{status: :ended, container_id: nil} = Repo.reload!(live)
+
+    # Its pod and claims already gone, or a cluster that refuses, still end it: nothing of its checkout is kept.
+    for down <- [false, true] do
+      RailTest.FakeKube.update(kube, &%{&1 | down: down})
+
+      left =
+        Repo.insert!(%Sandbox{
+          task_id: task.id,
+          host_id: host.id,
+          engine: :k8s,
+          image: "i",
+          volume: "rail-sbx-b",
+          status: :running,
+          container_id: "rail-sbx-b-x1"
+        })
+
+      assert :ok = Tools.end_task_sandbox(task)
+      assert_received {:kube, "DELETE", "/api/v1/namespaces/rail-sandboxes/pods/rail-sbx-b-x1", _body}
+
+      assert_received {:kube, "DELETE", "/api/v1/namespaces/rail-sandboxes/persistentvolumeclaims/rail-sbx-b-scratch",
+                       nil}
+
+      assert %Sandbox{status: :ended} = Repo.reload!(left)
+    end
+  end
 end

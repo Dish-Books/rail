@@ -244,4 +244,97 @@ defmodule Rail.Tools.Utils.EnsureBrowserHostTest do
       assert {:error, %Req.TransportError{reason: :econnrefused}} = ensure_browser_host(task: task)
     end
   end
+
+  describe "on a k8s host" do
+    setup %{project: project} do
+      stub(Rail, :sandbox_runtime, fn -> :docker end)
+      kube = RailTest.FakeKube.start()
+      host = k8s_host()
+
+      {:ok, issue} = Rail.Issues.create_issue(system_scope(), project, %{title: "Browser", description: "x"})
+      {:ok, task} = Rail.Pipeline.create_task(issue, :plan)
+
+      sandbox =
+        Repo.insert!(%Sandbox{
+          task_id: task.id,
+          host_id: host.id,
+          engine: :k8s,
+          image: "registry.test/dishbooks/sandbox:1",
+          volume: "rail-sbx-browser",
+          status: :running,
+          container_id: "rail-sbx-browser-x1"
+        })
+
+      RailTest.FakeKube.put_pod(kube, "rail-sbx-browser-x1", %{"railai.dev/sandbox" => sandbox.id})
+      on_exit(fn -> DevtoolsBridge.stop(sandbox.id) end)
+
+      Req.Test.stub(DevtoolsBridge, fn conn ->
+        Req.Test.json(conn, %{"webSocketDebuggerUrl" => "ws://127.0.0.1:9222/devtools/browser/b-1"})
+      end)
+
+      %{kube: kube, sandbox: sandbox, task: task}
+    end
+
+    test "a task's pod gets a Chrome of its own as an ephemeral container, from Rail's image, reading its scratch", %{
+      kube: kube,
+      task: %{scratch_path: scratch_path} = task
+    } do
+      assert {:ok, %{port: 9222}} = ensure_browser_host(task: task)
+
+      assert_received {:kube, "PATCH", "/api/v1/namespaces/rail-sandboxes/pods/rail-sbx-browser-x1/ephemeralcontainers",
+                       %{
+                         "spec" => %{
+                           "ephemeralContainers" => [
+                             %{
+                               "name" => "browser",
+                               "image" => "registry.test/rail/rail-sandbox:1",
+                               "command" => ["chromium", "--headless=new", "--remote-debugging-port=9222" | _flags],
+                               "securityContext" => %{"allowPrivilegeEscalation" => false},
+                               "volumeMounts" => [
+                                 %{"name" => "scratch", "mountPath" => ^scratch_path, "readOnly" => true},
+                                 %{"name" => "shm", "mountPath" => "/dev/shm"}
+                               ]
+                             }
+                           ]
+                         }
+                       }}
+
+      # Running, it is used as it is; once it has exited, another joins the pod in its place.
+      assert {:ok, %{port: 9222}} = ensure_browser_host(task: task)
+      refute_received {:kube, "PATCH", _path, _body}
+
+      RailTest.FakeKube.update(kube, fn state ->
+        update_in(
+          state,
+          [:pods, "rail-sbx-browser-x1", "status", "ephemeralContainerStatuses", Access.at(0)],
+          fn status ->
+            %{status | "state" => %{"terminated" => %{"exitCode" => 137}}}
+          end
+        )
+      end)
+
+      assert {:error, :down} = ensure_browser_host(task: task, start: false)
+      assert {:ok, %{port: 9222}} = ensure_browser_host(task: task)
+
+      assert_received {:kube, "PATCH", _path, %{"spec" => %{"ephemeralContainers" => [%{"name" => "browser-2"}]}}}
+    end
+
+    test "asked only, a pod with no browser is down, and one being pulled is on its way", %{kube: kube, task: task} do
+      assert {:error, :down} = ensure_browser_host(task: task, start: false)
+      refute_received {:kube, "PATCH", _path, _body}
+
+      RailTest.FakeKube.update(kube, fn state ->
+        state
+        |> put_in([:pods, "rail-sbx-browser-x1", "spec", "ephemeralContainers"], [%{"name" => "browser"}])
+        |> put_in([:pods, "rail-sbx-browser-x1", "status", "ephemeralContainerStatuses"], [
+          %{"name" => "browser", "state" => %{"waiting" => %{"reason" => "ContainerCreating"}}}
+        ])
+      end)
+
+      assert {:ok, %{port: 9222}} = ensure_browser_host(task: task, start: false)
+
+      RailTest.FakeKube.update(kube, &%{&1 | pods: %{}})
+      assert {:error, {:kube_api_error, 404, _body}} = ensure_browser_host(task: task)
+    end
+  end
 end

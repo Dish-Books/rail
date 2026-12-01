@@ -6,6 +6,7 @@ defmodule Rail.Tools.Utils.ReadSandboxHosts do
   alias Rail.Repo
   alias Rail.Tools
   alias Rail.Tools.HostSocket
+  alias Rail.Tools.KubeEngine
   alias Rail.Tools.Schemas.OsProcess
   alias Rail.Tools.Schemas.Sandbox
   alias Rail.Tools.Schemas.SandboxHost
@@ -16,7 +17,8 @@ defmodule Rail.Tools.Utils.ReadSandboxHosts do
   `%{host, platforms, online?, placeable?, cpus, reserved_cpus, memory_gb, reserved_memory_gb, used_memory_gb, slots,
   live, error}`:
   `host` is nil for Rail's own; `cpus` and `memory_gb` are what sandboxes there may use, nil when unknown; `slots`
-  how many may run at once, nil for no cap; `live` its sandboxes that have compute now.
+  how many may run at once, nil for no cap; `live` its sandboxes that have compute now. A k8s host is online while
+  its cluster answers, with what its node pool allocates; `error` says why it does not.
   """
   def read_sandbox_hosts do
     reserved =
@@ -64,6 +66,31 @@ defmodule Rail.Tools.Utils.ReadSandboxHosts do
       {:error, reason} ->
         Map.merge(base, %{online?: false, cpus: nil, memory_gb: nil, used_memory_gb: nil, error: reason})
     end
+  end
+
+  defp host(%SandboxHost{engine: :k8s, id: id} = host, reserved, live) do
+    {online?, host, error} =
+      case KubeEngine.capacity(host) do
+        {:ok, host} -> {true, host, nil}
+        {:error, reason} -> {false, host, reason}
+      end
+
+    reported = host.reported
+
+    %{
+      host: host,
+      platforms: host.platforms,
+      online?: online?,
+      placeable?: SandboxHost.placeable?(host),
+      cpus: reported["cpus"],
+      reserved_cpus: reserved |> Map.get(id, {0, 0}) |> elem(0),
+      memory_gb: reported["memory_gb"],
+      reserved_memory_gb: reserved |> Map.get(id, {0, 0}) |> elem(1),
+      used_memory_gb: nil,
+      slots: nil,
+      live: Map.get(live, id, []),
+      error: error
+    }
   end
 
   defp host(%SandboxHost{id: id, reported: reported} = host, reserved, live) do

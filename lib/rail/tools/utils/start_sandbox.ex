@@ -9,6 +9,7 @@ defmodule Rail.Tools.Utils.StartSandbox do
   alias Rail.Repo
   alias Rail.Tools.Clients.Docker
   alias Rail.Tools.HostSocket
+  alias Rail.Tools.KubeEngine
   alias Rail.Tools.Schemas.OsProcess
   alias Rail.Tools.Schemas.Sandbox
   alias Rail.Tools.Schemas.SandboxHost
@@ -56,8 +57,15 @@ defmodule Rail.Tools.Utils.StartSandbox do
 
     attrs =
       case host do
-        %SandboxHost{engine: :mac, id: host_id} -> %{engine: :mac, host_id: host_id}
-        nil -> %{engine: :docker, image: project.sandbox_image || Rail.sandbox_image(), volume: "rail-#{id}"}
+        %SandboxHost{engine: :mac, id: host_id} ->
+          %{engine: :mac, host_id: host_id}
+
+        # The cluster pulls the project's image, or Rail's sandbox image as it is named there.
+        %SandboxHost{engine: :k8s, id: host_id, k8s: k8s} ->
+          %{engine: :k8s, host_id: host_id, image: project.sandbox_image || k8s.image, volume: KubeEngine.volume_name(id)}
+
+        nil ->
+          %{engine: :docker, image: project.sandbox_image || Rail.sandbox_image(), volume: "rail-#{id}"}
       end
 
     %Sandbox{id: id, task_id: task.id}
@@ -66,7 +74,10 @@ defmodule Rail.Tools.Utils.StartSandbox do
     |> Repo.preload(:host)
   end
 
+  # A removed k8s host's cluster is still there, so its claims are deleted rather than left behind.
   defp replace(%Sandbox{} = gone, %Task{} = task, host, platform) do
+    if gone.engine == :k8s, do: KubeEngine.end_disk(gone)
+
     gone
     |> Sandbox.changeset(%{status: :ended, container_id: nil, token_hash: nil, ended_at: DateTime.utc_now()})
     |> Repo.update!()
@@ -96,6 +107,26 @@ defmodule Rail.Tools.Utils.StartSandbox do
       |> Sandbox.changeset(%{
         status: :starting,
         volume: home,
+        token_hash: :crypto.hash(:sha256, token),
+        started_at: DateTime.utc_now(),
+        connected_at: nil,
+        ready_at: nil,
+        stopped_at: nil
+      })
+      |> Repo.update()
+    end
+  end
+
+  # A k8s sandbox is a pod on claims of its own, whose runner dials Rail's private address. Its checkout comes from
+  # the task's repo, as a new disk's on any host does; nothing of Rail's disk is copied in.
+  defp start(%Sandbox{engine: :k8s} = sandbox, %OsProcess{task: %Task{} = task} = os_process, _cpus, _new?) do
+    token = 32 |> :crypto.strong_rand_bytes() |> Base.url_encode64(padding: false)
+
+    with {:ok, pod} <- KubeEngine.start(sandbox, task, token, os_process.reserved_memory_gb) do
+      sandbox
+      |> Sandbox.changeset(%{
+        status: :starting,
+        container_id: pod,
         token_hash: :crypto.hash(:sha256, token),
         started_at: DateTime.utc_now(),
         connected_at: nil,
@@ -211,8 +242,9 @@ defmodule Rail.Tools.Utils.StartSandbox do
   end
 
   # CPU time is weighed, not capped: a busier container gets a larger share when every one wants more. A Mac runs one
-  # sandbox at a time, which has the whole machine.
-  defp share(%Sandbox{engine: :mac}, %OsProcess{}), do: :ok
+  # sandbox at a time, which has the whole machine; a pod's requests are fixed once it runs, and its commands share
+  # the node by what each asks.
+  defp share(%Sandbox{engine: engine}, %OsProcess{}) when engine in [:mac, :k8s], do: :ok
 
   defp share(%Sandbox{id: id, container_id: container_id}, %OsProcess{id: os_process_id, reserved_cpus: cpus}) do
     others =

@@ -1,6 +1,7 @@
 defmodule RailTest.HostHelpers do
   @moduledoc """
-  Hosts for tests: one added as an admin would, and a stand-in for its connected `rail-host` that answers Rail's calls.
+  Hosts for tests: one added as an admin would, and a stand-in for its connected `rail-host` that answers Rail's calls,
+  or a k8s host on the suite's fake cluster.
   """
 
   alias Rail.Tools
@@ -19,6 +20,38 @@ defmodule RailTest.HostHelpers do
 
     {:ok, %{host: host, token: token}} = Tools.create_sandbox_host(Rail.Scope.system_scope(), attrs)
     {host, token}
+  end
+
+  @doc """
+  Adds a k8s host on the suite's fake cluster (`RailTest.FakeKube`), returning it. `attrs` override its name and
+  platforms, and `k8s` attrs its cluster settings.
+  """
+  def k8s_host(attrs \\ %{}, k8s \\ %{}) do
+    attrs =
+      Map.merge(
+        %{
+          "name" => "k8s-#{System.unique_integer([:positive])}",
+          "engine" => "k8s",
+          "platforms" => ["web"],
+          "connection" => "private",
+          "k8s" =>
+            Map.merge(
+              %{
+                "namespace" => "rail-sandboxes",
+                "node_selector" => "cloud.google.com/gke-nodepool=rail-sandboxes",
+                "taint" => "railai.dev/sandboxes=true:NoSchedule",
+                "image" => "registry.test/rail/rail-sandbox:1",
+                "runner_image" => "registry.test/rail/rail-runner:1",
+                "sandbox_url" => "ws://10.128.0.2:4001/sandbox/socket"
+              },
+              k8s
+            )
+        },
+        attrs
+      )
+
+    {:ok, %{host: host, token: nil}} = Tools.create_sandbox_host(Rail.Scope.system_scope(), attrs)
+    host
   end
 
   @doc """

@@ -119,6 +119,28 @@ defmodule RailWeb.SandboxSocketControllerTest do
              conn |> put_req_header("x-rail-host-token", host_token) |> get(~p"/sandbox/socket")
   end
 
+  test "a runner in a k8s host's pod is let in on its own token from a private network, never through Cloudflare", %{
+    conn: conn,
+    sandbox: sandbox
+  } do
+    RailTest.FakeKube.start()
+    host = k8s_host()
+    Repo.update!(Ecto.Changeset.change(sandbox, host_id: host.id, engine: :k8s))
+    stub(Rail, :private_networks, fn -> ["10.4.0.0/14"] end)
+    stub(Users, :verify_sandbox_access, fn "good" -> {:ok, %{"common_name" => "dishbooks-mac-mini.access"}} end)
+
+    pod = Plug.Test.put_peer_data(conn, %{address: {10, 4, 1, 17}, port: 50_000, ssl_cert: nil})
+    assert %Plug.Conn{state: :upgraded} = get(pod, ~p"/sandbox/socket")
+
+    through =
+      conn |> put_req_header("cf-ray", "8f00-ORD") |> put_req_header("cf-access-jwt-assertion", "good")
+
+    assert through |> get(~p"/sandbox/socket") |> response(403)
+
+    # It has no control socket to open: no token names it.
+    assert pod |> put_req_header("x-rail-host-token", "") |> get(~p"/sandbox/socket/host") |> response(403)
+  end
+
   describe "the host socket" do
     test "lets rail-host in through Cloudflare with its token and its service token's client ID", %{conn: conn} do
       {host, token} = mac_host(%{"access_client_id" => "dishbooks-mac-mini.access"})

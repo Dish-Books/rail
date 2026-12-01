@@ -17,10 +17,11 @@ Rail's own host is not a row: it is Rail's Docker, read from config as now, and 
 | `reported` | what the host last said it has: `cpus`, `memory_gb`, `slots`, `version`, `os`, `arch` |
 | `connected_at`, `seen_at`, `address` | its last connection, the last frame Rail heard, and the address it came from (`Cf-Connecting-Ip` through Access) |
 | `removed_at` | a removed host keeps its row, so a sandbox that ran there can still name it |
+| `k8s` | a k8s host's namespace, kubeconfig context, node pool, taint and architecture, images, socket address, storage class, disk sizes and memory per pod (docs/k8s-host.md) |
 
 - **Docker is Rail's own host only.** Rail drives Docker through its own socket. With no SSH and no Docker port, Rail has no way to drive another machine's Docker, so a row's engine is never Docker.
 - **Mac** hosts are added in the Hosts tab, offering `web`, `ios` and `android` unless the admin unticks one. Rail makes the control token then, shows it once, and keeps only its hash. "New token" replaces it and drops the host's connection.
-- **k8s** is in the enum and nothing more. The form shows it as coming later, and placement never picks it.
+- **k8s** hosts are added in the Hosts tab too, offering web only, connecting privately and with no control token: Rail drives the cluster through its API, with the kubeconfig in `RAIL_KUBECONFIG` (docs/k8s-host.md). The cluster answering is the host being online, and its node pool's allocatable CPUs and memory are its capacity.
 - `sandboxes` gains `host_id` (nil on Rail's own host) and `platform`; the `host` string goes. A sandbox's disk is on its host, so a sandbox keeps its host for life. One whose host was removed is ended at its next start and a new one placed; its checkout comes back from the task's repo in Rail.
 
 ## Placement
@@ -41,18 +42,19 @@ Starting and stopping a sandbox's compute, and ending its disk, go through its h
 
 | | Docker (Rail's host) | Mac (`rail-host`) | k8s |
 |---|---|---|---|
-| make the disk | a volume | `create`: a macOS user, its home, and the checkout's folder | later |
-| start | a container, with the runner put in | `start`: the runner as that user | later |
-| stop | stop and remove the container | `stop`: the user's processes | later |
-| end | remove the volume | `delete`: the user and its home | later |
-| what is running | containers by label (`reconcile_sandboxes`) | the host's `hello` and `state` messages | later |
+| make the disk | a volume | `create`: a macOS user, its home, and the checkout's folder | two PersistentVolumeClaims (ReadWriteOnce, Hyperdisk on C4A): the checkout, with its Postgres's data beside it, and the scratch folder |
+| start | a container, with the runner put in | `start`: the runner as that user | a pod in the host's namespace and node pool (arm64 on C4A), non-root, little CPU asked and no CPU limit, with the runner copied in by an init container and its Postgres beside it |
+| stop | stop and remove the container | `stop`: the user's processes | delete the pod, keeping the claims |
+| end | remove the volume | `delete`: the user and its home | delete the pod and the claims |
+| what is running | containers by label (`reconcile_sandboxes`) | the host's `hello` and `state` messages | pods by label (`reconcile_sandboxes`) |
+| capacity | `NCPU` and `MemTotal`, less headroom | what `hello` and `capacity` report | the node pool's allocatable CPUs and memory |
 
-The Docker code is RAIL-227's, moved behind the same switch. The Mac engine is new: each step is a `call` on the host's control socket, and fails with `:host_offline` when it is not connected. Everything after the runner's `hello` is the same on every host.
+The Docker code is RAIL-227's, moved behind the same switch. The Mac engine is new: each step is a `call` on the host's control socket, and fails with `:host_offline` when it is not connected. The k8s engine (`Rail.Tools.KubeEngine`) makes each step a call on the cluster's API, and fails with what the API said. Everything after the runner's `hello` is the same on every host.
 
 ## Connections
 
 - **Through Cloudflare Access** (`access`): the Mac reaches Rail only as `https://rail.dishbooks.com/sandbox/socket...`, through the tunnel. The Access application, its Service Auth policy, a service token per host and the IP allowlist are Terraform in DishBooks (Dish-Books/dishbooks#1750), applied: the app, its policy (service token and the Mac mini's IP) and the Mac mini's token exist. Rail creates and changes nothing in Cloudflare, and never holds a host's Access secret; that goes into `rail-host`'s root-only config by hand (RAIL-230). Rail checks what Access signed, as RAIL-227 does, and, when the host has an `access_client_id`, that the token's `common_name` is that client ID, so one host's service token cannot speak for another.
-- **Private** (`private`): a host inside Rail's network or cluster dials Rail's private address. Rail lets a request without `Cf-Ray` in only from loopback or from `RAIL_PRIVATE_NETWORKS` (CIDRs, none by default), on both sockets.
+- **Private** (`private`): a host inside Rail's network or cluster dials Rail's private address. Rail lets a request without `Cf-Ray` in only from loopback or from `RAIL_PRIVATE_NETWORKS` (CIDRs, none by default), on both sockets. A k8s host's pods are always private: each runner dials the socket's listener on the VM's private address (`RAIL_SANDBOX_LISTEN_ADDRESSES`) on its own token, with no host to relay it, and Rail lets it in only from a private peer.
 - A host must come the way its row says: an `access` host's request must carry Access's assertion, and a `private` one must come from a private peer.
 - Rail never SSHes into a host, uses no Tailscale, and no host opens a Docker port. Hosts pull their own images (Artifact Registry) and build their own caches (RAIL-230).
 
@@ -114,7 +116,7 @@ Settings › Hosts, for admins, laid out as RAIL-90's option A (`host-table`): a
 
 - Rail's own host first, then the rest by name. Columns: Host (name, engine under it), Platforms, CPUs, Memory, Image, Status. CPUs and memory are what the host reports for sandboxes, with what is reserved now. Image is Rail's sandbox image on Rail's host; a Mac shows "Project caches". Status is Connected since, Disconnected (last seen), Never connected, or for Rail's host whether Docker answers. Each row shows its running sandboxes against its slots.
 - It updates without a reload: hosts broadcast on `sandbox_hosts` as they connect, report and drop, and sandboxes on `sandboxes` as now.
-- **Add host**: name, engine (Mac; k8s shown as later), platforms, connection, Access client ID. The sheet then shows the control token once, with Copy, and how `rail-host` takes it.
+- **Add host**: name, engine (Mac or k8s), platforms, connection, Access client ID; for k8s, its cluster settings instead of the connection. The sheet then shows a Mac's control token once, with Copy, and how `rail-host` takes it. A k8s host has none.
 - A host's sheet edits its name, platforms, connection and Access client ID, shows its figures and address, makes a new token, and removes it, after a modal. Removing drops its connection and places nothing more there.
 
 ## Left to other tickets
@@ -122,4 +124,4 @@ Settings › Hosts, for admins, laid out as RAIL-90's option A (`host-table`): a
 - RAIL-230 built `rail-host` (`host/`, docs/mac-host.md): the Mac's setup, caches, and `/srv` through `synthetic.conf`.
 - RAIL-231 (docs/mac-host.md, "Tasks on the Mac"): tasks span platforms, so a command asks for its platform's sandbox, and a task has a sandbox per host it needs. Placement picks the host of the task's sandbox that runs the command's platform, else the first host offering it, and holds memory reservations as it does CPUs.
 - RAIL-228: everything a sandbox is still mounted or networked with.
-- A k8s engine.
+- The k8s engine is built (docs/k8s-host.md); Rail itself moving into the cluster is not.

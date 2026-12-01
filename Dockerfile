@@ -5,6 +5,7 @@ ARG RUNNER_IMAGE="debian:trixie-20261123-slim"
 ARG NODE_IMAGE="node:26.13.1-trixie-slim"
 # Keep in step with mise.toml.
 ARG GO_IMAGE="golang:1.27.4-trixie"
+ARG BUSYBOX_IMAGE="busybox:1.37"
 
 # ------------------------------------------------------------------------------
 # Runner Build Stage
@@ -21,6 +22,17 @@ RUN for arch in amd64 arm64; do \
       CGO_ENABLED=0 GOOS=linux GOARCH=$arch go build -trimpath -ldflags "-s -w" -o /out/linux-$arch/rail-runner . ; \
     done && \
     CGO_ENABLED=0 GOOS=darwin GOARCH=arm64 go build -trimpath -ldflags "-s -w" -o /out/darwin-arm64/rail-runner .
+
+# ------------------------------------------------------------------------------
+# Runner Image Stage
+# ------------------------------------------------------------------------------
+# rail-runner alone, for a k8s host's pods: their init container copies it into an emptyDir the sandbox's own image
+# starts it from (docs/k8s-host.md). Built per platform (linux/arm64 for the C4A pool), `--target runner-image`, and
+# pushed where the cluster pulls.
+FROM ${BUSYBOX_IMAGE} AS runner-image
+ARG TARGETARCH
+COPY --from=runner-build --chmod=755 /out/linux-${TARGETARCH}/rail-runner /rail-runner
+USER 1000:1000
 
 # Node for the sandbox. Trixie's is 20, and the browser driver agents run needs the global
 # WebSocket that arrived in 22.
