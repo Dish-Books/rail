@@ -440,3 +440,115 @@ func TestFollowingSandbox(t *testing.T) {
 		}
 	}
 }
+
+// TestSeededCheckout: with a seed checkout (the image's /workspace), a fresh
+// checkout borrows the seed's objects, so only what the seed lacks comes over
+// the socket, then stands alone, with the seed's ignored folders copied in.
+func TestSeededCheckout(t *testing.T) {
+	seed := t.TempDir()
+	gitT(t, seed, "init", "-q", "-b", "main")
+	writeT(t, filepath.Join(seed, ".gitignore"), "deps/\n_build/\nnode_modules/\n*.log\nlocal.cfg\n")
+	writeT(t, filepath.Join(seed, "a.txt"), "one\n")
+	writeT(t, filepath.Join(seed, "assets", "app.js"), "app\n")
+	if err := os.WriteFile(filepath.Join(seed, "big.bin"), randomBytes(t, 2<<20), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	gitT(t, seed, "add", ".")
+	gitT(t, seed, "commit", "-q", "-m", "main")
+	big := gitT(t, seed, "rev-parse", "HEAD:big.bin")
+	// What the image built: ignored, so never in Rail's repo.
+	writeT(t, filepath.Join(seed, "deps", "dep", "mix.exs"), "dep\n")
+	writeT(t, filepath.Join(seed, "deps", "dep", "bin", "tool"), "#!/bin/sh\n")
+	os.Chmod(filepath.Join(seed, "deps", "dep", "bin", "tool"), 0o755)
+	if err := os.Symlink("dep", filepath.Join(seed, "deps", "link")); err != nil {
+		t.Fatal(err)
+	}
+	writeT(t, filepath.Join(seed, "_build", "dev", "x.beam"), "beam\n")
+	writeT(t, filepath.Join(seed, "assets", "node_modules", "pkg", "index.js"), "pkg\n")
+	writeT(t, filepath.Join(seed, "build.log"), "log\n")
+	writeT(t, filepath.Join(seed, "local.cfg"), "the seed's\n")
+
+	// Rail's repo: main as origin's, and the task's branch a commit on, which
+	// tracks a path the seed ignores.
+	bare := filepath.Join(t.TempDir(), "task.git")
+	gitT(t, "", "init", "-q", "--bare", bare)
+	gitT(t, seed, "push", "-q", bare, "HEAD:refs/remotes/origin/main")
+	branch := t.TempDir()
+	gitT(t, branch, "init", "-q")
+	gitT(t, branch, "fetch", "-q", bare, "refs/remotes/origin/main")
+	gitT(t, branch, "checkout", "-q", "FETCH_HEAD")
+	writeT(t, filepath.Join(branch, "feature.txt"), "feature\n")
+	writeT(t, filepath.Join(branch, "local.cfg"), "the branch's\n")
+	gitT(t, branch, "add", "-f", "feature.txt", "local.cfg")
+	gitT(t, branch, "commit", "-q", "-m", "feature")
+	gitT(t, branch, "push", "-q", bare, "HEAD:refs/heads/feature")
+	head := gitT(t, branch, "rev-parse", "HEAD")
+
+	r := newFakeRail(t)
+	r.bare = bare
+	checkout := func(seed string) (work string, fetched int64) {
+		t.Helper()
+		td := startDaemon(t, r, "", func(c *config) { c.Seed = seed })
+		defer td.stop()
+		fc := r.next(t)
+		work = filepath.Join(t.TempDir(), "task")
+		before := r.gitSent.Load()
+		res := fc.callOK(t, "checkout", map[string]any{"path": work, "branch": "feature"})
+		if res["created"] != true || res["head"] != head {
+			t.Fatalf("checkout %v, want head %s", res, head)
+		}
+		return work, r.gitSent.Load() - before
+	}
+
+	// A seed that isn't a git checkout is no seed: everything comes over.
+	plain, plainBytes := checkout(t.TempDir())
+	if plainBytes < 2<<20 {
+		t.Fatalf("an unseeded clone fetched %d bytes", plainBytes)
+	}
+	if _, err := os.Stat(filepath.Join(plain, "deps")); err == nil {
+		t.Fatal("deps without a seed")
+	}
+
+	work, seededBytes := checkout(seed)
+	if seededBytes > plainBytes/8 {
+		t.Fatalf("a seeded clone fetched %d bytes, an unseeded one %d", seededBytes, plainBytes)
+	}
+	// Dissociated: the checkout has every object itself.
+	if _, err := os.Stat(filepath.Join(work, ".git", "objects", "info", "alternates")); !os.IsNotExist(err) {
+		t.Fatalf("alternates left: %v", err)
+	}
+	gitT(t, work, "cat-file", "-e", big)
+	gitT(t, work, "fsck", "--no-dangling", "--connectivity-only")
+	if got := gitT(t, work, "symbolic-ref", "--short", "HEAD"); got != "feature" {
+		t.Fatalf("branch %s", got)
+	}
+
+	// The seed's ignored paths, copied as cp -a would, but none the checkout has.
+	for path, want := range map[string]string{
+		"deps/dep/mix.exs":                 "dep\n",
+		"deps/link/mix.exs":                "dep\n",
+		"_build/dev/x.beam":                "beam\n",
+		"assets/node_modules/pkg/index.js": "pkg\n",
+		"build.log":                        "log\n",
+		"local.cfg":                        "the branch's\n",
+	} {
+		if got := readT(t, filepath.Join(work, path)); got != want {
+			t.Errorf("%s: %q, want %q", path, got, want)
+		}
+	}
+	if target, err := os.Readlink(filepath.Join(work, "deps", "link")); err != nil || target != "dep" {
+		t.Errorf("deps/link -> %q, %v", target, err)
+	}
+	if st, err := os.Stat(filepath.Join(work, "deps", "dep", "bin", "tool")); err != nil || st.Mode().Perm() != 0o755 {
+		t.Errorf("tool: %v %v", st, err)
+	}
+	if got := gitT(t, work, "status", "--porcelain"); got != "" {
+		t.Fatalf("status:\n%s", got)
+	}
+	entries, _ := os.ReadDir(work)
+	for _, e := range entries {
+		if strings.HasSuffix(e.Name(), ".rail-seed") {
+			t.Errorf("left %s", e.Name())
+		}
+	}
+}

@@ -77,8 +77,8 @@ func (h *Host) wake() {
 // How often the builder looks for work it wasn't woken for.
 var buildTick = time.Minute
 
-// runBuilds builds caches one at a time, only while no sandbox runs: the Mac
-// is the task's.
+// runBuilds builds caches one at a time, only while no sandbox is active: the
+// Mac is the task's.
 func (h *Host) runBuilds(ctx context.Context) {
 	t := time.NewTicker(buildTick)
 	defer t.Stop()
@@ -96,7 +96,7 @@ func (h *Host) runBuilds(ctx context.Context) {
 func (h *Host) nextBuild(ctx context.Context) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	if h.building != nil || len(h.runners) > 0 || len(h.builds) == 0 || !h.isolated || time.Now().Before(h.quietUntil) {
+	if h.building != nil || h.active() || h.creating > 0 || len(h.builds) == 0 || !h.isolated {
 		return
 	}
 	var j cacheJob
@@ -136,8 +136,6 @@ func (h *Host) nextBuild(ctx context.Context) {
 // gone, so a sandbox has the Mac to itself.
 func (h *Host) stopBuild() {
 	h.mu.Lock()
-	// Its start is on its way: a build must not take the Mac in between.
-	h.quietUntil = time.Now().Add(quietAfterCreate)
 	b := h.building
 	if b != nil {
 		b.stopped = true
@@ -173,9 +171,6 @@ func (h *Host) buildCache(ctx context.Context, j cacheJob) (err error) {
 	if err := h.fetchArchive(ctx, cfg, j, *u); err != nil {
 		return err
 	}
-	if err := h.startPostgres(ctx, cfg, *u); err != nil {
-		return err
-	}
 	checkout := filepath.Join(u.Home, "checkout")
 	run, cancel := context.WithTimeout(ctx, time.Duration(cfg.CacheTimeoutMinutes)*time.Minute)
 	defer cancel()
@@ -194,7 +189,7 @@ func (h *Host) buildCache(ctx context.Context, j cacheJob) (err error) {
 // nothing in it can land where the user couldn't write.
 func (h *Host) fetchArchive(ctx context.Context, cfg *Config, j cacheJob, u User) error {
 	q := url.Values{"project": {j.Project}, "commit": {j.Commit}}
-	resp, err := h.get(ctx, cfg, "/host/archive?"+q.Encode(), nil)
+	resp, err := h.get(ctx, cfg, "/host/archive?"+q.Encode())
 	if err != nil {
 		return err
 	}
@@ -208,11 +203,8 @@ func (h *Host) fetchArchive(ctx context.Context, cfg *Config, j cacheJob, u User
 }
 
 // get fetches <url><path> from Rail, as the host.
-func (h *Host) get(ctx context.Context, cfg *Config, path string, hdr http.Header) (*http.Response, error) {
+func (h *Host) get(ctx context.Context, cfg *Config, path string) (*http.Response, error) {
 	req, _ := http.NewRequestWithContext(ctx, http.MethodGet, cfg.httpURL(path), nil)
-	for k, v := range hdr {
-		req.Header[k] = v
-	}
 	setAuth(cfg, req.Header)
 	req.Header.Set("X-Rail-Host", version)
 	return h.http.Do(req)

@@ -3,7 +3,7 @@ defmodule Rail.Pipeline.Utils.StartChecks do
   Starts the agents that check a round's change once it is pushed, all together, each a run of its own on a clean
   conversation: QA, the code reviewer, and the demo recorder when the round's plan asks for it and the task's workflow
   left the demo on. Each that drives the
-  app has a browser of its own on the worktree's one server. The review agent
+  app has a browser of its own on the one server in the task's pod. The review agent
   follows them all but the demo.
 
   A round after the first that changed only files the project says nobody sees in the app, such as tests and docs,
@@ -64,7 +64,7 @@ defmodule Rail.Pipeline.Utils.StartChecks do
           platform <- if(stage in [:qa, :demo], do: check_platforms(task), else: [nil]),
           do: {role, platform}
 
-    # A worktree not set up yet holds every check back: the first sets it up, and the setup's finish starts them all.
+    # A checkout not set up yet holds every check back: the first sets it up, and the setup's finish starts them all.
     for {role, platform} <- if(set_up?(task), do: runs, else: Enum.take(runs, 1)) do
       {:ok, %Run{}} = start_role_run(task, role, fresh: true, platform: platform)
     end

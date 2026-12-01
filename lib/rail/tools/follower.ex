@@ -1,6 +1,7 @@
 defmodule Rail.Tools.Follower do
   @moduledoc """
-  Follows a live CLI agent child process by tailing its stream file and monitoring OS PID liveness.
+  Follows one process in a task's sandbox: its output comes over the sandbox's socket (`Rail.Tools.RunnerSocket`),
+  and the runner is told what is safe once it is in the run's log.
 
   A Follower that crashes is restarted, and one can be started again for a process
   that lost its Follower some other way. Either picks up where the last left off:
@@ -17,50 +18,38 @@ defmodule Rail.Tools.Follower do
   grace later is stuck on something the agent left behind, and its sandbox is
   ended so the run settles.
 
-  A process in a task's sandbox is not tailed: its runner sends its output over the socket
-  (`Rail.Tools.RunnerSocket`), and is told what is safe once it is in the run's log. A Follower
-  that starts on one asks for all of it again, and replays what was logged as it does a file.
+  A Follower that starts on a process asks the runner for all of it again, and replays what was logged into its event
+  state without logging it twice. A process whose sandbox stops before its runner says it exited settles with what
+  the sandbox's pod last said.
   """
   use GenServer, restart: :transient
 
   import Ecto.Query
-  import Rail.Tools.Utils.AdmitSandboxes
   import Rail.Tools.Utils.DecodeUtf8Lenient
-  import Rail.Tools.Utils.DrainErrFile
   import Rail.Tools.Utils.EndSandbox
   import Rail.Tools.Utils.GetFollowerPid
   import Rail.Tools.Utils.NewEventState
   import Rail.Tools.Utils.ParseLine
   import Rail.Tools.Utils.PumpStream
-  import Rail.Tools.Utils.ReadExitFile
   import Rail.Tools.Utils.RejectToken
-  import Rail.Tools.Utils.RemoveSandbox
-  import Rail.Tools.Utils.SandboxState
 
   alias Rail.Pipeline
   alias Rail.Pipeline.Schemas.Run
   alias Rail.Repo
   alias Rail.Roles.Schemas.Role
-  alias Rail.Tools.ClaudeEvents
-  alias Rail.Tools.Clients.Docker
+  alias Rail.Tools
   alias Rail.Tools.FollowerRegistry
   alias Rail.Tools.RunnerSocket
   alias Rail.Tools.Schemas.Backend
   alias Rail.Tools.Schemas.OsProcess
+  alias Rail.Tools.Schemas.Sandbox
 
   require Logger
 
   @default_tail_interval 120
   @default_batch_interval 250
-  # How often a container is asked whether it is still running, so nine Followers
-  # are not each on Docker's socket every tail tick.
-  @docker_check_interval_ms 1_000
-  # How often a container's processes are listed, so one killed for memory can
-  # say what was using it: its cgroup is gone by the time the kill is seen.
-  @default_memory_sample_interval 2_000
-  @memory_top 3
-  # Wrappers that say nothing about what a process belongs to.
-  @plumbing ["sh", "bash", "dash", "zsh", "env", "timeout", "docker-init", "tini"]
+  # How often a process with no runner connected asks whether its sandbox still has a pod.
+  @sandbox_check_interval_ms 1_000
   @default_result_grace 10_000
   # What a sandboxed agent wrote to stderr is kept to its end, which is where its reason for exiting is.
   @err_tail_bytes 65_536
@@ -71,26 +60,18 @@ defmodule Rail.Tools.Follower do
     :run_id,
     :task_id,
     :stream_path,
-    :err_path,
-    :os_pid,
-    :runtime,
-    :container_id,
     :stopped_by_id,
     :checked_at,
-    :port,
     :event_state,
     :tail_interval_ms,
     :batch_interval_ms,
     :exit_code,
     :deadline_at,
-    :memory_sample_interval_ms,
-    :sampled_at,
     :result_grace_ms,
     :result_at,
     :sandbox_id,
     :conn,
     :exec,
-    memory_top: [],
     replay_until: 0,
     acked: 0,
     err: "",
@@ -156,19 +137,12 @@ defmodule Rail.Tools.Follower do
       run_id: run.id,
       task_id: run.task_id,
       stream_path: stream_path,
-      err_path: "#{stream_path}.err",
-      os_pid: os_process.os_pid,
-      runtime: os_process.runtime,
-      container_id: os_process.container_id,
       sandbox_id: os_process.sandbox_id,
-      port: Keyword.get(opts, :port),
       event_state: event_state,
       deadline_at: os_process.deadline_at,
       result_grace_ms: Keyword.get(opts, :result_grace_ms, @default_result_grace),
       tail_interval_ms: tail_interval_ms,
-      batch_interval_ms: batch_interval_ms,
-      memory_sample_interval_ms: Keyword.get(opts, :memory_sample_interval_ms, @default_memory_sample_interval),
-      sampled_at: System.monotonic_time(:millisecond)
+      batch_interval_ms: batch_interval_ms
     }
 
     Process.send_after(self(), :tail_tick, tail_interval_ms)
@@ -201,26 +175,8 @@ defmodule Rail.Tools.Follower do
     handle_info(:tail_tick, resume(state))
   end
 
-  def handle_info(:tail_tick, %__MODULE__{sandbox_id: sandbox_id} = state) when is_binary(sandbox_id) do
+  def handle_info(:tail_tick, %__MODULE__{} = state) do
     state |> follow_runner() |> note_result() |> check_alive() |> tick()
-  end
-
-  def handle_info(:tail_tick, state) do
-    {lines, new_offset, new_partial} =
-      pump_stream(state.stream_path, state.file_offset, state.partial_line)
-
-    {event_state, pending_events} = process_incoming_lines(lines, state)
-
-    updated_state = %{
-      state
-      | file_offset: new_offset,
-        logged_offset: new_offset - byte_size(new_partial),
-        partial_line: new_partial,
-        event_state: event_state,
-        pending_events: pending_events
-    }
-
-    updated_state |> note_result() |> check_alive() |> tick()
   end
 
   @impl true
@@ -228,10 +184,6 @@ defmodule Rail.Tools.Follower do
     state = state |> flush_pending_events() |> ack_logged()
     Process.send_after(self(), :batch_tick, state.batch_interval_ms)
     {:noreply, state}
-  end
-
-  def handle_info({_port, {:exit_status, status}}, state) do
-    {:noreply, %{state | exit_code: status}}
   end
 
   def handle_info({:runner_up, conn}, %__MODULE__{conn: conn} = state), do: {:noreply, state}
@@ -244,8 +196,8 @@ defmodule Rail.Tools.Follower do
     do: {:noreply, %{state | conn: nil}}
 
   # Everything after `started` is the runner's to tell, so the token the launch carried is let go.
-  def handle_info({:runner_started, _id, pid}, state) do
-    Repo.update_all(from(o in OsProcess, where: o.id == ^state.os_process_id), set: [launch: nil, os_pid: pid])
+  def handle_info({:runner_started, _id, _pid}, state) do
+    Repo.update_all(from(o in OsProcess, where: o.id == ^state.os_process_id), set: [launch: nil])
     {:noreply, %{state | exec: nil}}
   end
 
@@ -420,7 +372,7 @@ defmodule Rail.Tools.Follower do
   # point are replayed into the event state, so what the exit reports (usage, the
   # conversation, a result) covers the whole process, not just what this Follower
   # saw.
-  defp resume(%__MODULE__{sandbox_id: sandbox_id} = state) when is_binary(sandbox_id) do
+  defp resume(%__MODULE__{} = state) do
     {offset, launch} =
       Repo.one(from o in OsProcess, where: o.id == ^state.os_process_id, select: {o.stream_offset, o.launch}) ||
         {0, nil}
@@ -432,51 +384,6 @@ defmodule Rail.Tools.Follower do
         saved_offset: offset || 0,
         exec: launch && Jason.decode!(launch)
     }
-  end
-
-  defp resume(%__MODULE__{} = state) do
-    offset =
-      case Repo.one(from o in OsProcess, where: o.id == ^state.os_process_id, select: o.stream_offset) do
-        offset when is_integer(offset) -> offset
-        nil -> 0
-      end
-
-    event_state =
-      state.stream_path
-      |> read_logged_lines(offset)
-      |> Enum.reduce(state.event_state, &parse_line(&2, &1))
-
-    %{
-      state
-      | resumed?: true,
-        file_offset: offset,
-        logged_offset: offset,
-        saved_offset: offset,
-        event_state: forget_ended(event_state)
-    }
-  end
-
-  # What ended before this Follower began was closed by the last one, and its name may be another's by now.
-  defp forget_ended(%ClaudeEvents{} = event_state), do: %{event_state | ended_subagents: []}
-  defp forget_ended(event_state), do: event_state
-
-  defp read_logged_lines(_stream_path, 0), do: []
-
-  defp read_logged_lines(stream_path, offset) do
-    with {:ok, handle} <- File.open(stream_path, [:read, :binary]),
-         {:ok, bytes} <- :file.pread(handle, 0, offset) do
-      File.close(handle)
-
-      bytes
-      |> :binary.split("\n", [:global])
-      |> Enum.reject(&(&1 == ""))
-      |> Enum.map(&decode_utf8_lenient/1)
-    else
-      # coveralls-ignore-start (a stream the row points at that cannot be read)
-      _unreadable ->
-        []
-        # coveralls-ignore-stop
-    end
   end
 
   defp fallback_stop_os_process(os_process, opts) do
@@ -492,80 +399,38 @@ defmodule Rail.Tools.Follower do
       })
       |> Repo.update()
 
-    _admitted = admit_sandboxes()
-    remove_sandbox(updated_os_process)
+    :ok = Tools.release_mac(updated_os_process)
     {:ok, updated_os_process}
   end
 
-  # A container is asked at most once a second; a process beside Rail every tick.
-  defp check_alive(%__MODULE__{runtime: :docker, checked_at: checked_at} = state) when is_integer(checked_at) do
-    if System.monotonic_time(:millisecond) - checked_at < @docker_check_interval_ms,
+  # A process in a connected sandbox is alive until its runner says it exited. With none connected, it is alive while
+  # its sandbox has a pod, asked of the database at most once a second: reconciling stops a sandbox whose pod failed.
+  defp check_alive(%__MODULE__{conn: conn} = state) when is_pid(conn), do: {true, state}
+
+  defp check_alive(%__MODULE__{checked_at: checked_at} = state) when is_integer(checked_at) do
+    if System.monotonic_time(:millisecond) - checked_at < @sandbox_check_interval_ms,
       do: {true, state},
       else: check_alive(%{state | checked_at: nil})
   end
 
-  # A process in a connected sandbox is alive until its runner says it exited.
-  defp check_alive(%__MODULE__{conn: conn} = state) when is_pid(conn),
-    do: {true, sample_memory(%{state | checked_at: System.monotonic_time(:millisecond)})}
-
   defp check_alive(%__MODULE__{} = state) do
     state = %{state | checked_at: System.monotonic_time(:millisecond)}
 
-    case state |> sandbox() |> sandbox_state() do
-      :running -> {true, sample_memory(state)}
-      {:exited, exit_code, oom_killed?} -> {false, %{state | exit_code: exit_code, oom_killed?: oom_killed?}}
-      :gone -> {false, state}
+    case Repo.get(Sandbox, state.sandbox_id) do
+      %Sandbox{} = sandbox ->
+        if Sandbox.live?(sandbox),
+          do: {true, state},
+          else: {false, %{state | exit_code: -1, err: sandbox.note || "Its sandbox's pod stopped."}}
+
+      nil ->
+        {false, %{state | exit_code: -1, err: "Its sandbox is gone."}}
     end
   end
 
-  defp sample_memory(%__MODULE__{runtime: :docker, container_id: id, checked_at: now} = state)
-       when is_binary(id) and now - state.sampled_at >= state.memory_sample_interval_ms do
-    case Docker.top(id) do
-      {:ok, %{"Processes" => rows}} when is_list(rows) -> %{state | sampled_at: now, memory_top: memory_top(rows)}
-      _unread -> %{state | sampled_at: now}
-    end
-  end
-
-  defp sample_memory(%__MODULE__{} = state), do: state
-
-  # The largest by resident memory, each with the commands it runs under, nearest
-  # first: `cc1plus` alone says little, `under g++, make, kerl, mise` says whose it is.
-  defp memory_top(rows) do
-    processes =
-      for [pid, ppid, rss, command] <- rows, {rss_kb, ""} <- [Integer.parse(rss)], into: %{} do
-        {pid, %{ppid: ppid, rss_kb: rss_kb, command: command}}
-      end
-
-    processes
-    |> Map.values()
-    |> Enum.sort_by(& &1.rss_kb, :desc)
-    |> Enum.take(@memory_top)
-    |> Enum.map(fn process ->
-      under =
-        process.ppid
-        |> Stream.unfold(&with(%{command: command, ppid: ppid} <- processes[&1], do: {command, ppid}))
-        |> Stream.take(32)
-        |> Stream.reject(&(&1 in @plumbing))
-        |> Stream.dedup()
-        |> Enum.reject(&(&1 == process.command))
-        |> Enum.take(5)
-
-      %{"command" => process.command, "rss_mb" => div(process.rss_kb, 1024), "under" => under}
-    end)
-  end
-
-  defp sandbox(%__MODULE__{} = state) do
-    %OsProcess{
-      id: state.os_process_id,
-      runtime: state.runtime,
-      container_id: state.container_id,
-      os_pid: state.os_pid,
-      sandbox_id: state.sandbox_id
-    }
-  end
+  defp sandbox(%__MODULE__{} = state), do: %OsProcess{id: state.os_process_id, sandbox_id: state.sandbox_id}
 
   defp do_child_exit(state) do
-    state = state |> ensure_resumed() |> await_exit_code()
+    state = ensure_resumed(state)
 
     {final_lines, final_offset, _remaining_partial} =
       pump_stream(state.stream_path, state.file_offset, state.partial_line, final: true)
@@ -576,19 +441,16 @@ defmodule Rail.Tools.Follower do
     flush_pending_events(%{state | pending_events: pending_events, logged_offset: final_offset})
 
     raw_stderr =
-      if state.sandbox_id,
-        do:
-          state.err
-          |> decode_utf8_lenient()
-          |> String.split("\n")
-          |> Enum.map(&String.trim/1)
-          |> Enum.reject(&(&1 == ""))
-          |> Enum.join("\n"),
-        else: state.err_path |> drain_err_file() |> Enum.join("\n")
+      state.err
+      |> decode_utf8_lenient()
+      |> String.split("\n")
+      |> Enum.map(&String.trim/1)
+      |> Enum.reject(&(&1 == ""))
+      |> Enum.join("\n")
 
     case Repo.get(OsProcess, state.os_process_id) do
       %OsProcess{} = os_process ->
-        {exit_code, error} = settle_exit(state, %{os_process | memory_top: state.memory_top}, event_state, raw_stderr)
+        {exit_code, error} = settle_exit(state, os_process, event_state, raw_stderr)
         # Before the line moves, so nothing waiting on the same backend starts only to fail too.
         if Map.get(event_state, :authentication_failed, false), do: reject_turn_token(os_process)
 
@@ -599,14 +461,9 @@ defmodule Rail.Tools.Follower do
             exit_code: exit_code,
             ended_at: DateTime.utc_now(),
             ended_reason: ended_reason(state, exit_code),
-            memory_top: if(state.oom_killed?, do: state.memory_top),
             stopped_by_id: state.stopped_by_id
           })
           |> Repo.update()
-
-        # What it held goes to the front of the line before the run settles, so a
-        # turn the settle starts queues behind whoever was already waiting.
-        _admitted = admit_sandboxes()
 
         updated_run = update_run(state.run_id, event_state)
         keep_transcript(updated_os_process, updated_run)
@@ -615,7 +472,7 @@ defmodule Rail.Tools.Follower do
         # Everything that happens next is derived from the row, so a process whose
         # exit this Follower missed settles identically when `Rail.Tools.Boot` finds it.
         Pipeline.run_finished(updated_os_process, outcome)
-        remove_sandbox(updated_os_process)
+        :ok = Tools.release_mac(updated_os_process)
         Phoenix.PubSub.broadcast(Rail.PubSub, "sandboxes", :sandboxes_changed)
 
         Phoenix.PubSub.broadcast(
@@ -631,26 +488,35 @@ defmodule Rail.Tools.Follower do
     end
   end
 
-  # A sandbox's Claude keeps its conversation in the container, so Rail takes a copy after each turn, where the next
-  # turn on the account restores it from: a container that stops takes its own with it.
+  # A sandbox's Claude keeps its conversation in the pod, so Rail takes a copy after each turn, where the next turn on
+  # the account restores it from: a pod that stops takes its own with it. It comes streamed, however long it grew, and
+  # one copy that fails is tried again before it is given up on, loudly.
   defp keep_transcript(%OsProcess{kind: :agent, sandbox_id: sandbox_id} = os_process, %Run{conversation_id: id})
        when is_binary(sandbox_id) and is_binary(id) do
     name = "#{id}.jsonl"
 
-    with %OsProcess{backend: %Backend{} = backend, task: task} <- Repo.preload(os_process, [:backend, :task]),
-         params = %{"path" => Path.join(Backend.sandbox_session_dir(task.checkout_path), name)},
-         {:ok, %{"data" => data}} <- RunnerSocket.call(sandbox_id, "read", params, @transcript_timeout_ms) do
-      dir = Backend.session_dir(backend, task.checkout_path)
-      File.mkdir_p!(dir)
-      tmp = Path.join(dir, ".#{name}.#{System.unique_integer([:positive])}")
-      File.write!(tmp, Base.decode64!(data))
-      File.rename!(tmp, Path.join(dir, name))
-    else
-      other -> Logger.warning("Kept no transcript of #{os_process.id} (#{name}): #{inspect(other)}")
+    with %OsProcess{backend: %Backend{} = backend, task: task} <- Repo.preload(os_process, [:backend, :task]) do
+      path = Path.join(Backend.sandbox_session_dir(task.checkout_path), name)
+      dest = Path.join(Backend.session_dir(backend, task.checkout_path), name)
+
+      case copy_transcript(sandbox_id, path, dest, 2) do
+        :ok -> :ok
+        other -> Logger.error("Kept no transcript of #{os_process.id} (#{name}): #{inspect(other)}")
+      end
     end
   end
 
   defp keep_transcript(%OsProcess{}, _run), do: :ok
+
+  defp copy_transcript(sandbox_id, path, dest, attempts) do
+    case RunnerSocket.get_file(sandbox_id, path, dest, @transcript_timeout_ms) do
+      {:error, reason} when attempts > 1 and reason not in [:missing, :not_running] ->
+        copy_transcript(sandbox_id, path, dest, attempts - 1)
+
+      result ->
+        result
+    end
+  end
 
   # The token refused is the one of the account this turn was placed on.
   defp reject_turn_token(%OsProcess{} = os_process) do
@@ -666,15 +532,10 @@ defmodule Rail.Tools.Follower do
     {124, "Timed out, so it was stopped."}
   end
 
-  # 137 is the SIGKILL the kernel sent: nothing limits a sandbox's memory, so it is
-  # the machine that ran out, and this sandbox the kernel chose to stop for it.
-  defp settle_exit(%__MODULE__{oom_killed?: true}, %OsProcess{} = os_process, _event_state, _raw_stderr) do
-    killed = "Killed: this machine ran out of memory."
-
-    case OsProcess.describe_memory_top(os_process) do
-      top when is_binary(top) -> {137, "#{killed} Using the most when last seen: #{top}."}
-      nil -> {137, killed}
-    end
+  # 137 is the SIGKILL the kernel sent: nothing limits a pod's memory, so it is the node that ran out, and this pod
+  # the kernel chose to stop for it.
+  defp settle_exit(%__MODULE__{oom_killed?: true}, %OsProcess{}, _event_state, _raw_stderr) do
+    {137, "Killed: its node ran out of memory."}
   end
 
   # Rail ended it once its result was in, so how the CLI was killed is not news.
@@ -686,9 +547,8 @@ defmodule Rail.Tools.Follower do
   # A command's output is its log, not an error, so all it has to say about its
   # exit is the status. A Follower resumed after a restart has no port to hear
   # that from, and reads the file the command wrote on its way out.
-  defp settle_exit(%__MODULE__{} = state, %OsProcess{kind: kind} = os_process, _event_state, _raw_stderr)
-       when kind != :agent do
-    exit_code = state.exit_code || read_exit_file(os_process) || -1
+  defp settle_exit(%__MODULE__{} = state, %OsProcess{kind: kind}, _event_state, _raw_stderr) when kind != :agent do
+    exit_code = state.exit_code || -1
     {exit_code, compute_error(nil, "", if(state.stopped?, do: nil, else: exit_code))}
   end
 
@@ -706,24 +566,6 @@ defmodule Rail.Tools.Follower do
   # A stop can arrive before the first tick has resumed anything.
   defp ensure_resumed(%__MODULE__{resumed?: false} = state), do: resume(state)
   defp ensure_resumed(%__MODULE__{} = state), do: state
-
-  # coveralls-ignore-start (defensive exit status collection for fast-exiting processes)
-  defp await_exit_code(%{exit_code: code} = state) when is_integer(code), do: state
-  defp await_exit_code(%{port: nil} = state), do: state
-
-  # The status only lands here when it races the stream's end; which one wins is
-  # not something a test can arrange.
-  defp await_exit_code(state) do
-    receive do
-      {_port, {:exit_status, status}} ->
-        %{state | exit_code: status}
-    after
-      50 ->
-        state
-    end
-  end
-
-  # coveralls-ignore-stop
 
   # A run the human stopped exited because it was killed, so its exit code is not
   # news. Anything the agent actually said on the way out still is.

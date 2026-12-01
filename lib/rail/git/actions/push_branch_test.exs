@@ -16,11 +16,10 @@ defmodule Rail.Git.Actions.PushBranchTest do
     Map.merge(context, %{scope: system_scope(), sha: String.trim(git!(checkout, ["rev-parse", "HEAD"]))})
   end
 
-  test "mints its own token and pushes the commit as the task's branch, which the checkout then tracks", %{
+  test "mints its own token and pushes the commit as the task's branch, which its repository then has as origin's", %{
     scope: scope,
     task: task,
     repo: repo,
-    checkout: checkout,
     remote: remote,
     sha: sha
   } do
@@ -31,8 +30,6 @@ defmodule Rail.Git.Actions.PushBranchTest do
 
     assert :ok = Git.push_branch(scope, task, sha)
     assert git!(remote, ["rev-parse", "feature"]) == sha <> "\n"
-    assert git!(checkout, ["rev-parse", "origin/feature"]) == sha <> "\n"
-    assert git!(checkout, ["rev-parse", "--abbrev-ref", "feature@{upstream}"]) == "origin/feature\n"
     assert git!(repo, ["rev-parse", "refs/remotes/origin/feature"]) == sha <> "\n"
     refute Git.branch_unpushed?(task)
   end
@@ -50,14 +47,11 @@ defmodule Rail.Git.Actions.PushBranchTest do
     assert git!(remote, ["rev-parse", "feature"]) == sha <> "\n"
   end
 
-  # The checkout's .git is the sandbox's to write. Each of these would run in Rail's container, or send the push
-  # somewhere else, if Rail pushed from there or ran its hooks; the clone's hook is the project's, which Rail runs
-  # none of either.
-  test "runs no hook and reads none of the checkout's config", %{
+  # The clone's hooks are the project's, which Rail runs none of.
+  test "runs none of the clone's hooks", %{
     scope: scope,
     task: task,
     clone: clone,
-    checkout: checkout,
     remote: remote,
     sha: sha
   } do
@@ -65,24 +59,19 @@ defmodule Rail.Git.Actions.PushBranchTest do
     on_exit(fn -> File.rm_rf(ran) end)
     File.mkdir_p!(ran)
 
-    for {dir, name} <- [{checkout, "checkout"}, {clone, "clone"}],
-        hook <- ["pre-push", "reference-transaction", "post-checkout"] do
-      path = Path.join([dir, ".git", "hooks", hook])
-      File.write!(path, "#!/bin/sh\ntouch #{ran}/#{name}-#{hook}\nexit 1\n")
+    for hook <- ["pre-push", "reference-transaction", "post-checkout"] do
+      path = Path.join([clone, ".git", "hooks", hook])
+      File.write!(path, "#!/bin/sh\ntouch #{ran}/#{hook}\nexit 1\n")
       File.chmod!(path, 0o755)
     end
-
-    git!(checkout, ["config", "core.fsmonitor", "touch #{ran}/fsmonitor; false"])
-    git!(checkout, ["config", "credential.helper", "!touch #{ran}/credential-helper; false"])
-    git!(checkout, ["config", "remote.origin.url", "/tmp/nowhere_#{System.unique_integer([:positive])}"])
 
     assert :ok = Git.push_branch(scope, task, sha)
     assert git!(remote, ["rev-parse", "feature"]) == sha <> "\n"
     assert File.ls!(ran) == []
 
-    # A plain git in the same checkout does run them.
-    System.cmd("git", ["update-ref", "refs/heads/probe", sha], cd: checkout, stderr_to_stdout: true, env: [])
-    assert "checkout-reference-transaction" in File.ls!(ran)
+    # A plain git in the same clone does run them.
+    System.cmd("git", ["update-ref", "refs/heads/probe", sha], cd: clone, stderr_to_stdout: true, env: [])
+    assert "reference-transaction" in File.ls!(ran)
   end
 
   test "takes the checkout's receipt for the tree a passed CI run ran on, with the branch", %{
@@ -232,22 +221,5 @@ defmodule Rail.Git.Actions.PushBranchTest do
 
     assert {:error, output} = Git.push_branch(scope, task, sha)
     assert output =~ "[rejected]"
-  end
-
-  test "under the docker runtime records origin's branch in the task's repository alone", %{
-    scope: scope,
-    task: task,
-    repo: repo,
-    checkout: checkout,
-    remote: remote,
-    sha: sha
-  } do
-    assert :ok = Git.sync_checkout(task)
-    stub(Rail, :sandbox_runtime, fn -> :docker end)
-
-    assert :ok = Git.push_branch(scope, task, sha)
-    assert git!(remote, ["rev-parse", "feature"]) == sha <> "\n"
-    assert git!(repo, ["rev-parse", "refs/remotes/origin/feature"]) == sha <> "\n"
-    assert {_none, 128} = Rail.Tools.run("git", ["rev-parse", "--verify", "origin/feature"], cd: checkout)
   end
 end

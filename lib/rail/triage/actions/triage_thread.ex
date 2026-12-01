@@ -18,7 +18,6 @@ defmodule Rail.Triage.Actions.TriageThread do
   import Rail.Triage.Utils.UpsertSlackMessage
 
   alias Rail.ChatImages
-  alias Rail.Git
   alias Rail.Learnings
   alias Rail.Learnings.Schemas.Learning
   alias Rail.Mcp
@@ -63,12 +62,7 @@ defmodule Rail.Triage.Actions.TriageThread do
   defp run(%Thread{} = thread, token, started_at) do
     thread = Repo.preload(thread, [:project, slack_channel: :slack_workspace])
 
-    outcome =
-      try do
-        pass(thread, token, started_at)
-      after
-        _removed = Git.remove_clone(thread.project.clone_path, Thread.checkout_path(thread))
-      end
+    outcome = pass(thread, token, started_at)
 
     finish(thread, outcome)
     :ok = release(thread, started_at)
@@ -89,8 +83,8 @@ defmodule Rail.Triage.Actions.TriageThread do
          {:ok, role} <- role(thread),
          :ok <- check_tools(thread, role),
          :ok <- write_files(thread),
-         {:ok, worktree} <- Git.clone_default_branch(thread.project, Thread.checkout_path(thread)),
-         {:ok, _output} <- agent(thread, role, worktree, token),
+         checkout = Rail.k8s().seed_checkout,
+         {:ok, _output} <- agent(thread, role, checkout, token),
          %{rejected: []} = result <- Triage.read_triage(thread) || {:error, :unreadable} do
       Triage.sync_triage(thread, result, started_at)
     else
@@ -210,7 +204,7 @@ defmodule Rail.Triage.Actions.TriageThread do
 
   defp image_file({%Message.Image{} = image, _n}, _message, _thread, _dir), do: {:unreadable, image}
 
-  defp agent(%Thread{} = thread, role, worktree, token) do
+  defp agent(%Thread{} = thread, role, checkout, token) do
     prompt =
       Pipeline.build_prompt(context_snippet: brief(thread, role))
 
@@ -220,16 +214,15 @@ defmodule Rail.Triage.Actions.TriageThread do
         model: role.model,
         reasoning_effort: to_string(role.reasoning_effort || :high),
         system_prompt: role.system_prompt,
-        work_dir: worktree
+        work_dir: checkout
       )
 
     # It reads the thread, only reads the code, and hands its result in through Rail.
     Tools.run_agent(role, args,
       env: %{"RAIL_MCP_TOKEN" => token},
-      cd: worktree,
+      cd: checkout,
       mounts: [Thread.scratch_path(thread)],
       result_path: Path.join(Thread.scratch_path(thread), "result.json"),
-      read_only_mounts: [worktree],
       timeout: @timeout
     )
   end

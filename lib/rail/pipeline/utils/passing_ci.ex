@@ -7,7 +7,7 @@ defmodule Rail.Pipeline.Utils.PassingCi do
   alias Rail.Pipeline.Schemas.Task
 
   @doc """
-  What vouches for the commit `task`'s worktree is on now when CI has passed on it for every platform that runs CI, or
+  What vouches for the commit `task`'s checkout is on now when CI has passed on it for every platform that runs CI, or
   nil: the CI run that passed on that very commit, the engineer's platform's first, or the commit alone when every
   platform's pass was carried forward from an earlier one. A pass for an earlier commit counts only for a platform
   nothing since has touched.

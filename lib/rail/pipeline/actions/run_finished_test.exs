@@ -485,6 +485,22 @@ defmodule Rail.Pipeline.Actions.RunFinishedTest do
     assert {:ok, %Run{stage_outcome: :done, error: nil}} = Pipeline.run_finished(os_process, %{exit_code: 0})
   end
 
+  # CI's own finish settles it, once CI has run.
+  test "an engineer turn whose hand-over started CI is not done while CI runs", %{
+    task: task,
+    worktree: worktree,
+    exited: exited
+  } do
+    {:ok, _task} = Pipeline.update_task(task, %{stage: :engineer, checkout_path: worktree})
+    {%Run{id: run_id}, os_process} = exited.(:engineer, %{})
+    expect(Git, :branch_unpushed?, fn %{checkout_path: ^worktree} -> true end)
+
+    expect(Pipeline, :hand_over_work, fn _scope, %Run{id: ^run_id} = run -> {:ok, %{run | status: :running}} end)
+
+    assert {:ok, %Run{status: :running, stage_outcome: :in_progress}} =
+             Pipeline.run_finished(os_process, %{exit_code: 0})
+  end
+
   # What the turn left uncommitted is not sent on, so it is said rather than lost.
   test "an engineer turn says what it left uncommitted", %{task: task, worktree: worktree, exited: exited} do
     {:ok, _task} = Pipeline.update_task(task, %{stage: :engineer, checkout_path: worktree})
@@ -494,7 +510,7 @@ defmodule Rail.Pipeline.Actions.RunFinishedTest do
 
     assert {:ok, %Run{stage_outcome: :in_progress, error: nil}} = Pipeline.run_finished(os_process, %{exit_code: 0})
 
-    assert [%{line: "[rail] This turn left uncommitted changes in the worktree." <> _rest}] =
+    assert [%{line: "[rail] This turn left uncommitted changes in the checkout." <> _rest}] =
              Pipeline.list_run_events(run)
   end
 
@@ -707,7 +723,7 @@ defmodule Rail.Pipeline.Actions.RunFinishedTest do
 
     reject(Tools, :start_os_process, 2)
 
-    assert {:ok, %Run{error: "The worktree setup script failed (Exited with code 1)." <> _rest}} =
+    assert {:ok, %Run{error: "The setup script failed (Exited with code 1)." <> _rest}} =
              Pipeline.run_finished(os_process, %{exit_code: 1, error: "Exited with code 1"})
 
     assert %Task{setup_finished_at: nil} = Repo.reload!(task)
@@ -775,9 +791,11 @@ defmodule Rail.Pipeline.Actions.RunFinishedTest do
   end
 
   describe "a worktree setup on a project with a .env" do
-    # A clone of its own, since a .env in the shared project's would reach other tests' worktrees. The .env is
-    # read and written as a plain file, so the clone is a plain directory beside the worktree.
+    # A clone of its own, since a .env in the shared project's would reach other tests' checkouts. The .env is read
+    # as a plain file, so the clone is a plain directory; the checkout's is written in its sandbox, which has none yet.
     setup %{task: task, worktree: worktree} do
+      stub(Tools, :get_sandbox_file, fn %Task{}, _path -> {:error, :missing} end)
+
       clone = Path.join(task.scratch_path, "clone")
       File.mkdir_p!(clone)
       File.write!(Path.join(clone, ".env"), "FOO=bar\n")
@@ -800,37 +818,43 @@ defmodule Rail.Pipeline.Actions.RunFinishedTest do
       :ok
     end
 
-    test "that succeeded leaves the clone's lines in the worktree's .env", %{worktree: worktree, exited: exited} do
+    test "that succeeded leaves the clone's lines in the checkout's .env", %{worktree: worktree, exited: exited} do
       {_run, os_process} = exited.(:engineer, %{})
       os_process = os_process |> OsProcess.changeset(%{kind: :setup}) |> Repo.update!()
+      env = Path.join(worktree, ".env")
+      test_pid = self()
+
+      expect(Tools, :put_sandbox_files, fn %Task{}, files ->
+        send(test_pid, {:written, Map.new(files, &{&1.path, &1.data})})
+        :ok
+      end)
 
       assert {:ok, %Run{status: :finished, error: nil}} = Pipeline.run_finished(os_process, %{exit_code: 0})
-      assert File.read!(Path.join(worktree, ".env")) =~ "\nFOO=bar\n"
+      assert_received {:written, %{^env => text}}
+      assert text =~ "\nFOO=bar\n"
     end
 
-    test "that failed leaves the worktree with no .env", %{worktree: worktree, exited: exited} do
+    test "that failed leaves the checkout with no .env", %{exited: exited} do
       {_run, os_process} = exited.(:engineer, %{})
       os_process = os_process |> OsProcess.changeset(%{kind: :setup}) |> Repo.update!()
+      reject(Tools, :put_sandbox_files, 2)
 
-      assert {:ok, %Run{error: "The worktree setup script failed" <> _rest}} =
+      assert {:ok, %Run{error: "The setup script failed" <> _rest}} =
                Pipeline.run_finished(os_process, %{exit_code: 1, error: "Exited with code 1"})
-
-      refute File.exists?(Path.join(worktree, ".env"))
     end
 
     test "whose .env cannot be written fails, is not set up, and enters no stage", %{
       task: task,
-      worktree: worktree,
       exited: exited
     } do
       {:ok, task} = Pipeline.update_task(task, %{stage: :engineer})
-      File.mkdir_p!(Path.join(worktree, ".env"))
+      stub(Tools, :put_sandbox_files, fn _task, _files -> {:error, "eisdir"} end)
       {%Run{id: setup_run_id}, os_process} = exited.(:engineer, %{})
       os_process = os_process |> OsProcess.changeset(%{kind: :setup}) |> Repo.update!()
 
       reject(Tools, :start_os_process, 2)
 
-      assert {:ok, %Run{error: "Rail could not write the project's .env into the worktree (" <> _rest}} =
+      assert {:ok, %Run{error: "Rail could not write the project's .env into the checkout (" <> _rest}} =
                Pipeline.run_finished(os_process, %{exit_code: 0})
 
       assert %Task{setup_finished_at: nil} = Repo.reload!(task)
@@ -839,18 +863,17 @@ defmodule Rail.Pipeline.Actions.RunFinishedTest do
 
     test "whose .env cannot be written keeps a message queued during it, and starts nothing", %{
       task: task,
-      worktree: worktree,
       exited: exited
     } do
       {:ok, _task} = Pipeline.update_task(task, %{stage: :engineer})
-      File.mkdir_p!(Path.join(worktree, ".env"))
+      stub(Tools, :put_sandbox_files, fn _task, _files -> {:error, "eisdir"} end)
       {run, os_process} = exited.(:engineer, %{pending_chat: "Also check the logs"})
       os_process = os_process |> OsProcess.changeset(%{kind: :setup}) |> Repo.update!()
 
       reject(Tools, :start_command_process, 4)
       reject(Tools, :start_os_process, 2)
 
-      assert {:ok, %Run{error: "Rail could not write the project's .env into the worktree" <> _rest}} =
+      assert {:ok, %Run{error: "Rail could not write the project's .env into the checkout" <> _rest}} =
                Pipeline.run_finished(os_process, %{exit_code: 0}, async: false)
 
       assert %Run{pending_chat: "Also check the logs"} = Repo.reload!(run)
@@ -864,7 +887,7 @@ defmodule Rail.Pipeline.Actions.RunFinishedTest do
       reject(Tools, :start_command_process, 4)
       reject(Tools, :start_os_process, 2)
 
-      assert {:ok, %Run{error: "The worktree setup script failed" <> _rest}} =
+      assert {:ok, %Run{error: "The setup script failed" <> _rest}} =
                Pipeline.run_finished(os_process, %{exit_code: 1, error: "Exited with code 1"}, async: false)
 
       assert %Run{pending_chat: "Also check the logs"} = Repo.reload!(run)
@@ -918,17 +941,17 @@ defmodule Rail.Pipeline.Actions.RunFinishedTest do
       assert %Task{stage: :plan, setup_finished_at: %DateTime{}} = Repo.reload!(task)
       assert %Run{status: :running, completed_at: nil, stage_outcome: :in_progress} = Repo.reload!(run)
       assert %OsProcess{status: :finished} = Repo.reload!(setup_process)
-      assert Enum.any?(Pipeline.list_run_events(run), &(&1.line =~ "The worktree is set up"))
+      assert Enum.any?(Pipeline.list_run_events(run), &(&1.line =~ "The checkout is set up"))
     end
 
     # Plan never designs from the code alone, so a worktree with no app fails the plan, whose turn keeps working.
     test "that failed fails the plan and is not set up", %{task: task, run: run, setup_process: setup_process} do
-      assert {:ok, %Run{status: :running, error: "The worktree setup script failed (Exited with code 1)" <> rest}} =
+      assert {:ok, %Run{status: :running, error: "The setup script failed (Exited with code 1)" <> rest}} =
                Pipeline.run_finished(setup_process, %{exit_code: 1, error: "Exited with code 1"}, async: false)
 
       assert rest =~ "never from the code alone, so the plan failed"
       assert %Task{setup_finished_at: nil} = Repo.reload!(task)
-      assert %Run{status: :running, error: "The worktree setup script failed" <> _rest} = Repo.reload!(run)
+      assert %Run{status: :running, error: "The setup script failed" <> _rest} = Repo.reload!(run)
     end
 
     test "that was stopped says so, after the agent's own turn ended", %{
@@ -940,20 +963,20 @@ defmodule Rail.Pipeline.Actions.RunFinishedTest do
 
       assert {:ok, %Run{status: :finished}} = Pipeline.run_finished(setup_process, %{exit_code: -1}, async: false)
       assert %Task{setup_finished_at: nil} = Repo.reload!(task)
-      assert Enum.any?(Pipeline.list_run_events(run), &(&1.line =~ "The worktree setup was stopped"))
+      assert Enum.any?(Pipeline.list_run_events(run), &(&1.line =~ "The setup was stopped"))
     end
 
     # A project of its own, as the .env cases above have, so no other test's worktree sees its clone's .env.
     test "whose .env cannot be written is not set up, and fails the plan", %{
       task: task,
-      worktree: worktree,
       run: run,
       setup_process: setup_process
     } do
       clone = Path.join(task.scratch_path, "clone")
       File.mkdir_p!(clone)
       File.write!(Path.join(clone, ".env"), "FOO=bar\n")
-      File.mkdir_p!(Path.join(worktree, ".env"))
+      stub(Tools, :get_sandbox_file, fn _task, _path -> {:error, :missing} end)
+      stub(Tools, :put_sandbox_files, fn _task, _files -> {:error, "eisdir"} end)
       unique = System.unique_integer([:positive])
 
       {:ok, %Project{id: project_id}} =
@@ -969,49 +992,11 @@ defmodule Rail.Pipeline.Actions.RunFinishedTest do
 
       Repo.update_all(from(t in Task, where: t.id == ^task.id), set: [project_id: project_id])
 
-      assert {:ok, %Run{status: :running, error: "Rail could not write the project's .env into the worktree" <> _rest}} =
+      assert {:ok, %Run{status: :running, error: "Rail could not write the project's .env into the checkout" <> _rest}} =
                Pipeline.run_finished(setup_process, %{exit_code: 0}, async: false)
 
       assert %Task{setup_finished_at: nil} = Repo.reload!(task)
       assert %Run{error: "Rail could not write the project's .env" <> _rest} = Repo.reload!(run)
-    end
-  end
-
-  describe "an engineer hand-over into a machine with no room for its CI" do
-    # Another run's sandbox holds all 4 CPUs the test machine has (config/test.exs).
-    setup %{project: project, task: task, worktree: worktree, roles: roles} do
-      {:ok, _project} = Projects.update_project(system_scope(), project, %{ci_command: "mise run ci"})
-      {:ok, task} = Pipeline.update_task(task, %{stage: :engineer, checkout_path: worktree})
-      # The engineer committed, and the remote takes the branch as it stands.
-      stub(Git, :branch_unpushed?, fn _path -> true end)
-      stub(Git, :check_push, fn _task -> :ok end)
-      stub(Git, :credential_env, fn _project -> {:ok, %{"RAIL_GIT_TOKEN" => "ghs_token"}} end)
-
-      {:ok, other} =
-        Pipeline.create_run(%{
-          task_id: task.id,
-          role_id: roles[:review_lead].id,
-          status: :running,
-          started_at: DateTime.utc_now()
-        })
-
-      Repo.insert!(%OsProcess{
-        run_id: other.id,
-        task_id: task.id,
-        stream_path: "/dev/null",
-        status: :running,
-        started_at: DateTime.utc_now(),
-        reserved_cpus: 4
-      })
-
-      :ok
-    end
-
-    test "is not done while CI waits in line", %{exited: exited} do
-      {_run, os_process} = exited.(:engineer, %{})
-
-      assert {:ok, %Run{status: :waiting_for_resources, stage_outcome: :in_progress}} =
-               Pipeline.run_finished(os_process, %{exit_code: 0})
     end
   end
 
@@ -1105,12 +1090,11 @@ defmodule Rail.Pipeline.Actions.RunFinishedTest do
   } do
     {:ok, _task} = Pipeline.update_task(task, %{stage: :engineer, checkout_path: worktree})
     {run, os_process} = exited.(:engineer, %{review_on_ci_pass: true})
-    stream_path = Path.join(task.scratch_path, "ci.log")
-    File.mkdir_p!(task.scratch_path)
-    File.write!(stream_path, Enum.map_join(1..200, "\n", &"line #{&1}") <> "\n\e[31m1 test, 1 failure\e[0m\n")
-
-    os_process =
-      os_process |> OsProcess.changeset(%{kind: :ci, command: "mise run ci", stream_path: stream_path}) |> Repo.update!()
+    os_process = os_process |> OsProcess.changeset(%{kind: :ci, command: "mise run ci"}) |> Repo.update!()
+    # What CI wrote is in the run's log, beside the engineer's own turn's lines.
+    _logged = Pipeline.append_run_events(run.id, nil, ["the engineer's turn"])
+    _logged = Pipeline.append_run_events(run.id, os_process.id, Enum.map(1..200, &"line #{&1}"))
+    _logged = Pipeline.append_run_events(run.id, os_process.id, ["\e[31m1 test, 1 failure\e[0m"])
 
     test_pid = self()
 
@@ -1127,14 +1111,14 @@ defmodule Rail.Pipeline.Actions.RunFinishedTest do
     assert prompt =~ "1 test, 1 failure"
     assert prompt =~ "line 60"
     refute prompt =~ "line 50\n"
-    assert prompt =~ "The whole log is #{stream_path}"
+    refute prompt =~ "the engineer's turn"
     assert prompt =~ "Fix what it reports and commit the fix."
     assert prompt =~ "A failure your change did not cause is still yours to clear"
     assert prompt =~ "merge it in when it has the fix, and otherwise fix the failing test or code here"
     assert prompt =~ "Never end the turn with nothing changed"
 
-    assert [%{line: "[rail] CI failed, so its output went back to the engineer (1 of 3)."}] =
-             Pipeline.list_run_events(run)
+    assert %{line: "[rail] CI failed, so its output went back to the engineer (1 of 3)."} =
+             List.last(Pipeline.list_run_events(run))
   end
 
   test "CI that failed resumes the engineer on the prompt merged to the project's .rail/prompts", %{
@@ -1167,7 +1151,7 @@ defmodule Rail.Pipeline.Actions.RunFinishedTest do
 
     os_process =
       os_process
-      |> OsProcess.changeset(%{kind: :ci, command: "mise run ci", stream_path: "/tmp/gone.log"})
+      |> OsProcess.changeset(%{kind: :ci, command: "mise run ci"})
       |> Repo.update!()
 
     expect(Tools, :start_os_process, fn spawned, argv ->

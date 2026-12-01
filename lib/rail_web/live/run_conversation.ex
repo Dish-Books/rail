@@ -989,7 +989,7 @@ defmodule RailWeb.Live.RunConversation do
   attr :held_images, :list, default: [], doc: "pictures a stopped message handed back, already kept, going again"
   attr :image_error, :string, default: nil, doc: "why a picture was not added"
   attr :can_retry, :boolean, default: false
-  attr :line, :map, default: nil, doc: "where a waiting run stands in the line for its sandbox"
+  attr :line, :map, default: nil, doc: "the process a waiting run is held on"
   attr :usage_wait, :map, default: nil, doc: "what a run waiting for usage waits on"
   attr :target, :any, required: true
 
@@ -1062,7 +1062,7 @@ defmodule RailWeb.Live.RunConversation do
         </button>
       </div>
 
-      <!-- In line for its sandbox: nothing is thinking yet, and it starts on its own. -->
+      <!-- Held, as its log says why: nothing is thinking yet, and it starts on its own. -->
       <div
         :if={@line}
         id="waiting-banner"
@@ -1072,7 +1072,7 @@ defmodule RailWeb.Live.RunConversation do
         <div class="flex items-center gap-2 text-xs font-bold text-violet-700 dark:text-violet-300">
           <.icon name="pi-hourglass-medium" class="h-4 w-4 shrink-0" />
           <span>
-            {@role_name} is waiting for resources · {format_ordinal(@line.position)} in line ·
+            {@role_name} is waiting ·
             <span
               id="waiting-for"
               phx-hook="Elapsed"
@@ -1884,7 +1884,10 @@ defmodule RailWeb.Live.RunConversation do
 
   defp assign_line(socket, %Run{} = run) do
     line =
-      with :waiting <- Run.state(run), {:ok, line} <- Tools.get_queue_position(run), do: line, else: (_not_in_line -> nil)
+      with :waiting <- Run.state(run),
+           {:ok, line} <- Tools.get_waiting_process(run),
+           do: line,
+           else: (_not_in_line -> nil)
 
     socket
     |> assign(:line, line)
@@ -1961,7 +1964,7 @@ defmodule RailWeb.Live.RunConversation do
 
   defp finish_turn({id, events}), do: {id, Enum.reverse(events)}
 
-  # Plan's worktree setup writes beside its agent, so one process's lines can come back after another's: they are
+  # Plan's setup writes beside its agent, so one process's lines can come back after another's: they are
   # still the one turn, read where it first appeared, so the agent's stream is parsed whole.
   defp merge_turns(turns) do
     {order, merged} =
@@ -2194,7 +2197,7 @@ defmodule RailWeb.Live.RunConversation do
     %{name: String.replace_prefix(name, "mcp__rail__", ""), detail: relative_to(detail, checkout_path), error?: error?}
   end
 
-  # Paths inside the task's worktree read shorter from its root.
+  # Paths inside the task's checkout read shorter from its root.
   defp relative_to(detail, checkout_path) do
     String.replace(detail, String.trim_trailing(checkout_path, "/") <> "/", "")
   end
@@ -2258,7 +2261,7 @@ defmodule RailWeb.Live.RunConversation do
     end
   end
 
-  defp command_label(%OsProcess{kind: :setup}), do: "Worktree setup"
+  defp command_label(%OsProcess{kind: :setup}), do: "Setup"
   defp command_label(%OsProcess{kind: :ci, platform: :web}), do: "CI"
   defp command_label(%OsProcess{kind: :ci, platform: platform}), do: "CI · #{platform_label(platform)}"
   defp command_label(%OsProcess{kind: :check, platform: platform}), do: "Platform check · #{platform_label(platform)}"

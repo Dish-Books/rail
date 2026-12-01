@@ -1,6 +1,6 @@
 defmodule Rail.Pipeline.Actions.PurgeTask do
   @moduledoc """
-  Stops a task's runs, closes its browsers and removes its worktree, branch and scratch folder, for a task whose
+  Stops a task's runs, closes its browsers and removes its checkout, branch and scratch folder, for a task whose
   row is about to be deleted, by Discard or with its issue.
   """
 

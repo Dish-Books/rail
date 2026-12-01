@@ -1,10 +1,23 @@
+# The build context of images/rail and images/rail-runner, which is the repo root. images/rail-sandbox bakes the
+# checkout, .git included, so it has an ignore file of its own (images/rail-sandbox/Dockerfile.dockerignore), which
+# BuildKit reads instead of this one.
 .git
 .gitignore
+.claude
+images
 _build
 deps
+credo/_build
+credo/deps
 cover
+doc
 test
 tmp
-node_modules
+output
+.scratch
+.elixir_ls
+**/node_modules
 priv/static/assets/*
+runner/dist
 .env*
+devhub-tunnel.json

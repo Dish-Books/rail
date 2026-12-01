@@ -8,7 +8,7 @@ defmodule Rail.Pipeline.Actions.SendToNextStage do
   Review, where Rail starts QA and the code reviewer on the round.
 
   A branch the remote has never heard of is refused, since it is not a branch anyone else can review; the diff
-  pane's Push sends it. Work left uncommitted is not the engineer's to hand over, so it stays behind in the worktree.
+  pane's Push sends it. Work left uncommitted is not the engineer's to hand over, so it stays behind in the checkout.
   """
 
   import Rail.Pipeline.Utils.CiPlatforms

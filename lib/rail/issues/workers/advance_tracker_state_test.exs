@@ -19,9 +19,8 @@ defmodule Rail.Issues.Workers.AdvanceTrackerStateTest do
   @todo %{id: "todo", name: "Todo", state: :todo}
   @in_progress %{id: "in_progress", name: "In Progress", state: :in_progress}
 
-  # A cleaned-up task's worktree and branch are removed from the project's clone through Rail.Git.
+  # A cleaned-up task's branch is deleted from the project's clone through Rail.Git.
   setup do
-    stub(Rail.Git, :remove_clone, fn _clone_path, _checkout_path -> :ok end)
     stub(Rail.Git, :delete_branch, fn _clone_path, _branch -> :ok end)
 
     :ok

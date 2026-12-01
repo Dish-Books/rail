@@ -63,7 +63,7 @@ defmodule RailWeb.Router do
     get "/socket", SandboxSocketController, :connect
     get "/socket/host", SandboxSocketController, :host
     get "/socket/host/archive", SandboxSocketController, :archive
-    get "/socket/host/runner", SandboxSocketController, :runner
+    get "/socket/host/ssh-ca", SandboxSocketController, :ssh_ca
   end
 
   # Before `/mcp`, whose forward would otherwise take it.

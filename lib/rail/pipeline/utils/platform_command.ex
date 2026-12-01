@@ -4,7 +4,7 @@ defmodule Rail.Pipeline.Utils.PlatformCommand do
   alias Rail.Pipeline.Schemas.Task
 
   @doc """
-  `command` as it runs in the sandbox of the platform `settings` are for. The engineer's sandbox ran the worktree's
+  `command` as it runs in the sandbox of the platform `settings` are for. The engineer's sandbox ran the task's
   setup already; any other runs its platform's setup script once first, marked done in its own scratch folder.
   """
   def platform_command(%Task{} = task, %{platform: platform, setup_script: script}, command) do

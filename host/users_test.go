@@ -24,7 +24,8 @@ func TestAddUser(t *testing.T) {
 	if len(env.sys.ran("dscl . -create /Users/rail702 UniqueID 702")) != 1 || len(env.sys.ran("dscl . -passwd /Users/rail702")) != 1 {
 		t.Fatal(env.sys.calls)
 	}
-	if len(env.sys.ran("IsHidden 1")) != 1 || len(env.sys.ran("dseditgroup -o checkmember -m rail702 admin")) != 1 {
+	if len(env.sys.ran("IsHidden 1")) != 1 || len(env.sys.ran("dseditgroup -o checkmember -m rail702 admin")) != 1 ||
+		!env.sys.group["rail702"] {
 		t.Fatal(env.sys.calls)
 	}
 	if st, _ := os.Stat(u.Home); st.Mode().Perm() != 0o700 {

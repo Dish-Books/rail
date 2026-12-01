@@ -1,6 +1,6 @@
 defmodule Rail.Mcp.Utils.RunToolBrowserConnect do
   @moduledoc """
-  Hands the agent a tab in the shared Chrome, and the driver to drive it with.
+  Hands the agent a tab in its pod's Chrome, and the driver to drive it with.
 
   The agent drives the page directly - its own scripts, its own DevTools
   connection, as many steps to a script as it likes - so what Rail hands over is
@@ -13,14 +13,14 @@ defmodule Rail.Mcp.Utils.RunToolBrowserConnect do
   it prints is opened in the tab, so no two browsers share an account or its data.
 
   A task holds only so many browsers open at once (`Rail.browser_max_per_task/0`),
-  since every tab is memory in the one Chrome all tasks share. A name asked for
+  since every tab is memory in its pod's one Chrome. A name asked for
   beyond that waits here for another of the task's browsers to close, which each
   does when its agent calls `browser_close` or the subagent that opened it finishes.
 
   A name whose browser went with a Chrome that restarted gets a new one, and is
   told so: its tab, its account and whatever it had not saved are gone.
 
-  Plan's agent starts while the worktree's setup script still runs beside it, and
+  Plan's agent starts while the checkout's setup script still runs beside it, and
   until it has finished there is no app to sign in to, so Plan is told to carry on
   without the browser and ask again rather than handed a tab. Plan draws its
   designs from the running app, never from the code alone, so at Plan a browser
@@ -65,7 +65,7 @@ defmodule Rail.Mcp.Utils.RunToolBrowserConnect do
     end
   end
 
-  # An agent in a sandbox other than the engineer's, such as web's QA beside an engineer on the Mac, sets it up first.
+  # The platform's setup runs first when this agent's checkout has not had it yet.
   defp connect(%Task{} = task, name, account, opts) do
     driver = Path.join([task.scratch_path, "browser", "driver.mjs"])
     os_process = Keyword.fetch!(opts, :os_process)
@@ -87,7 +87,7 @@ defmodule Rail.Mcp.Utils.RunToolBrowserConnect do
 
        import { openBrowser } from '#{driver}'
        const b = await openBrowser('#{page_url}')
-       await b.goto('http://localhost:PORT/') // your worktree's app
+       await b.goto('http://localhost:PORT/') // your checkout's app
        await b.click(`document.querySelector('#save')`)
        console.log(await b.evaluate(`document.querySelector('h1')?.textContent`))
        for (const p of b.drainProblems()) console.log(`PROBLEM ${p.kind}: ${p.detail}`)
@@ -98,7 +98,7 @@ defmodule Rail.Mcp.Utils.RunToolBrowserConnect do
     end
   end
 
-  # An iOS or Android agent drives a device, which its sandbox on the Mac has; the browser is web's.
+  # An iOS or Android agent drives a device on the Mac; the browser is web's.
   defp web(%OsProcess{platform: platform}) when platform in [:ios, :android],
     do: {:refused, "You check the #{platform} app: call device_connect for its device, not browser_connect."}
 
@@ -109,11 +109,11 @@ defmodule Rail.Mcp.Utils.RunToolBrowserConnect do
        when script not in [nil, ""] and is_nil(task.setup_finished_at) do
     if setup_live?(task) do
       {:refused,
-       "The worktree's setup script is still running, so the app cannot run yet. Nothing was opened. Carry on " <>
+       "The checkout's setup script is still running, so the app cannot run yet. Nothing was opened. Carry on " <>
          "with what needs no browser, such as the ticket and reading the code, and call browser_connect again " <>
          "in a few minutes."}
     else
-      {:no_app, "The worktree's setup script did not finish, so the app cannot run; the run's log says why."}
+      {:no_app, "The checkout's setup script did not finish, so the app cannot run; the run's log says why."}
     end
   end
 

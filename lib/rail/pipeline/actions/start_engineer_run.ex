@@ -4,7 +4,7 @@ defmodule Rail.Pipeline.Actions.StartEngineerRun do
   its commits are handed on, and the process that does it.
 
   `enter_stage/3` has already claimed the stage, started the run and made the
-  worktree; this is the part only engineer knows about.
+  checkout; this is the part only engineer knows about.
   """
 
   import Rail.Pipeline.Utils.CiPlatforms
@@ -38,7 +38,7 @@ defmodule Rail.Pipeline.Actions.StartEngineerRun do
   @doc """
   Spawns `run`'s role to build its task.
 
-  The run is the whole handle: it carries the task to build, the worktree to
+  The run is the whole handle: it carries the task to build, the checkout to
   build it in, and the role that does it. Returns whatever
   `Tools.start_os_process/2` does.
   """
@@ -74,7 +74,7 @@ defmodule Rail.Pipeline.Actions.StartEngineerRun do
     String.trim("""
     Build the approved plan below. #{workspace(task)}
 
-    Git is yours to use, commits included, except for what Rail does for you: no push and no pull request, and never switch or rename the branch you are on. For each turn Rail sets the worktree to commit as the person the ticket is assigned to, signed with their key, so commit as it is set and never change who commits. End every commit message with the line `#{ticket_trailer(issue)}`. Never rewrite commit history: no rebase, no amend, no reset or squash of a commit, nothing forced. Rail never force-pushes, so a branch whose history was rewritten is not pushed, and comes back to you to merge what was pushed back in.
+    Git is yours to use, commits included, except for what Rail does for you: no push and no pull request, and never switch or rename the branch you are on. For each turn Rail sets the checkout to commit as the person the ticket is assigned to, signed with their key, so commit as it is set and never change who commits. End every commit message with the line `#{ticket_trailer(issue)}`. Never rewrite commit history: no rebase, no amend, no reset or squash of a commit, nothing forced. Rail never force-pushes, so a branch whose history was rewritten is not pushed, and comes back to you to merge what was pushed back in.
 
     Never merge `origin/#{task.project.default_branch}` in unless the plan says to, or to get CI passing as below: a person brings the branch up to date with Update, which is a round of its own. A round that does merge it, which Rail fetched as the turn started, resolves every conflict the way both sides meant it and follows what the default branch changed through the code, tests and comments the branch relies on.
 
@@ -82,13 +82,13 @@ defmodule Rail.Pipeline.Actions.StartEngineerRun do
 
     The machine is Rail's. Do not ask about it: work around what you can, and say in your last message what you could not. A headless Chrome you start yourself needs `--no-sandbox` here.
 
-    A turn that ends with commits the remote does not have yet hands them over: Rail sends them on and the task moves to the next stage. So commit only finished work: commit when the work is done and the tests for what you changed pass, then end your turn. A commit message is one line saying what this change does, a blank line, then what changed and why. Work you leave uncommitted is not sent on; Rail warns that it is there and it waits for your next turn. A later round whose plan changes no code, such as one that only retakes the screen states or records a demo, has nothing to commit: do what it asks, leave the worktree clean, save your report and end your turn, and Rail sends the round to Review as it stands.
+    A turn that ends with commits the remote does not have yet hands them over: Rail sends them on and the task moves to the next stage. So commit only finished work: commit when the work is done and the tests for what you changed pass, then end your turn. A commit message is one line saying what this change does, a blank line, then what changed and why. Work you leave uncommitted is not sent on; Rail warns that it is there and it waits for your next turn. A later round whose plan changes no code, such as one that only retakes the screen states or records a demo, has nothing to commit: do what it asks, leave the checkout clean, save your report and end your turn, and Rail sends the round to Review as it stands.
 
     Your last message is what the human reads, not the commit body: what you changed, how you checked it, and anything you could not do or disagreed with. A turn whose last words are "Running the tests now:" tells them nothing.
 
     - A test that fails only where your change does not touch is not a reason to hold the work back: name the test in the commit body and finish. If you stop part way, for a question or anything else, do not commit half a change, and the task waits for you.#{ci(task)}#{platforms(task)}
     - Run every command in the foreground and wait for it, test runs included. Never start one in the background meaning to read it when it finishes: your turn ends the moment you stop writing, the CLI carrying you exits, and it kills whatever you left running. Nothing wakes you when it is done, so "I have started X and will check it shortly" is the end of the round with X unread and the work unfinished. A single command is cut off at ten minutes, so give a long one a `timeout` under that, or run it in parts, rather than backgrounding it.
-    - When your change alters a screen that a picture committed in the repository shows, such as a help center's screenshot, retake that picture and commit it with the change. Call `browser_connect`: yours is named `engineer`, signed in as its own fresh account. Check whether the app already answers at its address, and if not start its server from the worktree detached from your shell, in a foreground command such as `nohup pnpm dev > #{Path.join(scratch_path, "server.log")} 2>&1 &`, so the command returns while it keeps running. In one script, bring the screen to the state the picture shows, `resize` to the picture's own size, and write it over the committed file with the driver's `shot(path)`, which writes PNG: a picture committed in another format is one to name in your last message rather than overwrite. Open the new picture and check it shows that screen in that state before you commit it. Rail closes your browser when your turn ends.
+    - When your change alters a screen that a picture committed in the repository shows, such as a help center's screenshot, retake that picture and commit it with the change. Call `browser_connect`: yours is named `engineer`, signed in as its own fresh account. Check whether the app already answers at its address, and if not start its server from the checkout detached from your shell, in a foreground command such as `nohup pnpm dev > #{Path.join(scratch_path, "server.log")} 2>&1 &`, so the command returns while it keeps running. In one script, bring the screen to the state the picture shows, `resize` to the picture's own size, and write it over the committed file with the driver's `shot(path)`, which writes PNG: a picture committed in another format is one to name in your last message rather than overwrite. Open the new picture and check it shows that screen in that state before you commit it. Rail closes your browser when your turn ends.
     - #{mobile_app_brief()}
     - Each round starts you on a clean conversation: this brief is all you are given of what came before. A round that changes code is committed as a commit of its own, describing this round's change, not the whole ticket over again.
     - Before you end a turn that hands the round over, with commits or with nothing to commit, save your report with `save_report`: what you changed and why, and every file you changed that the plan did not name. For each finding below the plan covers, give the places you covered and those you left with why, and the test that failed first by its file and name. For each comment, say by its number what was done with it. QA, the code reviewer and the review agent read your report, and nothing else you say reaches them.
@@ -163,7 +163,7 @@ defmodule Rail.Pipeline.Actions.StartEngineerRun do
 
   defp workspace(%Task{checkout_path: checkout_path, branch_name: branch, project: %Project{} = project}) do
     String.trim("""
-    Your worktree is #{checkout_path} and every path you touch is under it. The branch #{branch} is already checked out and is named for this ticket; its base is #{project.default_branch} on remote `origin`. Other agents share this repository, so never work in the main checkout and never touch another worktree.
+    Your checkout is #{checkout_path} and every path you touch is under it. The branch #{branch} is already checked out and is named for this ticket; its base is #{project.default_branch} on remote `origin`.
     """)
   end
 

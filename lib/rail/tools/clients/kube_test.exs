@@ -1,70 +1,110 @@
 defmodule Rail.Tools.Clients.KubeTest do
-  use Rail.DataCase, async: true
+  # One test points the client at a proxy through the app's env, so none of this runs beside another test.
+  use Rail.DataCase, async: false
 
   alias Rail.Tools.Clients.Kube
 
   @fixtures Path.expand("../../../../test/fixtures/kube", __DIR__)
 
-  test "each call goes to its path as Rail's Google identity, and the API's own errors come back as it said them" do
-    test_pid = self()
+  setup {Req.Test, :verify_on_exit!}
+
+  setup do
     stub(Rail, :goth_enabled?, fn -> true end)
     stub(Goth, :fetch, fn Rail.Goth -> {:ok, %Goth.Token{token: "ya29.rail"}} end)
+    :ok
+  end
 
-    Req.Test.stub(Kube, fn conn ->
+  test "a claim is created in its namespace as Rail's Google identity" do
+    Req.Test.expect(Kube, fn conn ->
       {:ok, body, conn} = Plug.Conn.read_body(conn)
-
-      send(
-        test_pid,
-        {conn.method, conn.request_path, conn.query_string, Plug.Conn.get_req_header(conn, "authorization"),
-         Plug.Conn.get_req_header(conn, "content-type"), body}
-      )
-
-      if conn.method == "DELETE" and String.ends_with?(conn.request_path, "/gone"),
-        do: conn |> Plug.Conn.put_status(404) |> Req.Test.json(%{"message" => "not found"}),
-        else: Req.Test.json(conn, %{"ok" => true})
+      assert {"POST", "/api/v1/namespaces/rail/persistentvolumeclaims"} = {conn.method, conn.request_path}
+      assert ["Bearer ya29.rail"] = Plug.Conn.get_req_header(conn, "authorization")
+      assert ["application/json"] = Plug.Conn.get_req_header(conn, "content-type")
+      assert %{"kind" => "PersistentVolumeClaim"} = Jason.decode!(body)
+      conn |> Plug.Conn.put_status(201) |> Req.Test.json(%{"metadata" => %{"name" => "rail-sbx"}})
     end)
 
-    bearer = ["Bearer ya29.rail"]
-    ns = "/api/v1/namespaces/rail"
+    assert {:ok, %{"metadata" => %{"name" => "rail-sbx"}}} = Kube.create_pvc("rail", %{"kind" => "PersistentVolumeClaim"})
+  end
 
-    assert {:ok, %{"ok" => true}} = Kube.version()
-    assert_received {"GET", "/version", "", ^bearer, [], ""}
-
-    assert {:ok, _nodes} = Kube.list_nodes("pool=rail,kubernetes.io/arch=arm64")
-    assert_received {"GET", "/api/v1/nodes", "labelSelector=pool%3Drail%2Ckubernetes.io%2Farch%3Darm64", ^bearer, [], ""}
-
-    assert {:ok, _claim} = Kube.create_pvc("rail", %{"kind" => "PersistentVolumeClaim"})
-    assert_received {"POST", "/api/v1/namespaces/rail/persistentvolumeclaims", "", ^bearer, ["application/json"], _body}
+  test "the API's own errors come back as it said them" do
+    Req.Test.expect(Kube, fn conn ->
+      assert {"DELETE", "/api/v1/namespaces/rail/persistentvolumeclaims/gone"} = {conn.method, conn.request_path}
+      conn |> Plug.Conn.put_status(404) |> Req.Test.json(%{"message" => "not found"})
+    end)
 
     assert {:error, {:kube_api_error, 404, %{"message" => "not found"}}} = Kube.delete_pvc("rail", "gone")
-    assert {:ok, _pod} = Kube.create_pod("rail", %{"kind" => "Pod"})
-    assert {:ok, _pod} = Kube.get_pod("rail", "p")
-    assert {:ok, _pods} = Kube.list_pods("rail", "railai.dev/sandbox")
-    assert {:ok, _deleting} = Kube.delete_pod("rail", "p", 10)
-    path = ns <> "/pods/p"
-    assert_received {"DELETE", ^path, "", ^bearer, ["application/json"], body}
-    assert %{"kind" => "DeleteOptions", "gracePeriodSeconds" => 10} = Jason.decode!(body)
+  end
 
-    assert {:ok, _pod} = Kube.add_ephemeral_container("rail", "p", %{"name" => "browser"})
-    path = ns <> "/pods/p/ephemeralcontainers"
-    assert_received {"PATCH", ^path, "", ^bearer, ["application/strategic-merge-patch+json"], body}
-    assert Jason.decode!(body) == %{"spec" => %{"ephemeralContainers" => [%{"name" => "browser"}]}}
+  test "a pod is created, read, and listed by its label" do
+    Req.Test.expect(Kube, fn conn ->
+      assert {"POST", "/api/v1/namespaces/rail/pods"} = {conn.method, conn.request_path}
+      conn |> Plug.Conn.put_status(201) |> Req.Test.json(%{"metadata" => %{"name" => "p"}})
+    end)
 
-    Req.Test.stub(Kube, &Req.Test.transport_error(&1, :econnrefused))
-    assert {:error, %Req.TransportError{reason: :econnrefused}} = Kube.version()
+    Req.Test.expect(Kube, fn conn ->
+      assert {"GET", "/api/v1/namespaces/rail/pods/p"} = {conn.method, conn.request_path}
+      Req.Test.json(conn, %{"metadata" => %{"name" => "p"}})
+    end)
+
+    Req.Test.expect(Kube, fn conn ->
+      assert {"GET", "/api/v1/namespaces/rail/pods", "labelSelector=railai.dev%2Fsandbox"} =
+               {conn.method, conn.request_path, conn.query_string}
+
+      Req.Test.json(conn, %{"items" => []})
+    end)
+
+    assert {:ok, %{"metadata" => %{"name" => "p"}}} = Kube.create_pod("rail", %{"kind" => "Pod"})
+    assert {:ok, %{"metadata" => %{"name" => "p"}}} = Kube.get_pod("rail", "p")
+    assert {:ok, %{"items" => []}} = Kube.list_pods("rail", "railai.dev/sandbox")
+  end
+
+  test "a pod is deleted with the grace its containers get after TERM" do
+    Req.Test.expect(Kube, fn conn ->
+      {:ok, body, conn} = Plug.Conn.read_body(conn)
+      assert {"DELETE", "/api/v1/namespaces/rail/pods/p"} = {conn.method, conn.request_path}
+      assert %{"kind" => "DeleteOptions", "gracePeriodSeconds" => 10} = Jason.decode!(body)
+      Req.Test.json(conn, %{})
+    end)
+
+    assert {:ok, %{}} = Kube.delete_pod("rail", "p", 10)
+  end
+
+  test "a request that never got there comes back as why" do
+    Req.Test.expect(Kube, &Req.Test.transport_error(&1, :econnrefused))
+    assert {:error, %Req.TransportError{reason: :econnrefused}} = Kube.get_pod("rail", "p")
   end
 
   test "with no Google token, nothing is asked of the cluster" do
     stub(Goth, :fetch, fn _name -> flunk("Goth is off") end)
     stub(Rail, :goth_enabled?, fn -> false end)
-    assert {:error, :goth_disabled} = Kube.version()
+    assert {:error, :goth_disabled} = Kube.get_pod("rail", "p")
 
     stub(Rail, :goth_enabled?, fn -> true end)
     stub(Goth, :fetch, fn Rail.Goth -> {:error, :no_credentials} end)
-    assert {:error, {:goth_unavailable, :no_credentials}} = Kube.version()
+    assert {:error, {:goth_unavailable, :no_credentials}} = Kube.get_pod("rail", "p")
 
     stub(Goth, :fetch, fn Rail.Goth -> exit(:timeout) end)
-    assert {:error, {:goth_unavailable, :timeout}} = Kube.version()
+    assert {:error, {:goth_unavailable, :timeout}} = Kube.get_pod("rail", "p")
+  end
+
+  test "on a laptop, Rail asks a kubectl proxy on loopback, with no token" do
+    stub(Goth, :fetch, fn _name -> flunk("a proxy needs no token") end)
+    config = Application.get_env(:rail, :kube)
+
+    Req.Test.expect(Kube, fn conn ->
+      assert {"http", "127.0.0.1", 8001} = {Atom.to_string(conn.scheme), conn.host, conn.port}
+      assert [] = Plug.Conn.get_req_header(conn, "authorization")
+      Req.Test.json(conn, %{"metadata" => %{"name" => "p"}})
+    end)
+
+    Application.put_env(:rail, :kube, Keyword.put(config, :proxy, "http://127.0.0.1:8001"))
+    on_exit(fn -> Application.put_env(:rail, :kube, config) end)
+    assert {:ok, %{"metadata" => %{"name" => "p"}}} = Kube.get_pod("rail", "p")
+
+    # Anywhere but this machine would carry the API in the clear.
+    Application.put_env(:rail, :kube, Keyword.put(config, :proxy, "http://10.0.0.9:8001"))
+    assert {:error, {:proxy_not_loopback, "http://10.0.0.9:8001"}} = Kube.get_pod("rail", "p")
   end
 
   test "in a cluster, Rail reaches the API server at the cluster's own address, trusting the cluster's CA" do

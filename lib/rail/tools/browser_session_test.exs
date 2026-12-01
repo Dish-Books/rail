@@ -9,20 +9,64 @@ defmodule Rail.Tools.BrowserSessionTest do
   alias Rail.Tools
   alias Rail.Tools.Browser
   alias Rail.Tools.BrowserSession
+  alias Rail.Tools.DevtoolsBridge
+  alias Rail.Tools.RunnerRegistry
   alias Rail.Tools.Schemas.BrowserSession, as: Session
+  alias Rail.Tools.Schemas.Sandbox
 
   # Serial, because each test drives a real Chrome and a machine running thirty at
   # once measures contention rather than the browser.
   @moduletag :browser
 
-  # A fresh machine's first Chrome builds its font cache and profile, which can outlast what a
-  # session waits for one to answer. Started here once, so no test pays for it.
+  # A task's Chrome is a container in its pod, which Rail reaches through its sandbox's bridge. Here it is one headless
+  # Chrome on this machine, which each test's task reaches the same way: through a bridge whose runner the test plays,
+  # carrying each devtools channel to Chrome's port. A fresh machine's first Chrome builds its font cache and profile,
+  # so it is started once, here.
   setup_all do
-    {:ok, _host} = ensure_browser_host(ready_timeout_ms: 60_000)
-    :ok
+    chrome =
+      Enum.find(
+        [
+          "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
+          "/Applications/Chromium.app/Contents/MacOS/Chromium",
+          "/usr/bin/google-chrome",
+          "/usr/bin/chromium",
+          "/usr/bin/chromium-browser"
+        ],
+        &File.exists?/1
+      ) || flunk("These tests need Google Chrome or Chromium")
+
+    # Under the run's own directory, so the suite stops it should this module not get to.
+    profile = Path.join(System.tmp_dir!(), "browser-session-#{System.unique_integer([:positive])}")
+    File.mkdir_p!(profile)
+
+    args = [
+      "--headless=new",
+      "--remote-debugging-port=0",
+      "--remote-allow-origins=*",
+      "--user-data-dir=#{profile}",
+      "--no-first-run",
+      "--no-default-browser-check",
+      "--disable-background-timer-throttling",
+      "--disable-renderer-backgrounding",
+      "--disable-backgrounding-occluded-windows",
+      "--disable-gpu",
+      "--no-sandbox",
+      "about:blank"
+    ]
+
+    port = Port.open({:spawn_executable, chrome}, [:binary, :stderr_to_stdout, args: args])
+    {:os_pid, os_pid} = Port.info(port, :os_pid)
+    on_exit(fn -> System.cmd("kill", ["#{os_pid}"], stderr_to_stdout: true, env: []) end)
+
+    # Chrome writes the port it took and its browser websocket's path into its profile once it listens.
+    active = Path.join(profile, "DevToolsActivePort")
+    eventually(fn -> assert [_port, _path] = active |> File.read!() |> String.split("\n", trim: true) end, 60_000)
+    [chrome_port, path] = active |> File.read!() |> String.split("\n", trim: true)
+
+    %{chrome_port: String.to_integer(chrome_port), chrome_path: path}
   end
 
-  setup %{project: project} do
+  setup %{project: project, chrome_port: chrome_port, chrome_path: chrome_path} = context do
     scope = system_scope()
 
     {:ok, issue} = Issues.create_issue(scope, project, %{title: "Issue", description: "Browser Session"})
@@ -40,10 +84,69 @@ defmodule Rail.Tools.BrowserSessionTest do
     </form>
     """)
 
+    # Chrome says its browser websocket's path over HTTP, which a session asks from a process of its own.
+    Req.Test.set_req_test_to_shared(context)
+    Req.Test.stub(DevtoolsBridge, &Req.Test.json(&1, %{"webSocketDebuggerUrl" => "ws://127.0.0.1:9222#{chrome_path}"}))
+
+    # The task's runner, carrying each devtools channel to Chrome and back.
+    relay = fn relay, chans ->
+      receive do
+        {:open_devtools, from, ref, handler, 9222} ->
+          {:ok, socket} = :gen_tcp.connect(~c"127.0.0.1", chrome_port, [:binary, active: true])
+          ch = System.unique_integer([:positive])
+          send(from, {ref, {:ok, self(), ch}})
+          relay.(relay, Map.put(chans, ch, {socket, handler}))
+
+        {:devtools_send, ch, bytes} ->
+          with {socket, _handler} <- chans[ch], do: :gen_tcp.send(socket, bytes)
+          relay.(relay, chans)
+
+        {:devtools_close, ch} ->
+          with {socket, _handler} <- chans[ch], do: :gen_tcp.close(socket)
+          relay.(relay, Map.delete(chans, ch))
+
+        {:tcp, socket, bytes} ->
+          for {ch, {^socket, handler}} <- chans, do: send(handler, {:devtools_data, ch, bytes})
+          relay.(relay, chans)
+
+        {:tcp_closed, socket} ->
+          for {ch, {^socket, handler}} <- chans, do: send(handler, {:devtools_closed, ch})
+          relay.(relay, Map.reject(chans, &match?({_ch, {^socket, _handler}}, &1)))
+      end
+    end
+
+    # A task's runner, for `task`, whose sandbox is running.
+    runner = fn %{id: task_id} ->
+      sandbox =
+        Repo.insert!(%Sandbox{
+          task_id: task_id,
+          image: "app:1",
+          volume: "rail-#{task_id}",
+          status: :running,
+          container_id: "p"
+        })
+
+      test = self()
+
+      pid =
+        spawn(fn ->
+          {:ok, _owner} = Registry.register(RunnerRegistry, sandbox.id, nil)
+          send(test, :runner_up)
+          relay.(relay, %{})
+        end)
+
+      assert_receive :runner_up
+      on_exit(fn -> Process.exit(pid, :kill) end)
+      on_exit(fn -> DevtoolsBridge.stop(sandbox.id) end)
+      sandbox
+    end
+
+    sandbox = runner.(task)
+
     # Killing the process rather than going through `stop_browser_session/1`: an
     # `on_exit` runs in a process of its own with no sandbox connection, and the
     # row it would settle is rolled back with the test anyway. What must not
-    # survive is the Chrome.
+    # survive is the Chrome's tab.
     on_exit(fn ->
       case Tools.get_browser_session(task, "qa") do
         pid when is_pid(pid) -> GenServer.stop(pid, :normal, 10_000)
@@ -53,10 +156,10 @@ defmodule Rail.Tools.BrowserSessionTest do
       File.rm_rf(task.scratch_path)
     end)
 
-    %{task: task, page: "file://#{page}", project: project}
+    %{task: task, page: "file://#{page}", project: project, runner: runner, sandbox: sandbox}
   end
 
-  test "drives a tab in the shared Chrome and records where it is", %{task: task, page: page} do
+  test "drives a tab in the task's Chrome and records where it is", %{task: task, page: page} do
     assert {:ok, session} = Tools.start_browser_session(task, "qa")
 
     assert %Session{status: :running, debug_port: port, browser_context_id: context, target_id: target} =
@@ -92,6 +195,7 @@ defmodule Rail.Tools.BrowserSessionTest do
   # viewport a connection set when that connection goes. What is left has to be
   # the tab's own size, or the panel shows the corner of a page laid out wider.
   test "the tab stays the size Rail asked for after the agent's connection resizes it and goes", %{
+    sandbox: sandbox,
     task: task,
     page: page
   } do
@@ -99,7 +203,9 @@ defmodule Rail.Tools.BrowserSessionTest do
     {:ok, _navigated} = BrowserSession.call(session, "Page.navigate", %{url: page})
     %{page_url: page_url} = BrowserSession.details(session)
 
-    {:ok, agent} = Browser.start_link(url: page_url)
+    # The agent dials the tab on its pod's loopback; here, through the sandbox's bridge.
+    {:ok, bridge} = DevtoolsBridge.ensure(sandbox.id, 9222)
+    {:ok, agent} = Browser.start_link(url: String.replace(page_url, ":9222/", ":#{bridge}/"))
     narrow = %{width: 390, height: 844, deviceScaleFactor: 1, mobile: true}
     {:ok, _narrow} = Browser.call(agent, "Emulation.setDeviceMetricsOverride", narrow)
     wide = %{width: 1920, height: 1080, deviceScaleFactor: 1, mobile: false}
@@ -117,11 +223,11 @@ defmodule Rail.Tools.BrowserSessionTest do
     assert {:ok, ^session} = Tools.start_browser_session(task, "qa")
   end
 
-  # One Chrome between them, and nothing signed into one task's app is visible
-  # to another's.
-  test "two tasks share one Chrome and nothing else", %{task: task, project: project} do
+  # Nothing signed into one task's app is visible to another's.
+  test "two tasks' browsers share nothing", %{task: task, project: project, runner: runner} do
     {:ok, issue} = Issues.create_issue(system_scope(), project, %{title: "Issue", description: "Other"})
     {:ok, other} = Pipeline.create_task(issue, :review)
+    _sandbox = runner.(other)
 
     on_exit(fn ->
       case Tools.get_browser_session(other, "qa") do
@@ -136,7 +242,7 @@ defmodule Rail.Tools.BrowserSessionTest do
     mine = Repo.get_by!(Session, task_id: task.id)
     theirs = Repo.get_by!(Session, task_id: other.id)
 
-    assert mine.debug_port == theirs.debug_port
+    assert mine.debug_port == 9222
     assert mine.browser_context_id != theirs.browser_context_id
   end
 
@@ -267,7 +373,7 @@ defmodule Rail.Tools.BrowserSessionTest do
     %Session{id: id, browser_context_id: context, target_id: target} = Repo.get_by!(Session, task_id: task.id)
     :ok = GenServer.stop(session, :shutdown, 10_000)
 
-    {:ok, %{url: url}} = ensure_browser_host(start: false)
+    {:ok, %{url: url}} = ensure_browser_host(task: task, start: false)
     {:ok, connection} = Browser.start_link(url: url)
     {:ok, _closed} = Browser.call(connection, "Target.disposeBrowserContext", %{browserContextId: context})
     GenServer.stop(connection)
@@ -289,7 +395,7 @@ defmodule Rail.Tools.BrowserSessionTest do
     %Session{id: id, browser_context_id: context} = Repo.get_by!(Session, task_id: task.id)
     :ok = GenServer.stop(session, :shutdown, 10_000)
 
-    {:ok, %{url: url}} = ensure_browser_host(start: false)
+    {:ok, %{url: url}} = ensure_browser_host(task: task, start: false)
     {:ok, connection} = Browser.start_link(url: url)
     {:ok, _closed} = Browser.call(connection, "Target.disposeBrowserContext", %{browserContextId: context})
     GenServer.stop(connection)
@@ -329,7 +435,7 @@ defmodule Rail.Tools.BrowserSessionTest do
     %Session{id: id, browser_context_id: context} = Repo.get_by!(Session, task_id: task.id)
     :ok = GenServer.stop(session, :shutdown, 10_000)
 
-    {:ok, %{url: url}} = ensure_browser_host(start: false)
+    {:ok, %{url: url}} = ensure_browser_host(task: task, start: false)
     {:ok, connection} = Browser.start_link(url: url)
     {:ok, _closed} = Browser.call(connection, "Target.disposeBrowserContext", %{browserContextId: context})
     GenServer.stop(connection)
@@ -347,20 +453,17 @@ defmodule Rail.Tools.BrowserSessionTest do
     refute Repo.exists?(from s in Session, where: s.task_id == ^task.id and s.status != :finished)
   end
 
-  # A Chrome that cannot be started is no answer about whether the tab is still
+  # A Chrome that is not there is no answer about whether the tab is still
   # there, so the row pointing at it is left for when it can be.
-  test "a tab that cannot be reached for want of a browser keeps its row", %{task: task} do
+  test "a tab that cannot be reached for want of a browser keeps its row", %{sandbox: sandbox, task: task} do
     {:ok, %Session{id: id}} =
       %Session{}
       |> Session.changeset(%{task_id: task.id, name: "qa", status: :running, browser_context_id: "CTX", target_id: "TGT"})
       |> Repo.insert()
 
-    set_mimic_global()
-    root = Path.join(System.tmp_dir!(), "rail-no-browser-#{System.unique_integer([:positive])}")
-    stub(Rail, :browser_root, fn -> root end)
-    stub(Tools, :spawn_os_process, fn _executable, _args, _opts -> {:error, :enoent} end)
+    Repo.update!(Sandbox.changeset(sandbox, %{status: :stopped}))
 
-    assert {:error, {:browser_unavailable, :enoent}} = Tools.start_browser_session(task, "qa")
+    assert {:error, {:browser_unavailable, :down}} = Tools.start_browser_session(task, "qa")
     assert %Session{status: :running} = Repo.get!(Session, id)
   end
 
@@ -375,7 +478,7 @@ defmodule Rail.Tools.BrowserSessionTest do
     assert %Session{status: :finished, finished_at: %DateTime{}} = Repo.get(Session, id)
     assert Tools.get_browser_session(task, "qa") == nil
 
-    {:ok, %{url: url}} = ensure_browser_host(start: false)
+    {:ok, %{url: url}} = ensure_browser_host(task: task, start: false)
     {:ok, connection} = Browser.start_link(url: url)
     {:ok, %{"targetInfos" => targets}} = Browser.call(connection, "Target.getTargets", %{})
     GenServer.stop(connection)
@@ -423,7 +526,7 @@ defmodule Rail.Tools.BrowserSessionTest do
 
     assert :ok = Tools.stop_browser_session(task)
 
-    {:ok, %{url: url}} = ensure_browser_host(start: false)
+    {:ok, %{url: url}} = ensure_browser_host(task: task, start: false)
     {:ok, connection} = Browser.start_link(url: url)
     {:ok, %{"targetInfos" => targets}} = Browser.call(connection, "Target.getTargets", %{})
     GenServer.stop(connection)
@@ -465,7 +568,11 @@ defmodule Rail.Tools.BrowserSessionTest do
 
   # The agent drives the tab over a connection of its own, so the page is what says it was acted on. A voiced demo
   # is cut by these, and a page clicking itself, or an iframe going somewhere, is not anybody acting.
-  test "a click, key press, wheel and page change in the tab each go out as an action", %{task: task, page: page} do
+  test "a click, key press, wheel and page change in the tab each go out as an action", %{
+    sandbox: sandbox,
+    task: task,
+    page: page
+  } do
     Phoenix.PubSub.subscribe(Rail.PubSub, "browser:#{task.id}:qa")
     {:ok, session} = Tools.start_browser_session(task, "qa")
     {:ok, _navigated} = BrowserSession.call(session, "Page.navigate", %{url: page})
@@ -474,7 +581,9 @@ defmodule Rail.Tools.BrowserSessionTest do
     eventually(fn -> assert BrowserSession.where(session) == page end)
 
     %{page_url: page_url} = BrowserSession.details(session)
-    {:ok, agent} = Browser.start_link(url: page_url)
+    # The agent dials the tab on its pod's loopback; here, through the sandbox's bridge.
+    {:ok, bridge} = DevtoolsBridge.ensure(sandbox.id, 9222)
+    {:ok, agent} = Browser.start_link(url: String.replace(page_url, ":9222/", ":#{bridge}/"))
     on_exit(fn -> if Process.alive?(agent), do: GenServer.stop(agent, :normal) end)
 
     {:ok, _evaluated} =
@@ -652,7 +761,7 @@ defmodule Rail.Tools.BrowserSessionTest do
     {:ok, _navigated} = BrowserSession.call(session, "Page.navigate", %{url: page})
     assert_receive {:browser_frame, _task_id, _name, _data}, 10_000
 
-    {:ok, %{url: url}} = ensure_browser_host(start: false)
+    {:ok, %{url: url}} = ensure_browser_host(task: task, start: false)
     {:ok, connection} = Browser.start_link(url: url)
     {:ok, _closed} = Browser.call(connection, "Target.disposeBrowserContext", %{browserContextId: context})
     GenServer.stop(connection)
@@ -728,15 +837,12 @@ defmodule Rail.Tools.BrowserSessionTest do
     assert_receive {:DOWN, ^reference, :process, ^session, {:browser_gone, :shutdown}}, 10_000
   end
 
-  # A browser that never started is a session nobody can drive, and the row it
+  # A browser that is not there is a session nobody can drive, and the row it
   # wrote on the way in has to be settled or the task never gets another.
-  test "a browser that will not start leaves nothing live behind", %{task: task} do
-    set_mimic_global()
-    root = Path.join(System.tmp_dir!(), "rail-no-browser-#{System.unique_integer([:positive])}")
-    stub(Rail, :browser_root, fn -> root end)
-    stub(Tools, :spawn_os_process, fn _executable, _args, _opts -> {:error, :enoent} end)
+  test "a browser that is not there leaves nothing live behind", %{sandbox: sandbox, task: task} do
+    Repo.update!(Sandbox.changeset(sandbox, %{status: :stopped}))
 
-    assert {:error, {:browser_unavailable, :enoent}} = Tools.start_browser_session(task, "qa")
+    assert {:error, {:browser_unavailable, :down}} = Tools.start_browser_session(task, "qa")
 
     assert %Session{status: :finished, finished_at: %DateTime{}} = Repo.get_by!(Session, task_id: task.id)
     assert Tools.get_browser_session(task, "qa") == nil

@@ -1,9 +1,10 @@
-// Command rail-host is the root daemon on a Mac sandbox host. It keeps one
-// WebSocket to Rail, the control socket of docs/sandbox-hosts.md, and over it
-// makes a macOS user for each sandbox, starts rail-runner as that user, and
-// deletes the user when the sandbox ends. It relays each runner's socket to
-// Rail, adding the Cloudflare Access headers only it can read, and builds
-// each project's cache. docs/mac-host.md covers setting a Mac up for it.
+// Command rail-host is the root daemon on the Mac that lends Rail's tasks its
+// iOS Simulator and Android emulator. It keeps one WebSocket to Rail, the
+// control socket of docs/sandbox-hosts.md, and over it makes a macOS user for
+// each task and deletes it when the task ends, and carries each SSH
+// connection a task's pod makes to the Mac to sshd on loopback, where a
+// certificate Rail signs lets it in as the task's user. It also builds each
+// project's cache. docs/mac-host.md covers setting a Mac up for it.
 package main
 
 import (

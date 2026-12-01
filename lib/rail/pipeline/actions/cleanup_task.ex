@@ -1,6 +1,6 @@
 defmodule Rail.Pipeline.Actions.CleanupTask do
   @moduledoc """
-  Action to clean up task worktrees, branches, and scratch artifacts.
+  Action to clean up task checkouts, branches, and scratch artifacts.
   Releases local disk resources when a task is completed or being torn down.
   """
 
@@ -18,12 +18,12 @@ defmodule Rail.Pipeline.Actions.CleanupTask do
   alias Rail.Repo
 
   @doc """
-  Cleans up worktree, branch, and scratch artifacts for a task, then stamps it
+  Cleans up the checkout, branch, and scratch artifacts for a task, then stamps it
   `cleaned_up_at` so its issue can be started again. The row, its runs, its
   questions and its sent comments are kept as history; its unsent comments go.
 
   Every run on the task has to be stopped, not just the one for the stage it sits
-  at: the worktree this deletes is the one all of them are working in. A split parent
+  at: the checkout this deletes is the one all of them are working in. A split parent
   takes its children with it, so none is left behind once their parent is gone.
   """
   def cleanup_task(%Task{} = task) do
@@ -44,7 +44,7 @@ defmodule Rail.Pipeline.Actions.CleanupTask do
     mark_cleaned_up(task)
   end
 
-  # Nothing can send them once the worktree and branch are gone.
+  # Nothing can send them once the checkout and branch are gone.
   defp delete_unsent_comments(%Task{id: task_id}) do
     {_deleted, nil} = Repo.delete_all(from c in DiffComment, where: c.task_id == ^task_id and c.status == :unsent)
 
@@ -60,7 +60,7 @@ defmodule Rail.Pipeline.Actions.CleanupTask do
   end
 
   defp mark_cleaned_up(%Task{cleaned_up_at: nil} = task) do
-    # The worktree is gone, so its ports are free and a new one would need setting up.
+    # The checkout is gone, so a new one would need setting up.
     {:ok, cleaned} =
       task
       |> Task.changeset(%{cleaned_up_at: DateTime.utc_now(), setup_finished_at: nil})

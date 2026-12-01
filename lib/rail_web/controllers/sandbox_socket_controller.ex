@@ -9,9 +9,9 @@ defmodule RailWeb.SandboxSocketController do
   # Rail closes a socket it has heard nothing on for this long; the runner and rail-host ping well inside it.
   @timeout_ms 60_000
 
-  # A sandbox's runner may come from the sandbox network as well, through the socket's own listener on its gateway.
+  # A sandbox's runner dials from its pod, on the cluster's private network.
   def connect(conn, _params) do
-    with {:ok, via} <- via(conn, sandbox_networks() ++ Rail.private_networks()),
+    with {:ok, via} <- via(conn, Rail.private_networks()),
          {:ok, state} <- RunnerSocket.connect(conn.req_headers, via) do
       conn
       |> WebSockAdapter.upgrade(RunnerSocket, state, timeout: @timeout_ms)
@@ -51,26 +51,11 @@ defmodule RailWeb.SandboxSocketController do
 
   def archive(conn, _params), do: send_resp(conn, 404, "")
 
-  # The runner a Mac host starts as each sandbox's user: Rail's own darwin build, so the two always speak the same
-  # protocol. The host sends the SHA-256 of the one it has, and gets nothing new while it matches.
-  def runner(conn, _params) do
+  # The certificate authority whose keys a Mac's sshd trusts for the users it lends to tasks.
+  def ssh_ca(conn, _params) do
     case authorized(conn) do
       {:ok, _host} ->
-        case File.read(Path.join([Rail.runner_dir(), "darwin-arm64", "rail-runner"])) do
-          {:ok, binary} ->
-            etag = ~s("#{Base.encode16(:crypto.hash(:sha256, binary), case: :lower)}")
-
-            if etag in get_req_header(conn, "if-none-match"),
-              do: send_resp(conn, 304, ""),
-              else:
-                conn
-                |> put_resp_header("etag", etag)
-                |> put_resp_header("content-type", "application/octet-stream")
-                |> send_resp(200, binary)
-
-          {:error, _reason} ->
-            send_resp(conn, 404, "")
-        end
+        conn |> put_resp_content_type("text/plain") |> send_resp(200, Tools.ssh_authority_public_key() <> "\n")
 
       _refused ->
         send_resp(conn, 403, "")
@@ -101,8 +86,6 @@ defmodule RailWeb.SandboxSocketController do
 
   defp address(conn, :private),
     do: conn |> Plug.Conn.get_peer_data() |> Map.fetch!(:address) |> :inet.ntoa() |> to_string()
-
-  defp sandbox_networks, do: if(Rail.sandbox_runtime() == :docker, do: [Rail.sandbox_network().subnet], else: [])
 
   defp private?({0, 0, 0, 0, 0, 0xFFFF, a, b}, networks),
     do: private?({div(a, 256), rem(a, 256), div(b, 256), rem(b, 256)}, networks)

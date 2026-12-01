@@ -19,8 +19,7 @@ defmodule Rail.Application do
           Rail.Tools,
           Rail.Triage,
           RailWeb.Endpoint,
-          ((Rail.sandbox_runtime() == :docker or Rail.sandbox_listen_addresses() != []) && RailWeb.SandboxListener) ||
-            nil,
+          (Rail.sandbox_listen_addresses() != [] && RailWeb.SandboxListener) || nil,
           {RailWeb.Mcp.Server, transport: {:streamable_http, start: true}}
         ],
         &is_nil/1

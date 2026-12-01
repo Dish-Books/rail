@@ -3,7 +3,8 @@
 //
 // One binary answers to several names, chosen by the basename of argv[0]:
 //
-//   - rail-runner: the daemon.
+//   - rail-runner: the daemon, or with "ssh-proxy" an OpenSSH ProxyCommand
+//     that reaches the Mac through Rail.
 //   - git-remote-rail: git's remote helper for rail:: URLs.
 //   - rail-sign: git's gpg.ssh.program, which has Rail sign commits.
 package main
@@ -21,6 +22,7 @@ import (
 var version = "dev"
 
 const (
+	daemonName       = "rail-runner"
 	remoteHelperName = "git-remote-rail"
 	signName         = "rail-sign"
 )
@@ -42,14 +44,8 @@ func run(args []string) int {
 		case "version", "--version", "-version":
 			fmt.Println(version)
 			return 0
-		case writeFilesCmd:
-			return writeFilesMain()
-		case readFileCmd:
-			if len(args) != 3 {
-				fmt.Fprintln(os.Stderr, "usage: rail-runner "+readFileCmd+" <path>")
-				return 1
-			}
-			return readFileMain(args[2])
+		case sshProxyCmd:
+			return sshProxyMain(args[2:])
 		}
 	}
 

@@ -1,6 +1,6 @@
 defmodule Rail.Git.Actions.LoadDiff do
   @moduledoc """
-  Everything a diff pane needs to draw a task's worktree, in one call.
+  Everything a diff pane needs to draw a task's change, in one call.
 
   Three views, because the questions are different. `:branch` is everything the
   branch did against the base it forked from, committed or not, which is what
@@ -32,7 +32,7 @@ defmodule Rail.Git.Actions.LoadDiff do
   @doc """
   Loads `task`'s diff under `filter` for `scope`.
 
-  Returns `{:ok, files}`, or `{:error, :no_checkout}` once the worktree has been
+  Returns `{:ok, files}`, or `{:error, :no_checkout}` once the checkout has been
   cleaned up, since the change only ever existed on disk.
   """
   def load_diff(%Scope{} = scope, %Task{} = task, filter \\ :branch, previous_files \\ []) do

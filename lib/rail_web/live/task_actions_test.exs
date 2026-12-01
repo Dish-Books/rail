@@ -57,10 +57,10 @@ defmodule RailWeb.Live.TaskActionsTest do
     {:ok, lead} = Roles.get_role(project_id: project.id, stage: :review_lead)
     task = learnings_task(project, "TAT-1", :review)
 
-    # Git is only ever asked through Rail.Git, so the worktree is a plain directory and the stubs answer
+    # Git is only ever asked through Rail.Git, so the checkout is a plain directory and the stubs answer
     # for a branch of one commit, committed and pushed, that adds round.ex.
-    worktree = Path.join(task.scratch_path, "worktree")
-    Enum.each([worktree, worktree <> ".git"], &File.mkdir_p!/1)
+    checkout = Path.join(task.scratch_path, "checkout")
+    Enum.each([checkout, checkout <> ".git"], &File.mkdir_p!/1)
     head = String.duplicate("b", 40)
 
     commit = %{
@@ -107,7 +107,7 @@ defmodule RailWeb.Live.TaskActionsTest do
 
     {:ok, task} =
       Pipeline.update_task(task, %{
-        checkout_path: worktree,
+        checkout_path: checkout,
         pr_number: 151,
         pr_url: "https://github.com/example/test-seed/pull/151",
         pr_is_draft: false

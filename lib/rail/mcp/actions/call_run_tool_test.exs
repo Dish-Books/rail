@@ -12,6 +12,7 @@ defmodule Rail.Mcp.Actions.CallRunToolTest do
   alias Rail.Projects
   alias Rail.Roles
   alias Rail.Roles.Schemas.Role
+  alias Rail.Tools
   alias Rail.Tools.Schemas.BrowserSession
   alias Rail.Tools.Schemas.OsProcess
   alias Rail.Users
@@ -722,6 +723,17 @@ defmodule Rail.Mcp.Actions.CallRunToolTest do
     test "QA's device_connect reaches the device tool", %{qa: qa} do
       assert {:error, {:refused, said}} = Mcp.call_run_tool(qa, "device_connect", %{})
       assert said =~ "use browser_connect"
+    end
+
+    test "the engineer's mac_connect and mac_release reach the Mac tools", %{engineer: engineer} do
+      reject(Tools, :grant_mac, 2)
+      assert {:error, {:refused, said}} = Mcp.call_run_tool(engineer, "mac_connect", %{})
+      assert said =~ "Say which `platform` you need the Mac for"
+
+      expect(Tools, :release_mac, fn %OsProcess{} -> :ok end)
+
+      assert {:ok, %{"content" => [%{"text" => "The Mac is released."}]}} =
+               Mcp.call_run_tool(engineer, "mac_release", %{})
     end
   end
 end

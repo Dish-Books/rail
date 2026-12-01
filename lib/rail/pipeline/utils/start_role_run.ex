@@ -1,6 +1,6 @@
 defmodule Rail.Pipeline.Utils.StartRoleRun do
   @moduledoc """
-  Starts a role's run on a task: the run is marked running, the worktree made ready, and the role's agent spawned
+  Starts a role's run on a task: the run is marked running, the checkout made ready, and the role's agent spawned
   on its own brief. Rail starts every agent this way, one run a role, and none leads another: the one subagent is
   the check Plan and the review agent have read each plan they save.
   """
@@ -24,7 +24,7 @@ defmodule Rail.Pipeline.Utils.StartRoleRun do
   def start_role_run(%Task{} = task, %Role{} = role, opts \\ []) do
     # The run is started before the spawn is attempted, since starting it is what unlatches it, and every way
     # out settles it: a run left running with no process behind it is one nothing recovers.
-    {task, checkout_path} = worktree(task)
+    {task, checkout_path} = checkout(task)
     task = if role.stage == :engineer and checkout_path, do: place_engineer(task), else: task
     {:ok, %Run{} = run} = Pipeline.start_or_resume_run(task, role, checkout_path, opts)
 
@@ -37,14 +37,14 @@ defmodule Rail.Pipeline.Utils.StartRoleRun do
           {:error, %Run{} = failed} -> {:ok, failed}
         end
       else
-        {:ok, fail(run, "Could not prepare the worktree at #{task.checkout_path}.")}
+        {:ok, fail(run, "Could not prepare the checkout at #{task.checkout_path}.")}
       end
 
     {:ok, broadcast_pipeline_changed(settled)}
   end
 
   # The engineer works in its task's hardest platform's sandbox, chosen at its first turn and kept: one placed on the Mac
-  # is a new sandbox, which the worktree's setup has not run in yet.
+  # is a new sandbox, which the setup has not run in yet.
   defp place_engineer(%Task{} = task) do
     case refresh_task_platforms(task) do
       %Task{sandbox_platform: nil, platforms: platforms} = task ->
@@ -70,7 +70,7 @@ defmodule Rail.Pipeline.Utils.StartRoleRun do
     end
   end
 
-  defp worktree(%Task{} = task) do
+  defp checkout(%Task{} = task) do
     with %Project{} = project <- Repo.get(Project, task.project_id),
          {:ok, task, resolved} <- prepare_checkout(project, task) do
       {task, resolved}

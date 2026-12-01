@@ -342,15 +342,15 @@ defmodule RailWeb.Settings.ProjectsLive do
 
               <div>
                 <label
-                  for="project-worktree-setup-script-input"
+                  for="project-setup-script-input"
                   class="block text-sm font-medium text-slate-900 dark:text-slate-100"
                 >
-                  Worktree Setup Script
+                  Setup Script
                 </label>
                 <input
                   type="text"
                   name="project[setup_script]"
-                  id="project-worktree-setup-script-input"
+                  id="project-setup-script-input"
                   value={Ecto.Changeset.get_field(@changeset, :setup_script)}
                   placeholder="bin/setup"
                   class="mt-1 block w-full rounded-md border-slate-200 dark:border-slate-700 shadow-sm focus:border-indigo-500 focus:ring-indigo-500 sm:text-sm"
@@ -362,31 +362,10 @@ defmodule RailWeb.Settings.ProjectsLive do
                 <span
                   :if={@changeset.errors[:setup_script]}
                   class="text-xs text-red-600"
-                  id="project-worktree-setup-script-error"
+                  id="project-setup-script-error"
                 >
                   {elem(@changeset.errors[:setup_script], 0)}
                 </span>
-              </div>
-
-              <div>
-                <label
-                  for="project-toolchain-command-input"
-                  class="block text-sm font-medium text-slate-900 dark:text-slate-100"
-                >
-                  Toolchain Command
-                </label>
-                <input
-                  type="text"
-                  name="project[toolchain_command]"
-                  id="project-toolchain-command-input"
-                  value={Ecto.Changeset.get_field(@changeset, :toolchain_command)}
-                  placeholder="mise install"
-                  class="mt-1 block w-full rounded-md border-slate-200 dark:border-slate-700 shadow-sm font-mono focus:border-indigo-500 focus:ring-indigo-500 sm:text-sm"
-                />
-                <p class="mt-1 text-xs text-slate-500 dark:text-slate-400">
-                  Runs beside Rail, outside any sandbox, in a checkout of the default branch each time it moves.
-                  Sandboxes never install a missing tool themselves, so one fails there until this has run.
-                </p>
               </div>
 
               <div>
@@ -401,11 +380,11 @@ defmodule RailWeb.Settings.ProjectsLive do
                   name="project[sandbox_image]"
                   id="project-sandbox-image-input"
                   value={Ecto.Changeset.get_field(@changeset, :sandbox_image)}
-                  placeholder={Rail.sandbox_image()}
+                  placeholder="ghcr.io/dish-books/rail-sandbox:main"
                   class="mt-1 block w-full rounded-md border-slate-200 dark:border-slate-700 shadow-sm font-mono focus:border-indigo-500 focus:ring-indigo-500 sm:text-sm"
                 />
                 <p class="mt-1 text-xs text-slate-500 dark:text-slate-400">
-                  The image this project's sandboxes run, which its own CI builds with its toolchain and build cache and pushes. Rail adds its runner when a sandbox starts. Empty for Rail's own.
+                  The image every task's pod and every pass runs, which the project's own CI builds and pushes: its toolchain, rail-runner and claude copied from ghcr.io/dish-books/rail-runner, and a checkout of the default branch at /workspace with its dependencies built. Nothing runs for the project without one. Other containers its pods need, such as its database, go in .rail/sandbox.yml.
                 </p>
                 <span
                   :if={@changeset.errors[:sandbox_image]}
@@ -485,7 +464,7 @@ defmodule RailWeb.Settings.ProjectsLive do
                     class="mt-1 block w-full rounded-md border-slate-200 dark:border-slate-700 shadow-sm font-mono focus:border-indigo-500 focus:ring-indigo-500 sm:text-sm"
                   />
                   <p class="mt-1 text-xs text-slate-500 dark:text-slate-400">
-                    Runs in the worktree on every commit the engineer finishes. A failure goes back to the engineer,
+                    Runs in the task's checkout on every commit the engineer finishes. A failure goes back to the engineer,
                     and a change goes to review only once it passes.
                   </p>
                 </div>
@@ -577,7 +556,7 @@ defmodule RailWeb.Settings.ProjectsLive do
                   </div>
                 </div>
                 <p id="project-ci-cpus-help" class="mt-1 text-xs text-slate-500 dark:text-slate-400">
-                  Each CI run waits for, holds and runs its suite on this many. A change applies from the next CI run.
+                  Each CI run's pod asks Kubernetes for this many and runs its suite on them. A change applies from the next CI run.
                 </p>
                 <p
                   :if={@changeset.errors[:ci_timeout_minutes]}
@@ -611,7 +590,7 @@ defmodule RailWeb.Settings.ProjectsLive do
                   class="mt-1 block w-full rounded-md border-slate-200 dark:border-slate-700 shadow-sm font-mono focus:border-indigo-500 focus:ring-indigo-500 sm:text-sm"
                 />
                 <p class="mt-1 text-xs text-slate-500 dark:text-slate-400">
-                  Runs from the worktree's root once for each agent that opens a browser, in that agent's sandbox.
+                  Runs from the checkout's root once for each agent that opens a browser, in that agent's sandbox.
                   It creates a user and an organization and prints the magic link to sign in with. Leave empty to
                   sign in as the QA and Demo prompts say.
                 </p>
@@ -934,7 +913,7 @@ defmodule RailWeb.Settings.ProjectsLive do
             <p class="mt-1 break-words">
               Rail writes them to
               <code class="font-mono text-[13px] text-slate-700 dark:text-slate-300 break-all">{@env_path}</code>
-              and every worktree of {@env_project.name} once you save.
+              and every task checkout of {@env_project.name} once you save.
             </p>
           </div>
 
@@ -1062,8 +1041,8 @@ defmodule RailWeb.Settings.ProjectsLive do
             <.icon name="pi-plus" class="size-4" />Add variable
           </button>
           <p class="text-xs text-slate-500 dark:text-slate-400">
-            Saved into the clone and every worktree of this project, and into each new worktree once it is set up.
-            A variable here replaces a worktree's own line for the same name, so leave its ports to its setup script.
+            Saved into the clone and every task checkout of this project, and into each new checkout once it is set up.
+            A variable here replaces a checkout's own line for the same name.
             Git ignores the file.
           </p>
           <p
@@ -1361,8 +1340,8 @@ defmodule RailWeb.Settings.ProjectsLive do
   defp labelled(prefix, name), do: "#{prefix} #{name}"
 
   defp saved_message(0), do: "Saved to the clone"
-  defp saved_message(1), do: "Saved to the clone and 1 worktree"
-  defp saved_message(worktrees), do: "Saved to the clone and #{worktrees} worktrees"
+  defp saved_message(1), do: "Saved to the clone and 1 task checkout"
+  defp saved_message(checkouts), do: "Saved to the clone and #{checkouts} task checkouts"
 
   defp assign_changeset(socket, changeset), do: assign(socket, :changeset, changeset)
 

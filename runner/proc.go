@@ -4,7 +4,6 @@ import (
 	"bufio"
 	"bytes"
 	"context"
-	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -22,15 +21,13 @@ import (
 
 // A process's spool, $RAIL_RUNNER_STATE/procs/<id>/:
 //
-//	spec.json  what Rail asked for (no file contents or stdin)
-//	stdin      the decoded stdin, when there was one
+//	spec.json  what Rail asked for
 //	stdout     the command's stdout (and stderr, with "merge")
 //	stderr     the command's stderr
 //	pid        the pid, once started
 //	exit.json  {code, signal, oom}, once it has exited
 const (
 	specFile   = "spec.json"
-	stdinFile  = "stdin"
 	stdoutFile = "stdout"
 	stderrFile = "stderr"
 	pidFile    = "pid"
@@ -190,9 +187,6 @@ func (d *daemon) start(s *session, p *proc, m inMsg) error {
 			return err
 		}
 	}
-	if err := d.writeFilesAs(m.Cwd, m.Files); err != nil {
-		return err
-	}
 	spec := procSpec{ID: m.ID, Argv: m.Argv, Env: m.Env, Cwd: m.Cwd, Stderr: m.Stderr}
 	extra := m.Env
 	if m.Claude {
@@ -231,25 +225,17 @@ func (d *daemon) start(s *session, p *proc, m inMsg) error {
 	}
 	defer errF.Close()
 
-	var stdin *os.File
-	if m.Stdin != "" {
-		data, err := base64.StdEncoding.DecodeString(m.Stdin)
-		if err != nil {
-			return fmt.Errorf("stdin is not base64: %w", err)
+	// stdin is a file Rail put before the exec, or nothing.
+	stdinPath := os.DevNull
+	if m.StdinPath != "" {
+		stdinPath = m.StdinPath
+		if !filepath.IsAbs(stdinPath) {
+			stdinPath = filepath.Join(m.Cwd, stdinPath)
 		}
-		path := filepath.Join(p.dir, stdinFile)
-		if err := os.WriteFile(path, data, 0o600); err != nil {
-			return err
-		}
-		stdin, err = os.Open(path)
-		if err != nil {
-			return err
-		}
-	} else {
-		stdin, err = os.Open(os.DevNull)
-		if err != nil {
-			return err
-		}
+	}
+	stdin, err := os.Open(stdinPath)
+	if err != nil {
+		return fmt.Errorf("stdin: %w", err)
 	}
 	defer stdin.Close()
 
@@ -267,7 +253,7 @@ func (d *daemon) start(s *session, p *proc, m inMsg) error {
 		Stdin:       stdin,
 		Stdout:      outF,
 		Stderr:      errF,
-		SysProcAttr: &syscall.SysProcAttr{Setpgid: true, Credential: d.cred()},
+		SysProcAttr: &syscall.SysProcAttr{Setpgid: true},
 	}
 	if m.Stderr == "merge" {
 		cmd.Stderr = outF

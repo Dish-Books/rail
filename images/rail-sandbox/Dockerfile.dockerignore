@@ -1,0 +1,28 @@
+# images/rail-sandbox/Dockerfile's own ignore file, which BuildKit reads instead of the root .dockerignore. The image
+# bakes the checkout, so .git and every tracked file go in; this leaves out only what git ignores, which a fresh CI
+# checkout has none of anyway, so a local build doesn't bake in a developer's builds or secrets. Leaving out a
+# tracked file fails the build: the checkout would show it as deleted.
+_build
+deps
+credo/_build
+credo/deps
+cover
+credo/cover
+doc
+tmp
+output
+.scratch
+.claude/worktrees
+.elixir_ls
+**/node_modules
+priv/static/assets
+priv/static/design-kit
+priv/static/cache_manifest.json
+runner/dist
+.env
+.env-dump
+devhub-tunnel.json
+docker-compose.override.yml
+**/erl_crash.dump
+**/*.coverdata
+**/.DS_Store

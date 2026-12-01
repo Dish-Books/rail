@@ -83,17 +83,36 @@ defmodule RailTest.RunnerHelpers do
   end
 
   @doc """
-  Plays the runner of the pass sandbox whose container is `container_id`: registers as its connection, says it is
-  checked out, tells the test `{:pass_sandbox, sandbox}` and `{:exec, exec}`, and answers the exec with
-  `answer.(follower, id)`. Started from a Docker stub's container start, so it runs once the container would.
+  The running sandbox of task `task_id`, made when it has none: no pod is behind it, and a test plays its runner.
   """
-  def fake_pass_runner(container_id, answer) do
+  def running_sandbox(task_id) do
+    import Ecto.Query
+
+    case Rail.Repo.one(from s in Sandbox, where: s.task_id == ^task_id and s.status != :ended) do
+      %Sandbox{} = sandbox ->
+        sandbox
+
+      nil ->
+        id = UXID.generate!(prefix: "sbx")
+
+        %Sandbox{id: id, task_id: task_id}
+        |> Sandbox.changeset(%{status: :running, image: "rail-sandbox:test", volume: "rail-#{String.downcase(id)}"})
+        |> Rail.Repo.insert!()
+    end
+  end
+
+  @doc """
+  Plays the runner of the pass sandbox whose pod is `pod`: registers as its connection, says it is ready, tells the
+  test `{:pass_sandbox, sandbox}` and `{:exec, exec}`, and answers the exec with `answer.(follower, id)`. Started from
+  the cluster's pod create, so it runs once the pod would.
+  """
+  def fake_pass_runner(pod, answer) do
     test = self()
     callers = [test | Process.get(:"$callers", [])]
 
     spawn(fn ->
       Process.put(:"$callers", callers)
-      sandbox = Rail.Repo.get_by!(Sandbox, container_id: container_id)
+      sandbox = wait_for_pod(pod)
       {:ok, _owner} = Registry.register(Rail.Tools.RunnerRegistry, sandbox.id, nil)
       sandbox |> Sandbox.changeset(%{status: :running}) |> Rail.Repo.update!()
       send(test, {:pass_sandbox, sandbox})
@@ -107,33 +126,36 @@ defmodule RailTest.RunnerHelpers do
     end)
   end
 
+  # The pass records its pod's name once the create call returns, which is after the stub answers.
+  defp wait_for_pod(pod) do
+    case Rail.Repo.get_by(Sandbox, container_id: pod) do
+      %Sandbox{} = sandbox ->
+        sandbox
+
+      nil ->
+        Process.sleep(10)
+        wait_for_pod(pod)
+    end
+  end
+
   @doc """
-  Stubs Docker for one pass's sandbox, container `c-pass`, whose runner `fake_pass_runner/2` plays with `answer`, or
-  which never connects when `answer` is nil. Tells the test `{:created, query, body}` and `{:removed, "c-pass"}`.
+  Stubs the cluster for one pass's pod, `p-pass`, whose runner `fake_pass_runner/2` plays with `answer`, or which never
+  connects when `answer` is nil. Tells the test `{:created, pod}` and `{:deleted, "p-pass"}`.
   """
-  def stub_pass_docker(answer) do
+  def stub_pass_pod(answer) do
     test = self()
 
-    Req.Test.stub(Rail.Tools.Clients.Docker, fn conn ->
+    Req.Test.stub(Rail.Tools.Clients.Kube, fn conn ->
       case {conn.method, conn.request_path} do
-        {"GET", "/info"} ->
-          Req.Test.json(conn, %{"Architecture" => "aarch64"})
-
-        {"POST", "/containers/create"} ->
+        {"POST", "/api/v1/namespaces/" <> _pods} ->
           {:ok, body, conn} = Plug.Conn.read_body(conn)
-          send(test, {:created, conn.query_string, Jason.decode!(body)})
-          conn |> Plug.Conn.put_status(201) |> Req.Test.json(%{"Id" => "c-pass"})
+          send(test, {:created, Jason.decode!(body)})
+          if answer, do: fake_pass_runner("p-pass", answer)
+          conn |> Plug.Conn.put_status(201) |> Req.Test.json(%{"metadata" => %{"name" => "p-pass"}})
 
-        {"PUT", "/containers/c-pass/archive"} ->
-          Plug.Conn.send_resp(conn, 200, "")
-
-        {"POST", "/containers/c-pass/start"} ->
-          if answer, do: fake_pass_runner("c-pass", answer)
-          Plug.Conn.send_resp(conn, 204, "")
-
-        {"DELETE", "/containers/c-pass"} ->
-          send(test, {:removed, "c-pass"})
-          Plug.Conn.send_resp(conn, 204, "")
+        {"DELETE", "/api/v1/namespaces/" <> _pod} ->
+          send(test, {:deleted, "p-pass"})
+          Req.Test.json(conn, %{})
       end
     end)
   end

@@ -2,7 +2,7 @@
 GO ?= go
 VERSION ?= $(shell git describe --always --dirty 2>/dev/null || echo dev)
 LDFLAGS := -s -w -X main.version=$(VERSION)
-PLATFORMS := linux/amd64 linux/arm64 darwin/arm64
+PLATFORMS := linux/arm64
 
 .PHONY: build test clean
 

@@ -6,7 +6,7 @@ defmodule Rail.Git.Actions.LoadDiffHunksTest do
   alias Rail.Users
 
   setup do
-    %{checkout: repo} = context = create_task_checkout()
+    %{checkout: repo, remote: remote} = context = create_task_checkout()
 
     # Two edits far enough apart to land in hunks of their own, beside a file the branch leaves alone.
     lines = Enum.map_join(1..80, "", &"line #{&1}\n")
@@ -16,8 +16,10 @@ defmodule Rail.Git.Actions.LoadDiffHunksTest do
     git!(repo, ["add", "."])
     git!(repo, ["commit", "-m", "the file before"])
     # The diff forks from `origin/main`, so the file goes there first.
-    git!(repo, ["push", "--quiet", "origin", "HEAD:main"])
+    git!(repo, ["push", "--quiet", remote, "HEAD:main"])
     :ok = Git.fetch_default_branch(context.project, context.task)
+    # The sandbox's checkout fetches what its repository fetched, as `git fetch` there would.
+    git!(context.checkout, ["fetch", "--quiet", "origin"])
 
     changed =
       Enum.map_join(1..80, "", fn
@@ -170,14 +172,14 @@ defmodule Rail.Git.Actions.LoadDiffHunksTest do
   end
 
   # A picture has no lines to show, and the pane is handed the fact of it rather than nothing at all.
-  test "a file with no lines still says it is there", %{scope: scope, project: project, task: task} do
+  test "a file with no lines still says it is there", %{scope: scope, project: project, task: task, remote: remote} do
     File.write!(Path.join(task.checkout_path, "logo.png"), <<0x89, 0x50, 0x4E, 0x47, 0, 1, 2, 3>>)
     File.write!(Path.join(task.checkout_path, "kept.bin"), <<1, 0, 2>>)
     git!(task.checkout_path, ["add", "logo.png"])
     git!(task.checkout_path, ["commit", "-m", "a picture"])
     git!(task.checkout_path, ["add", "kept.bin"])
     git!(task.checkout_path, ["commit", "-m", "a file main also has"])
-    git!(task.checkout_path, ["push", "--quiet", "origin", "HEAD:main"])
+    git!(task.checkout_path, ["push", "--quiet", remote, "HEAD:main"])
     :ok = Git.fetch_default_branch(project, task)
 
     assert [
@@ -195,12 +197,13 @@ defmodule Rail.Git.Actions.LoadDiffHunksTest do
   test "a line that is not UTF-8 outside the change is drawn with its bad bytes replaced", %{
     scope: scope,
     project: project,
+    remote: remote,
     task: %{checkout_path: worktree} = task
   } do
     File.write!(Path.join(worktree, "lib/latin.ex"), [<<"caf", 0xE9, "\n">> | Enum.map(2..20, &"latin #{&1}\n")])
     git!(worktree, ["add", "."])
     git!(worktree, ["commit", "-m", "a latin file"])
-    git!(worktree, ["push", "--quiet", "origin", "HEAD:main"])
+    git!(worktree, ["push", "--quiet", remote, "HEAD:main"])
     :ok = Git.fetch_default_branch(project, task)
 
     File.write!(Path.join(worktree, "lib/latin.ex"), [
@@ -218,14 +221,17 @@ defmodule Rail.Git.Actions.LoadDiffHunksTest do
     scope: scope,
     project: project,
     task: task,
+    remote: remote,
     checkout: checkout
   } do
     script = Path.join(checkout, "script.sh")
     File.write!(script, "echo hello\n")
     git!(checkout, ["add", "."])
     git!(checkout, ["commit", "-m", "the script"])
-    git!(checkout, ["push", "--quiet", "origin", "HEAD:main"])
+    git!(checkout, ["push", "--quiet", remote, "HEAD:main"])
     :ok = Git.fetch_default_branch(project, task)
+    # The sandbox's checkout fetches what its repository fetched, as `git fetch` there would.
+    git!(checkout, ["fetch", "--quiet", "origin"])
     File.chmod!(script, 0o755)
     git!(checkout, ["add", "."])
     git!(checkout, ["commit", "-m", "made it runnable"])

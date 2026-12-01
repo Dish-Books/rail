@@ -2,7 +2,7 @@ defmodule Rail.Pipeline.Utils.FailPlanWithoutApp do
   @moduledoc """
   Fails a Plan run whose browser could not start on the running app.
 
-  Plan draws its design options from the app as it renders, never from the code alone, so a worktree that could not
+  Plan draws its design options from the app as it renders, never from the code alone, so a checkout that could not
   be set up or a browser that could not open is the plan failing rather than something to design around. The failure
   is the run's error: a turn still working keeps it through a clean exit, since Plan's finish leaves an error it finds
   in place, so the step stays open for the message that carries on once the cause is fixed, and that message clears it.

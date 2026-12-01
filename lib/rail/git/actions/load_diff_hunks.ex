@@ -4,7 +4,7 @@ defmodule Rail.Git.Actions.LoadDiffHunks do
 
   A finding points at ranges, and what a reader wants beside each is those lines with a little either
   side, changed or not. Lines the branch changed come from its diff, read once for every range; lines
-  it did not are read from the worktree, so a range never shows some other change in their place.
+  it did not are read from the checkout as last synced, so a range never shows some other change in their place.
   """
 
   import Rail.Git.Utils.FileLines

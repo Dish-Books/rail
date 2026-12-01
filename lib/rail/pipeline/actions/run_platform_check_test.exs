@@ -71,9 +71,6 @@ defmodule Rail.Pipeline.Actions.RunPlatformCheckTest do
     {:ok, run} =
       Pipeline.create_run(%{task_id: task.id, role_id: role.id, status: :running, started_at: DateTime.utc_now()})
 
-    log = Path.join(scratch, "check.log")
-    File.write!(log, "BUILD SUCCEEDED\n")
-
     check =
       %OsProcess{}
       |> OsProcess.changeset(%{
@@ -81,11 +78,15 @@ defmodule Rail.Pipeline.Actions.RunPlatformCheckTest do
         task_id: task.id,
         kind: :check,
         platform: :ios,
-        stream_path: log,
+        stream_path: Path.join(scratch, "check.log"),
         status: :running,
         started_at: DateTime.utc_now()
       })
       |> Repo.insert!()
+
+    # What the command wrote reaches the run's log as its Follower takes it from the pod, beside the engineer's own.
+    _logged = Pipeline.append_run_events(run.id, nil, ["The engineer's turn."])
+    _logged = Pipeline.append_run_events(run.id, check.id, ["Compiling", "BUILD SUCCEEDED"])
 
     stub(Git, :sync_checkout, fn _task, [fresh: true] -> :ok end)
     stub(Git, :branch_fingerprint, fn _task -> %{head_sha: @head} end)
@@ -93,7 +94,7 @@ defmodule Rail.Pipeline.Actions.RunPlatformCheckTest do
     %{task: task, engineer: %OsProcess{run_id: run.id}, check: check}
   end
 
-  test "runs the command in the platform's sandbox against the engineer's commit, and waits for its exit", %{
+  test "runs the command in the task's pod against the engineer's commit, waits for its exit and reads its lines", %{
     task: task,
     engineer: engineer,
     check: check
@@ -118,7 +119,7 @@ defmodule Rail.Pipeline.Actions.RunPlatformCheckTest do
     Sandbox.allow(Repo, self(), finisher)
     send(finisher, :go)
 
-    assert {:ok, %{output: "BUILD SUCCEEDED\n", exit_code: 65}} =
+    assert {:ok, %{output: "Compiling\nBUILD SUCCEEDED", exit_code: 65}} =
              Pipeline.run_platform_check(task, engineer, :ios, "xcodebuild test")
 
     assert_received {:started, command, opts}

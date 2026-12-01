@@ -1,7 +1,7 @@
 defmodule Rail.Pipeline.Utils.StartSetup do
   @moduledoc """
-  Runs the project's setup script in a task's worktree before anything else works
-  there, so an agent never starts in a checkout that has no ports or database yet.
+  Runs the project's setup script in a task's checkout, in its pod, before anything else works
+  there, so an agent never starts in a checkout the setup has not readied yet.
 
   Plan is the exception. It reads code and writes before it needs the app, so its agent starts at once and the
   script runs beside it, on the same run, with `start_setup_beside/1`: the browser waits for the setup
@@ -22,7 +22,7 @@ defmodule Rail.Pipeline.Utils.StartSetup do
   @timeout_ms to_timeout(minute: 30)
 
   @doc """
-  Starts the setup script on `run` if its task's worktree still needs it.
+  Starts the setup script on `run` if its task's checkout still needs it.
 
   Returns `:not_needed`, `{:ok, os_process}` with the script running, or
   `{:error, run}` with the run failed on why it could not start.
@@ -39,7 +39,7 @@ defmodule Rail.Pipeline.Utils.StartSetup do
   end
 
   @doc """
-  Starts the setup script beside `run`'s agent, which is already started, if the worktree still needs it and no
+  Starts the setup script beside `run`'s agent, which is already started, if the checkout still needs it and no
   setup is already on its way there. The run is left as the agent has it, unless the setup cannot start: then there
   is no app to design from, so the plan fails, and the message that carries on tries again.
 
@@ -56,7 +56,7 @@ defmodule Rail.Pipeline.Utils.StartSetup do
     end
   end
 
-  @doc "True while a setup script runs in `task`'s worktree, or waits in line to."
+  @doc "True while a setup script runs in `task`'s checkout, or waits in line to."
   def setup_live?(%Task{id: task_id}) do
     Repo.exists?(
       from p in OsProcess,
@@ -76,7 +76,7 @@ defmodule Rail.Pipeline.Utils.StartSetup do
         {:ok, os_process}
 
       {:error, reason} ->
-        _error = fail_plan_without_app(run, "The worktree setup script could not start (#{inspect(reason)}).")
+        _error = fail_plan_without_app(run, "The setup script could not start (#{inspect(reason)}).")
         {:error, reason}
     end
   end
@@ -89,7 +89,7 @@ defmodule Rail.Pipeline.Utils.StartSetup do
         {:ok, os_process}
 
       {:error, reason} ->
-        attrs = %{status: :failed, error: "Could not start the worktree setup script: #{inspect(reason)}"}
+        attrs = %{status: :failed, error: "Could not start the setup script: #{inspect(reason)}"}
         {:ok, failed} = running |> Run.changeset(attrs) |> Repo.update()
         {:error, failed}
     end

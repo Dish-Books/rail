@@ -64,6 +64,8 @@ Mimic.copy(Rail.Tools.Clients.Speech)
 Mimic.copy(RailWeb.Endpoint)
 Mimic.copy(RailWeb.Utils.MonotonicMs)
 Mimic.copy(Rail.Tools.FollowerSupervisor)
+Mimic.copy(Rail.Tools.KubeEngine)
+Mimic.copy(Rail.Tools.Utils.StartSandbox)
 Mimic.copy(Rail.Issues.Tracker)
 
 # Ensure that all Req calls are mocked by default
@@ -87,7 +89,7 @@ project =
       github_installation_id: 1,
       default_branch: "main",
       key: "TST",
-      # Under the run's own directory: tasks' worktrees are named for their issue, so a fixed path
+      # Under the run's own directory: tasks' checkouts are named for their issue, so a fixed path
       # is one another suite on the same machine builds and removes too.
       clone_path: Path.join(run_tmp_dir, "repos/test-seed")
     },

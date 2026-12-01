@@ -13,7 +13,20 @@ import (
 	"github.com/coder/websocket"
 )
 
-var errSessionClosed = errors.New("connection to Rail closed")
+var (
+	errSessionClosed   = errors.New("connection to Rail closed")
+	errControlTooLarge = errors.New("control message over the 1 MiB limit")
+)
+
+// maxErrorText is as much of an error as goes in a close or a reply.
+const maxErrorText = 64 << 10
+
+func truncate(s string, n int) string {
+	if len(s) <= n {
+		return s
+	}
+	return s[:n] + "..."
+}
 
 // channel is one end of a channel numbered on a session.
 type channel interface {
@@ -48,6 +61,8 @@ type session struct {
 	nextCh   uint32
 	signSeq  int64
 	signWait map[int64]chan inMsg
+	// puts still being written, each closed once it is done
+	puts map[uint32]chan struct{}
 }
 
 func newSession(parent context.Context, d *daemon, c *websocket.Conn) *session {
@@ -59,6 +74,7 @@ func newSession(parent context.Context, d *daemon, c *websocket.Conn) *session {
 		chans:    map[uint32]channel{},
 		nextCh:   2,
 		signWait: map[int64]chan inMsg{},
+		puts:     map[uint32]chan struct{}{},
 	}
 	s.window.Store(defaultWindow)
 	s.pingMs.Store(defaultPingMs)
@@ -194,11 +210,21 @@ func (s *session) teardown() {
 	}
 }
 
-// sendJSON queues a control message. It fails once the session is over.
+// sendJSON queues a control message. It fails once the session is over, and
+// refuses one over maxControlMsg: a close has its error cut short instead,
+// and anything else is the caller's to fail.
 func (s *session) sendJSON(v any) error {
 	b, err := json.Marshal(v)
 	if err != nil {
 		return err
+	}
+	if len(b) > maxControlMsg {
+		if c, ok := v.(closeMsg); ok && len(c.Error) > maxErrorText {
+			c.Error = truncate(c.Error, maxErrorText)
+			return s.sendJSON(c)
+		}
+		s.d.log.Printf("not sending a %d-byte %T: %v", len(b), v, errControlTooLarge)
+		return errControlTooLarge
 	}
 	select {
 	case s.ctrl <- b:
@@ -310,13 +336,27 @@ func (d *daemon) handle(s *session, m inMsg) {
 	case "welcome":
 		// A second welcome changes nothing.
 	case "exec":
-		// Resetting a following checkout fetches over this socket, so it can't
-		// hold up the reader.
-		if m.Checkout != nil {
-			go d.exec(s, m)
+		// Its files may still be being put: it starts once every put open
+		// when it came is done. That, and resetting a following checkout,
+		// which fetches over this socket, can't hold up the reader.
+		if puts := s.pendingPuts(); len(puts) > 0 || m.Checkout != nil {
+			go func() {
+				for _, done := range puts {
+					select {
+					case <-done:
+					case <-s.ctx.Done():
+						return
+					}
+				}
+				d.exec(s, m)
+			}()
 		} else {
 			d.exec(s, m)
 		}
+	case "put":
+		d.put(s, m)
+	case "get":
+		d.get(s, m)
 	case "resume":
 		d.resume(s, m)
 	case "done":
@@ -345,9 +385,9 @@ func (d *daemon) handle(s *session, m inMsg) {
 			c.onClose(m)
 		}
 	case "open":
-		// Rail opens proc channels with exec and resume, and devtools ones to
-		// reach the sandbox's browser; any other kind is one this runner does
-		// not serve.
+		// Rail opens proc channels with exec and resume, file channels with
+		// put and get, and devtools ones to reach the sandbox's browser; any
+		// other kind is one this runner does not serve.
 		if m.Kind == "devtools" {
 			d.serveDevtools(s, m)
 			return

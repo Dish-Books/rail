@@ -30,7 +30,7 @@ defmodule Rail.Pipeline.Schemas.FindingPlace do
     |> validate_number(:line, greater_than: 0, message: "must be a positive whole number")
     |> validate_number(:end_line, greater_than: 0, message: "must be a positive whole number")
     |> validate_change(:file, fn :file, file ->
-      if relative?(file), do: [], else: [file: "is a path relative to the worktree, never climbing out with `..`"]
+      if relative?(file), do: [], else: [file: "is a path relative to the checkout's root, never climbing out with `..`"]
     end)
     |> validate_located()
     |> validate_plain([:label, :screen, :steps])

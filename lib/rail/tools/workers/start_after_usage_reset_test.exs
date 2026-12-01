@@ -77,7 +77,7 @@ defmodule Rail.Tools.Workers.StartAfterUsageResetTest do
   end
 
   test "snoozes until the next reset while the turn still waits", %{reset: reset, waiting: waiting} do
-    reject(Tools, :spawn_os_process, 3)
+    reject(FollowerSupervisor, :start_follower, 1)
     assert_enqueued(worker: StartAfterUsageReset, args: %{os_process_id: waiting.id}, scheduled_at: reset)
 
     assert {:snooze, seconds} = perform_job(StartAfterUsageReset, %{os_process_id: waiting.id})
@@ -91,8 +91,7 @@ defmodule Rail.Tools.Workers.StartAfterUsageResetTest do
 
   test "is done once the turn has started", %{account: account, waiting: waiting} do
     account |> Backend.usage_changeset(%{name: :claude, status: :ready, usage: []}) |> Repo.update!()
-    expect(Tools, :spawn_os_process, fn _executable, _args, _opts -> {:ok, nil, 4251} end)
-    expect(FollowerSupervisor, :start_follower, fn _os_process, _opts -> {:ok, self()} end)
+    expect(FollowerSupervisor, :start_follower, fn _os_process -> {:ok, self()} end)
 
     assert :ok = perform_job(StartAfterUsageReset, %{os_process_id: waiting.id})
     assert %OsProcess{status: :running} = Repo.get!(OsProcess, waiting.id)
@@ -103,7 +102,7 @@ defmodule Rail.Tools.Workers.StartAfterUsageResetTest do
     Application.put_env(:rail, :no_dispatch, true)
     on_exit(fn -> Application.put_env(:rail, :no_dispatch, previous) end)
     account |> Backend.usage_changeset(%{name: :claude, status: :ready, usage: []}) |> Repo.update!()
-    reject(Tools, :spawn_os_process, 3)
+    reject(FollowerSupervisor, :start_follower, 1)
 
     assert {:snooze, 60} = perform_job(StartAfterUsageReset, %{os_process_id: waiting.id})
     assert %OsProcess{status: :waiting_for_usage} = Repo.get!(OsProcess, waiting.id)

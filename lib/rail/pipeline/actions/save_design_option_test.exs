@@ -33,20 +33,16 @@ defmodule Rail.Pipeline.Actions.SaveDesignOptionTest do
     assert_received {:output_saved, ^task_id}
   end
 
-  test "in a sandbox, the page and screenshot the designer wrote there are what Rail keeps and reads", %{
+  test "the page and screenshot the designer wrote in the sandbox are what Rail keeps and reads", %{
     task: task,
     dir: dir
   } do
-    stub(Rail, :sandbox_runtime, fn -> :docker end)
     html = Path.join(dir, "sandboxed.html")
     png = Path.join(dir, "sandboxed.png")
 
-    stub(Rail.Tools, :call_sandbox, fn
-      %{id: id}, "read", %{"path" => ^html}, [] when id == task.id ->
-        {:ok, %{"data" => Base.encode64("<main>new</main>")}}
-
-      %{id: id}, "read", %{"path" => ^png}, [] when id == task.id ->
-        {:ok, %{"data" => Base.encode64("png")}}
+    expect(Rail.Tools, :fetch_scratch_file, 2, fn
+      %{id: id}, ^html when id == task.id -> File.write(html, "<main>new</main>")
+      %{id: id}, ^png when id == task.id -> File.write(png, "png")
     end)
 
     assert {:ok, %{key: "sandboxed", html: "<main>new</main>"}} =

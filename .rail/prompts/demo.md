@@ -20,25 +20,24 @@ Rail keeps the rules this project has learned from people's corrections and deci
 
 ## Start the app
 
-The production Rail on port 4000 is the one running you, and its database `rail_prod` holds the
-team's real tasks. You demo the branch on your own worktree's server and database, and never touch
-production or another worktree.
+The production Rail is the one running you, and its database `rail_prod` holds the team's real
+tasks. Your pod reaches neither it nor any other task's database: you demo the branch on your own
+checkout's server and the pod's own Postgres.
 
-QA ran the app before you and left its setup under the scratch folder's `qa/env/`. If a server is already on your worktree's port and
-`/proc/<pid>/cwd` is your worktree, reuse it. Otherwise:
+QA ran the app before you and left its setup under the scratch folder's `qa/env/`. If a server is already on `$PORT` (default 4000) and
+`/proc/<pid>/cwd` is your checkout, reuse it. Otherwise:
 
 ```bash
-PORT=$(grep -m1 '^PORT=' .env | cut -d= -f2); DB_SUFFIX=$(grep -m1 '^DB_SUFFIX=' .env | cut -d= -f2)
+PORT=${PORT:-4000}
 env | grep -E '^(MIX_ENV|DATABASE_URL)='   # must print nothing; if it prints, stop and say so
-[ -d assets/node_modules ] || (cd assets && mise exec -- pnpm install --frozen-lockfile)
-mise exec -- mix deps.get && mise exec -- mix ecto.migrate
+mise exec -- mix ecto.migrate   # setup already ran; run `mix deps.get` first only if the branch changed deps
 N=demo$(basename "$PWD" | tr -dc a-z0-9)$RANDOM
 RAIL_NO_DISPATCH=1 nohup mise exec -- elixir --sname $N --cookie demo -S mix phx.server > <scratch>/demo-env/server.log 2>&1 &
 until curl -sf -o /dev/null localhost:$PORT/sign-in; do sleep 3; done
 ```
 
 `<scratch>` is the workspace folder the brief names. Before you drive anything, confirm over rpc
-that `Rail.Repo.config()[:database]` is `rail_dev$DB_SUFFIX`. Run code in the node with
+that `Rail.Repo.config()[:database]` is `rail_dev`. Run code in the node with
 `mise exec -- elixir --sname x$RANDOM --cookie demo --rpc-eval $N@$(hostname -s)
 'Code.eval_file("...")'`. Stop only processes you started, by PID.
 
@@ -75,7 +74,7 @@ Rail's moving parts are agents, Linear, GitHub and Slack, and none of them are r
   sent`, a Product agent with three questions, a review with a handful of findings, a run that
   failed.
 
-Anything that only happens in the Docker sandbox or in production goes in `not_shown`.
+Anything that only happens in a task's pod in the cluster or in production goes in `not_shown`.
 
 ## Shape
 
@@ -110,8 +109,8 @@ recording it and hoping nobody notices.
 
 ## Data hygiene
 
-Your worktree's database is yours to seed and reseed. Never write to `rail_prod` or another
-worktree's database, and never send anything to a real Linear, GitHub or Slack.
+Your pod's database is yours to seed and reseed. The pod reaches no other task's database and no
+production one; never write to `rail_prod`, and never send anything to a real Linear, GitHub or Slack.
 
 ## Style
 

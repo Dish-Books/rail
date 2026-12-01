@@ -8,7 +8,6 @@ defmodule Rail.Support.Actions.RunSupportAgent do
   import Rail.Support.Utils.RequestSupportDraft
 
   alias Rail.ChatImages
-  alias Rail.Git
   alias Rail.Intercom
   alias Rail.Issues
   alias Rail.Issues.Schemas.Issue
@@ -69,8 +68,6 @@ defmodule Rail.Support.Actions.RunSupportAgent do
         exception ->
           finish(conversation, {:error, "The agent's pass crashed: #{Exception.message(exception)}"}, started_at)
           reraise exception, __STACKTRACE__
-      after
-        _removed = Git.remove_clone(conversation.project.clone_path, Conversation.checkout_path(conversation))
       end
 
     finish(conversation, outcome, started_at)
@@ -86,8 +83,8 @@ defmodule Rail.Support.Actions.RunSupportAgent do
     with {:ok, role} <- role(conversation),
          :ok <- check_tools(conversation, role),
          :ok <- write_files(conversation),
-         {:ok, worktree} <- Git.clone_default_branch(conversation.project, Conversation.checkout_path(conversation)),
-         {:ok, _output} <- agent(conversation, role, worktree, token),
+         checkout = Rail.k8s().seed_checkout,
+         {:ok, _output} <- agent(conversation, role, checkout, token),
          {:ok, result} <- read_result(conversation) do
       apply_result(conversation, result)
     end
@@ -138,23 +135,22 @@ defmodule Rail.Support.Actions.RunSupportAgent do
     :ok
   end
 
-  defp agent(%Conversation{} = conversation, role, worktree, token) do
+  defp agent(%Conversation{} = conversation, role, checkout, token) do
     args =
       Tools.build_args(
         prompt: Pipeline.build_prompt(context_snippet: brief(conversation, role)),
         model: role.model,
         reasoning_effort: to_string(role.reasoning_effort || :high),
         system_prompt: role.system_prompt,
-        work_dir: worktree
+        work_dir: checkout
       )
 
     # It reads the conversation, only reads the code, and hands its result in through Rail.
     Tools.run_agent(role, args,
       env: %{"RAIL_MCP_TOKEN" => token},
-      cd: worktree,
+      cd: checkout,
       mounts: [Conversation.scratch_path(conversation)],
       result_path: Path.join(Conversation.scratch_path(conversation), "result.json"),
-      read_only_mounts: [worktree],
       timeout: @timeout
     )
   end

@@ -4,7 +4,6 @@
   "access_client_id": "FROM TERRAFORM, see docs/mac-host.md",
   "access_client_secret": "FROM TERRAFORM, see docs/mac-host.md",
   "slots": 1,
-  "postgres_bin": "/opt/homebrew/opt/postgresql@17/bin",
   "developer_dir": "/Applications/Xcode.app/Contents/Developer",
   "env": {
     "PATH": "/opt/rail/bin:/opt/rail/mise/shims:/opt/rail/android/platform-tools:/opt/rail/android/emulator:/opt/rail/android/cmdline-tools/latest/bin:/opt/homebrew/opt/openjdk@21/bin:/opt/homebrew/bin:/opt/homebrew/sbin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin",

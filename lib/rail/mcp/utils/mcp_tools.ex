@@ -167,14 +167,44 @@ defmodule Rail.Mcp.Utils.McpTools do
     }
   ]
 
+  @mac_tools [
+    %{
+      "name" => "mac_connect",
+      "description" =>
+        "Borrow a Mac for iOS or Android: its iOS Simulator, Android emulator, Xcode and Android SDK, as your task's " <>
+          "own macOS user. Puts an SSH key and config in your sandbox, so `ssh -F /tmp/rail-mac/config mac '<command>'` " <>
+          "runs a command there, `rsync -e 'ssh -F /tmp/rail-mac/config'` copies your checkout over, and `ssh -R` lets " <>
+          "the simulator reach your app's server. A Mac serves one task at a time, so this waits while another holds " <>
+          "it. It is yours until your turn ends or you call mac_release.",
+      "inputSchema" => %{
+        "type" => "object",
+        "properties" => %{
+          "platform" => %{
+            "type" => "string",
+            "enum" => ["ios", "android"],
+            "description" => "Which simulator you need. Left out, the platform you check."
+          }
+        }
+      }
+    },
+    %{
+      "name" => "mac_release",
+      "description" =>
+        "Give the Mac back as soon as you are done with it, so another task can use it. Your files there stay for " <>
+          "your next mac_connect.",
+      "inputSchema" => %{"type" => "object", "properties" => %{}}
+    }
+  ]
+
   @platform_tools [
     %{
       "name" => "run_platform_check",
       "description" =>
-        "Run a build or test command for another platform this change spans, in that platform's own sandbox, " <>
-          "against the commit your checkout is on: commit what it should see first. Waits for it and returns the " <>
-          "end of its output and its exit status. Use it for what your own sandbox cannot build, such as " <>
-          "`xcodebuild` from the web sandbox or the web tests from the Mac.",
+        "Run a build or test command for a platform this change spans, against your checkout as it is now. For " <>
+          "iOS or Android it runs on a Mac Rail lends the task for it, with that platform's environment, after " <>
+          "your checkout is copied there; for web, in your own pod. Waits for it, and for a free Mac first, and " <>
+          "returns the end of its output and its exit status. Use it for what your pod cannot build, such as " <>
+          "`xcodebuild`.",
       "inputSchema" => %{
         "type" => "object",
         "properties" => %{
@@ -271,7 +301,7 @@ defmodule Rail.Mcp.Utils.McpTools do
       "description" =>
         "Photograph one screen state the change affects and save it as that state's image for HEAD's commit and " <>
           "this round. It replaces the state's earlier picture. Take it of the state as the change leaves it, under the " <>
-          "same `key` every round. Refused while the worktree has uncommitted changes, and for a picture all one color, " <>
+          "same `key` every round. Refused while the checkout has uncommitted changes, and for a picture all one color, " <>
           "which keeps the earlier one. Returns the path, which a finding can cite as evidence, with the picture attached.",
       "inputSchema" => %{
         "type" => "object",
@@ -354,7 +384,7 @@ defmodule Rail.Mcp.Utils.McpTools do
   ]
 
   @range %{
-    "file" => %{"type" => "string", "description" => "Relative to the worktree."},
+    "file" => %{"type" => "string", "description" => "Relative to the checkout's root."},
     "line" => %{"type" => "integer", "description" => "The first line, a positive whole number."},
     "end_line" => %{"type" => "integer", "description" => "The last line, when it spans more than one."}
   }
@@ -496,7 +526,7 @@ defmodule Rail.Mcp.Utils.McpTools do
           "evidence" => %{
             "type" => "array",
             "description" =>
-              "At least one piece: a `code` range in the worktree, a file in the QA folder as `path`, such as " <>
+              "At least one piece: a `code` range in the checkout, a file in the QA folder as `path`, such as " <>
                 "a picture qa_shot saved or a log a pass wrote, which Rail attaches to the finding, or a small " <>
                 "value as `text`.",
             "items" => %{
@@ -817,15 +847,19 @@ defmodule Rail.Mcp.Utils.McpTools do
         @design_tools ++ @plan_tools ++ @support_tools ++ @question_tools ++ @knowledge_tools ++ @issue_tools
 
   def mcp_tools(%Role{stage: :engineer}),
-    do: @browser_tools ++ @platform_tools ++ @report_tools ++ @question_tools ++ @knowledge_tools ++ @issue_tools
+    do:
+      @browser_tools ++
+        @mac_tools ++ @platform_tools ++ @report_tools ++ @question_tools ++ @knowledge_tools ++ @issue_tools
 
   def mcp_tools(%Role{stage: :qa}),
-    do: @browser_tools ++ @device_tools ++ @qa_tools ++ @report_tools ++ @knowledge_tools ++ @issue_tools
+    do: @browser_tools ++ @device_tools ++ @mac_tools ++ @qa_tools ++ @report_tools ++ @knowledge_tools ++ @issue_tools
 
   def mcp_tools(%Role{stage: :review}), do: @report_tools ++ @knowledge_tools ++ @issue_tools
 
   def mcp_tools(%Role{stage: :demo}),
-    do: @browser_tools ++ @device_tools ++ @demo_tools ++ @demo_report_tools ++ @knowledge_tools ++ @issue_tools
+    do:
+      @browser_tools ++
+        @device_tools ++ @mac_tools ++ @demo_tools ++ @demo_report_tools ++ @knowledge_tools ++ @issue_tools
 
   def mcp_tools(%Role{stage: :review_lead}),
     do: @review_lead_tools ++ @design_tools ++ @question_tools ++ @knowledge_tools ++ @issue_tools

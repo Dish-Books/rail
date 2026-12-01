@@ -51,7 +51,7 @@ defmodule Rail.Tools.Utils.PlaceOnAccount do
       {:ok, backend, stamped} ->
         with :ok <- ensure_executable(backend.executable_path, stamped, run) do
           spec = launch_spec(backend, argv, stamped.stream_path, task, token)
-          enqueue_sandbox(stamped, run, spec, role.reserved_cpus)
+          enqueue_sandbox(stamped, run, spec, %{cpus: role.reserved_cpus, memory_gb: role.reserved_memory_gb})
         end
 
       {:wait, resets_at} ->
@@ -132,8 +132,7 @@ defmodule Rail.Tools.Utils.PlaceOnAccount do
     {:error, error}
   end
 
-  # The clone is trusted along with the worktree: Claude Code keys a worktree's
-  # trust to the repository it belongs to.
+  # The project's clone is trusted along with the task's checkout.
   defp launch_spec(backend, argv, stream_path, %Task{project: %Project{} = project} = task, token) do
     trust_workspace(backend, [project.clone_path, task.checkout_path])
     {args, stdin_path} = prompt_on_stdin(argv, stream_path)
@@ -168,7 +167,7 @@ defmodule Rail.Tools.Utils.PlaceOnAccount do
   # The role's prompt goes in a file for the same reason, and for one more: in
   # argv it is in the agent's command line, where `pgrep -f` reads it. A demo
   # prompt that says `mix phx.server` made the agent's own process match the
-  # `pgrep -f "mix phx.server"` it ran to stop its server in the worktree, so it
+  # `pgrep -f "mix phx.server"` it ran to stop its server in the checkout, so it
   # killed itself and the run ended "Exited with code 143".
   defp system_prompt_in_file(args, stream_path) do
     case Enum.split_while(args, &(&1 != "--append-system-prompt")) do

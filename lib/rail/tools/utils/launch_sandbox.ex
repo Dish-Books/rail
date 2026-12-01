@@ -2,7 +2,6 @@ defmodule Rail.Tools.Utils.LaunchSandbox do
   @moduledoc false
 
   import Rail.Tools.Utils.Env
-  import Rail.Tools.Utils.LocalMcpUrl
   import Rail.Tools.Utils.ScratchFiles
   import Rail.Tools.Utils.StartSandbox
 
@@ -11,29 +10,24 @@ defmodule Rail.Tools.Utils.LaunchSandbox do
   alias Rail.Projects.Schemas.Project
   alias Rail.Repo
   alias Rail.Roles.Schemas.Role
-  alias Rail.Tools
   alias Rail.Tools.FollowerSupervisor
   alias Rail.Tools.Schemas.Backend
   alias Rail.Tools.Schemas.OsProcess
-  alias Rail.Tools.Schemas.Sandbox
 
   @doc """
-  Starts a waiting process from its launch spec, marks it running and hands it to
-  a Follower. `os_process` must carry its run, preloaded down to its `role`, its
-  `backend`, and its task down to its `project`.
+  Starts a waiting process from its launch spec in its task's pod, with `files` (`%{path: path, data: data, mode:
+  mode}`) put there before it starts, making the pod if the task has none, marks it
+  running and hands it to a Follower, which waits for the pod's runner and asks it to start the process. `os_process`
+  must carry its run, preloaded down to its `role`, its `backend`, and its task down to its `project`.
 
-  `:local` spawns beside Rail. `:docker` runs it in its task's sandbox, whose container outlives Rail. Its CPUs are the
-  row's share rather than a cap: `capacity` is what `Rail.Tools.get_sandbox_capacity/0` said the machine has, and a
-  sandbox may use all of it while it is idle. Its
-  clock starts now, so time spent in line never counts against a command's
-  timeout. Returns `{:ok, os_process}`, or `{:error, reason}` with the row failed
-  when nothing started.
+  Its clock starts now, so time spent waiting never counts against a command's timeout. Returns `{:ok, os_process}`,
+  or `{:error, reason}` with the row failed when nothing started.
   """
-  def launch_sandbox(%OsProcess{runtime: runtime} = os_process, %{cpus: _cpus} = capacity) do
+  def launch_sandbox(%OsProcess{} = os_process, files \\ []) do
     spec = OsProcess.launch_spec(os_process)
 
-    case start(runtime, os_process, spec, capacity) do
-      {:ok, attrs, port} ->
+    case start(os_process, spec, files) do
+      {:ok, attrs} ->
         now = DateTime.utc_now()
         deadline_at = if is_integer(spec["timeout_ms"]), do: DateTime.add(now, spec["timeout_ms"], :millisecond)
 
@@ -42,7 +36,7 @@ defmodule Rail.Tools.Utils.LaunchSandbox do
           Map.merge(%{status: :running, started_at: now, deadline_at: deadline_at, launch: nil}, attrs)
         )
         |> Repo.update!()
-        |> follow(port)
+        |> follow()
 
       {:error, reason} ->
         os_process
@@ -59,33 +53,10 @@ defmodule Rail.Tools.Utils.LaunchSandbox do
     end
   end
 
-  defp start(:local, %OsProcess{} = os_process, spec, _capacity) do
-    opts =
-      [
-        cd: spec["cwd"],
-        env: Map.put(spec["env"] || %{}, "RAIL_MCP_URL", local_mcp_url()),
-        stdout_path: spec["stdout_path"],
-        stderr_path: spec["stderr_path"]
-      ] ++ if(spec["stdin_path"], do: [stdin_path: spec["stdin_path"]], else: [])
-
-    case Tools.spawn_os_process(spec["executable"], spec["args"], opts) do
-      {:ok, port, os_pid} ->
-        {:ok, %{os_pid: os_pid}, port}
-
-      # A command quick enough to be gone before its pid could be read has already
-      # written how it exited, which is all its Follower needs to settle it.
-      {:error, :no_os_pid} when os_process.kind != :agent ->
-        {:ok, %{}, nil}
-
-      {:error, reason} ->
-        {:error, reason}
-    end
-  end
-
   # The command goes to its task's sandbox, whose runner starts it from `launch` once its Follower asks: the row keeps
   # that until the runner says it started.
-  defp start(:docker, %OsProcess{task: %Task{project: %Project{} = project}} = os_process, spec, capacity) do
-    with {:ok, sandbox} <- start_sandbox(os_process, capacity) do
+  defp start(%OsProcess{task: %Task{project: %Project{} = project}} = os_process, spec, files) do
+    with {:ok, sandbox} <- start_sandbox(os_process) do
       exec = %{
         "argv" => [spec["executable"] | spec["args"]],
         "env" =>
@@ -95,29 +66,13 @@ defmodule Rail.Tools.Utils.LaunchSandbox do
           |> env()
           |> schedulers(os_process),
         "cwd" => spec["cwd"],
-        "files" => claude_files(os_process, spec) ++ turn_files(os_process, spec),
+        "files" => claude_files(os_process, spec) ++ turn_files(os_process, spec) ++ Enum.map(files, &encode_file/1),
         "claude" => os_process.kind == :agent,
         "stdin" => spec["stdin_path"] && Base.encode64(File.read!(spec["stdin_path"])),
         "stderr" => if(spec["stdout_path"] == spec["stderr_path"], do: "merge", else: "separate")
       }
 
-      exec = Map.merge(exec, follow_branch(sandbox, os_process))
-
-      # Only a Docker container is one Rail asks Docker about; a pod or a Mac user is its sandbox's to answer for.
-      container_id = if sandbox.engine == :docker, do: sandbox.container_id
-      {:ok, %{sandbox_id: sandbox.id, container_id: container_id, launch: Jason.encode!(exec)}, nil}
-    end
-  end
-
-  # A sandbox other than the engineer's follows the branch: each command first resets its checkout to the commit it is
-  # for, or to the branch as Rail has it, keeping ignored files such as deps and builds.
-  defp follow_branch(%Sandbox{} = sandbox, %OsProcess{task: %Task{} = task} = os_process) do
-    if Sandbox.hosts?(Repo.preload(sandbox, :host), Task.sandbox_platform(task)) do
-      %{}
-    else
-      # The branch is named as the task's checkout names it.
-      branch = task.branch_name || task.id
-      %{"checkout" => %{"path" => task.checkout_path, "branch" => branch, "head" => os_process.head_sha}}
+      {:ok, %{sandbox_id: sandbox.id, launch: Jason.encode!(exec)}}
     end
   end
 
@@ -162,7 +117,7 @@ defmodule Rail.Tools.Utils.LaunchSandbox do
 
   defp turn_files(%OsProcess{}, _spec), do: []
 
-  # A sandbox reaches nothing of Rail's port, so a design page loads Rail's kit from a copy in the scratch folder.
+  # A pod reaches nothing of Rail's port, so a design page loads Rail's kit from a copy in the scratch folder.
   defp kit_files(%OsProcess{run: %Run{role: %Role{stage: stage}}, task: %Task{scratch_path: scratch}})
        when stage in [:plan, :review_lead] do
     for path <- Path.wildcard(Path.join(Rail.design_kit_dir(), "*")), File.regular?(path) do
@@ -175,6 +130,9 @@ defmodule Rail.Tools.Utils.LaunchSandbox do
 
   defp encode(map), do: map |> Jason.encode!() |> Base.encode64()
 
+  defp encode_file(%{path: path, data: data, mode: mode}),
+    do: %{"path" => path, "data" => Base.encode64(data), "mode" => mode}
+
   # The BEAM sizes itself to the ceiling, and ExUnit runs twice as many cases as
   # it has schedulers, so a CI suite on a busy machine would pile far more work on
   # its share than its reservation. Pinning CI's schedulers to the reservation
@@ -186,8 +144,8 @@ defmodule Rail.Tools.Utils.LaunchSandbox do
 
   defp schedulers(env, %OsProcess{}), do: env
 
-  defp follow(%OsProcess{} = os_process, port) do
-    with {:ok, _follower_pid} <- FollowerSupervisor.start_follower(os_process, port: port) do
+  defp follow(%OsProcess{} = os_process) do
+    with {:ok, _follower_pid} <- FollowerSupervisor.start_follower(os_process) do
       {:ok, os_process}
     end
   end

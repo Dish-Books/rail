@@ -1,12 +1,14 @@
 defmodule Rail.Mcp.Utils.RunToolDeviceConnect do
   @moduledoc """
-  The device version of `browser_connect`, for QA and the demo on iOS or Android: boots the sandbox's own simulator or
-  emulator, installs and opens the app the agent built, and signs it in with the account seed's test sign-in link.
+  The device version of `browser_connect`, for QA and the demo on iOS or Android: borrows the Mac for the task, as
+  `mac_connect` does, then boots the task's own simulator or emulator there, installs and opens the app the agent
+  built, and signs it in with the account seed's test sign-in link.
   The agent then drives it with Maestro, and `qa_shot`, `save_screen` and the demo tools take their pictures and
   recording from it.
   """
 
   import Rail.Mcp.Utils.AccountSeed
+  import Rail.Mcp.Utils.RunToolMacConnect
 
   alias Rail.Pipeline
   alias Rail.Pipeline.Schemas.Task
@@ -20,6 +22,7 @@ defmodule Rail.Mcp.Utils.RunToolDeviceConnect do
 
     with :ok <- device(os_process),
          {:ok, app} <- app(arguments),
+         {:ok, _lent} <- run_tool_mac_connect(task, %{}, opts),
          :ok <- Pipeline.ensure_platform_setup(task, os_process),
          {:ok, seeded} <- seed(task, os_process, app),
          {:ok, output} <- Tools.run_device(os_process, "connect", app: app, link: seeded[:link], port: port(seeded)) do

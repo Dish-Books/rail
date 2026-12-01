@@ -203,7 +203,7 @@ defmodule Rail.Mcp.Utils.RunToolSaveScreenTest do
     expect(Git, :checkout_dirty?, fn %{checkout_path: ^worktree} -> true end)
     reject(Tools, :start_browser_session, 3)
 
-    assert {:error, {:refused, "Refused, nothing saved. The worktree has uncommitted changes" <> _rest}} =
+    assert {:error, {:refused, "Refused, nothing saved. The checkout has uncommitted changes" <> _rest}} =
              Mcp.call_run_tool(context, "save_screen", %{"key" => "file-list", "label" => "File list", "browser" => "x"})
   end
 
@@ -230,7 +230,7 @@ defmodule Rail.Mcp.Utils.RunToolSaveScreenTest do
   test "a worktree that is gone is refused", %{context: context, task: task} do
     {:ok, _gone} = Pipeline.update_task(task, %{checkout_path: "/tmp/gone_#{System.unique_integer([:positive])}"})
 
-    assert {:error, {:refused, "Refused, nothing saved. The worktree has uncommitted changes" <> _rest}} =
+    assert {:error, {:refused, "Refused, nothing saved. The checkout has uncommitted changes" <> _rest}} =
              Mcp.call_run_tool(context, "save_screen", %{"key" => "toolbar", "label" => "Toolbar", "browser" => "x"})
   end
 

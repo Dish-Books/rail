@@ -4,7 +4,6 @@ defmodule RailWeb.SupportLiveTest do
   import Ecto.Query
   import Phoenix.LiveViewTest
 
-  alias Rail.Git
   alias Rail.Issues
   alias Rail.Issues.Schemas.Issue
   alias Rail.Learnings.Schemas.Learning
@@ -22,9 +21,6 @@ defmodule RailWeb.SupportLiveTest do
   alias Rail.Users
 
   setup %{conn: conn} do
-    stub(Git, :clone_default_branch, fn _project, checkout_path -> {:ok, checkout_path} end)
-    stub(Git, :remove_clone, fn _clone_path, _checkout_path -> :ok end)
-
     %{project: project} = triage_project()
     unique = System.unique_integer([:positive])
     app_id = "app#{unique}"

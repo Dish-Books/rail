@@ -34,6 +34,8 @@ defmodule Rail.Mcp.Actions.CallRunToolBrowserTest do
     File.mkdir_p!(task.scratch_path)
 
     stub(Tools, :start_browser_session, fn _task, _name, _opts -> {:ok, self()} end)
+    # The driver is written in Rail's copy of the scratch folder; the pod's copy is the runner's.
+    stub(Tools, :put_sandbox_files, fn _task, _files -> :ok end)
 
     stub(BrowserSession, :details, fn _session ->
       %{
@@ -71,7 +73,6 @@ defmodule Rail.Mcp.Actions.CallRunToolBrowserTest do
         run_id: run.id,
         task_id: task.id,
         role_id: roles[:qa].id,
-        os_pid: 1234,
         stream_path: Path.join(task.scratch_path, "stream.ndjson"),
         status: :running,
         started_at: DateTime.utc_now()

@@ -18,8 +18,6 @@ defmodule Rail.Support.Actions.RunSupportAgentTest do
   alias Rail.Users
 
   setup do
-    stub(Git, :clone_default_branch, fn _project, checkout_path -> {:ok, checkout_path} end)
-    stub(Git, :remove_clone, fn _clone_path, _checkout_path -> :ok end)
     stub(Git, :read_default_branch_file, fn _project, path -> {:error, "fatal: path '#{path}' does not exist"} end)
 
     %{project: project, role: role} = triage_project()
@@ -132,9 +130,9 @@ defmodule Rail.Support.Actions.RunSupportAgentTest do
     scratch = Path.dirname(result_path)
 
     expect(Tools, :run_agent, fn _role, _argv, opts ->
-      # The sandbox may write only the scratch folder, and reads the checkout it starts in.
-      assert %{cd: worktree, mounts: [^scratch], read_only_mounts: [worktree]} = Map.new(opts)
-      assert worktree =~ ".worktrees/support-#{conversation_id}"
+      # The sandbox may write only the scratch folder, and starts in its image's checkout of the default branch.
+      assert %{cd: "/workspace", mounts: [^scratch]} = Map.new(opts)
+      refute Keyword.has_key?(opts, :read_only_mounts)
 
       File.write!(
         result_path,

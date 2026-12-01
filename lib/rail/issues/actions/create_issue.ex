@@ -4,7 +4,7 @@ defmodule Rail.Issues.Actions.CreateIssue do
 
   Postgres names an
   issue (`identifier`, `branch_name`, the URL), and the pipeline uses those the
-  moment the row exists: the branch a worktree is cut on and the scratch file a
+  moment the row exists: the branch a task's checkout is on and the scratch file a
   product run writes its ticket into are both named after them. An issue that had
   to wait for them would be an issue nothing could act on yet.
   """

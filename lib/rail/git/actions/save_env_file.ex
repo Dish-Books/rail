@@ -2,7 +2,6 @@ defmodule Rail.Git.Actions.SaveEnvFile do
   @moduledoc false
 
   import Ecto.Query
-  import Rail.Git.Utils.LocalCheckout
   import Rail.Git.Utils.WithCloneLock
   import Rail.Git.Utils.WriteEnvBlock
 
@@ -29,7 +28,7 @@ defmodule Rail.Git.Actions.SaveEnvFile do
             where: ^no_script? or not is_nil(t.setup_finished_at)
           )
           |> Repo.all()
-          |> Enum.filter(&has_checkout?/1)
+          |> Enum.filter(&Task.checkout_present?/1)
 
         # One checkout that cannot be written stops none of the others.
         results = for task <- tasks, do: {task.checkout_path, written(project, task, no_script?)}
@@ -37,10 +36,6 @@ defmodule Rail.Git.Actions.SaveEnvFile do
         {:ok, %{written: length(results) - length(refused), refused: refused}}
       end
     end)
-  end
-
-  defp has_checkout?(%Task{} = task) do
-    if Rail.sandbox_runtime() == :local, do: is_binary(local_checkout(task)), else: Task.checkout_present?(task)
   end
 
   # A stopped sandbox of a project with no script gets the .env with its checkout when it starts again.

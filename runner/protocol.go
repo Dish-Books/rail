@@ -15,6 +15,14 @@ const (
 	maxFramePayload = 64 << 10
 	defaultWindow   = 1 << 20
 	defaultPingMs   = 20_000
+
+	// maxControlMsg is the largest text frame the runner sends. Rail's
+	// WebSocket server drops the whole connection on a frame over its own
+	// limit, so anything big goes on a channel as binary frames instead.
+	maxControlMsg = 1 << 20
+	// maxReadMsg is the largest message the runner takes from Rail. Rail's
+	// biggest is a checkout's files.
+	maxReadMsg = 16 << 20
 )
 
 func encodeFrame(ch uint32, stream uint8, offset uint64, payload []byte) []byte {
@@ -49,12 +57,12 @@ type inMsg struct {
 	Ch uint32          `json:"ch"`
 
 	// exec
-	Argv   []string          `json:"argv"`
-	Env    map[string]string `json:"env"`
-	Cwd    string            `json:"cwd"`
-	Files  []fileSpec        `json:"files"`
-	Stdin  string            `json:"stdin"`
-	Stderr string            `json:"stderr"`
+	Argv []string          `json:"argv"`
+	Env  map[string]string `json:"env"`
+	Cwd  string            `json:"cwd"`
+	// A file Rail has already put, opened as the command's stdin.
+	StdinPath string `json:"stdin_path"`
+	Stderr    string `json:"stderr"`
 	// The command may reach Rail's Claude proxy, as a process of its own.
 	Claude bool `json:"claude"`
 	// In a sandbox that follows the task's branch, the checkout to reset to
@@ -76,6 +84,13 @@ type inMsg struct {
 	Method string          `json:"method"`
 	Params json.RawMessage `json:"params"`
 
+	// put, get
+	Path string `json:"path"`
+	// put
+	Mode   fileMode `json:"mode"`
+	Size   *int64   `json:"size"`
+	SHA256 string   `json:"sha256"`
+
 	// ack, eof
 	Stream uint8  `json:"stream"`
 	Offset uint64 `json:"offset"`
@@ -94,7 +109,7 @@ type inMsg struct {
 	Headers map[string][]string `json:"headers"`
 }
 
-// fileSpec is one entry of exec's, checkout's and write's "files".
+// fileSpec is one entry of checkout's "files".
 type fileSpec struct {
 	Path string   `json:"path"`
 	Data string   `json:"data"` // base64
@@ -199,6 +214,9 @@ type eofMsg struct {
 	T      string `json:"t"`
 	Ch     uint32 `json:"ch"`
 	Stream uint8  `json:"stream"`
+	// get: what was sent, for Rail to check
+	Size   *int64 `json:"size,omitempty"`
+	SHA256 string `json:"sha256,omitempty"`
 }
 
 type closeMsg struct {

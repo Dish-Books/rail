@@ -19,10 +19,8 @@ defmodule Rail.Mcp.Actions.AuthenticateRunTokenTest do
   alias Rail.Users.Schemas.User
 
   setup %{project: project} do
-    # Roles are read with their prompts from the default branch, and a triage pass checks it out, both through
-    # Rail.Git. No project here has a clone, so these answer as git would for a default branch with no .rail/prompts.
-    stub(Git, :clone_default_branch, fn _project, checkout_path -> {:ok, checkout_path} end)
-    stub(Git, :remove_clone, fn _clone_path, _checkout_path -> :ok end)
+    # Roles are read with their prompts from the default branch through Rail.Git. No project here has a clone, so
+    # this answers as git would for a default branch with no .rail/prompts.
     stub(Git, :read_default_branch_file, fn _project, path -> {:error, "fatal: path '#{path}' does not exist"} end)
 
     scope = system_scope()

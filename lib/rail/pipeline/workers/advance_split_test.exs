@@ -19,8 +19,6 @@ defmodule Rail.Pipeline.Workers.AdvanceSplitTest do
   setup %{project: project} do
     stub(Rail.Git, :read_default_branch_file, fn _project, path -> {:error, "fatal: path '#{path}' does not exist"} end)
     stub(Rail.Git, :branch_fingerprint, fn _checkout_path -> nil end)
-    stub(Rail.Git, :remove_clone, fn _repo_path, _checkout_path -> :ok end)
-    stub(Rail.Git, :delete_branch, fn _repo_path, _branch -> :ok end)
     stub(Tools, :start_os_process, fn spawned, _argv -> {:ok, %OsProcess{run: spawned}} end)
     stub(Rail.Git, :get_or_create_checkout, fn _project, task -> {:ok, task.checkout_path} end)
 

@@ -14,11 +14,9 @@ defmodule RailWeb.Hooks.NavHookTest do
   alias Rail.Users
 
   setup %{conn: conn, project: project} do
-    # Roles are read with their prompts from the default branch, a triage pass checks it out, and a task page reads
-    # its branch, all through Rail.Git. No project here has a clone, so these answer as git would for none: no
-    # .rail/prompts, and a branch it cannot read.
-    stub(Git, :clone_default_branch, fn _project, checkout_path -> {:ok, checkout_path} end)
-    stub(Git, :remove_clone, fn _clone_path, _checkout_path -> :ok end)
+    # Roles are read with their prompts from the default branch, and a task page reads its branch, all through
+    # Rail.Git. No project here has a clone, so these answer as git would for none: no .rail/prompts, and a branch it
+    # cannot read.
     stub(Git, :read_default_branch_file, fn _project, path -> {:error, "fatal: path '#{path}' does not exist"} end)
     stub(Git, :list_default_branch_paths, fn _project, paths -> if paths == [], do: MapSet.new() end)
 

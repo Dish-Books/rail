@@ -124,7 +124,7 @@ defmodule RailWeb.Components.DiscardDialogTest do
     assert "Take RAIL-41 back to Plan?" = doc |> Floki.find("#discard-title") |> Floki.text() |> String.trim()
     assert [_checked] = Floki.find(doc, "#discard-choice-plan input[checked]")
     assert [] = Floki.find(doc, "#discard-choice-discard input[checked]")
-    assert doc |> Floki.find("#discard-files") |> Floki.text() =~ "Deletes the worktree and all the work on it"
+    assert doc |> Floki.find("#discard-files") |> Floki.text() =~ "Deletes the checkout and all the work on it"
 
     assert doc |> Floki.find("#discard-files") |> Floki.text() =~
              "The ticket, design and plan stay, and Plan starts a new conversation on them."
@@ -149,7 +149,7 @@ defmodule RailWeb.Components.DiscardDialogTest do
     offered = Floki.parse_fragment!(render_component(&DiscardDialog.discard_dialog/1, task: task, back_to_plan: true))
 
     assert [_checked] = Floki.find(offered, "#discard-choice-discard input[checked]")
-    assert offered |> Floki.find("#discard-files") |> Floki.text() =~ "Deletes the task, its worktree and scratch folder"
+    assert offered |> Floki.find("#discard-files") |> Floki.text() =~ "Deletes the task, its checkout and scratch folder"
     assert offered |> Floki.find("#discard-files") |> Floki.text() =~ "Its runs, questions, findings and comments go too."
     refute offered |> Floki.find("#discard-files") |> Floki.text() =~ "Clean up"
 

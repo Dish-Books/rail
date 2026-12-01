@@ -32,9 +32,8 @@ defmodule RailWeb.IssueLiveTest do
   setup %{conn: conn, project: project} do
     # A role's prompt is read from the project's clone, which another test may have made, so reading it here
     # would spawn git: these see no prompt file on the default branch, as when there is no clone. A deleted task
-    # takes its worktree and branch in that clone with it.
+    # takes its branch in that clone with it.
     stub(Git, :read_default_branch_file, fn _project, path -> {:error, "fatal: path '#{path}' does not exist"} end)
-    stub(Git, :remove_clone, fn _clone_path, _checkout_path -> :ok end)
     stub(Git, :delete_branch, fn _clone_path, _branch -> :ok end)
 
     {:ok, user} =
@@ -917,7 +916,7 @@ defmodule RailWeb.IssueLiveTest do
     render_async(view)
     view |> element("#issue-start-plan") |> render_click()
 
-    assert has_element?(view, "#flash-error", "Could not create the worktree: no checkout")
+    assert has_element?(view, "#flash-error", "Could not create the checkout: no checkout")
     assert has_element?(view, "#issue-start-plan")
     refute has_element?(view, "#issue-task-link")
     refute Repo.get_by(Task, issue_id: issue.id)
@@ -1137,10 +1136,10 @@ defmodule RailWeb.IssueLiveTest do
 
     render_async(view)
     view |> element("#issue-start-plan") |> render_click()
-    assert has_element?(view, "#flash-error", "Could not create the worktree: no checkout")
+    assert has_element?(view, "#flash-error", "Could not create the checkout: no checkout")
 
     view |> element("#issue-start-plan") |> render_click()
-    assert has_element?(view, "#flash-error", "Could not create the worktree: {:github_api_error, 503}")
+    assert has_element?(view, "#flash-error", "Could not create the checkout: {:github_api_error, 503}")
 
     view |> element("#issue-start-plan") |> render_click()
     assert has_element?(view, "#flash-error", "Could not start the agent: :enoent")
@@ -1971,7 +1970,6 @@ defmodule RailWeb.IssueLiveTest do
 
   describe "the agent chat" do
     setup %{user: user, project: project} do
-      stub(Git, :clone_default_branch, fn _project, checkout_path -> {:ok, checkout_path} end)
       %{project: chat_project} = triage_project()
       {:ok, user} = Users.update_user(system_scope(), user, %{project_ids: [project.id, chat_project.id]})
 
@@ -2191,7 +2189,7 @@ defmodule RailWeb.IssueLiveTest do
             issue_id: issue_id,
             stage: :plan,
             branch_name: "chat-live-#{issue_id}",
-            checkout_path: "/tmp/chat-live-#{issue_id}/worktree",
+            checkout_path: "/tmp/chat-live-#{issue_id}/checkout",
             scratch_path: "/tmp/chat-live-#{issue_id}/scratch"
           },
           chat_project.id
@@ -2244,7 +2242,7 @@ defmodule RailWeb.IssueLiveTest do
           issue_id: issue_id,
           stage: :plan,
           branch_name: "chat-started-#{issue_id}",
-          checkout_path: "/tmp/chat-started-#{issue_id}/worktree",
+          checkout_path: "/tmp/chat-started-#{issue_id}/checkout",
           scratch_path: "/tmp/chat-started-#{issue_id}/scratch"
         },
         chat_project.id

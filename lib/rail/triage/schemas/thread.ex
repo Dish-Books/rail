@@ -177,10 +177,6 @@ defmodule Rail.Triage.Schemas.Thread do
     Path.join([root, project_id, "triage", id])
   end
 
-  def checkout_path(%__MODULE__{id: id, project: %Project{clone_path: clone_path}}) do
-    Path.join(clone_path, ".worktrees/triage-#{id}")
-  end
-
   @doc """
   Whether `message` is one triage reads. A post made through Rail never is, and
   a bot's only where the channel opted in and the bot is not Rail's own. A forwarded

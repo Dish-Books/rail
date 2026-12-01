@@ -13,7 +13,6 @@ defmodule Rail.Learnings.Actions.CurateLearnings do
   import Rail.Learnings.Utils.RunCuratorRole
   import Rail.Learnings.Utils.WriteRulesFile
 
-  alias Rail.Git
   alias Rail.Learnings.Schemas.CuratorPass
   alias Rail.Learnings.Schemas.Learning
   alias Rail.Learnings.Schemas.LearningProposal
@@ -43,14 +42,7 @@ defmodule Rail.Learnings.Actions.CurateLearnings do
     now = DateTime.utc_now()
     pass = Repo.insert!(%CuratorPass{project_id: project_id, started_at: now})
     since = if last, do: last.started_at, else: DateTime.shift(now, day: -1)
-    checkout = Path.join(project.clone_path, ".worktrees/curator-#{pass.id}")
-
-    outcome =
-      try do
-        run(project, pass, since, checkout)
-      after
-        _removed = Git.remove_clone(project.clone_path, checkout)
-      end
+    outcome = run(project, pass, since, Rail.k8s().seed_checkout)
 
     case outcome do
       :ok ->
@@ -80,9 +72,8 @@ defmodule Rail.Learnings.Actions.CurateLearnings do
 
     try do
       with {:ok, _queued} <- enqueue_pull_requests(project, since),
-           {:ok, checkout} <- Git.clone_default_branch(project, checkout),
            :ok <- write_files(project, dir, observations, since),
-           {:ok, result} <- run_curator_role(project, dir, brief(project, dir, checkout), [checkout]) do
+           {:ok, result} <- run_curator_role(project, dir, brief(project, dir, checkout)) do
         fold(project, pass, observations, result)
       end
     after

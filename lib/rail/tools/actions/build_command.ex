@@ -37,7 +37,7 @@ defmodule Rail.Tools.Actions.BuildCommand do
   #   under the sandbox's own config there.
   #
   # Config under a name of the repository's own choosing cannot be overruled this
-  # way: a clean filter a `git status` or worktree diff runs, a merge driver a
+  # way: a clean filter a `git status` or working-tree diff runs, a merge driver a
   # `merge-tree` runs, and on a git new enough to have them, as 2.54 is, hooks set
   # as `hook.<name>.command`, which core.hooksPath does not reach. Those are closed
   # by Rail writing a checkout's config itself and its sandbox mounting it
@@ -56,7 +56,7 @@ defmodule Rail.Tools.Actions.BuildCommand do
     {"remote.origin.receivepack", "git-receive-pack"}
   ]
 
-  # Rail reads a worktree with `git status` and the like while it commits in the
+  # Rail reads a checkout with `git status` and the like while a commit lands in the
   # same one, and a read that refreshes the index takes its lock: a commit landing
   # then fails on `index.lock: File exists`. Rail's reads leave the index alone.
   #

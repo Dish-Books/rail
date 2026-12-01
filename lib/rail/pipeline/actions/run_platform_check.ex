@@ -1,13 +1,14 @@
 defmodule Rail.Pipeline.Actions.RunPlatformCheck do
   @moduledoc """
-  Runs a build or test command for one platform in that platform's sandbox, against the commit the engineer's
-  checkout is on, and waits for it. An engineer in the web sandbox builds the iOS app this way, and one on the Mac
-  runs the web tests. The command is a process of the engineer's run that settles nothing of it.
+  Runs a build or test command for one platform in the task's pod, against the engineer's checkout as it is, and waits
+  for it: an iOS or Android one on a Mac lent to the task for it. An engineer builds the iOS app this way. The command
+  is a process of the engineer's run that settles nothing of it.
   """
 
   import Rail.Pipeline.Utils.PlatformCommand
 
   alias Rail.Git
+  alias Rail.Pipeline
   alias Rail.Pipeline.Schemas.Run
   alias Rail.Pipeline.Schemas.Task
   alias Rail.Projects.Schemas.Project
@@ -16,7 +17,7 @@ defmodule Rail.Pipeline.Actions.RunPlatformCheck do
   alias Rail.Tools
   alias Rail.Tools.Schemas.OsProcess
 
-  # Time in line for the platform's sandbox, beyond the platform's own CI timeout.
+  # Time waiting for a Mac, beyond the platform's own CI timeout.
   @queue_ms to_timeout(minute: 15)
   @poll_ms 1_000
 
@@ -50,8 +51,9 @@ defmodule Rail.Pipeline.Actions.RunPlatformCheck do
 
   defp wait(id, deadline) do
     case Repo.get!(OsProcess, id) do
-      %OsProcess{status: status, exit_code: code, stream_path: path} when status in [:finished, :failed] ->
-        {:ok, %{output: File.read!(path), exit_code: code}}
+      %OsProcess{status: status, exit_code: code, run_id: run_id} when status in [:finished, :failed] ->
+        output = %Run{id: run_id} |> Pipeline.list_run_events(os_process_id: id) |> Enum.map_join("\n", & &1.line)
+        {:ok, %{output: output, exit_code: code}}
 
       %OsProcess{} = os_process ->
         if System.monotonic_time(:millisecond) < deadline do

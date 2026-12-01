@@ -15,7 +15,7 @@ defmodule RailWeb.Live.DiffViewTest do
 
   # The branch has the engineer's commit, a merge of main and a fix on top, newest last.
   #
-  # Git is only ever asked through Rail.Git, so the worktree is a directory holding the patches the stubs answer
+  # Git is only ever asked through Rail.Git, so the checkout is a directory holding the patches the stubs answer
   # from: branch.diff, what the branch changed against main, uncommitted work included, uncommitted.diff, that
   # work alone, and <sha>.diff for each commit, against its first parent. A commit is on the branch while its
   # patch is there, so a test moves the branch on by writing or removing one.
@@ -38,7 +38,7 @@ defmodule RailWeb.Live.DiffViewTest do
     {:ok, user} = Users.update_user(system_scope(), user, %{project_ids: [project.id]})
 
     task = learnings_task(project, "DVW-1")
-    repo = Path.join(task.scratch_path, "worktree")
+    repo = Path.join(task.scratch_path, "checkout")
     Enum.each([repo, repo <> ".git"], &File.mkdir_p!/1)
 
     engineer = String.duplicate("e", 40)

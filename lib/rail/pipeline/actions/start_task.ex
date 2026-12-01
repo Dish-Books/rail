@@ -18,7 +18,7 @@ defmodule Rail.Pipeline.Actions.StartTask do
 
   @doc """
   Creates the task for `issue` at its first stage, starts its run and returns `{:ok, task}`, or `{:error, reason}`:
-  `:not_found`, `:task_exists` for a second start, or what the worktree or the spawn refused.
+  `:not_found`, `:task_exists` for a second start, or what the checkout or the spawn refused.
   """
   def start_task(%Scope{} = scope, %Issue{} = issue) do
     if Scope.can_access_project?(scope, issue.project_id), do: start(scope, issue), else: {:error, :not_found}
@@ -41,7 +41,7 @@ defmodule Rail.Pipeline.Actions.StartTask do
     end
   end
 
-  # The worktree comes first, as no transaction may wait on a git fetch.
+  # The checkout comes first, as no transaction may wait on a git fetch.
   defp record_task(%Scope{} = scope, %Issue{project: %Project{} = project} = issue, first, planned?) do
     with {:ok, _checkout_path} <- make_issue_checkout(project, issue),
          do: Repo.transaction(fn -> insert_task(scope, issue, first, planned?) end)

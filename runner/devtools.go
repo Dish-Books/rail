@@ -24,7 +24,7 @@ func (d *daemon) serveDevtools(s *session, m inMsg) {
 	ctx, cancel := context.WithCancel(s.ctx)
 	// Registered before the dial, so what Rail sends meanwhile waits in the
 	// channel rather than finding no channel there.
-	g := &gitChan{s: s, ch: m.Ch, ctx: ctx, cancel: cancel, out: newFlow(0), notify: make(chan struct{}, 1)}
+	g := &gitChan{s: s, ch: m.Ch, peer: "the browser", ctx: ctx, cancel: cancel, out: newFlow(0), notify: make(chan struct{}, 1)}
 	s.register(m.Ch, g)
 
 	go func() {

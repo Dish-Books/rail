@@ -80,7 +80,7 @@ defmodule Rail.Pipeline.Actions.RunFinished do
     run
   end
 
-  # A setup beside Plan's agent says nothing about the run, which is the agent's: it only sets the worktree up, so
+  # A setup beside Plan's agent says nothing about the run, which is the agent's: it only sets the checkout up, so
   # nothing a run's exit does - its turn's end, its stage's finish, its queue - follows it.
   defp finish_beside(%Run{} = run, %OsProcess{} = os_process, outcome) do
     os_process |> OsProcess.changeset(%{status: :finished}) |> Repo.update!()
@@ -171,7 +171,7 @@ defmodule Rail.Pipeline.Actions.RunFinished do
   defp say_uncommitted(%Run{task: %Task{} = task} = run) do
     if Task.checkout_present?(task) and Git.checkout_dirty?(task) do
       Pipeline.append_run_events(run.id, nil, [
-        "[rail] This turn left uncommitted changes in the worktree. Rail sends on only what is committed, so they wait for the next turn to commit them."
+        "[rail] This turn left uncommitted changes in the checkout. Rail sends on only what is committed, so they wait for the next turn to commit them."
       ])
     end
 

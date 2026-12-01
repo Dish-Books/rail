@@ -31,8 +31,7 @@ defmodule RailWeb.OverviewLiveTest do
     # would spawn git: these pages see nothing on the default branch, as when there is no clone.
     stub(Rail.Git, :read_default_branch_file, fn _project, path -> {:error, "fatal: path '#{path}' does not exist"} end)
     stub(Rail.Git, :list_default_branch_paths, fn _project, paths -> if paths == [], do: MapSet.new() end)
-    # A task cleaned up or deleted with its issue takes its worktree and branch in that clone with it.
-    stub(Rail.Git, :remove_clone, fn _clone_path, _checkout_path -> :ok end)
+    # A task cleaned up or deleted with its issue takes its branch in that clone with it.
     stub(Rail.Git, :delete_branch, fn _clone_path, _branch -> :ok end)
 
     :ok
@@ -558,10 +557,10 @@ defmodule RailWeb.OverviewLiveTest do
     } do
       task = task_for.("Comments go as one round", %{stage: :review})
       on_exit(fn -> File.rm_rf(task.scratch_path) end)
-      # Nothing here asks git, so the worktree only has to be there.
-      worktree = Path.join(task.scratch_path, "worktree")
-      Enum.each([worktree, worktree <> ".git"], &File.mkdir_p!/1)
-      {:ok, task} = Pipeline.update_task(task, %{checkout_path: worktree})
+      # Nothing here asks git, so the checkout only has to be there.
+      checkout = Path.join(task.scratch_path, "checkout")
+      Enum.each([checkout, checkout <> ".git"], &File.mkdir_p!/1)
+      {:ok, task} = Pipeline.update_task(task, %{checkout_path: checkout})
 
       {:ok, run} =
         Pipeline.create_run(%{
@@ -2041,7 +2040,7 @@ defmodule RailWeb.OverviewLiveTest do
       refute has_element?(view, "#role-roster")
     end
 
-    test "a run waiting for resources is counted, linked to the line, and is neither failed nor stopped", %{
+    test "a held run is counted, linked to Sandboxes, and is neither failed nor stopped, with no meters beside it", %{
       conn: conn,
       roles: roles,
       task_for: task_for
@@ -2088,35 +2087,8 @@ defmodule RailWeb.OverviewLiveTest do
                "Implement waiting for resources"
              )
 
-      assert has_element?(view, "#sandbox-meters #sandbox-meters-count", "1 running · 1 waiting")
-      assert has_element?(view, "#sandbox-meter-cpus", "3 of 4")
-      assert has_element?(view, "#sandbox-meter-cpus", "1 CPU free")
-      # The suite's machine cannot say what is in use, so only what it has is shown.
-      assert has_element?(view, "#sandbox-meter-memory", "— of 8 GB")
-      assert has_element?(view, "#open-sandboxes[href='/sandboxes']", "1 waiting · oldest 4m")
-
-      # The machine comes before the tasks on it.
-      assert elem(:binary.match(html, "sandbox-meters"), 0) < elem(:binary.match(html, "in-progress-tasks"), 0)
-    end
-
-    test "says how much of the machine's memory is in use", %{conn: conn} do
-      stub(Rail.Tools, :get_sandbox_capacity, fn ->
-        {:ok, %{cpus: 30, reserved_cpus: 0, memory_gb: 125, used_memory_gb: 37.2}}
-      end)
-
-      {:ok, view, _html} = live(conn, ~p"/")
-
-      assert has_element?(view, "#sandbox-meter-memory", "37.2 of 125 GB")
-      assert has_element?(view, "#sandbox-meter-memory", "in use")
-    end
-
-    test "a machine whose capacity cannot be read shows no meters, and still counts the line", %{conn: conn} do
-      stub(Rail.Tools, :get_sandbox_capacity, fn -> {:error, :econnrefused} end)
-
-      assert {:ok, view, _html} = live(conn, ~p"/")
-
       refute has_element?(view, "#sandbox-meters")
-      assert has_element?(view, "#stat-waiting-for-resources [data-qa='stat-value']", "0")
+      refute html =~ "CPU free"
     end
 
     test "the list honors the project switcher", %{conn: conn, project: project, task_for: task_for} do

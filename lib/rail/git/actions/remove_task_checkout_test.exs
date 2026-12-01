@@ -3,15 +3,17 @@ defmodule Rail.Git.Actions.RemoveTaskCheckoutTest do
 
   alias Rail.Git
   alias Rail.Pipeline.Schemas.Task
+  alias Rail.Tools
 
   setup do
     create_task_checkout()
   end
 
-  test "deletes a task's repository, its checkout and its branch's folder, and leaves the project's clone as it was",
+  test "ends a task's sandbox, deletes its repository, any checkout and its branch's folder, and leaves the project's clone as it was",
        %{clone: clone, project: project, task: task, repo: repo, checkout: checkout} do
     git!(clone, ["branch", task.branch_name])
     refs = git!(clone, ["show-ref"])
+    expect(Tools, :end_task_sandbox, fn ^task -> :ok end)
 
     assert :ok = Git.remove_task_checkout(project, task)
 
@@ -26,40 +28,10 @@ defmodule Rail.Git.Actions.RemoveTaskCheckoutTest do
     assert :ok = Git.sync_checkout(task)
 
     assert :ok = Git.remove_task_checkout(project, task)
-    {:ok, checkout} = Git.get_or_create_checkout(project, task)
-    File.write!(Path.join(checkout, "new.ex"), "new\n")
+    {:ok, _path} = Git.get_or_create_checkout(project, task)
+    expect(Tools, :call_sandbox, fn ^task, "sync", _params -> {:ok, %{}} end)
 
-    assert Git.list_changed_paths(task) == ["new.ex"]
-  end
-
-  test "removes a task's worktree from the project's clone, and its branch there", %{
-    clone: clone,
-    project: project,
-    task: task
-  } do
-    path = Path.join(clone, ".worktrees/feature-worktree")
-    git!(clone, ["worktree", "add", "--quiet", "-b", "feature-worktree", path])
-
-    assert :ok = Git.remove_task_checkout(project, %{task | checkout_path: path, branch_name: "feature-worktree"})
-
-    refute File.exists?(path)
-    refute git!(clone, ["worktree", "list"]) =~ "feature-worktree"
-    refute git!(clone, ["branch", "--list"]) =~ "feature-worktree"
-  end
-
-  test "prunes a worktree someone already deleted, and deletes its branch", %{
-    clone: clone,
-    project: project,
-    task: task
-  } do
-    path = Path.join(clone, ".worktrees/feature-gone")
-    git!(clone, ["worktree", "add", "--quiet", "-b", "feature-gone", path])
-    File.rm_rf!(path)
-
-    assert :ok = Git.remove_task_checkout(project, %{task | checkout_path: path, branch_name: "feature-gone"})
-
-    refute git!(clone, ["worktree", "list"]) =~ "feature-gone"
-    refute git!(clone, ["branch", "--list"]) =~ "feature-gone"
+    assert :ok = Git.sync_checkout(task)
   end
 
   test "deletes a repository and checkout left half made, and keeps a branch's folder that still holds something", %{

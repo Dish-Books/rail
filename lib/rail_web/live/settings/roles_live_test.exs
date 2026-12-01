@@ -441,9 +441,10 @@ defmodule RailWeb.Settings.RolesLiveTest do
     assert has_element?(view, "#role-prompt-input", "Stored engineer prompt.")
   end
 
-  # The test machine has 4 CPUs to reserve (config/test.exs).
-  test "a role's sandbox reservation shows on its row, and the editor says how many fit and refuses what never would",
-       %{admin_conn: conn, admin_user: admin_user} do
+  test "a role's pod requests show on its row, and the editor sets its CPUs and memory", %{
+    admin_conn: conn,
+    admin_user: admin_user
+  } do
     {:ok, project} =
       Projects.create_project(system_scope(), %{
         name: "Roles Live Project 13090",
@@ -470,46 +471,22 @@ defmodule RailWeb.Settings.RolesLiveTest do
 
     view |> element("#edit-role-button-#{role_id}") |> render_click()
     assert has_element?(view, "#role-cpus-input[value='1']")
-
-    assert has_element?(
-             view,
-             "#role-cpus-help",
-             "Each of this role's agent turns and worktree setups holds this many. Quarters of a CPU, like 0.5, are allowed."
-           )
-
     assert has_element?(view, "#role-cpus-input[step='0.25'][min='0.25']")
-    refute has_element?(view, "#role-memory-input")
-    assert has_element?(view, "#role-sandbox-fit", "4 Bug Hunter sandboxes fit on this machine at once")
-    assert has_element?(view, "#role-sandbox-fit", "1 of 4 CPUs each")
-
-    assert has_element?(
-             view,
-             "#role-sandbox-fit",
-             "Each sandbox gets this share of the machine's CPUs when they are all busy. Its memory is not limited."
-           )
-
+    assert has_element?(view, "#role-cpus-help", "What a pod this role's turn starts asks the cluster for.")
+    assert has_element?(view, "#role-memory-input[value='4']")
+    assert has_element?(view, "#role-memory-help", "What the pod asks the cluster for in memory")
     refute has_element?(view, "#role-sandbox-section", "CI")
-
-    view |> element("#role-form") |> render_change(%{"role" => %{"reserved_cpus" => "4"}})
-    assert has_element?(view, "#role-sandbox-fit", "1 Bug Hunter sandbox fits on this machine at once")
+    refute has_element?(view, "#role-sandbox-section", "this machine")
 
     view |> element("#role-form") |> render_change(%{"role" => %{"reserved_cpus" => "2"}})
-    assert has_element?(view, "#role-sandbox-fit", "2 Bug Hunter sandboxes fit on this machine at once")
     assert has_element?(view, "#role-unsaved-changes", "1 unsaved change · CPUs")
     assert has_element?(view, "#role-tab-summary-configuration", "Identity · Opus 5.5 · high · 2 CPUs")
 
-    view |> element("#role-form") |> render_change(%{"role" => %{"reserved_cpus" => "0.5"}})
-    assert has_element?(view, "#role-sandbox-fit", "8 Bug Hunter sandboxes fit on this machine at once")
-    assert has_element?(view, "#role-sandbox-fit", "0.5 of 4 CPUs each")
-    assert has_element?(view, "#role-tab-summary-configuration", "Identity · Opus 5.5 · high · 0.5 CPUs")
-
     view |> element("#role-form") |> render_change(%{"role" => %{"reserved_cpus" => ""}})
-    refute has_element?(view, "#role-sandbox-fit")
-    refute has_element?(view, "#role-sandbox-no-fit")
+    refute has_element?(view, "#role-tab-summary-configuration", "CPU")
 
-    view |> element("#role-form") |> render_change(%{"role" => %{"reserved_cpus" => "16"}})
-    assert has_element?(view, "#role-sandbox-no-fit", "No Bug Hunter sandbox would fit on this machine")
-    assert has_element?(view, "#role-sandbox-no-fit", "16 of 4 CPUs")
+    view |> element("#role-form") |> render_change(%{"role" => %{"reserved_cpus" => "1", "reserved_memory_gb" => "8"}})
+    assert has_element?(view, "#role-unsaved-changes", "1 unsaved change · memory")
 
     view
     |> element("#role-form")
@@ -519,23 +496,13 @@ defmodule RailWeb.Settings.RolesLiveTest do
         "stage" => "demo",
         "model_choice" => "claude:claude-opus-5-5",
         "system_prompt" => "You chase down defects.",
-        "reserved_cpus" => "16"
+        "reserved_cpus" => "1",
+        "reserved_memory_gb" => "0"
       }
     })
 
-    assert has_element?(
-             view,
-             "#role-cpus-input-error",
-             "This machine has 4 CPUs to reserve, so a Bug Hunter that needs 16 could never start."
-           )
-
-    assert has_element?(
-             view,
-             "#role-unsaved-changes",
-             "Not saved: the Bug Hunter reserves more CPUs than this machine has."
-           )
-
-    assert {:ok, %Role{reserved_cpus: 1}} = Roles.get_role(id: role_id)
+    assert has_element?(view, "#role-memory-input-error", "must be greater than")
+    assert {:ok, %Role{reserved_memory_gb: 4}} = Roles.get_role(id: role_id)
 
     view
     |> element("#role-form")
@@ -545,44 +512,13 @@ defmodule RailWeb.Settings.RolesLiveTest do
         "stage" => "demo",
         "model_choice" => "claude:claude-opus-5-5",
         "system_prompt" => "You chase down defects.",
-        "reserved_cpus" => "0.5"
+        "reserved_cpus" => "0.5",
+        "reserved_memory_gb" => "8"
       }
     })
 
-    assert {:ok, %Role{reserved_cpus: 0.5}} = Roles.get_role(id: role_id)
+    assert {:ok, %Role{reserved_cpus: 0.5, reserved_memory_gb: 8}} = Roles.get_role(id: role_id)
     assert has_element?(view, "#bound-role-reservation-demo", "0.5 CPUs")
-  end
-
-  test "a machine whose capacity cannot be read shows no preview, and the role still saves", %{
-    admin_conn: conn,
-    admin_user: admin_user
-  } do
-    stub(Rail.Tools, :get_sandbox_capacity, fn -> {:error, :econnrefused} end)
-
-    {:ok, project} =
-      Projects.create_project(system_scope(), %{
-        name: "Roles Live Project 13091",
-        github_repo: "org/roles-live-13091",
-        github_installation_id: 13_091,
-        key: "P13091",
-        default_branch: "main",
-        clone_path: "/tmp/repos/roles-live-13091"
-      })
-
-    {:ok, %Role{id: role_id}} =
-      Roles.create_role(Rail.Scope.for_user(admin_user), project, %{
-        name: "Bug Hunter",
-        stage: :demo,
-        cli: :claude,
-        model: "claude-opus-5-5",
-        system_prompt: "You chase down defects."
-      })
-
-    assert {:ok, view, _html} = live(init_test_session(conn, %{selected_project_id: project.id}), ~p"/settings/roles")
-    view |> element("#edit-role-button-#{role_id}") |> render_click()
-
-    assert has_element?(view, "#role-sandbox-section")
-    refute has_element?(view, "#role-sandbox-fit")
   end
 
   test "allows MCP tools on a role", %{admin_conn: conn, admin_user: admin_user} do

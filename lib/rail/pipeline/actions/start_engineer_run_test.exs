@@ -89,7 +89,7 @@ defmodule Rail.Pipeline.Actions.StartEngineerRunTest do
       refute prompt =~ "<<'MSG'"
       refute prompt =~ commits_dir
       assert prompt =~ "Git is yours to use, commits included, except for what Rail does for you: no push"
-      assert prompt =~ "Your worktree is #{task.checkout_path}"
+      assert prompt =~ "Your checkout is #{task.checkout_path}"
       assert prompt =~ "The branch #{task.branch_name} is already checked out"
       assert prompt =~ "its base is main on remote `origin`"
       assert prompt =~ "Ask everything at once."

@@ -15,7 +15,7 @@ defmodule Rail.Tools.Actions.RefreshHostCaches do
   """
   def refresh_host_caches(%Project{} = project) do
     with %{} = params <- host_cache_params(project) do
-      for id <- Repo.all(from h in SandboxHost, where: h.engine == :mac and is_nil(h.removed_at), select: h.id),
+      for id <- Repo.all(from h in SandboxHost, where: is_nil(h.removed_at), select: h.id),
           do: HostSocket.tell(id, "cache", params)
     end
 

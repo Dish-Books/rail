@@ -19,7 +19,7 @@ defmodule Rail.Pipeline.Turn do
   what it cost. The log says what was said, never when, so the time comes from
   the process row rather than from the transcript.
 
-  `:command` is a shell command Rail ran on the run, such as a worktree's setup
+  `:command` is a shell command Rail ran on the run, such as the project's setup
   script: its whole output as one block, with the `process` that ran it.
 
   `:reminder` is a note Rail sent the agent on its own, such as a QA report sent

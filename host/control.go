@@ -3,9 +3,11 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"math/rand/v2"
 	"net/http"
+	"os"
 	"runtime"
 	"sort"
 	"strconv"
@@ -22,6 +24,12 @@ type inMsg struct {
 	Method string          `json:"method"`
 	Params json.RawMessage `json:"params"`
 	PingMs int             `json:"ping_ms"`
+	// A channel's: open, ack, eof and close.
+	Ch      uint32 `json:"ch"`
+	Kind    string `json:"kind"`
+	Sandbox string `json:"sandbox"`
+	Stream  int    `json:"stream"`
+	Offset  uint64 `json:"offset"`
 }
 
 type helloMsg struct {
@@ -33,6 +41,8 @@ type helloMsg struct {
 	MemoryGB  *int           `json:"memory_gb"`
 	Slots     int            `json:"slots"`
 	Sandboxes []sandboxState `json:"sandboxes"`
+	// sshd's ed25519 host key, as its .pub file has it, for Rail to pin.
+	SSHHostKey string `json:"ssh_host_key,omitempty"`
 }
 
 type sandboxState struct {
@@ -80,18 +90,35 @@ var (
 // The least a ping is given to be answered.
 var pingFloor = 5 * time.Second
 
-// controlConn is a connection Rail welcomed, for messages rail-host sends of
-// its own accord.
+// frameWriter writes the control socket's frames: a *websocket.Conn, which
+// takes writes from any goroutine.
+type frameWriter interface {
+	Write(ctx context.Context, typ websocket.MessageType, data []byte) error
+}
+
+// controlConn is a control socket connection, for what rail-host sends on it.
 type controlConn struct {
-	c   *websocket.Conn
+	c   frameWriter
 	ctx context.Context
 }
 
+// The largest text frame rail-host sends.
+const maxText = 1 << 20
+
+var errTooLarge = errors.New("a text frame over 1 MiB")
+
 func (cc *controlConn) send(v any) error {
 	data, _ := json.Marshal(v)
+	if len(data) > maxText {
+		return errTooLarge
+	}
+	return cc.write(websocket.MessageText, data)
+}
+
+func (cc *controlConn) write(typ websocket.MessageType, data []byte) error {
 	ctx, cancel := context.WithTimeout(cc.ctx, 10*time.Second)
 	defer cancel()
-	return cc.c.Write(ctx, websocket.MessageText, data)
+	return cc.c.Write(ctx, typ, data)
 }
 
 // emit tells Rail v, if it is connected; a hello settles anything missed.
@@ -148,20 +175,27 @@ func (h *Host) connectOnce(ctx context.Context) (welcomed bool, err error) {
 	cc := &controlConn{c: c, ctx: conn}
 	// One that fails shows as the read failing.
 	_ = cc.send(h.hello(conn))
+	h.background(func() { h.syncCA(conn) })
 	defer func() {
 		h.mu.Lock()
 		if h.conn == cc {
 			h.conn = nil
 		}
 		h.mu.Unlock()
+		// Channels last one connection.
+		h.closeChannels(func(t *tcpChan) bool { return t.cc == cc }, "")
 	}()
 	for {
 		typ, data, err := c.Read(conn)
 		if err != nil {
 			return welcomed, err
 		}
+		if typ == websocket.MessageBinary {
+			h.frame(data)
+			continue
+		}
 		var m inMsg
-		if typ != websocket.MessageText || json.Unmarshal(data, &m) != nil {
+		if json.Unmarshal(data, &m) != nil {
 			continue
 		}
 		switch m.T {
@@ -186,7 +220,20 @@ func (h *Host) connectOnce(ctx context.Context) (welcomed bool, err error) {
 			go pinger(conn, c, every, drop)
 		case "call":
 			go h.handleCall(cc, m)
+		case "open":
+			h.openChannel(cc, m)
+		case "ack", "eof", "close":
+			h.channelMsg(m)
 		}
+	}
+}
+
+// setAuth adds what Rail and Cloudflare ask of the host to hdr.
+func setAuth(cfg *Config, hdr http.Header) {
+	hdr.Set("X-Rail-Host-Token", cfg.HostToken)
+	if cfg.AccessClientID != "" {
+		hdr.Set("CF-Access-Client-Id", cfg.AccessClientID)
+		hdr.Set("CF-Access-Client-Secret", cfg.AccessClientSecret)
 	}
 }
 
@@ -220,9 +267,9 @@ func (h *Host) hello(ctx context.Context) helloMsg {
 	mem := h.memoryGB(ctx, cfg)
 	h.mu.Lock()
 	list := []sandboxState{}
-	for id := range h.st.Sandboxes {
+	for id, s := range h.st.Sandboxes {
 		st := "stopped"
-		if h.runners[id] != nil {
+		if s.Active {
 			st = "running"
 		}
 		list = append(list, sandboxState{ID: id, State: st})
@@ -230,7 +277,19 @@ func (h *Host) hello(ctx context.Context) helloMsg {
 	h.mu.Unlock()
 	sort.Slice(list, func(i, j int) bool { return list[i].ID < list[j].ID })
 	return helloMsg{T: "hello", Version: version, OS: runtime.GOOS, Arch: runtime.GOARCH, CPUs: cpus, MemoryGB: mem,
-		Slots: cfg.Slots, Sandboxes: list}
+		Slots: cfg.Slots, Sandboxes: list, SSHHostKey: sshHostKey()}
+}
+
+// Where sshd's ed25519 host key is; a variable so tests can use their own.
+var sshHostKeyPath = "/etc/ssh/ssh_host_ed25519_key.pub"
+
+// sshHostKey is sshd's ed25519 host key, or "" when it can't be read.
+func sshHostKey() string {
+	data, err := os.ReadFile(sshHostKeyPath)
+	if err != nil {
+		return ""
+	}
+	return strings.TrimSpace(string(data))
 }
 
 // memoryGB is what sandboxes may use: the config's, or the Mac's memory less
@@ -258,7 +317,9 @@ func (h *Host) handleCall(cc *controlConn, m inMsg) {
 		h.logf("%s failed: %v", m.Method, err)
 		r.Result, r.Error = nil, err.Error()
 	}
-	_ = cc.send(r)
+	if errors.Is(cc.send(r), errTooLarge) {
+		_ = cc.send(replyMsg{T: "reply", ID: m.ID, Error: "the reply was over 1 MiB"})
+	}
 }
 
 // dispatch runs one call, one at a time. Calls run on Run's context, not the
@@ -269,8 +330,6 @@ func (h *Host) dispatch(method string, params json.RawMessage) (any, error) {
 	switch method {
 	case "create":
 		return call(h.ctx, params, h.create)
-	case "start":
-		return call(h.ctx, params, h.start)
 	case "stop":
 		return call(h.ctx, params, h.stop)
 	case "delete":

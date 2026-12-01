@@ -11,11 +11,9 @@ defmodule Rail.Pipeline.Actions.PurgeTaskTest do
   alias Rail.Tools.Schemas.BrowserSession
   alias Rail.Tools.Schemas.OsProcess
 
-  # Git is faked at its boundary: removing a worktree or a branch for real is for `Rail.Git`'s own tests.
+  # Git is faked at its boundary: reading the default branch for real is for `Rail.Git`'s own tests.
   setup do
     stub(Git, :read_default_branch_file, fn _project, path -> {:error, "fatal: path '#{path}' does not exist"} end)
-    stub(Git, :remove_clone, fn _repo_path, _checkout_path -> :ok end)
-    stub(Git, :delete_branch, fn _repo_path, _branch -> :ok end)
     :ok
   end
 
@@ -121,7 +119,7 @@ defmodule Rail.Pipeline.Actions.PurgeTaskTest do
     assert %Run{id: ^other_run_id} = Repo.get(Run, other_run_id)
   end
 
-  test "removes the task's worktree, branch and scratch folder", %{project: %{clone_path: clone_path} = project} do
+  test "removes the task's checkout and scratch folder", %{project: %{id: project_id} = project} do
     checkout_path = Path.join(System.tmp_dir!(), "rail_purge_wt_#{System.unique_integer([:positive])}")
     scratch_dir = Path.join(System.tmp_dir!(), "rail_purge_scratch_#{System.unique_integer([:positive])}")
     File.mkdir_p!(scratch_dir)
@@ -146,7 +144,7 @@ defmodule Rail.Pipeline.Actions.PurgeTaskTest do
         scratch_path: scratch_dir
       })
 
-    expect(Git, :remove_task_checkout, fn %{clone_path: ^clone_path}, %{checkout_path: ^checkout_path} -> :ok end)
+    expect(Git, :remove_task_checkout, fn %{id: ^project_id}, %{checkout_path: ^checkout_path} -> :ok end)
 
     assert :ok = Pipeline.purge_task(task)
 

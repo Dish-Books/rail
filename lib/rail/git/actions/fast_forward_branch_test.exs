@@ -14,8 +14,8 @@ defmodule Rail.Git.Actions.FastForwardBranchTest do
     git!(remote, ["commit", "-m", "The fix"])
     git!(clone, ["fetch", "--quiet", "origin"])
 
-    # The checkout stands in for the sandbox's, which only ever reaches the repository through its own pushes.
-    stub(Rail, :sandbox_runtime, fn -> :docker end)
+    # The checkout stands in for the sandbox's, which only ever reaches the repository through its own pushes: here
+    # none, as no sandbox is running unless a test says so.
     stub(Tools, :call_sandbox, fn _task, _method, _params -> {:error, :not_running} end)
 
     Map.merge(context, %{started: started, fixed: String.trim(git!(remote, ["rev-parse", "main"]))})

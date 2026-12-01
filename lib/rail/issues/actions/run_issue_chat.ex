@@ -7,7 +7,6 @@ defmodule Rail.Issues.Actions.RunIssueChat do
   import Ecto.Query
 
   alias Rail.ChatImages
-  alias Rail.Git
   alias Rail.Issues.Schemas.ChatMessage
   alias Rail.Issues.Schemas.Comment
   alias Rail.Issues.Schemas.Issue
@@ -68,8 +67,6 @@ defmodule Rail.Issues.Actions.RunIssueChat do
         exception ->
           finish(issue, {:error, "The agent's pass crashed: #{Exception.message(exception)}"})
           reraise exception, __STACKTRACE__
-      after
-        _removed = Git.remove_clone(issue.project.clone_path, checkout_path(issue))
       end
 
     finish(issue, outcome)
@@ -85,8 +82,8 @@ defmodule Rail.Issues.Actions.RunIssueChat do
     with {:ok, role} <- role(issue),
          :ok <- check_tools(issue, role),
          :ok <- write_files(issue),
-         {:ok, worktree} <- Git.clone_default_branch(issue.project, checkout_path(issue)),
-         {:ok, _output} <- agent(issue, role, worktree, token),
+         checkout = Rail.k8s().seed_checkout,
+         {:ok, _output} <- agent(issue, role, checkout, token),
          {:ok, result} <- read_result(issue) do
       apply_result(issue, result)
     end
@@ -130,23 +127,22 @@ defmodule Rail.Issues.Actions.RunIssueChat do
     :ok
   end
 
-  defp agent(%Issue{} = issue, role, worktree, token) do
+  defp agent(%Issue{} = issue, role, checkout, token) do
     args =
       Tools.build_args(
         prompt: Pipeline.build_prompt(context_snippet: brief(issue, role)),
         model: role.model,
         reasoning_effort: to_string(role.reasoning_effort || :high),
         system_prompt: role.system_prompt,
-        work_dir: worktree
+        work_dir: checkout
       )
 
     # It reads the ticket and the chat, only reads the code, and hands its result in through Rail.
     Tools.run_agent(role, args,
       env: %{"RAIL_MCP_TOKEN" => token},
-      cd: worktree,
+      cd: checkout,
       mounts: [Issue.chat_scratch_path(issue)],
       result_path: Path.join(Issue.chat_scratch_path(issue), "result.json"),
-      read_only_mounts: [worktree],
       timeout: @timeout
     )
   end
@@ -275,8 +271,6 @@ defmodule Rail.Issues.Actions.RunIssueChat do
   defp error_message(exception) when is_exception(exception), do: "The agent failed: #{Exception.message(exception)}"
   defp error_message(reason) when is_binary(reason), do: reason
   defp error_message(reason), do: "The agent failed: #{inspect(reason)}"
-
-  defp checkout_path(%Issue{id: id, project: project}), do: Path.join(project.clone_path, ".worktrees/issue-chat-#{id}")
 
   defp issue_file(%Issue{} = issue) do
     comments =

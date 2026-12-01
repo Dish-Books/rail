@@ -151,7 +151,7 @@ defmodule Rail.Pipeline.Actions.StartReviewRunTest do
     reject(@prepare_turn, :prepare_turn, 1)
 
     expect(Tools, :start_os_process, fn %Run{} = spawned, ["-p", prompt | _rest] ->
-      assert prompt =~ "You change nothing in the worktree: no edits, no commits, no push."
+      assert prompt =~ "You change nothing in the checkout: no edits, no commits, no push."
       assert prompt =~ "pass `design_changed: true` with the plan"
       assert prompt =~ "Call `save_review` once every finding is saved"
       assert prompt =~ "Then write the next round's plan."

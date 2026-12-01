@@ -8,12 +8,12 @@
 # Homebrew reads stdin, so run it from a file, never piped into ssh:
 #   scp setup-toolchain.sh mac: && ssh mac 'bash setup-toolchain.sh < /dev/null'
 #
-# The versions are DishBooks': set ERLANG, ELIXIR, NODE, CLAUDE, ANDROID_API or MAESTRO to change one.
+# The versions are DishBooks': set ERLANG, ELIXIR, NODE, ANDROID_API or MAESTRO to change one.
+# Agents, Postgres and Chrome run in the task's pod; the Mac builds the apps and runs the devices.
 set -u
 ERLANG=${ERLANG:-29.1.2}
 ELIXIR=${ELIXIR:-1.20.5-otp-29}
 NODE=${NODE:-26.13.1}
-CLAUDE=${CLAUDE:-2.1.330}
 ANDROID_API=${ANDROID_API:-36}
 
 export PATH=/opt/homebrew/bin:/opt/homebrew/sbin:$PATH HOMEBREW_NO_AUTO_UPDATE=1 NONINTERACTIVE=1
@@ -29,11 +29,12 @@ xcodebuild -version 2>&1 | head -2
 xcrun simctl list runtimes 2>&1 | grep -i ios | head -3
 
 step brew formulae
-brew install openjdk@21 mise cloudflared ffmpeg postgresql@17 autoconf openssl@3 >/tmp/rail-brew.log 2>&1
+# rsync: Rail copies a task's checkout here with it, and macOS's own openrsync lacks its filters.
+brew install openjdk@21 mise rsync ffmpeg autoconf openssl@3 >/tmp/rail-brew.log 2>&1
 check $? "brew formulae, see /tmp/rail-brew.log"
 
 step brew casks
-brew install --cask android-commandlinetools google-chrome >/tmp/rail-cask.log 2>&1
+brew install --cask android-commandlinetools >/tmp/rail-cask.log 2>&1
 check $? "brew casks, see /tmp/rail-cask.log"
 
 step "mise toolchains into /opt/rail/mise"
@@ -42,11 +43,6 @@ export MISE_DATA_DIR=/opt/rail/mise MISE_YES=1
 export KERL_CONFIGURE_OPTIONS="--without-javac --without-wx --without-odbc --with-ssl=$(brew --prefix openssl@3)"
 mise install "erlang@$ERLANG" "elixir@$ELIXIR" "node@$NODE" 2>&1 | tail -4
 check "${PIPESTATUS[0]}" "mise install"
-
-step "Claude Code $CLAUDE into /opt/rail/bin"
-curl -fsSL https://claude.ai/install.sh | bash -s -- "$CLAUDE" >/tmp/rail-claude.log 2>&1
-check $? "Claude Code, see /tmp/rail-claude.log"
-cp -L "$HOME/.local/bin/claude" /opt/rail/bin/claude && /opt/rail/bin/claude --version
 
 step "Android SDK into /opt/rail/android"
 export JAVA_HOME=/opt/homebrew/opt/openjdk@21 ANDROID_HOME=/opt/rail/android
@@ -88,8 +84,7 @@ adb kill-server 2>/dev/null
 avdmanager delete avd -n rail-check >/dev/null 2>&1
 
 step what is there
-for t in mise cloudflared ffmpeg psql sdkmanager /opt/rail/bin/maestro; do printf "%s: " "$t"; command -v "$t" || echo missing; done
-ls -d "/Applications/Google Chrome.app"
+for t in mise rsync ffmpeg sdkmanager /opt/rail/bin/maestro; do printf "%s: " "$t"; command -v "$t" || echo missing; done
 MISE_DATA_DIR=/opt/rail/mise mise ls 2>&1 | head -5
 du -sh /opt/rail/* 2>/dev/null
 df -h / | tail -1

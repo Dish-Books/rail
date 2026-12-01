@@ -42,8 +42,6 @@ defmodule Rail.Tools do
   defdelegate build_command(executable, args, opts \\ []), to: Actions.BuildCommand
   defdelegate run_agent(role, argv, opts), to: Actions.RunAgent
   defdelegate agent_failure_reason(output), to: Actions.AgentFailureReason
-  defdelegate spawn_os_process(executable, args, opts \\ []), to: Actions.SpawnOsProcess
-  defdelegate connect_port(port, owner), to: Actions.ConnectPort
   defdelegate os_process_alive?(pid), to: Actions.OsProcessAlive
   defdelegate terminate_os_process(pid, opts \\ []), to: Actions.TerminateOsProcess
 
@@ -53,7 +51,6 @@ defmodule Rail.Tools do
   defdelegate get_browser_url(task, name), to: Actions.GetBrowserUrl
   defdelegate stop_browser_session(task, name \\ nil), to: Actions.StopBrowserSession
   defdelegate list_browser_contexts(task), to: Actions.ListBrowserContexts
-  defdelegate ensure_sandbox_network(), to: Actions.EnsureSandboxNetwork
   defdelegate reconcile_browser_sessions(opts \\ []), to: Actions.ReconcileBrowserSessions
 
   defdelegate capture_browser_evidence(session, task, name, opts \\ []), to: Actions.CaptureBrowserEvidence
@@ -79,21 +76,20 @@ defmodule Rail.Tools do
   defdelegate call_sandbox(task, method, params, opts \\ []), to: Actions.CallSandbox
   defdelegate fetch_scratch_file(task, path, opts \\ []), to: Actions.FetchScratchFile
   defdelegate put_scratch_file(task, path, data, opts \\ []), to: Actions.PutScratchFile
+  defdelegate get_sandbox_file(task, path), to: Actions.GetSandboxFile
+  defdelegate put_sandbox_files(task, files), to: Actions.PutSandboxFiles
   defdelegate end_task_sandbox(task), to: Actions.EndTaskSandbox
+  defdelegate grant_mac(os_process, opts \\ []), to: Actions.GrantMac
+  defdelegate release_mac(os_process), to: Actions.ReleaseMac
+  defdelegate ssh_authority_public_key(), to: Actions.SshAuthorityPublicKey
   defdelegate stop_os_process(scope, os_process, opts \\ []), to: Actions.StopOsProcess
   defdelegate get_os_process(id), to: Actions.GetOsProcess
   defdelegate get_active_os_process(run), to: Actions.GetActiveOsProcess
   defdelegate list_os_processes(opts \\ []), to: Actions.ListOsProcesses
-  defdelegate get_sandbox_capacity(), to: Actions.GetSandboxCapacity
-  defdelegate get_queue_position(run), to: Actions.GetQueuePosition
-  defdelegate list_sandbox_usage(), to: Actions.ListSandboxUsage
+  defdelegate get_waiting_process(run), to: Actions.GetWaitingProcess
   defdelegate list_sandbox_hosts(), to: Actions.ListSandboxHosts
-  defdelegate ensure_toolchain(project), to: Actions.EnsureToolchain
   defdelegate refresh_host_caches(project), to: Actions.RefreshHostCaches
   defdelegate host_archive_clone(project_id, commit), to: Actions.HostArchiveClone
-  defdelegate install_toolchain(install_id), to: Actions.InstallToolchain
-  defdelegate list_toolchain_installs(), to: Actions.ListToolchainInstalls
-  defdelegate retry_toolchain_install(scope, install), to: Actions.RetryToolchainInstall
   defdelegate parse_stream(cli, lines, opts \\ []), to: Actions.ParseStream
   defdelegate plain_text(text), to: Actions.PlainText
 

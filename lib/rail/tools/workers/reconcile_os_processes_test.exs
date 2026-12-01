@@ -1,68 +1,40 @@
 defmodule Rail.Tools.Workers.ReconcileOsProcessesTest do
   use Rail.DataCase, async: true
 
+  alias Rail.Issues
   alias Rail.Pipeline
   alias Rail.Pipeline.Schemas.Run
-  alias Rail.Projects.Schemas.Project
   alias Rail.Roles
   alias Rail.Tools.Schemas.OsProcess
+  alias Rail.Tools.Schemas.Sandbox
   alias Rail.Tools.Workers.ReconcileOsProcesses
 
-  test "settles a process that died with nobody following it" do
-    tmp_dir = Path.join(System.tmp_dir!(), "reconcile_worker_#{System.unique_integer([:positive])}")
-    File.mkdir_p!(tmp_dir)
-    on_exit(fn -> File.rm_rf(tmp_dir) end)
+  test "settles a process whose pod went with nobody following it", %{project: project} do
+    {:ok, issue} = Issues.create_issue(system_scope(), project, %{title: "Issue", description: "Orphaned"})
+    {:ok, task} = Pipeline.create_task(issue, :review)
+    {:ok, role} = Roles.get_role(project_id: project.id, stage: :triage)
+    sandbox = Repo.insert!(%Sandbox{task_id: task.id, image: "app:1", volume: "rail-orphan", status: :stopped})
 
-    project =
-      %Project{}
-      |> Project.changeset(%{
-        name: "Reconcile Project",
-        github_repo: "org/reconcile-#{System.unique_integer([:positive])}",
-        github_installation_id: System.unique_integer([:positive]),
-        key: "REC",
-        default_branch: "main",
-        clone_path: Path.join(tmp_dir, "clone")
-      })
-      |> Repo.insert!()
-
-    {:ok, role} =
-      Roles.create_role(system_scope(), project, %{
-        cli: :claude,
-        stage: :engineer,
-        name: "reconcile role",
-        model: "claude-opus-5-5",
-        system_prompt: "You are the engineer."
-      })
-
-    run =
-      %Run{}
-      |> Run.changeset(%{
-        task_id: UXID.generate!(prefix: "tsk"),
-        role_id: role.id,
-        status: :running,
-        started_at: DateTime.utc_now()
-      })
-      |> Repo.insert!()
-
-    stream_path = Path.join(tmp_dir, "orphan.ndjson")
-    File.write!(stream_path, ~s({"type":"result","subtype":"success","session_id":"sess-orphan"}\n))
-    File.write!("#{stream_path}.err", "")
+    {:ok, run} =
+      Pipeline.create_run(%{task_id: task.id, role_id: role.id, status: :running, started_at: DateTime.utc_now()})
 
     os_process =
-      %OsProcess{}
-      |> OsProcess.changeset(%{
+      Repo.insert!(%OsProcess{
         run_id: run.id,
-        task_id: run.task_id,
-        stream_path: stream_path,
+        task_id: task.id,
+        sandbox_id: sandbox.id,
+        stream_path: "/dev/null",
         status: :running,
-        os_pid: 999_996,
         started_at: DateTime.utc_now()
       })
-      |> Repo.insert!()
+
+    Pipeline.append_run_events(run.id, os_process.id, [
+      ~s({"type":"result","subtype":"success","session_id":"sess-orphan"})
+    ])
 
     assert :ok = ReconcileOsProcesses.perform(%Oban.Job{args: %{}})
 
-    assert %OsProcess{status: :adopted_dead} = Repo.reload!(os_process)
-    assert {:ok, %Run{status: :finished}} = Pipeline.get_run(run.id)
+    assert %OsProcess{status: :finished, ended_reason: :finished, exit_code: 0} = Repo.reload!(os_process)
+    assert {:ok, %Run{status: :finished, conversation_id: "sess-orphan"}} = Pipeline.get_run(run.id)
   end
 end

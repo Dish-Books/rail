@@ -1,7 +1,7 @@
 defmodule Rail.Mcp.Utils.RunToolSaveScreen do
   @moduledoc """
   Photographs one screen state QA named and saves it as that state's image for HEAD's commit, which
-  replaces the state's earlier picture. A worktree with uncommitted changes is refused, since its picture
+  replaces the state's earlier picture. A checkout with uncommitted changes is refused, since its picture
   would belong to no commit, and so is a picture all one color, which leaves the earlier one in place.
   """
 
@@ -43,7 +43,7 @@ defmodule Rail.Mcp.Utils.RunToolSaveScreen do
 
       not Task.checkout_present?(task) or Git.checkout_dirty?(task) ->
         {:refused,
-         "Refused, nothing saved. The worktree has uncommitted changes, so the picture would belong to no " <>
+         "Refused, nothing saved. The checkout has uncommitted changes, so the picture would belong to no " <>
            "commit. Take it once they are committed."}
 
       true ->

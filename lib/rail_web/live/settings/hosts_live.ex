@@ -4,12 +4,9 @@ defmodule RailWeb.Settings.HostsLive do
 
   alias Rail.Tools
   alias Rail.Tools.Schemas.SandboxHost
-  alias Rail.Tools.Schemas.SandboxHostK8s
 
   @setup_url "https://github.com/Dish-Books/rail/blob/main/docs/sandbox-hosts.md"
-  @k8s_setup_url "https://github.com/Dish-Books/rail/blob/main/docs/k8s-host.md"
-  @platforms [web: {"pi-globe", "Web"}, ios: {"pi-apple-logo", "iOS"}, android: {"pi-android-logo", "Android"}]
-  @engines %{mac: "Mac, run by rail-host", k8s: "k8s, run through its API"}
+  @platforms [ios: {"pi-apple-logo", "iOS"}, android: {"pi-android-logo", "Android"}]
 
   def mount(_params, _session, socket) do
     if connected?(socket) do
@@ -28,8 +25,6 @@ defmodule RailWeb.Settings.HostsLive do
       |> assign(:token, nil)
       |> assign(:modal, nil)
       |> assign(:error_message, nil)
-      |> assign(:image, Rail.sandbox_image())
-      |> assign(:runtime, Rail.sandbox_runtime())
       |> assign_sheet_status()
       |> start_async(:statuses, &Tools.list_sandbox_hosts/0)
 
@@ -60,7 +55,7 @@ defmodule RailWeb.Settings.HostsLive do
               Hosts
             </h1>
             <p class="mt-1 text-sm text-slate-500 dark:text-slate-400">
-              Machines Rail starts sandboxes on, and the platforms each offers.
+              Macs that lend their iOS Simulator and Android emulator to tasks, over SSH that Rail tunnels to them.
             </p>
           </div>
 
@@ -96,13 +91,10 @@ defmodule RailWeb.Settings.HostsLive do
             </div>
             <%!-- Seven columns need more than an iPad in portrait gives them, so the table scrolls inside its frame. --%>
             <div class="rounded-xl border border-slate-200 dark:border-slate-700/70 overflow-x-auto bg-slate-50 dark:bg-slate-800/40">
-              <table class="w-full min-w-[56rem] table-fixed" id="hosts-list">
+              <table class="w-full min-w-[36rem] table-fixed" id="hosts-list">
                 <colgroup>
-                  <col class="w-[22%]" />
-                  <col class="w-36" />
-                  <col class="w-28" />
-                  <col class="w-28" />
-                  <col class="w-[18%]" />
+                  <col class="w-[34%]" />
+                  <col class="w-40" />
                   <col />
                   <col class="w-12" />
                 </colgroup>
@@ -110,9 +102,6 @@ defmodule RailWeb.Settings.HostsLive do
                   <tr>
                     <.th>Host</.th>
                     <.th>Platforms</.th>
-                    <.th>CPUs</.th>
-                    <.th>Memory</.th>
-                    <.th>Image</.th>
                     <.th>Status</.th>
                     <th></th>
                   </tr>
@@ -123,24 +112,20 @@ defmodule RailWeb.Settings.HostsLive do
                     id="hosts-loading"
                     class="border-t border-slate-200 dark:border-slate-700/70"
                   >
-                    <td colspan="7" class="px-4 py-3 text-sm text-slate-500 dark:text-slate-400">
+                    <td colspan="4" class="px-4 py-3 text-sm text-slate-500 dark:text-slate-400">
                       Reading the hosts…
                     </td>
                   </tr>
                   <.host_row
                     :for={status <- @statuses || []}
                     status={status}
-                    image={@image}
-                    runtime={@runtime}
-                    selected={
-                      @sheet == :host and status.host != nil and status.host.id == @sheet_host_id
-                    }
+                    selected={@sheet == :host and status.host.id == @sheet_host_id}
                   />
                 </tbody>
               </table>
             </div>
             <p id="hosts-note" class="mt-2 text-xs text-slate-500 dark:text-slate-400">
-              CPUs and memory are what sandboxes may use there, with what running commands reserve now. A command goes to its task's sandbox's host, or else to the first host online that offers its platform and has room.
+              Every task runs in a pod in Rail's cluster. An iOS or Android check takes a Mac's simulators for as long as it runs, one task at a time on each Mac.
             </p>
           </section>
         </div>
@@ -158,29 +143,6 @@ defmodule RailWeb.Settings.HostsLive do
           phx-submit="save"
           class="space-y-5"
         >
-          <div>
-            <.input
-              type="select"
-              label="Engine"
-              name="sandbox_host[engine]"
-              id="host-engine-input"
-              value={Ecto.Changeset.get_field(@changeset, :engine)}
-              options={[{"Mac, run by rail-host", "mac"}, {"k8s, run through its API", "k8s"}]}
-            />
-            <p
-              :if={Ecto.Changeset.get_field(@changeset, :engine) != :k8s}
-              class="mt-1.5 text-xs text-slate-500 dark:text-slate-400"
-            >
-              rail-host runs each task as a macOS user of its own, with no VM. Docker is Rail's own host only.
-            </p>
-            <p
-              :if={Ecto.Changeset.get_field(@changeset, :engine) == :k8s}
-              id="host-engine-k8s-note"
-              class="mt-1.5 text-xs text-slate-500 dark:text-slate-400"
-            >
-              Each task runs as a pod in the cluster Rail runs in, in a namespace of its own, on disks of its own. Rail drives it as its Google service account.
-            </p>
-          </div>
           <.host_fields changeset={@changeset} placeholders={true} />
           <.button
             type="submit"
@@ -192,13 +154,8 @@ defmodule RailWeb.Settings.HostsLive do
             <.icon name="pi-plus" class="h-3.5 w-3.5" /> Add host
           </.button>
           <p class="text-xs text-slate-500 dark:text-slate-400">
-            {if Ecto.Changeset.get_field(@changeset, :engine) == :k8s,
-              do: "Rail drives the cluster through its API, so the host needs no token.",
-              else: "Rail makes the host a token for its control socket and shows it next, once."}
-            <.setup_link
-              id="add-host-setup-link"
-              k8s={Ecto.Changeset.get_field(@changeset, :engine) == :k8s}
-            />
+            Rail makes the host a token for its control socket and shows it next, once.
+            <.setup_link id="add-host-setup-link" />
           </p>
         </.form>
       </.side_sheet>
@@ -217,7 +174,7 @@ defmodule RailWeb.Settings.HostsLive do
             {@sheet_status.host.name}
           </p>
           <p class="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
-            {engine_label(@sheet_status.host)}
+            Mac, run by rail-host
           </p>
           <div class="mt-1"><.status_line id="host-sheet-status" status={@sheet_status} /></div>
         </:header>
@@ -251,40 +208,9 @@ defmodule RailWeb.Settings.HostsLive do
         </div>
 
         <dl id="host-sheet-figures" class="text-xs divide-y divide-slate-200 dark:divide-slate-700/70">
-          <div class="flex justify-between gap-4 py-1.5">
-            <dt class="text-slate-500 dark:text-slate-400">CPUs</dt>
-            <dd class="font-mono text-slate-800 dark:text-slate-200 text-right">
-              <.share
-                id="host-sheet-cpus"
-                share={@sheet_status.reserved_cpus}
-                total={@sheet_status.cpus}
-              />
-            </dd>
-          </div>
-          <div class="flex justify-between gap-4 py-1.5">
-            <dt class="text-slate-500 dark:text-slate-400">Memory</dt>
-            <dd class="font-mono text-slate-800 dark:text-slate-200 text-right">
-              {memory(@sheet_status.memory_gb)}
-            </dd>
-          </div>
-          <div class="flex justify-between gap-4 py-1.5">
-            <dt class="text-slate-500 dark:text-slate-400">Sandboxes</dt>
-            <dd id="host-sheet-slots" class="font-mono text-slate-800 dark:text-slate-200 text-right">
-              {slots(@sheet_status)}
-            </dd>
-          </div>
-          <div
-            :if={@sheet_status.host.reported["nodes"]}
-            class="flex justify-between gap-4 py-1.5"
-          >
-            <dt class="text-slate-500 dark:text-slate-400">Nodes</dt>
-            <dd id="host-sheet-nodes" class="font-mono text-slate-800 dark:text-slate-200 text-right">
-              {@sheet_status.host.reported["nodes"]}
-            </dd>
-          </div>
           <div :if={@sheet_status.host.reported["version"]} class="flex justify-between gap-4 py-1.5">
             <dt class="text-slate-500 dark:text-slate-400">
-              {if @sheet_status.host.engine == :k8s, do: "Kubernetes", else: "rail-host"}
+              rail-host
             </dt>
             <dd
               id="host-sheet-version"
@@ -324,7 +250,6 @@ defmodule RailWeb.Settings.HostsLive do
             </.button>
             <div class="flex items-center gap-1">
               <.button
-                :if={SandboxHost.control_socket?(@sheet_status.host)}
                 variant="ghost"
                 id="new-token-button"
                 phx-click="confirm_token"
@@ -337,7 +262,7 @@ defmodule RailWeb.Settings.HostsLive do
             </div>
           </div>
         </.form>
-        <.setup_link id="host-sheet-setup-link" k8s={@sheet_status.host.engine == :k8s} />
+        <.setup_link id="host-sheet-setup-link" />
       </.side_sheet>
     </Layouts.app>
 
@@ -385,7 +310,7 @@ defmodule RailWeb.Settings.HostsLive do
       |> assign(:sheet, :add)
       |> assign(:sheet_host_id, nil)
       |> assign(:token, nil)
-      |> assign(:changeset, SandboxHost.create_changeset(%SandboxHost{platforms: [:web, :ios, :android]}, %{}))
+      |> assign(:changeset, SandboxHost.create_changeset(%SandboxHost{platforms: [:ios, :android]}, %{}))
       |> assign_sheet_status()
 
     {:noreply, socket}
@@ -393,7 +318,7 @@ defmodule RailWeb.Settings.HostsLive do
 
   def handle_event("open_host", %{"host_id" => host_id}, socket) do
     socket =
-      case Enum.find(socket.assigns.statuses || [], &(&1.host && &1.host.id == host_id)) do
+      case Enum.find(socket.assigns.statuses || [], &(&1.host.id == host_id)) do
         %{host: host} ->
           socket
           |> assign(:sheet, :host)
@@ -525,40 +450,7 @@ defmodule RailWeb.Settings.HostsLive do
   end
 
   attr :status, :map, required: true
-  attr :image, :string, required: true
-  attr :runtime, :atom, required: true
   attr :selected, :boolean, required: true
-
-  defp host_row(%{status: %{host: nil}} = assigns) do
-    ~H"""
-    <tr id="host-row-rail" class="border-t border-slate-200 dark:border-slate-700/70">
-      <td class="px-4 py-3 max-w-0">
-        <p class="text-sm font-medium text-slate-900 dark:text-slate-100 truncate">Rail's host</p>
-        <p class="text-xs text-slate-500 dark:text-slate-400 truncate">{rail_engine(@runtime)}</p>
-      </td>
-      <td class="px-4 py-3"><.platforms id="host-platforms-rail" platforms={@status.platforms} /></td>
-      <td class="px-4 py-3">
-        <.share id="host-cpus-rail" share={@status.reserved_cpus} total={@status.cpus} />
-      </td>
-      <td class="px-4 py-3">
-        <span id="host-memory-rail" class="font-mono text-xs text-slate-700 dark:text-slate-300">
-          {memory(@status.memory_gb)}
-        </span>
-      </td>
-      <td class="px-4 py-3 max-w-0">
-        <p
-          id="host-image-rail"
-          class="font-mono text-xs text-slate-600 dark:text-slate-300 truncate"
-          title={@image}
-        >
-          {@image}
-        </p>
-      </td>
-      <td class="px-4 py-3 max-w-0"><.status_line id="host-status-rail" status={@status} /></td>
-      <td class="px-4 py-3"></td>
-    </tr>
-    """
-  end
 
   defp host_row(assigns) do
     ~H"""
@@ -583,49 +475,10 @@ defmodule RailWeb.Settings.HostsLive do
         >
           {@status.host.name}
         </p>
-        <p class="text-xs text-slate-500 dark:text-slate-400 truncate">
-          {engine_label(@status.host)}
-        </p>
+        <p class="text-xs text-slate-500 dark:text-slate-400 truncate">Mac, run by rail-host</p>
       </td>
       <td class="px-4 py-3">
-        <.platforms id={"host-platforms-#{@status.host.id}"} platforms={@status.platforms} />
-      </td>
-      <td class="px-4 py-3">
-        <.share
-          id={"host-cpus-#{@status.host.id}"}
-          share={@status.reserved_cpus}
-          total={@status.cpus}
-          stale={!@status.online?}
-        />
-      </td>
-      <td class="px-4 py-3">
-        <span
-          id={"host-memory-#{@status.host.id}"}
-          class={[
-            "font-mono text-xs",
-            @status.online? && "text-slate-700 dark:text-slate-300",
-            !@status.online? && "text-slate-500 dark:text-slate-400"
-          ]}
-        >
-          {memory(@status.memory_gb)}
-        </span>
-      </td>
-      <td class="px-4 py-3 max-w-0">
-        <p
-          :if={@status.host.engine == :k8s}
-          id={"host-image-#{@status.host.id}"}
-          class="font-mono text-xs text-slate-600 dark:text-slate-300 truncate"
-          title={@status.host.k8s && @status.host.k8s.image}
-        >
-          {@status.host.k8s && @status.host.k8s.image}
-        </p>
-        <p
-          :if={@status.host.engine != :k8s}
-          id={"host-image-#{@status.host.id}"}
-          class="text-xs text-slate-500 dark:text-slate-400 truncate"
-        >
-          Project caches
-        </p>
+        <.platforms id={"host-platforms-#{@status.host.id}"} platforms={@status.host.platforms} />
       </td>
       <td class="px-4 py-3 max-w-0">
         <.status_line id={"host-status-#{@status.host.id}"} status={@status} />
@@ -670,36 +523,7 @@ defmodule RailWeb.Settings.HostsLive do
       <p :if={@state.since} class="mt-0.5 text-[11px] text-slate-500 dark:text-slate-400 truncate">
         {@state.since_label} <.local_time id={"#{@id}-since"} at={@state.since} />
       </p>
-      <p :if={@state.detail} class="mt-0.5 text-[11px] text-slate-500 dark:text-slate-400 truncate">
-        {@state.detail}
-      </p>
     </div>
-    """
-  end
-
-  attr :id, :string, required: true
-  attr :share, :any, default: nil
-  attr :total, :any, default: nil
-  attr :stale, :boolean, default: false
-
-  defp share(%{total: nil} = assigns) do
-    ~H"""
-    <span id={@id} class="text-xs text-slate-500 dark:text-slate-400">—</span>
-    """
-  end
-
-  defp share(assigns) do
-    ~H"""
-    <span
-      id={@id}
-      class={[
-        "font-mono text-xs whitespace-nowrap",
-        @stale && "text-slate-500 dark:text-slate-400",
-        !@stale && "text-slate-700 dark:text-slate-300"
-      ]}
-    >
-      {@share}<span class="text-slate-500"> of {@total}</span>
-    </span>
     """
   end
 
@@ -707,13 +531,10 @@ defmodule RailWeb.Settings.HostsLive do
   attr :placeholders, :boolean, required: true
 
   defp host_fields(assigns) do
-    k8s? = Ecto.Changeset.get_field(assigns.changeset, :engine) == :k8s
-
     assigns =
       assigns
       |> assign(:chosen, Ecto.Changeset.get_field(assigns.changeset, :platforms))
-      |> assign(:k8s?, k8s?)
-      |> assign(:platform_options, if(k8s?, do: Keyword.take(@platforms, [:web]), else: @platforms))
+      |> assign(:platform_options, @platforms)
 
     ~H"""
     <.input
@@ -755,12 +576,10 @@ defmodule RailWeb.Settings.HostsLive do
         Platforms: {error}
       </p>
       <p class="mt-1.5 text-xs text-slate-500 dark:text-slate-400">
-        Rail puts a sandbox only on a host that offers its platform.
+        A task's iOS or Android checks go to a Mac that offers the platform.
       </p>
     </fieldset>
-    <input :if={@k8s?} type="hidden" name="sandbox_host[connection]" value="private" />
-    <.k8s_fields :if={@k8s?} changeset={@changeset} placeholders={@placeholders} />
-    <div :if={!@k8s?}>
+    <div>
       <.input
         type="select"
         label="Connects"
@@ -776,7 +595,7 @@ defmodule RailWeb.Settings.HostsLive do
         A host outside Rail's network reaches it only through the tunnel, with its service token, from its allowed IP.
       </p>
     </div>
-    <div :if={!@k8s? and Ecto.Changeset.get_field(@changeset, :connection) == :access}>
+    <div :if={Ecto.Changeset.get_field(@changeset, :connection) == :access}>
       <.input
         label="Access client ID"
         name="sandbox_host[access_client_id]"
@@ -793,65 +612,10 @@ defmodule RailWeb.Settings.HostsLive do
     """
   end
 
-  attr :changeset, Ecto.Changeset, required: true
-  attr :placeholders, :boolean, required: true
-
-  # Where in the cluster its sandboxes go and what they run (docs/k8s-host.md).
-  defp k8s_fields(assigns) do
-    k8s = Ecto.Changeset.get_field(assigns.changeset, :k8s) || %SandboxHostK8s{}
-    errors = k8s_errors(assigns.changeset)
-
-    fields = [
-      {:namespace, "Namespace", "rail-sandboxes", "Where its pods and disks go; Rail may touch nothing outside it."},
-      {:node_selector, "Node pool", "cloud.google.com/gke-nodepool=rail-sandboxes",
-       "The label of the nodes sandboxes run on, as key=value. Its CPUs and memory are the host's."},
-      {:taint, "Taint", "railai.dev/sandboxes=true:NoSchedule",
-       "The pool's taint, which sandboxes tolerate. Empty for none."},
-      {:arch, "Architecture", "arm64", "The pool's CPUs, arm64 or amd64. Every image a pod runs needs a variant for it."},
-      {:image, "Sandbox image", "us-docker.pkg.dev/project/rail/rail-sandbox:latest",
-       "Rail's sandbox image as the cluster pulls it, for a project with none of its own and for browsers."},
-      {:runner_image, "Runner image", "us-docker.pkg.dev/project/rail/rail-runner:<commit>",
-       "Rail's runner-image build, which holds the runner its pods start with."},
-      {:sandbox_url, "Rail's socket", "ws://rail-sandbox-socket.rail.svc.cluster.local:4001/sandbox/socket",
-       "Where a pod's runner dials Rail: the Service in front of Rail's socket listener."},
-      {:storage_class, "Storage class", "hyperdisk-balanced",
-       "Empty for the cluster's default. C4A nodes take Hyperdisk only (docs/k8s/storageclass.yaml)."},
-      {:disk_gb, "Checkout disk, GB", "50", "Each sandbox's checkout, with its Postgres's data."},
-      {:scratch_gb, "Scratch disk, GB", "10", "Each sandbox's scratch folder."},
-      {:memory_gb, "Memory, GB", "4",
-       "What each sandbox's pod asks the scheduler for, or its first command's reservation when that is more."}
-    ]
-
-    values = for {field, label, placeholder, hint} <- fields, do: {field, label, placeholder, hint, Map.get(k8s, field)}
-    assigns = assigns |> assign(:fields, values) |> assign(:errors, errors)
-
-    ~H"""
-    <fieldset id="host-k8s-input" class="space-y-4">
-      <legend class="mb-1.5 block text-sm font-medium text-slate-700 dark:text-slate-200">
-        Cluster
-      </legend>
-      <div :for={{field, label, placeholder, hint, value} <- @fields}>
-        <.input
-          label={label}
-          name={"sandbox_host[k8s][#{field}]"}
-          id={"host-k8s-#{field}-input"}
-          value={value}
-          placeholder={@placeholders && placeholder}
-          class="font-mono"
-          errors={Keyword.get_values(@errors, field)}
-          phx-debounce="300"
-        />
-        <p class="mt-1.5 text-xs text-slate-500 dark:text-slate-400">{hint}</p>
-      </div>
-    </fieldset>
-    """
-  end
-
   attr :id, :string, required: true
-  attr :k8s, :boolean, default: false
 
   defp setup_link(assigns) do
-    assigns = assign(assigns, :url, if(assigns.k8s, do: @k8s_setup_url, else: @setup_url))
+    assigns = assign(assigns, :url, @setup_url)
 
     ~H"""
     <a
@@ -876,61 +640,21 @@ defmodule RailWeb.Settings.HostsLive do
     """
   end
 
-  defp state(%{host: nil, online?: true} = status),
-    do: %{dot: "bg-emerald-500", label: "Ready", since: nil, since_label: nil, detail: slots(status)}
-
-  defp state(%{host: nil, error: error}),
-    do: %{dot: "bg-red-500", label: "Unreachable", since: nil, since_label: nil, detail: inspect(error)}
-
-  defp state(%{host: %SandboxHost{engine: :k8s} = host, online?: true} = status),
-    do: %{
-      dot: "bg-emerald-500",
-      label: "Answering",
-      since: host.connected_at,
-      since_label: "since",
-      detail: slots(status)
-    }
-
-  defp state(%{host: %SandboxHost{engine: :k8s, seen_at: nil}, error: error}),
-    do: %{dot: "bg-slate-400", label: "Never reached", since: nil, since_label: nil, detail: error}
-
-  defp state(%{host: %SandboxHost{engine: :k8s} = host, error: error}),
-    do: %{dot: "bg-amber-500", label: "Unreachable", since: host.seen_at, since_label: "last seen", detail: error}
-
-  defp state(%{host: %SandboxHost{} = host, online?: true} = status),
-    do: %{
-      dot: "bg-emerald-500",
-      label: "Connected",
-      since: host.connected_at,
-      since_label: "since",
-      detail: slots(status)
-    }
+  defp state(%{host: %SandboxHost{} = host, online?: true}),
+    do: %{dot: "bg-emerald-500", label: "Connected", since: host.connected_at, since_label: "since"}
 
   defp state(%{host: %SandboxHost{connected_at: nil}}),
-    do: %{dot: "bg-slate-400", label: "Never connected", since: nil, since_label: nil, detail: nil}
+    do: %{dot: "bg-slate-400", label: "Never connected", since: nil, since_label: nil}
 
   defp state(%{host: %SandboxHost{} = host}),
-    do: %{dot: "bg-amber-500", label: "Disconnected", since: host.seen_at, since_label: "last seen", detail: nil}
-
-  defp slots(%{live: live, slots: nil}), do: "#{length(live)} running"
-  defp slots(%{live: live, slots: slots}), do: "#{length(live)} of #{slots} running"
-
-  defp memory(nil), do: "—"
-  defp memory(gb), do: "#{gb} GB"
-
-  defp engine_label(%SandboxHost{engine: engine}), do: Map.fetch!(@engines, engine)
-
-  defp rail_engine(:docker), do: "Docker, run by Rail"
-  defp rail_engine(:local), do: "Beside Rail, with no sandbox"
+    do: %{dot: "bg-amber-500", label: "Disconnected", since: host.seen_at, since_label: "last seen"}
 
   defp modal_title(:remove, nil), do: "Remove host"
   defp modal_title(:remove, host), do: "Remove #{host.name}"
   defp modal_title(:token, nil), do: "Make new token"
   defp modal_title(:token, host), do: "New token for #{host.name}"
 
-  defp modal_body(:remove, host),
-    do:
-      "Rail drops #{host.name}'s connection and starts nothing more there. A task with a sandbox there gets a new one elsewhere."
+  defp modal_body(:remove, host), do: "Rail drops #{host.name}'s connection and lends nothing more of it to tasks."
 
   defp modal_body(:token, host),
     do: "#{host.name}'s current token stops working at once and its connection drops, until rail-host has the new one."
@@ -946,30 +670,13 @@ defmodule RailWeb.Settings.HostsLive do
   # The sheet reads its host from the statuses, so each reload refreshes it too.
   defp assign_sheet_status(socket) do
     %{statuses: statuses, sheet_host_id: id} = socket.assigns
-    assign(socket, :sheet_status, Enum.find(statuses || [], &(&1.host != nil and &1.host.id == id)))
+    assign(socket, :sheet_status, Enum.find(statuses || [], &(&1.host.id == id)))
   end
 
   defp refused(socket, %Ecto.Changeset{} = changeset), do: assign(socket, :changeset, changeset)
   defp refused(socket, :not_authorized), do: assign(socket, :error_message, "Only admins can change hosts.")
 
-  defp refused(socket, :no_control_socket),
-    do: assign(socket, :error_message, "A k8s host has no control token: Rail drives it through the cluster's API.")
-
-  defp k8s_errors(%Ecto.Changeset{action: nil}), do: []
-
-  defp k8s_errors(%Ecto.Changeset{changes: %{k8s: %Ecto.Changeset{} = k8s}} = changeset),
-    do: errors(%{k8s | action: changeset.action}, nil)
-
-  defp k8s_errors(_changeset), do: []
-
   defp errors(%Ecto.Changeset{action: nil}, _field), do: []
-
-  # Every field's, as `[field: message]`, for a nested form's changeset.
-  defp errors(changeset, nil) do
-    for {field, {message, opts}} <- changeset.errors do
-      {field, Regex.replace(~r/%{(\w+)}/, message, fn _match, key -> to_string(opts[String.to_existing_atom(key)]) end)}
-    end
-  end
 
   defp errors(changeset, field), do: changeset.errors |> Keyword.get_values(field) |> Enum.map(&elem(&1, 0))
 end

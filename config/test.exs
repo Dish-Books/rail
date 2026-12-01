@@ -32,10 +32,9 @@ config :rail, :backends_root, Path.join(System.tmp_dir!(), "rail_test_backends")
 config :rail, :claude_proxy, req_options: [plug: {Req.Test, Rail.Tools.SandboxProxy}]
 config :rail, :cloudflare_access, req_options: [plug: {Req.Test, Rail.Users.Clients.CloudflareAccess}, retry: false]
 config :rail, :devtools, req_options: [plug: {Req.Test, Rail.Tools.DevtoolsBridge}, retry: false]
-config :rail, :docker, req_options: [plug: {Req.Test, Rail.Tools.Clients.Docker}, retry: false]
 config :rail, :github, req_options: [plug: {Req.Test, Rail.GitHub.Client}]
 config :rail, :intercom, req_options: [plug: {Req.Test, Rail.Intercom}, retry: false]
-# A fake cluster for Rail to run in, whose API is `RailTest.FakeKube`, which each test stubs with Goth's token.
+# A cluster for Rail to run in, whose API each test answers with `Req.Test.expect/3`.
 config :rail, :kube,
   service_host: "kube.test",
   service_port: "443",
@@ -47,14 +46,14 @@ config :rail, :object_storage, req_options: [plug: {Req.Test, Rail.Issues.Client
 
 # Every test shares the seeded project, so a broadcast about it stays among the processes of the test that sent it.
 config :rail, :pubsub_dispatcher, RailTest.OwnBroadcasts
-
-# A fixed machine, so what fits and what waits does not depend on where the suite runs.
-config :rail, :sandbox, runtime: :local, local_cpus: 4, local_memory_gb: 8, headroom_cpus: 0
 config :rail, :slack, req_options: [plug: {Req.Test, Rail.Slack}, retry: false]
 config :rail, :slack_oauth, req_options: [plug: {Req.Test, Rail.Slack}, retry: false]
 config :rail, :slack_socket, false
 config :rail, :speech, req_options: [plug: {Req.Test, Rail.Tools.Clients.Speech}, retry: false]
 config :rail, :triage_runner, false
 config :rail, :vertex, req_options: [plug: {Req.Test, Rail.Learnings.Clients.Vertex}, retry: false]
+
+# Each test's rows are its own, so admission passes need not wait on one another (Rail.Tools.Utils.AdmitSandboxes).
+config :rail, admission_lock: :caller
 config :rail, dev_routes: true
 config :rail, scratch_root: Path.join(System.tmp_dir!(), "rail")

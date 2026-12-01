@@ -357,10 +357,10 @@ defmodule RailWeb.Live.PlanStageTest do
 
   test "with four options and the run stopped, each has a tab, Design raises a hand, and picking the fourth keeps only it",
        %{conn: conn, task: task, run: run} do
-    # Picking tells the stopped run, which resumes in a worktree that is only a directory and spawns nothing.
-    worktree = Path.join(task.scratch_path, "worktree")
-    Enum.each([worktree, worktree <> ".git"], &File.mkdir_p!/1)
-    {:ok, task} = Pipeline.update_task(task, %{checkout_path: worktree})
+    # Picking tells the stopped run, which resumes in a checkout that is only a directory and spawns nothing.
+    checkout = Path.join(task.scratch_path, "checkout")
+    Enum.each([checkout, checkout <> ".git"], &File.mkdir_p!/1)
+    {:ok, task} = Pipeline.update_task(task, %{checkout_path: checkout})
     stub(Git, :get_or_create_checkout, fn _project, task -> {:ok, task.checkout_path} end)
     stub(Tools, :start_os_process, fn spawned, _argv -> {:ok, %OsProcess{run: spawned}} end)
 

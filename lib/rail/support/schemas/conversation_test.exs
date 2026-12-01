@@ -2,7 +2,6 @@ defmodule Rail.Support.Schemas.ConversationTest do
   use Rail.DataCase, async: true
 
   alias Rail.Learnings.Schemas.LearningProposal
-  alias Rail.Projects.Schemas.Project
   alias Rail.Support.Schemas.ChatMessage
   alias Rail.Support.Schemas.Conversation
   alias Rail.Support.Schemas.Item
@@ -117,11 +116,10 @@ defmodule Rail.Support.Schemas.ConversationTest do
              Conversation.calculate_transcript(%Conversation{messages: []})
   end
 
-  test "a pass works in its own scratch folder and worktree" do
-    conversation = %Conversation{id: "scv_1", project_id: "prj_1", project: %Project{clone_path: "/clones/x"}}
+  test "a pass works in its own scratch folder" do
+    conversation = %Conversation{id: "scv_1", project_id: "prj_1"}
 
     assert String.ends_with?(Conversation.scratch_path(conversation), "/prj_1/support/scv_1")
-    assert "/clones/x/.worktrees/support-scv_1" = Conversation.checkout_path(conversation)
   end
 
   test "the chat box gives way to nothing with no rule waiting, and to the oldest undecided one with the count" do

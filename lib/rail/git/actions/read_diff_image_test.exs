@@ -11,6 +11,8 @@ defmodule Rail.Git.Actions.ReadDiffImageTest do
     git!(remote, ["add", "."])
     git!(remote, ["commit", "-m", "logo"])
     :ok = Git.fetch_default_branch(context.project, context.task)
+    # The sandbox's checkout fetches what its repository fetched, as `git fetch` there would.
+    git!(context.checkout, ["fetch", "--quiet", "origin"])
     git!(checkout, ["merge", "--quiet", "origin/main"])
 
     File.write!(Path.join(checkout, "logo.png"), "committed png")

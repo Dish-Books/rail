@@ -79,7 +79,7 @@ defmodule Rail.Pipeline.Utils.ReviewRunFinished do
       Repo.exists?(from c in ScreenComment, where: c.task_id == ^task_id and c.status == :unsent)
   end
 
-  # A pass with no commit, or a worktree git cannot read, is taken at its word.
+  # A pass with no commit, or a checkout git cannot read, is taken at its word.
   defp saved?([], %Task{}), do: false
 
   # Past Review nobody rules a round, so a turn at Finalize or after the merge owes none.

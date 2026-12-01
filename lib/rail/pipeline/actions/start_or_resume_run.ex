@@ -11,7 +11,7 @@ defmodule Rail.Pipeline.Actions.StartOrResumeRun do
   Marks the run for a task/role pair as running, creating it on first use. QA and the demo have one per platform,
   which `platform:` names.
 
-  A resumed run keeps its history and, unless `fresh: true`, its conversation. The worktree is
+  A resumed run keeps its history and, unless `fresh: true`, its conversation. The checkout is
   fingerprinted here and stamped on the row, so later gates can tell whether the
   tree moved underneath them.
 

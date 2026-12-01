@@ -115,22 +115,22 @@ defmodule Rail.Pipeline.Actions.StartCheckRun do
     {device, app} =
       if platform == :ios, do: {"iOS simulator", "the `.app` bundle"}, else: {"Android emulator", "the `.apk`"}
 
-    "You check the #{platform_name(platform)} app; other agents check the change's other platforms. Start the project's API server from the worktree, detached as below, then build the #{platform_name(platform)} app pointed at it and call `device_connect` with the path of #{app} you built: Rail boots the #{device}, installs it, signs it in with the account seed's test sign-in link, and says how to reach it. Drive taps and flows with Maestro, `maestro test <flow>.yaml`, keeping each flow under #{scratch_path} so a retake is one command. #{server(scratch_path)}"
+    "You check the #{platform_name(platform)} app; other agents check the change's other platforms. Start the project's API server from the checkout, detached as below. Then call `mac_connect`, which lends you the Mac with Xcode, the Android SDK and the #{device}, copy your checkout to it with `rsync -a --delete -e 'ssh -F /tmp/rail-mac/config' ./ mac:<your checkout's path>/`, and build the #{platform_name(platform)} app there with `ssh -F /tmp/rail-mac/config mac '<command>'`, pointed at the server. Call `device_connect` with the path of #{app} you built, on the Mac: Rail boots the #{device}, installs it, carries the server's port to it, signs it in with the account seed's test sign-in link, and says how to reach it. Drive taps and flows with Maestro on the Mac, `ssh -F /tmp/rail-mac/config mac 'maestro test <flow>.yaml'`, keeping each flow under #{scratch_path}, which is the same path on the Mac, so a retake is one command. #{server(scratch_path)}"
   end
 
   defp drive(%Run{}, "qa" = name, scratch_path),
     do:
-      "Start the app server from the worktree and drive the app in your browser. #{browser(name, scratch_path)} #{mobile_app_brief()}"
+      "Start the app server from the checkout and drive the app in your browser. #{browser(name, scratch_path)} #{mobile_app_brief()}"
 
   defp drive(%Run{}, name, scratch_path),
-    do: "Start the app server from the worktree and drive the app in your browser. #{browser(name, scratch_path)}"
+    do: "Start the app server from the checkout and drive the app in your browser. #{browser(name, scratch_path)}"
 
   defp server(scratch_path) do
     "Start a server detached from your shell, in a foreground command such as `nohup pnpm dev > #{Path.join(scratch_path, "server.log")} 2>&1 &`, so the command returns while it keeps running."
   end
 
   defp rules(%Task{checkout_path: checkout_path, scratch_path: scratch_path}) do
-    "You never change it: no edits, no tests written, and no commit, push, merge or rebase. Nobody relays for you and you hand work to nobody. The worktree is #{checkout_path} and every path you touch is under it. Other agents share this repository, so never work in the main checkout and never touch another worktree. Nothing under #{scratch_path} is part of the change."
+    "You never change it: no edits, no tests written, and no commit, push, merge or rebase. Nobody relays for you and you hand work to nobody. The checkout is #{checkout_path} and every path you touch is under it. Nothing under #{scratch_path} is part of the change."
   end
 
   # Bash has no background tasks here, and a server run in the foreground holds the command until its timeout.

@@ -10,18 +10,14 @@ defmodule RailWeb.SandboxesLiveTest do
   alias Rail.Repo
   alias Rail.Roles
   alias Rail.Tools
-  alias Rail.Tools.Clients.Docker
   alias Rail.Tools.Schemas.OsProcess
-  alias Rail.Tools.Schemas.ToolchainInstall
+  alias Rail.Tools.Schemas.Sandbox
   alias Rail.Users
 
   setup %{conn: conn, project: project} do
     # A role's prompt is read from the project's clone, which another test may have made, so reading it here
-    # would spawn git: these see no prompt file on the default branch, as when there is no clone. A deleted task
-    # takes its worktree and branch in that clone with it.
+    # would spawn git: these see no prompt file on the default branch, as when there is no clone.
     stub(Rail.Git, :read_default_branch_file, fn _project, path -> {:error, "fatal: path '#{path}' does not exist"} end)
-    stub(Rail.Git, :remove_clone, fn _clone_path, _checkout_path -> :ok end)
-    stub(Rail.Git, :delete_branch, fn _clone_path, _branch -> :ok end)
 
     id = System.unique_integer([:positive])
 
@@ -86,11 +82,22 @@ defmodule RailWeb.SandboxesLiveTest do
     {building, building_issue} = run_on.("Recipe costs update when a supplier invoice changes an ingredient price")
     {checking, _issue} = run_on.("Backends page shows each account's remaining usage")
 
+    # The building task's pod is up, under its claim's name.
+    pod =
+      %Sandbox{task_id: building.task_id}
+      |> Sandbox.changeset(%{
+        status: :running,
+        image: "rail-sandbox:test",
+        volume: "rail-building",
+        container_id: "rail-building-7f2c"
+      })
+      |> Repo.insert!()
+
     busy =
       sandbox.(building, %{
-        runtime: :docker,
-        container_id: "c-busy",
+        sandbox_id: pod.id,
         reserved_cpus: 2,
+        reserved_memory_gb: 6,
         started_at: DateTime.shift(now, minute: -31)
       })
 
@@ -123,15 +130,6 @@ defmodule RailWeb.SandboxesLiveTest do
     killed_otherwise = ended.(%{ended_reason: :killed})
     never_started = ended.(%{ended_reason: :failed_to_start})
     _long_ago = ended.(%{ended_reason: :finished, ended_at: DateTime.shift(now, hour: -2)})
-
-    Req.Test.stub(Docker, fn
-      %{request_path: "/containers/c-busy/stats"} = conn ->
-        Req.Test.json(conn, %{
-          "cpu_stats" => %{"cpu_usage" => %{"total_usage" => 1_900}, "system_cpu_usage" => 16_000, "online_cpus" => 16},
-          "precpu_stats" => %{"cpu_usage" => %{"total_usage" => 0}, "system_cpu_usage" => 0},
-          "memory_stats" => %{"usage" => div(29 * 1024 ** 3, 10), "stats" => %{}}
-        })
-    end)
 
     %{
       conn: log_in_user(conn, user),
@@ -198,115 +196,100 @@ defmodule RailWeb.SandboxesLiveTest do
     assert has_element?(
              view,
              "#sandboxes-intro",
-             "Every agent turn, worktree setup and CI command runs in its own sandbox on this machine."
+             "Every agent turn, setup and CI command runs in its task's pod in Rail's cluster"
            )
-
-    refute has_element?(view, "#sandboxes-intro", "reserves")
   end
 
-  # The engineer role holds 1 CPU and the project's CI 4: each row shows what it was queued with.
-  test "a CI shows the CPUs it holds, not its role's, running and waiting", %{
+  # The engineer role asks for 1 CPU and the project's CI 4: each row shows what its own command asks for.
+  test "a CI shows what it asks for, not its role's, running and held", %{
     conn: conn,
     run_on: run_on,
     sandbox: sandbox
   } do
-    stub(Rail, :local_cpus, fn -> 10 end)
-
     {ci_run, _issue} = run_on.("Comments left on diff lines go to the engineer as one round")
-    {turn_run, _issue} = run_on.("Sandboxes page shows what each waiting run is short of")
-    {waiting_ci_run, _issue} = run_on.("A waiting CI run can be stopped from its task")
+    {turn_run, _issue} = run_on.("Sandboxes page shows what each held run asks for")
+    {waiting_ci_run, _issue} = run_on.("A held CI run can be stopped from its task")
 
-    running_ci = sandbox.(ci_run, %{kind: :ci, runtime: :docker, container_id: "c-ci", reserved_cpus: 4})
-    turn = sandbox.(turn_run, %{runtime: :docker, container_id: "c-turn", reserved_cpus: 1})
+    running_ci = sandbox.(ci_run, %{kind: :ci, reserved_cpus: 4, reserved_memory_gb: 8})
+    turn = sandbox.(turn_run, %{reserved_cpus: 1})
 
     waiting_ci =
       sandbox.(waiting_ci_run, %{
         kind: :ci,
         status: :waiting_for_resources,
         reserved_cpus: 4,
+        reserved_memory_gb: 8,
         queued_at: DateTime.utc_now()
       })
 
-    Req.Test.stub(Docker, fn conn ->
-      Req.Test.json(conn, %{
-        "cpu_stats" => %{"cpu_usage" => %{"total_usage" => 100}, "system_cpu_usage" => 16_000, "online_cpus" => 16},
-        "precpu_stats" => %{"cpu_usage" => %{"total_usage" => 0}, "system_cpu_usage" => 0},
-        "memory_stats" => %{"usage" => 1024 ** 3, "stats" => %{}}
-      })
-    end)
-
-    {:ok, view, _html} = live(conn, ~p"/sandboxes")
-    render_async(view)
-
-    assert has_element?(view, "#running-#{running_ci.id} [data-qa='cpu-in-use']", "of 4 CPU")
-    assert has_element?(view, "#running-#{turn.id} [data-qa='cpu-in-use']", "of 1 CPU")
-
-    # 10 CPUs less the 8 the running sandboxes hold leaves 2 free.
-    assert has_element?(view, "#waiting-#{waiting_ci.id} [data-qa='needs']", "4 CPUs")
-    assert has_element?(view, "#waiting-#{waiting_ci.id} [data-qa='short-of']", "2 CPUs")
-  end
-
-  test "says how much of the machine is reserved, what runs, and what waits for what", %{conn: conn} do
     {:ok, view, _html} = live(conn, ~p"/sandboxes")
 
-    assert has_element?(view, "#stat-cpus-reserved", "3")
-    assert has_element?(view, "#stat-cpus-reserved", "of 4 · 1 free")
-    # The suite's machine cannot say what is in use, so only what it has is shown.
-    assert has_element?(view, "#stat-memory-used", "—")
-    assert has_element?(view, "#stat-memory-used", "of 8 GB on this machine")
-    assert has_element?(view, "#stat-running", "1 agent turn · 0 setup · 1 CI")
-    assert has_element?(view, "#stat-waiting [data-qa='stat-value']", "2")
-    assert has_element?(view, "#stat-waiting", "oldest 4m")
-    assert has_element?(view, "#stat-waiting", "Short on CPUs.")
+    assert has_element?(view, "#running-#{running_ci.id} [data-qa='requests']", "4 CPUs · 8 GB")
+    assert has_element?(view, "#running-#{turn.id} [data-qa='requests']", "1 CPU")
+    refute has_element?(view, "#running-#{turn.id} [data-qa='requests']", "GB")
+    assert has_element?(view, "#waiting-#{waiting_ci.id} [data-qa='needs']", "4 CPUs · 8 GB")
   end
 
-  test "lists the line oldest first, with what each needs and is short of", %{
+  test "lists what is held oldest first, with what each asks for", %{
     conn: conn,
     next: next,
     behind: behind,
     waiting_issue: waiting_issue
   } do
-    {:ok, view, _html} = live(conn, ~p"/sandboxes")
+    {:ok, view, html} = live(conn, ~p"/sandboxes")
 
-    assert has_element?(view, "#waiting-sandboxes-title", "Waiting for resources · oldest first")
-    assert has_element?(view, "#waiting-#{next.id} [data-qa='line']", "1st")
+    assert has_element?(view, "#waiting-sandboxes-title", "Held · oldest first")
     assert has_element?(view, "#waiting-#{next.id}", waiting_issue.identifier)
     assert has_element?(view, "#waiting-#{next.id}", "Issues list remembers its filters per project")
     assert has_element?(view, "#waiting-#{next.id} [data-qa='for']", "Turn 2")
     assert has_element?(view, "#waiting-#{next.id} [data-qa='needs']", "2 CPUs")
-    assert has_element?(view, "#waiting-#{next.id} [data-qa='short-of']", "1 CPU")
-
-    # It would fit, but waits behind the one ahead of it.
-    assert has_element?(view, "#waiting-#{behind.id} [data-qa='line']", "2nd")
+    assert has_element?(view, "#waiting-for-#{next.id}", "4m")
     assert has_element?(view, "#waiting-#{behind.id} [data-qa='for']", "Setup")
-    assert has_element?(view, "#waiting-#{behind.id} [data-qa='short-of']", "—")
+
+    [first, second] = Regex.scan(~r/id="waiting-(proc_[^"]+)"/, html, capture: :all_but_first)
+    assert [first, second] == [[next.id], [behind.id]]
   end
 
-  test "lists what runs and what it uses of its reservation", %{
+  test "lists what runs, what it asks for, and its task's pod", %{
     conn: conn,
     busy: busy,
     ci: ci,
-    building_issue: building_issue
+    building_issue: building_issue,
+    run_on: run_on,
+    sandbox: sandbox
   } do
+    {starting_run, _issue} = run_on.("Invoices page loads while the pod starts")
+    {waiting_run, _issue} = run_on.("Pod waits for room in the cluster")
+
+    [starting, waiting] =
+      for {run, note} <- [{starting_run, nil}, {waiting_run, "0/3 nodes are available: 3 Insufficient cpu."}] do
+        pod =
+          %Sandbox{task_id: run.task_id}
+          |> Sandbox.changeset(%{status: :starting, image: "rail-sandbox:test", volume: "rail-#{run.id}", note: note})
+          |> Repo.insert!()
+
+        sandbox.(run, %{sandbox_id: pod.id})
+      end
+
     {:ok, view, _html} = live(conn, ~p"/sandboxes")
 
-    assert has_element?(view, "#running-sandboxes-title", "Running · 2")
+    assert has_element?(view, "#running-sandboxes-title", "Running · 4")
     assert has_element?(view, "#running-#{busy.id}", building_issue.identifier)
     assert has_element?(view, "#running-#{busy.id} [data-qa='for']", "Turn 1")
-    refute has_element?(view, "#running-sandboxes thead", "Reserved")
-    refute has_element?(view, "#running-#{busy.id} [data-qa='reserved']")
+    assert has_element?(view, "#running-#{busy.id} [data-qa='requests']", "2 CPUs · 6 GB")
+    assert has_element?(view, "#running-#{busy.id} [data-qa='pod']", "rail-building-7f2c")
     assert has_element?(view, "#running-#{busy.id} [data-qa='running-for']", "31m")
+    assert has_element?(view, "#running-#{starting.id} [data-qa='pod']", "Starting")
 
-    assert render_async(view) =~ "1.9"
+    assert has_element?(
+             view,
+             "#running-#{waiting.id} [data-qa='pod']",
+             "Waiting: 0/3 nodes are available: 3 Insufficient cpu."
+           )
 
-    assert has_element?(view, "#running-#{busy.id} [data-qa='cpu-in-use']", "of 2 CPU · near limit")
-    # Memory is not reserved, so it is what the sandbox uses and nothing it is measured against.
-    assert has_element?(view, "#running-#{busy.id} [data-qa='memory-in-use']", "2.9 GB")
-    refute has_element?(view, "#running-#{busy.id} [data-qa='memory-in-use']", "of")
-
-    # A sandbox beside Rail has no reading to show.
+    # A command not yet placed in a pod has none to name.
     assert has_element?(view, "#running-#{ci.id} [data-qa='for']", "CI")
-    assert has_element?(view, "#running-#{ci.id} [data-qa='cpu-in-use']", "—")
+    assert has_element?(view, "#running-#{ci.id} [data-qa='pod']", "—")
   end
 
   test "lists what ended in the last hour, and how", %{
@@ -322,7 +305,7 @@ defmodule RailWeb.SandboxesLiveTest do
     {:ok, view, _html} = live(conn, ~p"/sandboxes")
 
     assert has_element?(view, "#ended-#{finished.id} [data-qa='ended-how']", "Finished")
-    assert has_element?(view, "#ended-#{killed.id} [data-qa='ended-how']", "Killed · the machine ran out of memory")
+    assert has_element?(view, "#ended-#{killed.id} [data-qa='ended-how']", "Killed · its node ran out of memory")
     refute has_element?(view, "#ended-sandboxes thead", "Freed")
     refute has_element?(view, "#ended-#{killed.id} [data-qa='freed']")
     assert has_element?(view, "#ended-#{stopped.id} [data-qa='ended-how']", "Stopped by Lucas Stellet")
@@ -362,7 +345,7 @@ defmodule RailWeb.SandboxesLiveTest do
     assert {:ok, %OsProcess{ended_reason: nil, stopped_by_id: nil}} = Tools.get_os_process(next_id)
   end
 
-  test "another project's sandboxes count toward the machine but show no row, and cannot be stopped", %{
+  test "another project's sandboxes show no row, and cannot be stopped", %{
     conn: conn,
     engineer: engineer,
     sandbox: sandbox,
@@ -409,8 +392,6 @@ defmodule RailWeb.SandboxesLiveTest do
 
     {:ok, view, html} = live(conn, ~p"/sandboxes")
 
-    assert has_element?(view, "#stat-running", "2 agent turns · 0 setup · 1 CI")
-    assert has_element?(view, "#stat-waiting [data-qa='stat-value']", "3")
     assert has_element?(view, "#running-sandboxes-title", "Running · 2")
 
     refute has_element?(view, "#running-#{running.id}")
@@ -420,9 +401,8 @@ defmodule RailWeb.SandboxesLiveTest do
     refute html =~ "HSB-1"
     refute html =~ "A secret sandbox"
 
-    # A row keeps its place in the whole machine's line.
-    assert has_element?(view, "#waiting-#{next.id} [data-qa='line']", "2nd")
-    assert has_element?(view, "#waiting-#{behind.id} [data-qa='line']", "3rd")
+    assert has_element?(view, "#waiting-#{next.id}")
+    assert has_element?(view, "#waiting-#{behind.id}")
 
     render_hook(view, "stop", %{"run_id" => run.id})
     assert {:ok, %OsProcess{status: :running}} = Tools.get_os_process(running.id)
@@ -433,127 +413,39 @@ defmodule RailWeb.SandboxesLiveTest do
     {:ok, admin_view, _html} = live(log_in_user(conn, admin), ~p"/sandboxes")
 
     assert has_element?(admin_view, "#running-#{running.id}", "HSB-1")
-    assert has_element?(admin_view, "#waiting-#{waiting.id} [data-qa='line']", "1st")
+    assert has_element?(admin_view, "#waiting-#{waiting.id}")
     assert has_element?(admin_view, "#ended-#{ended.id}")
   end
 
-  test "follows the line as it moves", %{conn: conn, behind: behind} do
+  test "follows what is held as it is stopped, without a reload", %{conn: conn, behind: behind} do
     {:ok, view, _html} = live(conn, ~p"/sandboxes")
 
     {:ok, _stopped} = Tools.stop_os_process(system_scope(), behind)
     send(view.pid, :sandboxes_changed)
 
     refute has_element?(view, "#waiting-#{behind.id}")
+    assert has_element?(view, "#ended-#{behind.id} [data-qa='ended-how']", "Stopped")
   end
 
-  test "a usage read that fails leaves the page up, with no reading, and is tried again", %{conn: conn, busy: busy} do
-    stub(Tools, :list_sandbox_usage, fn -> raise "Docker answered with something unreadable" end)
-
-    {:ok, view, _html} = live(conn, ~p"/sandboxes")
-    render_async(view)
-
-    assert has_element?(view, "#running-#{busy.id} [data-qa='cpu-in-use']", "—")
-
-    stub(Tools, :list_sandbox_usage, fn -> %{busy.id => %{cpus: 0.5, memory_gb: 1.0}} end)
-    send(view.pid, :read_usage)
-
-    assert render_async(view) =~ "0.5"
-  end
-
-  test "reads usage again on its own clock", %{conn: conn, busy: busy} do
-    {:ok, view, _html} = live(conn, ~p"/sandboxes")
-    assert render_async(view) =~ "1.9"
-
-    send(view.pid, :read_usage)
-
-    assert render_async(view) =~ "1.9"
-    assert has_element?(view, "#running-#{busy.id} [data-qa='cpu-in-use']", "1.9")
-  end
-
-  test "says so when the machine's capacity cannot be read", %{conn: conn, next: next} do
-    stub(Tools, :get_sandbox_capacity, fn -> {:error, :econnrefused} end)
-
-    {:ok, view, _html} = live(conn, ~p"/sandboxes")
-
-    assert has_element?(view, "#sandbox-capacity-unknown")
-    refute has_element?(view, "#sandbox-stats")
-    assert has_element?(view, "#waiting-#{next.id} [data-qa='short-of']", "—")
-  end
-
-  test "shows a toolchain install while it runs, and what a failed one wrote", %{conn: conn, project: project} do
-    {:ok, view, _html} = live(conn, ~p"/sandboxes")
-    refute has_element?(view, "#toolchain-installs")
-
-    install =
-      %ToolchainInstall{}
-      |> ToolchainInstall.changeset(%{command: "mise install", head_sha: "abc1234def"}, project.id)
-      |> Repo.insert!()
-
-    {:ok, _project} = Projects.update_project(system_scope(), project, %{toolchain_command: "mise install"})
-
-    send(view.pid, :sandboxes_changed)
-    assert has_element?(view, "#toolchain-#{install.id} [data-qa='command']", "mise install")
-    assert has_element?(view, "#toolchain-#{install.id}", "abc1234")
-    assert has_element?(view, "#toolchain-#{install.id} [data-qa='toolchain-status']", "Waiting for another install")
-
-    install =
-      install
-      |> ToolchainInstall.changeset(%{status: :installing, started_at: DateTime.utc_now()}, project.id)
-      |> Repo.update!()
-
-    send(view.pid, :sandboxes_changed)
-    assert has_element?(view, "#toolchain-#{install.id} [data-qa='toolchain-status']", "Installing")
-    refute has_element?(view, "#toolchain-#{install.id} [data-qa='output']")
-
-    install
-    |> ToolchainInstall.changeset(%{status: :failed, output: "cc1plus: out of memory"}, project.id)
-    |> Repo.update!()
-
-    send(view.pid, :sandboxes_changed)
-    assert has_element?(view, "#toolchain-#{install.id} [data-qa='toolchain-status']", "Could not be installed")
-    assert has_element?(view, "#toolchain-#{install.id} [data-qa='output']", "cc1plus: out of memory")
-
-    view |> element("#toolchain-#{install.id} button", "Try again") |> render_click()
-
-    assert [%ToolchainInstall{id: retried_id, status: :queued}] = Tools.list_toolchain_installs()
-    assert has_element?(view, "#toolchain-#{retried_id}")
-    refute has_element?(view, "#toolchain-#{install.id}")
-  end
-
-  test "another project's toolchain install shows no row, and cannot be tried again", %{conn: conn} do
-    {:ok, other} =
+  test "says so when nothing is held, running or ended", %{conn: conn} do
+    {:ok, empty} =
       Projects.create_project(system_scope(), %{
-        name: "Elsewhere #{System.unique_integer([:positive])}",
-        github_repo: "org/elsewhere-#{System.unique_integer([:positive])}",
-        github_installation_id: System.unique_integer([:positive]),
-        key: "ELS#{System.unique_integer([:positive])}",
+        name: "Quiet Sandboxes",
+        github_repo: "example/quiet-sandboxes",
+        github_installation_id: 559,
+        key: "QSB",
         default_branch: "main",
-        clone_path: "/tmp/elsewhere"
+        clone_path: "/tmp/quiet-sandboxes"
       })
 
-    install =
-      %ToolchainInstall{}
-      |> ToolchainInstall.changeset(%{command: "mise install", head_sha: "abc123", status: :failed}, other.id)
-      |> Repo.insert!()
+    {:ok, user} =
+      Users.register_oauth_user(%{github_id: "gh_sandboxes_quiet", login: "sbx_quiet", email: "quiet@x.com"})
 
-    {:ok, view, _html} = live(conn, ~p"/sandboxes")
-    refute has_element?(view, "#toolchain-installs")
+    {:ok, user} = Users.update_user(system_scope(), user, %{project_ids: [empty.id]})
+    {:ok, view, _html} = live(log_in_user(conn, user), ~p"/sandboxes")
 
-    render_click(view, "retry_toolchain", %{"install_id" => install.id})
-    assert [%ToolchainInstall{status: :failed}] = Tools.list_toolchain_installs()
-  end
-
-  test "a sandbox killed for memory names what was using the most", %{conn: conn, killed: killed} do
-    killed
-    |> Ecto.Changeset.change(memory_top: [%{"command" => "cc1plus", "rss_mb" => 1946, "under" => ["kerl"]}])
-    |> Repo.update!()
-
-    {:ok, view, _html} = live(conn, ~p"/sandboxes")
-
-    assert has_element?(
-             view,
-             "#ended-#{killed.id} [data-qa='ended-how']",
-             "Killed · the machine ran out of memory, most of its own in cc1plus"
-           )
+    assert has_element?(view, "#waiting-sandboxes", "Nothing is held.")
+    assert has_element?(view, "#running-sandboxes", "No sandbox is running.")
+    assert has_element?(view, "#ended-sandboxes", "No sandbox ended in the last hour.")
   end
 end

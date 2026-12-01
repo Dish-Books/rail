@@ -3,6 +3,7 @@ package main
 import (
 	"bufio"
 	"encoding/base64"
+	"encoding/binary"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -78,6 +79,56 @@ func bridgeGit(in *bufio.Reader, service string) int {
 		return 1
 	}
 	return 0
+}
+
+const sshProxyCmd = "ssh-proxy"
+
+// sshProxyMain is "rail-runner ssh-proxy", an OpenSSH ProxyCommand: it asks
+// the daemon for a mac channel and carries stdin to it and what comes back to
+// stdout. Any arguments (ssh's %h %p, say) are ignored: a sandbox reaches one
+// Mac, the one Rail grants it. When Rail refuses or loses the channel, it says
+// why on stderr and exits 1.
+func sshProxyMain([]string) int {
+	fail := func(v ...any) int {
+		fmt.Fprintln(os.Stderr, append([]any{"rail-runner ssh-proxy:"}, v...)...)
+		return 1
+	}
+	c, err := dialDaemon(localReq{Kind: "mac"})
+	if err != nil {
+		return fail(err)
+	}
+	defer c.Close()
+	go func() {
+		_, _ = io.Copy(c, os.Stdin)
+		_ = c.CloseWrite()
+	}()
+	br := bufio.NewReader(c)
+	hdr := make([]byte, proxyHeader)
+	for {
+		if _, err := io.ReadFull(br, hdr); err != nil {
+			return fail("rail-runner went away")
+		}
+		n := binary.BigEndian.Uint32(hdr[1:])
+		if n > maxProxyMsg {
+			return fail(fmt.Sprintf("a %d-byte frame from rail-runner", n))
+		}
+		p := make([]byte, n)
+		if _, err := io.ReadFull(br, p); err != nil {
+			return fail("rail-runner went away")
+		}
+		switch hdr[0] {
+		case proxyData:
+			if _, err := os.Stdout.Write(p); err != nil {
+				return fail(err)
+			}
+		case proxyEnd:
+			return 0
+		case proxyErr:
+			return fail(string(p))
+		default:
+			return fail(fmt.Sprintf("unknown frame %q from rail-runner", hdr[0]))
+		}
+	}
 }
 
 // signMain is rail-sign, git's gpg.ssh.program. Git signs with

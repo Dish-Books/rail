@@ -398,7 +398,7 @@ defmodule RailWeb.Live.TaskDetail do
                         do:
                           "On #{asked(@fix_plan)}. Approve appears in the header once the plan is saved.",
                         else:
-                          "The lead stopped before it saved one, and nothing changed in the worktree. Message the lead to write it."}
+                          "The lead stopped before it saved one, and nothing changed in the checkout. Message the lead to write it."}
                     </p>
                   </div>
 

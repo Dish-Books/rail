@@ -30,6 +30,8 @@ defmodule Rail.Mcp.Utils.McpToolsTest do
                "browser_connect",
                "browser_problems",
                "browser_close",
+               "mac_connect",
+               "mac_release",
                "run_platform_check",
                "save_report",
                "ask_questions",
@@ -88,6 +90,8 @@ defmodule Rail.Mcp.Utils.McpToolsTest do
              browser ++
                [
                  "device_connect",
+                 "mac_connect",
+                 "mac_release",
                  "qa_plan",
                  "qa_check",
                  "qa_shot",
@@ -105,6 +109,8 @@ defmodule Rail.Mcp.Utils.McpToolsTest do
              browser ++
                [
                  "device_connect",
+                 "mac_connect",
+                 "mac_release",
                  "demo_start",
                  "demo_say",
                  "demo_cut",
@@ -113,6 +119,15 @@ defmodule Rail.Mcp.Utils.McpToolsTest do
                  "search_issues",
                  "get_issue"
                ]
+  end
+
+  # An engineer builds and tests iOS or Android on the Mac, and QA and the demo drive its simulator there.
+  test "only the engineer, QA and the demo are offered a Mac, which they say the platform of", %{names: names} do
+    assert Enum.sort(for({stage, tools} <- names, "mac_connect" in tools, do: stage)) == [:demo, :engineer, :qa]
+    assert Enum.sort(for({stage, tools} <- names, "mac_release" in tools, do: stage)) == [:demo, :engineer, :qa]
+
+    assert %{"inputSchema" => %{"properties" => %{"platform" => %{"enum" => ["ios", "android"]}}}} =
+             %Role{stage: :engineer} |> mcp_tools() |> Enum.find(&(&1["name"] == "mac_connect"))
   end
 
   # A person can ask for the picked design to change, which the review agent saves as Plan did.

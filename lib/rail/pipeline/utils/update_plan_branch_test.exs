@@ -17,7 +17,7 @@ defmodule Rail.Pipeline.Utils.UpdatePlanBranchTest do
     {:ok, issue} = Issues.create_issue(system_scope(), project, %{title: "Issue", description: "Update Plan Branch"})
     {:ok, task} = Pipeline.create_task(issue, :plan)
     on_exit(fn -> File.rm_rf(task.scratch_path) end)
-    # Git is only ever asked through Rail.Git, so the worktree is a plain directory beside its repository.
+    # Git is only ever asked through Rail.Git, so the checkout is a plain directory beside its repository.
     checkout_path = Path.join(task.scratch_path, "worktree")
     Enum.each([checkout_path, checkout_path <> ".git"], &File.mkdir_p!/1)
     {:ok, task} = Pipeline.update_task(task, %{checkout_path: checkout_path})
@@ -26,16 +26,7 @@ defmodule Rail.Pipeline.Utils.UpdatePlanBranchTest do
     {:ok, run} =
       Pipeline.create_run(%{task_id: task.id, role_id: role.id, status: :running, started_at: DateTime.utc_now()})
 
-    stub(Rail, :sandbox_runtime, fn -> :docker end)
-
     %{run: %{run | task: task}, task: task}
-  end
-
-  test "leaves a checkout on Rail's own disk as it was", %{run: run} do
-    stub(Rail, :sandbox_runtime, fn -> :local end)
-    reject(&Git.fast_forward_branch/2)
-
-    assert :ok = update_plan_branch(run)
   end
 
   test "fast-forwards the branch and says where it moved to", %{run: run, task: %Task{id: task_id}} do
@@ -79,7 +70,7 @@ defmodule Rail.Pipeline.Utils.UpdatePlanBranchTest do
            ] = Pipeline.list_run_events(run)
   end
 
-  test "leaves the branch alone while the worktree setup runs in it", %{run: run, task: task} do
+  test "leaves the branch alone while the setup runs in it", %{run: run, task: task} do
     Repo.insert!(%OsProcess{
       run_id: run.id,
       task_id: task.id,
@@ -93,7 +84,7 @@ defmodule Rail.Pipeline.Utils.UpdatePlanBranchTest do
 
     assert :ok = update_plan_branch(run)
 
-    assert [%{line: "[rail] The worktree setup is still running, so the branch stays where it is until the next turn."}] =
+    assert [%{line: "[rail] The setup is still running, so the branch stays where it is until the next turn."}] =
              Pipeline.list_run_events(run)
   end
 

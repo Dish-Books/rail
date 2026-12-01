@@ -83,9 +83,6 @@ defmodule RailWeb.CoreComponents do
   defdelegate review_status(assigns), to: Components.ReviewStatus
   defdelegate reviewed_toggle(assigns), to: Components.ReviewedToggle
 
-  defdelegate sandbox_meters(assigns), to: Components.SandboxMeters
-  defdelegate sandbox_stats(assigns), to: Components.SandboxStats
-  defdelegate sandbox_usage_meter(assigns), to: Components.SandboxUsageMeter
   defdelegate screen_comment(assigns), to: Components.ScreenComment
   defdelegate screen_grid(assigns), to: Components.ScreenGrid
   defdelegate task_platforms(assigns), to: Components.TaskPlatforms

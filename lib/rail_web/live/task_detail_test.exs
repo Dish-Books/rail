@@ -48,14 +48,14 @@ defmodule RailWeb.Live.TaskDetailTest do
     {:ok, lead} = Roles.get_role(project_id: project.id, stage: :review_lead)
     task = learnings_task(project, "RST-1", :review)
 
-    # Git is only ever asked through Rail.Git, so the worktree is a directory the stubs answer from: HEAD names the
+    # Git is only ever asked through Rail.Git, so the checkout is a directory the stubs answer from: HEAD names the
     # commit it is on, which a test moves on by writing another, and branch.diff is what the branch changed, as
     # <sha>.diff is what one commit did. With no origin/main fetched to fork from, git cannot read the branch's commits.
-    worktree = Path.join(task.scratch_path, "worktree")
-    Enum.each([worktree, worktree <> ".git"], &File.mkdir_p!/1)
+    checkout = Path.join(task.scratch_path, "checkout")
+    Enum.each([checkout, checkout <> ".git"], &File.mkdir_p!/1)
     head = Base.encode16(:crypto.strong_rand_bytes(20), case: :lower)
-    File.write!(Path.join(worktree, "HEAD"), head)
-    {:ok, task} = Pipeline.update_task(task, %{checkout_path: worktree})
+    File.write!(Path.join(checkout, "HEAD"), head)
+    {:ok, task} = Pipeline.update_task(task, %{checkout_path: checkout})
 
     stub(Git, :branch_fingerprint, fn %{checkout_path: checkout_path} ->
       case File.read(Path.join(checkout_path, "HEAD")) do
@@ -200,7 +200,7 @@ defmodule RailWeb.Live.TaskDetailTest do
 
   test "the list groups findings by round, newest first, with a Fix finding still failing carried into the round", %{
     conn: conn,
-    task: %{checkout_path: worktree} = task,
+    task: %{checkout_path: checkout} = task,
     code: code,
     screen: screen
   } do
@@ -208,7 +208,7 @@ defmodule RailWeb.Live.TaskDetailTest do
     {:ok, _pass} = Pipeline.save_review(task)
     {:ok, _ruled} = Pipeline.decide_finding(system_scope(), carried, :fix)
     # A round is a read of a new HEAD, so each fix round commits before its pass.
-    File.write!(Path.join(worktree, "HEAD"), Base.encode16(:crypto.strong_rand_bytes(20), case: :lower))
+    File.write!(Path.join(checkout, "HEAD"), Base.encode16(:crypto.strong_rand_bytes(20), case: :lower))
 
     {:ok, _fixed} =
       Pipeline.save_finding(task, %{
@@ -219,7 +219,7 @@ defmodule RailWeb.Live.TaskDetailTest do
       })
 
     {:ok, _pass} = Pipeline.save_review(task)
-    File.write!(Path.join(worktree, "HEAD"), Base.encode16(:crypto.strong_rand_bytes(20), case: :lower))
+    File.write!(Path.join(checkout, "HEAD"), Base.encode16(:crypto.strong_rand_bytes(20), case: :lower))
     {:ok, _new} = Pipeline.save_finding(task, Map.put(code, :key, "view-only-send"))
     {:ok, %Finding{carried_round: 3}} = Pipeline.save_finding(task, %{key: "send-twice", status: "not_fixed"})
     {:ok, _pass} = Pipeline.save_review(task)
@@ -1302,24 +1302,26 @@ defmodule RailWeb.Live.TaskDetailTest do
 
   test "a code finding brackets its whole range, and no line outside it or replaced", %{
     conn: conn,
-    task: %{checkout_path: worktree} = task,
+    task: %{checkout_path: checkout} = task,
     head: head,
     code: code
   } do
-    # A place's code is read from the task's repository, so the worktree is a checkout that syncs into one.
     File.rm_rf!(Task.repo_path(task))
     git!(System.tmp_dir!(), ["init", "--quiet", "--bare", Task.repo_path(task)])
-    git!(worktree, ["init", "--quiet", "-b", task.branch_name])
+    git!(checkout, ["init", "--quiet", "-b", task.branch_name])
     identity = ["-c", "user.name=Rail Test", "-c", "user.email=test@rail.local", "-c", "commit.gpgsign=false"]
-    git!(worktree, identity ++ ["commit", "--quiet", "--allow-empty", "-m", "base"])
+    git!(checkout, identity ++ ["commit", "--quiet", "--allow-empty", "-m", "base"])
+
+    # The task's sandbox syncs its checkout into the repository a place's code is read from.
+    stub_runner_sync()
 
     # The branch changed lines 3 to 5 of a twelve-line file.
     File.write!(
-      Path.join(worktree, "example.ex"),
+      Path.join(checkout, "example.ex"),
       Enum.map_join(1..12, "", &if(&1 in 3..5, do: "changed #{&1}\n", else: "line #{&1}\n"))
     )
 
-    File.write!(Path.join(worktree, "branch.diff"), """
+    File.write!(Path.join(checkout, "branch.diff"), """
     diff --git a/example.ex b/example.ex
     index 1111111..2222222 100644
     --- a/example.ex
@@ -1372,10 +1374,10 @@ defmodule RailWeb.Live.TaskDetailTest do
 
   test "a Where in a file the branch deletes keeps its box, saying so, with Open in Diff", %{
     conn: conn,
-    task: %{checkout_path: worktree} = task,
+    task: %{checkout_path: checkout} = task,
     code: code
   } do
-    File.write!(Path.join(worktree, "branch.diff"), """
+    File.write!(Path.join(checkout, "branch.diff"), """
     diff --git a/gone.ex b/gone.ex
     deleted file mode 100644
     index 1111111..0000000
@@ -1432,7 +1434,7 @@ defmodule RailWeb.Live.TaskDetailTest do
 
   test "switching findings reads each one's code once, until a commit moves the branch", %{
     conn: conn,
-    task: %{checkout_path: worktree} = task,
+    task: %{checkout_path: checkout} = task,
     code: code
   } do
     {:ok, _first} = Pipeline.save_finding(task, Map.put(code, :key, "first"))
@@ -1450,7 +1452,7 @@ defmodule RailWeb.Live.TaskDetailTest do
     view |> element("#finding-second") |> render_click()
     verify!()
 
-    File.write!(Path.join(worktree, "HEAD"), Base.encode16(:crypto.strong_rand_bytes(20), case: :lower))
+    File.write!(Path.join(checkout, "HEAD"), Base.encode16(:crypto.strong_rand_bytes(20), case: :lower))
 
     expect(Git, :load_diff_hunks, fn scope, task, ranges ->
       call_original(Git, :load_diff_hunks, [scope, task, ranges])
@@ -1898,13 +1900,15 @@ defmodule RailWeb.Live.TaskDetailTest do
     # The branch forked from origin/main, then the engineer committed, round 1 read it, and the fix round it led to
     # committed. The log lists the branch's commits oldest first, each with the label the rounds give it, and a test
     # commits by adding one and moving HEAD to it.
-    setup %{task: %{checkout_path: worktree} = task} do
-      # A place's code is read from the task's repository, so the worktree is a checkout that syncs into one.
+    setup %{task: %{checkout_path: checkout} = task} do
       File.rm_rf!(Task.repo_path(task))
       git!(System.tmp_dir!(), ["init", "--quiet", "--bare", Task.repo_path(task)])
-      git!(worktree, ["init", "--quiet", "-b", task.branch_name])
+      git!(checkout, ["init", "--quiet", "-b", task.branch_name])
       identity = ["-c", "user.name=Rail Test", "-c", "user.email=test@rail.local", "-c", "commit.gpgsign=false"]
-      git!(worktree, identity ++ ["commit", "--quiet", "--allow-empty", "-m", "base"])
+      git!(checkout, identity ++ ["commit", "--quiet", "--allow-empty", "-m", "base"])
+
+      # The task's sandbox syncs its checkout into the repository a place's code is read from.
+      stub_runner_sync()
 
       engineer = Base.encode16(:crypto.strong_rand_bytes(20), case: :lower)
       fix = Base.encode16(:crypto.strong_rand_bytes(20), case: :lower)
@@ -1931,16 +1935,16 @@ defmodule RailWeb.Live.TaskDetailTest do
       +end
       """
 
-      File.write!(Path.join(worktree, "a.ex"), "defmodule A do\nend\n")
-      File.write!(Path.join(worktree, "#{engineer}.diff"), a)
-      File.write!(Path.join(worktree, "log"), "#{engineer} Implement\n")
-      File.write!(Path.join(worktree, "HEAD"), engineer)
+      File.write!(Path.join(checkout, "a.ex"), "defmodule A do\nend\n")
+      File.write!(Path.join(checkout, "#{engineer}.diff"), a)
+      File.write!(Path.join(checkout, "log"), "#{engineer} Implement\n")
+      File.write!(Path.join(checkout, "HEAD"), engineer)
       {:ok, %{round: 1}} = Pipeline.save_review(task)
-      File.write!(Path.join(worktree, "b.ex"), "defmodule B do\nend\n")
-      File.write!(Path.join(worktree, "#{fix}.diff"), b)
-      File.write!(Path.join(worktree, "log"), "#{fix} Fix round 1\n", [:append])
-      File.write!(Path.join(worktree, "HEAD"), fix)
-      File.write!(Path.join(worktree, "branch.diff"), a <> b)
+      File.write!(Path.join(checkout, "b.ex"), "defmodule B do\nend\n")
+      File.write!(Path.join(checkout, "#{fix}.diff"), b)
+      File.write!(Path.join(checkout, "log"), "#{fix} Fix round 1\n", [:append])
+      File.write!(Path.join(checkout, "HEAD"), fix)
+      File.write!(Path.join(checkout, "branch.diff"), a <> b)
 
       # Each commit carries its own patch's stat, and the branch the whole diff's.
       stub(Git, :load_branch_history, fn task, _rounds ->
@@ -2109,13 +2113,13 @@ defmodule RailWeb.Live.TaskDetailTest do
 
     test "the Screens item shows each state's one shot, and the screen view steps through them in the grid's order", %{
       conn: conn,
-      task: %{checkout_path: worktree} = task,
+      task: %{checkout_path: checkout} = task,
       screen: screen
     } do
       {:ok, %{round: 2}} = Pipeline.save_review(task)
       latest = Base.encode16(:crypto.strong_rand_bytes(20), case: :lower)
-      File.write!(Path.join(worktree, "log"), "#{latest} Fix round 2\n", [:append])
-      File.write!(Path.join(worktree, "HEAD"), latest)
+      File.write!(Path.join(checkout, "log"), "#{latest} Fix round 2\n", [:append])
+      File.write!(Path.join(checkout, "HEAD"), latest)
 
       for {key, label} <- [{"toolbar", "Toolbar"}, {"file-list-after-send", "File list just after Send"}] do
         File.mkdir_p!(Path.join([task.scratch_path, "qa", "screens", key]))
@@ -2325,8 +2329,8 @@ defmodule RailWeb.Live.TaskDetailTest do
       end
     end
 
-    # Its worktree cleaned up, the branch has nothing on disk left to diff.
-    test "the Diff item of a task whose worktree is gone says nothing has changed", %{conn: conn, task: task} do
+    # Its checkout cleaned up, the branch has nothing on disk left to diff.
+    test "the Diff item of a task whose checkout is gone says nothing has changed", %{conn: conn, task: task} do
       {:ok, _gone} = Pipeline.update_task(task, %{checkout_path: "/tmp/gone_#{System.unique_integer([:positive])}"})
 
       {:ok, view, _html} = live(conn, ~p"/tasks/#{task.id}")
@@ -2477,7 +2481,7 @@ defmodule RailWeb.Live.TaskDetailTest do
 
     test "a demo two commits behind counts them, and a Re-record Review cannot take says why", %{
       conn: conn,
-      task: %{checkout_path: worktree} = task,
+      task: %{checkout_path: checkout} = task,
       engineer: engineer
     } do
       demo_dir = Path.join(task.scratch_path, "demo")
@@ -2490,8 +2494,8 @@ defmodule RailWeb.Live.TaskDetailTest do
       )
 
       later = Base.encode16(:crypto.strong_rand_bytes(20), case: :lower)
-      File.write!(Path.join(worktree, "log"), "#{later} Fix round 1\n", [:append])
-      File.write!(Path.join(worktree, "HEAD"), later)
+      File.write!(Path.join(checkout, "log"), "#{later} Fix round 1\n", [:append])
+      File.write!(Path.join(checkout, "HEAD"), later)
 
       {:ok, view, _html} = live(conn, ~p"/tasks/#{task.id}")
       view |> element("#review-item-demo") |> render_click()
@@ -2530,7 +2534,7 @@ defmodule RailWeb.Live.TaskDetailTest do
 
   describe "the fix plan" do
     setup %{task: task, run: run, user: user, code: code, screen: screen} do
-      # A file the branch changed is one the worktree has.
+      # A file the branch changed is one the checkout has.
       stub(Git, :list_branch_paths, fn task, paths ->
         MapSet.new(Enum.filter(paths, &File.regular?(Path.join(task.checkout_path, &1))))
       end)

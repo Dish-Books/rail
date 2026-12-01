@@ -43,7 +43,6 @@ config :rail, Oban,
   queues: [
     issues: 5,
     tools: 1,
-    toolchains: 1,
     git: 1,
     learnings: 2,
     learnings_embed: 5,
@@ -89,24 +88,12 @@ config :rail, RailWeb.Endpoint,
   pubsub_server: Rail.PubSub,
   live_view: [signing_salt: "rail_lv_salt_1234"]
 
-# The one headless Chrome every QA and demo pass drives, a tab per task. It runs where sandboxes
-# do and outlives Rail; what it reserves is kept back from the sandbox line. `root` is where its
-# profile lives, and nil means the system temp directory. `max_per_task` is how many tabs one task's
-# agents hold open at once.
-config :rail, :browser, root: nil, cpus: 2, shm_size_gb: 2, max_per_task: 6
+# How many tabs one task's agents hold open at once in the Chrome beside its sandbox.
+config :rail, :browser, max_per_task: 6
 
-# Where agents, setup and CI run, and what is kept back for Rail, Postgres and project services.
-# The machine's CPUs and memory are read at runtime; only `:docker` (prod) holds a sandbox to its share of CPU.
-# A Docker sandbox is a task's own volume and, while it has work, a container whose runner dials `url`, stopped after
-# `idle_minutes` with nothing running. `max_sandboxes` caps how many run at once; unset, only reserved CPUs do.
-# docs/sandbox-socket.md.
-config :rail, :sandbox,
-  runtime: :local,
-  image: "rail-sandbox:latest",
-  url: "ws://localhost:4000/sandbox/socket",
-  idle_minutes: 2,
-  headroom_cpus: 2,
-  shm_size_gb: 1
+# Every agent, setup and CI command runs in its task's pod, whose runner dials `url`, stopped after `idle_minutes`
+# with nothing running. docs/sandbox-socket.md.
+config :rail, :sandbox, url: "ws://localhost:4001/sandbox/socket", idle_minutes: 2
 
 config :rail,
   config_env: config_env(),

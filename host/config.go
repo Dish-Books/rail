@@ -27,8 +27,7 @@ type Config struct {
 	AccessClientID     string `json:"access_client_id"`
 	AccessClientSecret string `json:"access_client_secret"`
 
-	// Where rail-host keeps its state, relay sockets, logs, caches and the
-	// runner. Default /var/rail-host.
+	// Where rail-host keeps its state, logs and caches. Default /var/rail-host.
 	StateDir string `json:"state_dir"`
 	// The only folders a sandbox's checkout and scratch folder may be made
 	// under. Default /srv/rail.
@@ -38,23 +37,18 @@ type Config struct {
 	UIDMin int `json:"uid_min"`
 	UIDMax int `json:"uid_max"`
 
-	// How many sandboxes may run at once. Default 1.
+	// How many sandboxes may be lent at once. Default 1.
 	Slots int `json:"slots"`
 	// What sandboxes may use; 0 for all the CPUs, and the memory less 3 GB.
 	CPUs     int `json:"cpus"`
 	MemoryGB int `json:"memory_gb"`
 
-	// Postgres's bin folder, to start a Postgres for each sandbox user on its
-	// loopback; empty for none.
-	PostgresBin string `json:"postgres_bin"`
-	// The Xcode every sandbox uses, as DEVELOPER_DIR; empty for xcode-select's.
-	// Read again before each start, so a new Xcode takes effect at the next task.
+	// The Xcode cache builds use, as DEVELOPER_DIR; empty for xcode-select's.
+	// Read again before each build.
 	DeveloperDir string `json:"developer_dir"`
-	// Set for every command a sandbox user runs (PATH, ANDROID_HOME, ...).
+	// Set for every command rail-host runs as a sandbox user (PATH,
+	// ANDROID_HOME, ...).
 	Env map[string]string `json:"env"`
-
-	// A runner to start instead of the one rail-host fetches from Rail.
-	Runner string `json:"runner"`
 
 	// How long a project's setup command may take building its cache.
 	// Default 60.
@@ -172,13 +166,6 @@ func local(p string) bool {
 // controlURL is the control socket's: <url>/host.
 func (c *Config) controlURL() string { return c.URL + "/host" }
 
-// runnerURL is what a sandbox's runner dials. It speaks plain HTTP to
-// rail-host's relay socket, which makes the TLS connection to Rail, so its
-// scheme is ws.
-func (c *Config) runnerURL() string {
-	return "ws" + strings.TrimPrefix(strings.TrimPrefix(c.URL, "wss"), "ws")
-}
-
 // httpURL is <url><path> over HTTP(S), for what rail-host fetches from Rail.
 func (c *Config) httpURL(path string) string {
 	return "http" + strings.TrimPrefix(c.URL, "ws") + path
@@ -195,7 +182,7 @@ func (c *Config) summary() string {
 		keys = append(keys, k)
 	}
 	sort.Strings(keys)
-	return fmt.Sprintf("url %s\naccess %s\nstate %s\npaths %s\nuids %d-%d\nslots %d\npostgres %q\ndeveloper_dir %q\nenv %s",
-		c.URL, access, c.StateDir, strings.Join(c.PathRoots, " "), c.UIDMin, c.UIDMax, c.Slots, c.PostgresBin,
+	return fmt.Sprintf("url %s\naccess %s\nstate %s\npaths %s\nuids %d-%d\nslots %d\ndeveloper_dir %q\nenv %s",
+		c.URL, access, c.StateDir, strings.Join(c.PathRoots, " "), c.UIDMin, c.UIDMax, c.Slots,
 		c.DeveloperDir, strings.Join(keys, " "))
 }

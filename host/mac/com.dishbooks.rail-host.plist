@@ -17,7 +17,7 @@
   <true/>
   <key>ThrottleInterval</key>
   <integer>5</integer>
-  <!-- Runners outlive a restart of rail-host, which takes them back. -->
+  <!-- What rail-host runs as a sandbox user is left be when it restarts. -->
   <key>AbandonProcessGroup</key>
   <true/>
   <key>StandardOutPath</key>

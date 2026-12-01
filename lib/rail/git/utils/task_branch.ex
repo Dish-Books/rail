@@ -4,7 +4,7 @@ defmodule Rail.Git.Utils.TaskBranch do
   alias Rail.Pipeline.Schemas.Task
 
   @doc """
-  The name of `task`'s branch: its worktree's name, or its id for a task made before worktrees were named.
+  The name of `task`'s branch: its `branch_name`, or its id for a task made before branches were named.
   """
   def task_branch(%Task{branch_name: name}) when is_binary(name), do: name
   def task_branch(%Task{id: id}), do: id

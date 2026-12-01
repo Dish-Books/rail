@@ -1,6 +1,6 @@
 defmodule Rail.Pipeline.Utils.SetupRunFinished do
   @moduledoc """
-  Where a finished worktree setup leaves its run: carrying on with whatever was
+  Where a finished setup leaves its run: carrying on with whatever was
   waiting for it, or failed on what the script said.
   """
 
@@ -18,7 +18,7 @@ defmodule Rail.Pipeline.Utils.SetupRunFinished do
   alias Rail.Tools
   alias Rail.Tools.Schemas.OsProcess
 
-  @doc "Finishes `run` after its worktree setup script exited."
+  @doc "Finishes `run` after its setup script exited."
   def setup_run_finished(%Run{exit_code: 0, task: %Task{} = task, role: %Role{} = role} = run, _opts) do
     {:ok, task} = task |> Task.changeset(%{setup_finished_at: DateTime.utc_now()}) |> Repo.update()
     run = %{run | task: task}
@@ -34,7 +34,7 @@ defmodule Rail.Pipeline.Utils.SetupRunFinished do
           resuming_chat?(run) ->
             run
 
-          # A check's setup at Review held back the others, since they share the worktree.
+          # A check's setup at Review held back the others, since they share the checkout.
           task.stage == :review and role.stage in Task.check_stages() ->
             :ok = start_checks(task)
             %{Repo.get!(Run, run.id) | task: task, role: role}
@@ -63,19 +63,19 @@ defmodule Rail.Pipeline.Utils.SetupRunFinished do
 
         fail(
           %{run | task: task},
-          "Rail could not write the project's .env into the worktree (#{message}). Once that is fixed, retry."
+          "Rail could not write the project's .env into the checkout (#{message}). Once that is fixed, retry."
         )
     end
   end
 
   def setup_run_finished(%Run{} = run, _opts) do
     why = run.error || "exit #{run.exit_code}"
-    fail(run, "The worktree setup script failed (#{why}). Its output is above; once what it reports is fixed, retry.")
+    fail(run, "The setup script failed (#{why}). Its output is above; once what it reports is fixed, retry.")
   end
 
   @doc """
   Finishes a setup that ran beside `run`'s agent, Plan's, against how it exited. A setup that worked marks the
-  worktree set up and says so in the run's log, leaving the run as the agent has it. One that failed fails the plan,
+  checkout set up and says so in the run's log, leaving the run as the agent has it. One that failed fails the plan,
   since Plan never designs from the code alone, and the message that carries on starts it again. One that was
   stopped only says so: whoever stopped it stopped the run too.
   """
@@ -85,11 +85,11 @@ defmodule Rail.Pipeline.Utils.SetupRunFinished do
 
     case Git.copy_env_file(project, task) do
       :ok ->
-        beside_said(run, "[rail] The worktree is set up, so the app can run and `browser_connect` opens a browser.")
+        beside_said(run, "[rail] The checkout is set up, so the app can run and `browser_connect` opens a browser.")
 
       {:error, message} ->
         {:ok, _task} = task |> Task.changeset(%{setup_finished_at: nil}) |> Repo.update()
-        _error = fail_plan_without_app(run, "Rail could not write the project's .env into the worktree (#{message}).")
+        _error = fail_plan_without_app(run, "Rail could not write the project's .env into the checkout (#{message}).")
         reloaded(run)
     end
   end
@@ -97,7 +97,7 @@ defmodule Rail.Pipeline.Utils.SetupRunFinished do
   def setup_beside_finished(%Run{} = run, -1, _error) do
     beside_said(
       run,
-      "[rail] The worktree setup was stopped before it finished, so the app cannot run yet. The next turn sets it up again."
+      "[rail] The setup was stopped before it finished, so the app cannot run yet. The next turn sets it up again."
     )
   end
 
@@ -105,7 +105,7 @@ defmodule Rail.Pipeline.Utils.SetupRunFinished do
     _error =
       fail_plan_without_app(
         run,
-        "The worktree setup script failed (#{error || "exit #{exit_code}"}); its output is above."
+        "The setup script failed (#{error || "exit #{exit_code}"}); its output is above."
       )
 
     reloaded(run)

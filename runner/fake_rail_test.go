@@ -2,7 +2,9 @@ package main
 
 import (
 	"context"
+	"crypto/sha256"
 	"encoding/base64"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -13,6 +15,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -22,7 +25,8 @@ import (
 // fakeRail is an in-process Rail that speaks docs/sandbox-socket.md: it
 // welcomes, serves git channels from a real bare repo with git upload-pack
 // and receive-pack, signs with a throwaway key, and hands everything else to
-// the test as events.
+// the test as events. Like Rail's WebSocket server it reads no message over
+// 8 MB, and it fails the test on any text frame over 1 MiB.
 type fakeRail struct {
 	t      *testing.T
 	srv    *httptest.Server
@@ -32,7 +36,8 @@ type fakeRail struct {
 	bare   string // the task's repo, for git channels
 	key    string // private key file, for sign
 
-	conns chan *fakeConn
+	conns   chan *fakeConn
+	gitSent atomic.Int64 // bytes sent to the runner on git channels
 }
 
 type msg map[string]any
@@ -96,7 +101,7 @@ func (r *fakeRail) serve(w http.ResponseWriter, req *http.Request) {
 	if err != nil {
 		return
 	}
-	c.SetReadLimit(256 << 20)
+	c.SetReadLimit(8_000_000)
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	fc := &fakeConn{
@@ -123,6 +128,9 @@ func (r *fakeRail) serve(w http.ResponseWriter, req *http.Request) {
 			}
 			fc.events <- event{frame: &frame{ch, stream, off, append([]byte(nil), data...)}}
 			continue
+		}
+		if len(b) > maxControlMsg {
+			r.t.Errorf("fake: a %d-byte text frame from the runner", len(b))
 		}
 		var m msg
 		if err := json.Unmarshal(b, &m); err != nil {
@@ -413,6 +421,7 @@ func (g *fakeGit) pumpOut(r io.Reader) {
 		if n > 0 {
 			g.fc.sendFrame(g.ch, 0, sent, buf[:n])
 			sent += uint64(n)
+			g.fc.r.gitSent.Add(int64(n))
 		}
 		if err != nil {
 			break
@@ -512,3 +521,107 @@ func (fc *fakeConn) collect(t *testing.T, ch uint32, o collectOpts) *procResult 
 }
 
 func b64(s string) string { return base64.StdEncoding.EncodeToString([]byte(s)) }
+
+func sha256Hex(b []byte) string {
+	sum := sha256.Sum256(b)
+	return hex.EncodeToString(sum[:])
+}
+
+// chMsg waits for the runner's next message on channel ch, skipping the rest.
+func (fc *fakeConn) chMsg(t *testing.T, ch uint32) msg {
+	t.Helper()
+	for {
+		e := fc.next(t)
+		if e.msg != nil && uint32(e.msg.num("ch")) == ch {
+			return e.msg
+		}
+		if e.frame != nil && e.frame.ch == ch {
+			t.Fatalf("channel %d: a frame from the runner", ch)
+		}
+	}
+}
+
+// putFile puts data at path on channel ch as Rail does, keeping within the
+// window, and returns the runner's close. sum is the SHA-256 to claim, or
+// empty for the right one.
+func (fc *fakeConn) putFile(t *testing.T, ch uint32, path string, mode int, data []byte, sum string) msg {
+	t.Helper()
+	if sum == "" {
+		sum = sha256Hex(data)
+	}
+	fc.send(msg{"t": "put", "ch": ch, "path": path, "mode": mode, "size": len(data), "sha256": sum})
+	var sent, acked uint64
+	window := uint64(fc.r.window)
+	onMsg := func(m msg) bool {
+		switch m.str("t") {
+		case "ack":
+			off := uint64(m.num("offset"))
+			if m.num("stream") != 0 || off > sent || off < acked {
+				t.Fatalf("put: ack %v with %d sent, %d acked", m, sent, acked)
+			}
+			acked = off
+		case "close":
+			return true
+		default:
+			t.Fatalf("put: %v", m)
+		}
+		return false
+	}
+	for sent < uint64(len(data)) {
+		for sent-acked >= window {
+			if m := fc.chMsg(t, ch); onMsg(m) {
+				return m
+			}
+		}
+		n := min(uint64(len(data))-sent, maxFramePayload, window-(sent-acked))
+		fc.sendFrame(ch, 0, sent, data[sent:sent+n])
+		sent += n
+	}
+	fc.send(msg{"t": "eof", "ch": ch, "stream": 0})
+	for {
+		if m := fc.chMsg(t, ch); onMsg(m) {
+			if m.str("error") == "" && acked != sent {
+				t.Fatalf("put closed with %d of %d acked", acked, sent)
+			}
+			return m
+		}
+	}
+}
+
+// getFile gets path on channel ch as Rail does, acking every quarter window
+// and checking the runner keeps within it. It returns the bytes and either
+// the runner's eof, after which it closes the channel, or its close.
+func (fc *fakeConn) getFile(t *testing.T, ch uint32, path string) (data []byte, eof, closed msg) {
+	t.Helper()
+	fc.send(msg{"t": "get", "ch": ch, "path": path})
+	window := uint64(fc.r.window)
+	var acked uint64
+	for {
+		e := fc.next(t)
+		if f := e.frame; f != nil && f.ch == ch {
+			got := uint64(len(data))
+			if f.stream != 0 || f.off != got || len(f.data) > maxFramePayload {
+				t.Fatalf("get: frame on stream %d at %d (%d bytes), expected %d", f.stream, f.off, len(f.data), got)
+			}
+			if got+uint64(len(f.data))-acked > window {
+				t.Fatalf("get: %d bytes past the ack, window %d", got+uint64(len(f.data))-acked, window)
+			}
+			data = append(data, f.data...)
+			if uint64(len(data))-acked >= window/4 {
+				acked = uint64(len(data))
+				fc.send(msg{"t": "ack", "ch": ch, "stream": 0, "offset": acked})
+			}
+			continue
+		}
+		if m := e.msg; m != nil && uint32(m.num("ch")) == ch {
+			switch m.str("t") {
+			case "eof":
+				fc.send(msg{"t": "close", "ch": ch})
+				return data, m, nil
+			case "close":
+				return data, nil, m
+			}
+			t.Fatalf("get: %v", m)
+		}
+	}
+}

@@ -13,8 +13,8 @@ import (
 	"github.com/coder/websocket"
 )
 
-// fakeRail is Rail as rail-host sees it: the control socket, the sandbox
-// socket the relay reaches, and the archive and runner rail-host fetches.
+// fakeRail is Rail as rail-host sees it: the control socket, and the archive
+// and SSH CA rail-host fetches.
 type fakeRail struct {
 	t     *testing.T
 	srv   *httptest.Server
@@ -25,7 +25,8 @@ type fakeRail struct {
 	// Answers the control socket with this status instead, when set.
 	refuse  int
 	archive http.HandlerFunc
-	runner  http.HandlerFunc
+	// Answers 404 when nil.
+	sshCA http.HandlerFunc
 }
 
 type railConn struct {
@@ -49,6 +50,8 @@ func newFakeRail(t *testing.T, tls bool) *fakeRail {
 		if err != nil {
 			return
 		}
+		// A binary frame is up to 64 KiB past its header.
+		c.SetReadLimit(1 << 21)
 		rc := &railConn{c: c, header: req.Header, done: make(chan struct{})}
 		r.conns <- rc
 		select {
@@ -57,26 +60,6 @@ func newFakeRail(t *testing.T, tls bool) *fakeRail {
 		}
 		c.CloseNow()
 	})
-	// The sandbox socket echoes, after saying what it was asked with.
-	mux.HandleFunc("/sandbox/socket", func(w http.ResponseWriter, req *http.Request) {
-		r.mu.Lock()
-		r.headers = append(r.headers, req.Header.Clone())
-		r.mu.Unlock()
-		c, err := websocket.Accept(w, req, nil)
-		if err != nil {
-			return
-		}
-		defer c.CloseNow()
-		hdr, _ := json.Marshal(map[string]any{"path": req.URL.Path, "query": req.URL.RawQuery, "host": req.Host})
-		c.Write(req.Context(), websocket.MessageText, hdr)
-		for {
-			typ, data, err := c.Read(req.Context())
-			if err != nil {
-				return
-			}
-			c.Write(req.Context(), typ, data)
-		}
-	})
 	mux.HandleFunc("/sandbox/socket/host/archive", func(w http.ResponseWriter, req *http.Request) {
 		r.mu.Lock()
 		h := r.archive
@@ -84,11 +67,14 @@ func newFakeRail(t *testing.T, tls bool) *fakeRail {
 		r.mu.Unlock()
 		h(w, req)
 	})
-	mux.HandleFunc("/sandbox/socket/host/runner", func(w http.ResponseWriter, req *http.Request) {
+	mux.HandleFunc("/sandbox/socket/host/ssh-ca", func(w http.ResponseWriter, req *http.Request) {
 		r.mu.Lock()
-		h := r.runner
+		h := r.sshCA
 		r.headers = append(r.headers, req.Header.Clone())
 		r.mu.Unlock()
+		if h == nil {
+			h = http.NotFound
+		}
 		h(w, req)
 	})
 	if tls {
@@ -122,17 +108,29 @@ func (r *fakeRail) accept(t *testing.T) *railConn {
 	}
 }
 
+// read reads the next text frame, skipping binary ones.
 func (c *railConn) read(t *testing.T) map[string]any {
+	t.Helper()
+	for {
+		typ, data := c.next(t)
+		if typ == websocket.MessageText {
+			var m map[string]any
+			json.Unmarshal(data, &m)
+			return m
+		}
+	}
+}
+
+// next reads the next frame.
+func (c *railConn) next(t *testing.T) (websocket.MessageType, []byte) {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	_, data, err := c.c.Read(ctx)
+	typ, data, err := c.c.Read(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}
-	var m map[string]any
-	json.Unmarshal(data, &m)
-	return m
+	return typ, data
 }
 
 // readType reads until a message of type t, skipping others.

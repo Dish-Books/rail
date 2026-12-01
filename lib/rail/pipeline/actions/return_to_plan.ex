@@ -83,8 +83,7 @@ defmodule Rail.Pipeline.Actions.ReturnToPlan do
         task |> Task.return_to_plan_changeset() |> Repo.update!()
       end)
 
-    # The cleared slot and setup are what the Planner's start reads, so the checkout is made and set up afresh, a
-    # clone of its own at the same path even for a task that was on a worktree.
+    # The cleared setup is what the Planner's start reads, so the checkout is made and set up afresh.
     {:ok, %Run{}} = Pipeline.enter_stage(planning, :plan, fresh: true)
     Phoenix.PubSub.broadcast(Rail.PubSub, "issues", {:issue_changed, issue.id})
     broadcast_pipeline_changed(planning)

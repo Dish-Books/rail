@@ -32,10 +32,7 @@ func cacheHost(t *testing.T) (*testEnv, *fakeRail) {
 		}
 		io.WriteString(w, "TAR")
 	}
-	env := newTestHost(t, func(c *Config) {
-		c.URL = rail.url()
-		c.PostgresBin = "/pg/bin"
-	})
+	env := newTestHost(t, func(c *Config) { c.URL = rail.url() })
 	me := os.Getuid()
 	setVar(t, &owner, func(st fs.FileInfo) int {
 		if strings.Contains(st.Name(), "foreign") || int(st.Sys().(*syscall.Stat_t).Uid) != me {
@@ -94,7 +91,7 @@ func TestBuildCache(t *testing.T) {
 		}
 	}
 	log, _ := os.ReadFile(env.h.dir("logs", "cache-prj_1.log"))
-	if !strings.Contains(string(log), "setup ran") || len(env.sys.ran("pg_ctl")) != 1 {
+	if !strings.Contains(string(log), "setup ran") {
 		t.Fatal(string(log))
 	}
 	// The build user is gone, and the cache is there for the next ask.
@@ -160,7 +157,6 @@ func TestBuildCacheFails(t *testing.T) {
 		},
 		"rail down":  func(e *testEnv, r *fakeRail) { r.srv.Close() },
 		"unpacking":  func(e *testEnv, _ *fakeRail) { e.sys.fail("/usr/bin/tar") },
-		"postgres":   func(e *testEnv, _ *fakeRail) { e.sys.fail("pg_ctl") },
 		"no user":    func(e *testEnv, _ *fakeRail) { e.sys.fail("dscl . -list") },
 		"no log":     func(e *testEnv, _ *fakeRail) { os.Chmod(e.h.dir("logs"), 0o500) },
 		"cp":         func(e *testEnv, _ *fakeRail) { e.sys.fail("cp -c -R") },
@@ -216,9 +212,6 @@ func TestBuildCacheFails(t *testing.T) {
 
 func TestBuildGivesWay(t *testing.T) {
 	env, _ := cacheHost(t)
-	c := *env.h.cfg
-	c.Runner = "/opt/rail/bin/rail-runner"
-	writeConfig(t, env.cfg, c)
 	hook := env.sys.hook
 	running, release := make(chan struct{}), make(chan struct{})
 	env.sys.setHook(func(c Cmd, inner []string, dir string) ([]byte, error, bool) {
@@ -244,24 +237,20 @@ func TestBuildGivesWay(t *testing.T) {
 		})
 		close(release)
 	}()
-	setVar(t, &quietAfterCreate, time.Hour)
 	env.create(t, "sbx_1")
 	if env.h.building != nil || env.h.builds["prj_1"] != job() || !strings.Contains(env.log.String(), "gave way") {
 		t.Fatal(env.h.builds, env.log.String())
 	}
-	// It waits while a sandbox runs.
+	// It waits while a sandbox is active.
 	env.sys.setHook(hook)
-	env.start(t, "sbx_1")
 	env.h.nextBuild(ctx)
 	if env.h.building != nil {
-		t.Fatal("built while a sandbox ran")
+		t.Fatal("built while a sandbox was active")
 	}
-	// The tick finds it once nothing runs and the quiet is over.
-	setVar(t, &buildTick, time.Millisecond)
-	env.h.mu.Lock()
-	env.h.quietUntil = time.Time{}
-	env.h.mu.Unlock()
-	env.sys.proc(0).exit(nil)
+	// It builds once the grant ends.
+	if _, err := env.h.stop(ctx, stopParams{Sandbox: "sbx_1"}); err != nil {
+		t.Fatal(err)
+	}
 	eventually(t, "the build", func() bool { return env.h.cachedAt("prj_1") == commit })
 	cancel()
 }

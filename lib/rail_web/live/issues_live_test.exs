@@ -33,9 +33,8 @@ defmodule RailWeb.IssuesLiveTest do
   setup do
     # A role's prompt is read from the project's clone, which another test may have made, so reading it here
     # would spawn git: these see no prompt file on the default branch, as when there is no clone. A deleted task
-    # takes its worktree and branch in that clone with it.
+    # takes its branch in that clone with it.
     stub(Rail.Git, :read_default_branch_file, fn _project, path -> {:error, "fatal: path '#{path}' does not exist"} end)
-    stub(Rail.Git, :remove_clone, fn _clone_path, _checkout_path -> :ok end)
     stub(Rail.Git, :delete_branch, fn _clone_path, _branch -> :ok end)
     # The page reads cycles and blockers for every project; these tests are about neither unless they say.
     stub(Issues, :get_cycles, fn _project -> {:ok, %{cycles: [], statuses: []}} end)
@@ -2287,7 +2286,7 @@ defmodule RailWeb.IssuesLiveTest do
 
       view |> element("#issue-start-#{ready.id}") |> render_click()
       render_async(view)
-      assert has_element?(view, "#flash-error", "CYC-3 did not start. Could not create the worktree: no checkout")
+      assert has_element?(view, "#flash-error", "CYC-3 did not start. Could not create the checkout: no checkout")
       assert has_element?(view, "#issue-start-#{ready.id}:not([aria-disabled])", "Start")
       refute has_element?(view, "#issue-no-task-#{ready.id}")
       refute Repo.get_by(Task, issue_id: ready.id)
@@ -2302,7 +2301,7 @@ defmodule RailWeb.IssuesLiveTest do
       assert has_element?(view, "#issue-card-#{spawning.id}.border-l-red-500", "Plan failed")
     end
 
-    test "a start whose worktree fails leaves the other rows' starts to finish", %{
+    test "a start whose checkout fails leaves the other rows' starts to finish", %{
       conn: conn,
       ready: %Issue{id: ready_id},
       insert: insert
@@ -2336,7 +2335,7 @@ defmodule RailWeb.IssuesLiveTest do
         assert has_element?(
                  view,
                  "#flash-error",
-                 "CYC-3 did not start. Could not create the worktree: fatal: invalid reference: origin/main"
+                 "CYC-3 did not start. Could not create the checkout: fatal: invalid reference: origin/main"
                )
       end)
 

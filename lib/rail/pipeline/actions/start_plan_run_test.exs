@@ -121,8 +121,8 @@ defmodule Rail.Pipeline.Actions.StartPlanRunTest do
     %{project: project, roles: roles, issue: issue}
   end
 
-  test "in a sandbox the page loads Rail's kit from the copy in the task's scratch folder", %{issue: issue} do
-    stub(Rail, :sandbox_runtime, fn -> :docker end)
+  # A pod reaches nothing of Rail's, so the page always loads the kit's copy its turn brings.
+  test "the page loads Rail's kit from the copy in the task's scratch folder", %{issue: issue} do
     test_pid = self()
 
     expect(Tools, :start_os_process, fn %Run{} = run, ["-p", prompt | _flags] ->
@@ -143,7 +143,6 @@ defmodule Rail.Pipeline.Actions.StartPlanRunTest do
   } do
     Phoenix.PubSub.subscribe(Rail.PubSub, "pipeline")
     stub(RailWeb.Endpoint, :url, fn -> "https://rail.example.com" end)
-    kit = "http://localhost:#{RailWeb.Endpoint.config(:http)[:port]}/design-kit"
 
     Repo.insert!(%Comment{
       issue_id: issue_id,
@@ -171,8 +170,7 @@ defmodule Rail.Pipeline.Actions.StartPlanRunTest do
       assert prompt =~ "Nothing is saved yet."
       assert prompt =~ "title: Attachments follow their source document"
       assert prompt =~ ~s(<comment author="Ana")
-      assert prompt =~ ~s(<script src="#{kit}/tailwind.js"></script>)
-      assert prompt =~ ~s(<link rel="stylesheet" href="#{kit}/phosphor.css">)
+      assert prompt =~ ~s(<link rel="stylesheet" href="file://#{run.task.scratch_path}/design-kit/phosphor.css">)
 
       refute "--agents" in argv
       refute prompt =~ "may come from a CDN"
@@ -232,7 +230,7 @@ defmodule Rail.Pipeline.Actions.StartPlanRunTest do
     assert {:ok, %OsProcess{}} = Pipeline.start_plan_run(system_scope(), issue)
   end
 
-  test "a worktree that cannot be made leaves no task, no owner and broadcasts nothing", %{issue: %{id: issue_id} = issue} do
+  test "a checkout that cannot be made leaves no task, no owner and broadcasts nothing", %{issue: %{id: issue_id} = issue} do
     Phoenix.PubSub.subscribe(Rail.PubSub, "pipeline")
     Phoenix.PubSub.subscribe(Rail.PubSub, "issues")
     test_pid = self()
@@ -244,10 +242,10 @@ defmodule Rail.Pipeline.Actions.StartPlanRunTest do
         email: "plan-starter@example.com"
       })
 
-    # The worktree is made before the task is recorded, so its id is only known from the attempt. No transaction is
+    # The checkout is made before the task is recorded, so its id is only known from the attempt. No transaction is
     # open while git fetches, so nothing is recorded or claimed yet in here.
     expect(Git, :get_or_create_checkout, fn _project, task ->
-      send(test_pid, {:worktree_for, task.id})
+      send(test_pid, {:checkout_for, task.id})
       refute Repo.in_transaction?()
       refute Repo.exists?(from t in Task, where: t.issue_id == ^task.issue_id)
       assert %Issue{owner_user_id: nil} = Repo.get!(Issue, task.issue_id)
@@ -258,7 +256,7 @@ defmodule Rail.Pipeline.Actions.StartPlanRunTest do
 
     assert {:error, {:checkout_failed, _reason}} = Pipeline.start_plan_run(Scope.for_user(starter), issue)
 
-    assert_received {:worktree_for, task_id}
+    assert_received {:checkout_for, task_id}
     refute_received {:pipeline_changed, ^task_id}
     refute_received {:issue_changed, ^issue_id}
     refute Repo.exists?(from t in Task, where: t.issue_id == ^issue.id)
@@ -305,7 +303,7 @@ defmodule Rail.Pipeline.Actions.StartPlanRunTest do
 
     assert {:ok, %OsProcess{kind: :agent, task_id: task_id}} = Pipeline.start_plan_run(system_scope(), issue)
 
-    assert [%Run{status: :running, error: "The worktree setup script could not start (:enoent)." <> rest}] =
+    assert [%Run{status: :running, error: "The setup script could not start (:enoent)." <> rest}] =
              Repo.all(from r in Run, where: r.task_id == ^task_id)
 
     assert rest =~ "never from the code alone, so the plan failed"
@@ -376,8 +374,7 @@ defmodule Rail.Pipeline.Actions.StartPlanRunTest do
     {:ok, %Run{id: run_id} = run} = Pipeline.start_or_resume_run(task, role, checkout_path)
     test_pid = self()
 
-    # A retry, or a task back at Plan, starts on the default branch as it is now, in its sandbox.
-    stub(Rail, :sandbox_runtime, fn -> :docker end)
+    # A retry, or a task back at Plan, starts on the default branch as it is now.
 
     expect(Git, :fast_forward_branch, fn %Project{}, %Task{id: ^task_id} ->
       send(test_pid, :fast_forwarded)

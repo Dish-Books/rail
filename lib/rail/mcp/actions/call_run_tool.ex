@@ -41,6 +41,8 @@ defmodule Rail.Mcp.Actions.CallRunTool do
   import Rail.Mcp.Utils.RunToolDeviceConnect
   import Rail.Mcp.Utils.RunToolGetIssue
   import Rail.Mcp.Utils.RunToolKnowledgeSearch
+  import Rail.Mcp.Utils.RunToolMacConnect
+  import Rail.Mcp.Utils.RunToolMacRelease
   import Rail.Mcp.Utils.RunToolQaCheck
   import Rail.Mcp.Utils.RunToolQaPlan
   import Rail.Mcp.Utils.RunToolQaShot
@@ -295,6 +297,8 @@ defmodule Rail.Mcp.Actions.CallRunTool do
   defp run("support_read", task, arguments, opts), do: run_tool_support_read(task, arguments, opts)
   defp run("run_platform_check", task, arguments, opts), do: run_tool_run_platform_check(task, arguments, opts)
   defp run("device_connect", task, arguments, opts), do: run_tool_device_connect(task, arguments, opts)
+  defp run("mac_connect", task, arguments, opts), do: run_tool_mac_connect(task, arguments, opts)
+  defp run("mac_release", task, arguments, opts), do: run_tool_mac_release(task, arguments, opts)
 
   defp task(%RunContext{os_process: %{task_id: task_id}}) when is_binary(task_id) do
     case Pipeline.get_task(task_id) do

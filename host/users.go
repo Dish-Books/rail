@@ -4,8 +4,11 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/hex"
+	"errors"
 	"fmt"
+	"io/fs"
 	"os"
+	"path/filepath"
 	"sort"
 	"strconv"
 	"strings"
@@ -13,7 +16,9 @@ import (
 )
 
 // User is a sandbox's macOS user: standard, never an admin, hidden from the
-// login window, with a home of its own that only it can read.
+// login window, with a home of its own that only it can read, and in
+// sandboxGroup, which sshd lets in only from loopback and only with a
+// certificate Rail signed.
 type User struct {
 	Name string `json:"name"`
 	UID  int    `json:"uid"`
@@ -25,6 +30,10 @@ var homesDir = "/Users"
 
 // How often a stop looks again for the user's processes.
 var killPoll = 100 * time.Millisecond
+
+// sandboxGroup is every sandbox user's group, which mac/install.sh makes and
+// mac/sshd-rail-host.conf matches.
+const sandboxGroup = "rail-sandbox"
 
 func userName(uid int) string { return "rail" + strconv.Itoa(uid) }
 
@@ -106,6 +115,7 @@ func (h *Host) makeUser(ctx context.Context, u *User) error {
 		// A home is group-readable by staff by default, and every sandbox user
 		// is in staff.
 		{"chmod", "700", u.Home},
+		{"dseditgroup", "-o", "edit", "-a", u.Name, "-t", "user", sandboxGroup},
 	}
 	for _, argv := range steps {
 		if _, err := h.sys.Run(ctx, Cmd{Argv: argv}); err != nil {
@@ -136,14 +146,21 @@ func (h *Host) userUID(ctx context.Context, name string) (int, bool) {
 	return uid, err == nil
 }
 
-// removeUser stops the user's processes, deletes it and its home, and clears
-// what it left in the shared temporary folders, so a user that gets its UID
-// later finds nothing of it.
+// removeUser takes away the user's principals file, stops its processes,
+// deletes it and its home, and clears what it left in the shared temporary
+// folders, so a user that gets its UID later finds nothing of it.
 func (h *Host) removeUser(ctx context.Context, u User) error {
+	// First, so no certificate lets anyone in as it meanwhile; the user goes
+	// even if it can't.
+	perr := os.Remove(filepath.Join(principalsDir, u.Name))
+	if errors.Is(perr, fs.ErrNotExist) {
+		perr = nil
+	}
 	h.killUser(ctx, u.UID, 2*time.Second)
 	uid := strconv.Itoa(u.UID)
 	// Its launchd domain, where the simulator's services run; there may be none.
 	_, _ = h.sys.Run(ctx, Cmd{Argv: []string{"launchctl", "bootout", "user/" + uid}})
+	_, _ = h.sys.Run(ctx, Cmd{Argv: []string{"dseditgroup", "-o", "edit", "-d", u.Name, "-t", "user", sandboxGroup}})
 	_, _ = h.sys.Run(ctx, Cmd{Argv: []string{"dscl", ".", "-delete", "/Users/" + u.Name}})
 	if _, ok := h.userUID(ctx, u.Name); ok {
 		return fmt.Errorf("sandbox user %s is still there after dscl -delete", u.Name)
@@ -157,7 +174,7 @@ func (h *Host) removeUser(ctx context.Context, u User) error {
 	delete(h.reserved, u.UID)
 	h.mu.Unlock()
 	h.logf("deleted sandbox user %s", u.Name)
-	return nil
+	return perr
 }
 
 // killUser sends TERM to every process of uid's, and KILL to what is left

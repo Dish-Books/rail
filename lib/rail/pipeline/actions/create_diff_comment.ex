@@ -13,7 +13,7 @@ defmodule Rail.Pipeline.Actions.CreateDiffComment do
 
   @doc """
   Saves `attrs` as the scope user's comment on `task`. Returns `{:ok, comment}`, `{:error, changeset}`, or
-  `{:error, :cleaned_up}` once the task's worktree and branch are gone.
+  `{:error, :cleaned_up}` once the task's checkout and branch are gone.
 
   `images` are the `%{name:, data:}` pictures from the comment's box, saved in the task's attachments folder; with
   any, the body may be blank.

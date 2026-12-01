@@ -135,15 +135,19 @@ defmodule Rail.Pipeline.Utils.CiRunFinished do
     end
   end
 
-  defp note(%Run{} = run, %OsProcess{exit_code: exit_code, stream_path: stream_path} = os_process, named?) do
+  defp note(%Run{} = run, %OsProcess{exit_code: exit_code} = os_process, named?) do
     how = if exit_code == 124, do: "timed out and was stopped", else: "exited with code #{exit_code}"
     command = if named?, do: "#{platform_name(os_process.platform)}'s CI", else: "`#{os_process.command}`"
 
+    # What it wrote is in its run's log, line by line, as its Follower took it from the pod.
     tail =
-      case File.read(stream_path) do
-        {:ok, output} -> output |> Tools.plain_text() |> String.split("\n") |> Enum.take(-@tail_lines) |> Enum.join("\n")
-        {:error, _missing} -> ""
-      end
+      os_process.run_id
+      |> then(&Pipeline.list_run_events(%Run{id: &1}, os_process_id: os_process.id))
+      |> Enum.map_join("\n", & &1.line)
+      |> Tools.plain_text()
+      |> String.split("\n")
+      |> Enum.take(-@tail_lines)
+      |> Enum.join("\n")
 
     """
     CI failed on the last commit: #{command} #{how}.
@@ -154,7 +158,7 @@ defmodule Rail.Pipeline.Utils.CiRunFinished do
     #{String.trim(tail)}
     ```
 
-    The whole log is #{stream_path}. #{next_step(run)}
+    #{next_step(run)}
     """
   end
 

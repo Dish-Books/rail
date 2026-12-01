@@ -1,7 +1,6 @@
 defmodule Rail.Support.Actions.SendSupportReplyTest do
   use Rail.DataCase, async: true
 
-  alias Rail.Git
   alias Rail.Issues
   alias Rail.Scope
   alias Rail.Support
@@ -16,8 +15,6 @@ defmodule Rail.Support.Actions.SendSupportReplyTest do
 
   setup do
     Req.Test.verify_on_exit!()
-    stub(Git, :clone_default_branch, fn _project, checkout_path -> {:ok, checkout_path} end)
-    stub(Git, :remove_clone, fn _clone_path, _checkout_path -> :ok end)
 
     %{project: project} = triage_project()
     {:ok, tracked} = Issues.create_issue(system_scope(), project, %{title: "A recipe scales from an event's covers"})

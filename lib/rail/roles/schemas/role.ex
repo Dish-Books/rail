@@ -5,7 +5,6 @@ defmodule Rail.Roles.Schemas.Role do
   use Rail.Schema
 
   alias Rail.Projects.Schemas.Project
-  alias Rail.Tools
   alias Rail.Tools.Schemas.Backend
 
   @canonical_stages [
@@ -83,8 +82,10 @@ defmodule Rail.Roles.Schemas.Role do
     field :max_concurrent, :integer, default: 1
     field :position, :integer, default: 0
     field :mcp_tools, {:array, :string}, default: []
-    # What each of its agent turns, and the worktree setups its runs start, holds while it runs.
+    # What each of its agent turns, and the checkout setups its runs start, asks its pod for while it runs.
     field :reserved_cpus, Rail.Types.Cpus, default: 1
+    # What its pod asks the cluster for in memory, in GB.
+    field :reserved_memory_gb, :integer, default: 4
 
     belongs_to :project, Project
 
@@ -103,6 +104,7 @@ defmodule Rail.Roles.Schemas.Role do
     :project_id,
     :reasoning_effort,
     :reserved_cpus,
+    :reserved_memory_gb,
     :stage,
     :system_prompt
   ]
@@ -116,17 +118,15 @@ defmodule Rail.Roles.Schemas.Role do
     :icon_name,
     :max_concurrent,
     :position,
-    :reserved_cpus
+    :reserved_cpus,
+    :reserved_memory_gb
   ]
 
   @doc "Returns the list of canonical pipeline stages for agent roles."
   def canonical_stages, do: @canonical_stages
 
   @doc """
-  Builds a changeset for a role.
-
-  A reservation larger than the machine can ever free is refused: a sandbox waits
-  for its whole reservation, so one that never fits would wait in line forever.
+  Builds a changeset for a role. Its CPUs and memory are what a pod its turn starts asks the cluster for.
   """
   def changeset(role, attrs) do
     role
@@ -136,52 +136,16 @@ defmodule Rail.Roles.Schemas.Role do
     |> validate_number(:max_concurrent, greater_than_or_equal_to: 1)
     |> validate_number(:position, greater_than_or_equal_to: 0)
     |> validate_number(:reserved_cpus, greater_than: 0)
+    |> validate_number(:reserved_memory_gb, greater_than: 0)
     |> validate_quarters()
-    |> validate_capacity()
     |> unique_constraint(:stage, name: :roles_project_id_stage_index)
     |> foreign_key_constraint(:project_id)
   end
 
-  @doc """
-  How many sandboxes reserving what `role` does fit on a machine of `capacity` at
-  once. Takes a role or a map of its `reserved_cpus`.
-  """
-  def fit_count(%{reserved_cpus: cpus}, %{cpus: total_cpus}) when is_number(cpus) and cpus > 0,
-    do: trunc(total_cpus / cpus)
-
-  # Quarters add up exactly as floats, so what the line hands out never drifts.
+  # Quarters add up exactly as floats, so a pod's request never drifts.
   defp validate_quarters(changeset) do
     validate_change(changeset, :reserved_cpus, fn :reserved_cpus, cpus ->
       if cpus * 4 == trunc(cpus * 4), do: [], else: [reserved_cpus: "must be in quarters of a CPU, like 0.25, 0.5 or 1.5"]
     end)
-  end
-
-  # The machine is only asked when the reservation changes, and one it cannot be
-  # asked about is left to the line, which refuses what never fits.
-  defp validate_capacity(%Ecto.Changeset{valid?: true} = changeset) do
-    with true <- changed?(changeset, :reserved_cpus),
-         {:ok, capacity} <- Tools.get_sandbox_capacity() do
-      refuse_over_capacity(changeset, capacity)
-    else
-      _unchanged_or_unknown -> changeset
-    end
-  end
-
-  defp validate_capacity(changeset), do: changeset
-
-  defp refuse_over_capacity(changeset, %{cpus: cpus}) do
-    role = if String.match?(get_field(changeset, :name), ~r/^[aeiou]/i), do: "an", else: "a"
-    role = "#{role} #{get_field(changeset, :name)}"
-    needs_cpus = get_field(changeset, :reserved_cpus)
-    machine_cpus = if cpus == 1, do: "1 CPU", else: "#{cpus} CPUs"
-
-    if needs_cpus > cpus,
-      do:
-        add_error(
-          changeset,
-          :reserved_cpus,
-          "This machine has #{machine_cpus} to reserve, so #{role} that needs #{needs_cpus} could never start."
-        ),
-      else: changeset
   end
 end

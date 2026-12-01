@@ -1,8 +1,8 @@
 defmodule Rail.Pipeline.Utils.PrepareTurn do
   @moduledoc """
-  Readies a task's worktree for an engineer's turn: the default branch fetched from `origin`, for a round that
-  merges it in, the task's own branch checked against what was pushed to it, and its git config written whole by Rail, with the ticket owner's identity and signing key, so the
-  agent's own commits are theirs. Nothing failing stops the turn: it is said in the conversation instead.
+  Readies a task's checkout for an engineer's turn: the default branch fetched from `origin`, for a round that
+  merges it in, and the task's own branch checked against what was pushed to it. Nothing failing stops the turn: it
+  is said in the conversation instead.
   """
 
   alias Rail.Git
@@ -13,7 +13,7 @@ defmodule Rail.Pipeline.Utils.PrepareTurn do
   alias Rail.Repo
 
   @doc """
-  Fetches the default branch and writes the checkout config for `run`'s next turn. Returns what the turn's
+  Fetches the default branch and checks the branch against `origin` for `run`'s next turn. Returns what the turn's
   prompt opens with: a line for each thing the branch must merge in before Rail can push it, or `""`.
   """
   def prepare_turn(%Run{task: %Task{} = task} = run) do
@@ -25,10 +25,6 @@ defmodule Rail.Pipeline.Utils.PrepareTurn do
           run,
           "Could not fetch origin/#{base} before this turn, so the copy fetched last is what the branch is checked against: #{describe(reason)}"
         )
-      end
-
-      with {:error, reason} <- Git.write_checkout_config(project, task) do
-        say(run, "Could not write the checkout's git config, so this turn's commits may not be signed: #{reason}")
       end
 
       pushed(task)

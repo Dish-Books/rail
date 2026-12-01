@@ -49,8 +49,11 @@ defmodule Rail.Pipeline.Actions.StartCheckRunTest do
       assert prompt =~ "There is no approved plan for this round, so the ticket below is the whole specification."
       assert prompt =~ "Keep the screen states current"
       assert prompt =~ "When the change reaches iOS or Android"
-      assert prompt =~ "install it on the iOS simulator or the Android emulator, pointed at `http://localhost:PORT`"
-      assert prompt =~ "run `adb reverse tcp:PORT tcp:PORT` before you open the app there"
+      # The pod has no simulator, so the app is built and run on a Mac the task borrows.
+      assert prompt =~ "call `mac_connect` to borrow the Mac"
+      assert prompt =~ "ssh -F /tmp/rail-mac/config mac -f -N -R PORT:127.0.0.1:PORT"
+      assert prompt =~ "run `adb reverse tcp:PORT tcp:PORT` on the Mac before you open the app there"
+      assert prompt =~ "Call `mac_release` once you are done"
       {:ok, %OsProcess{run: spawned}}
     end)
 
@@ -77,12 +80,16 @@ defmodule Rail.Pipeline.Actions.StartCheckRunTest do
       case platform do
         :ios ->
           assert prompt =~ "You check the iOS app; other agents check the change's other platforms."
-          assert prompt =~ "the `.app` bundle you built: Rail boots the iOS simulator"
-          assert prompt =~ "Drive taps and flows with Maestro, `maestro test <flow>.yaml`"
+          assert prompt =~ "Then call `mac_connect`, which lends you the Mac"
+          assert prompt =~ "the `.app` bundle you built, on the Mac: Rail boots the iOS simulator"
+
+          assert prompt =~
+                   "Drive taps and flows with Maestro on the Mac, `ssh -F /tmp/rail-mac/config mac 'maestro test <flow>.yaml'`"
+
           refute prompt =~ "drive the app in your browser"
 
         :android ->
-          assert prompt =~ "the `.apk` you built: Rail boots the Android emulator"
+          assert prompt =~ "the `.apk` you built, on the Mac: Rail boots the Android emulator"
       end
 
       assert prompt =~ "<report from=\"qa\">\nThe web page saves.\n</report>"

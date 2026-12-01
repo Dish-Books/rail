@@ -3,7 +3,6 @@ defmodule Rail.Git.Actions.GetOrCreateCheckout do
 
   import Rail.Git.Utils.TaskBranch
   import Rail.Git.Utils.WithCloneLock
-  import Rail.Git.Utils.WriteEnvBlock
 
   alias Rail.Git
   alias Rail.Pipeline.Schemas.Task
@@ -11,26 +10,19 @@ defmodule Rail.Git.Actions.GetOrCreateCheckout do
   alias Rail.Tools
 
   @doc """
-  Gets the task's repository or makes it, then under the `:local` runtime its checkout.
+  Gets the task's repository or makes it. The checkout itself is its sandbox's, which clones it from this repository
+  over its socket (`Rail.Git.checkout_params/2`).
 
   The repository is bare and Rail's: its config is Rail's own, its objects are borrowed from the project's clone, and
   it holds the branch, the remote branches Rail fetched, and what the checkout last synced into it. A task with a pull
   request continues its branch as `origin` has it; any other starts a new one from `origin/<default branch>`, fetched
-  first. A task whose checkout predates its repository takes the branch as `origin` has it when it is there, and its
-  first sync brings in the rest.
-
-  Under `:local` the checkout is a clone of the repository at `checkout_path`, pushing to the project's `origin`,
-  with its git config written by Rail (`Rail.Git.write_checkout_config/2`). Under `:docker` the sandbox clones its
-  own (`Rail.Git.checkout_params/2`).
+  first.
   """
   def get_or_create_checkout(%Project{} = project, %Task{checkout_path: path} = task) when is_binary(path) do
     repo = Task.repo_path(task)
 
-    # Two starts at once build in one place, so the second waits and then finds the first's repository and checkout.
-    made =
-      with_clone_lock(repo, fn ->
-        with :ok <- make_repo(project, task, repo), do: checkout(Rail.sandbox_runtime(), project, task, repo)
-      end)
+    # Two starts at once build in one place, so the second waits and then finds the first's repository.
+    made = with_clone_lock(repo, fn -> make_repo(project, task, repo) end)
 
     case made do
       :ok -> {:ok, path}
@@ -48,7 +40,7 @@ defmodule Rail.Git.Actions.GetOrCreateCheckout do
       File.rm_rf!(building)
       File.mkdir_p!(Path.dirname(repo))
 
-      with :ok <- Git.fetch_default_branch(project, project.clone_path),
+      with :ok <- Git.fetch_default_branch(project, :clone),
            :ok <- init(project, building),
            :ok <- branch(project, task, building),
            :ok <- ok(git(building, ["symbolic-ref", "HEAD", "refs/heads/#{task_branch(task)}"])),
@@ -93,92 +85,17 @@ defmodule Rail.Git.Actions.GetOrCreateCheckout do
     end
   end
 
-  # A checkout made before its repository has its branch only there, which no git of Rail's reads, so the branch
-  # starts where origin has it, if anywhere, and the checkout's first sync moves it to where it is.
-  defp branch(%Project{} = project, %Task{checkout_path: path} = task, building) do
+  defp branch(%Project{} = project, %Task{} = task, building) do
     branch = task_branch(task)
 
-    cond do
-      File.exists?(Path.join(path, ".git")) ->
-        with {:error, _not_on_origin} <- Git.fetch_branch(project, building, branch),
-             do: new_branch(project, building, branch)
-
-      is_integer(task.pr_number) ->
-        Git.fetch_branch(project, building, branch)
-
-      true ->
-        new_branch(project, building, branch)
-    end
+    if is_integer(task.pr_number),
+      do: Git.fetch_branch(project, building, branch),
+      else: new_branch(project, building, branch)
   end
 
   # No upstream, so the branch reads as never pushed rather than as tracking the base.
   defp new_branch(%Project{default_branch: default}, building, branch),
     do: ok(git(building, ["branch", "--no-track", branch, "origin/#{default}"]))
-
-  defp checkout(:docker, _project, _task, _repo), do: :ok
-
-  defp checkout(:local, %Project{} = project, %Task{} = task, repo) do
-    cond do
-      File.dir?(Path.join(task.checkout_path, ".git")) -> Git.write_checkout_config(project, task)
-      # A worktree of the project's clone shares the clone's config, which is not the task's to write; anything else
-      # already at the path is someone's, and never made over.
-      File.exists?(task.checkout_path) -> :ok
-      true -> with :ok <- make_checkout(project, task, repo), do: Git.write_checkout_config(project, task)
-    end
-  end
-
-  # A plain path rather than --local, which fails outright where git cannot hardlink.
-  defp make_checkout(%Project{clone_path: clone} = project, %Task{checkout_path: path} = task, repo) do
-    branch = task_branch(task)
-    building = path <> ".new"
-    File.rm_rf!(building)
-
-    made =
-      with {:ok, origin} <- git(clone, ["remote", "get-url", "origin"]),
-           {:ok, _cloned} <- git(repo, ["clone", "--quiet", "--branch", branch, repo, building]),
-           {:ok, _set} <- git(building, ["remote", "set-url", "origin", origin]),
-           # A clone takes the repository's branches as origin's; origin's are the ones the repository fetched.
-           {:ok, _fetched} <-
-             git(building, [
-               "fetch",
-               "--quiet",
-               "--prune",
-               "--no-tags",
-               repo,
-               "+refs/remotes/origin/*:refs/remotes/origin/*"
-             ]),
-           {:ok, _untracked} <- git(building, ["branch", "--unset-upstream"]),
-           :ok <- restore_wip(repo, building) do
-        # With no script to wait on it gets the .env as it is made; otherwise the setup run copies it.
-        # Under the clone's lock, as save_env_file/2 writes every task's .env under it.
-        with_clone_lock(clone, fn ->
-          env =
-            if project.setup_script in [nil, ""],
-              do: write_env_block(project, %{task | checkout_path: building}),
-              else: :ok
-
-          with :ok <- env, do: rename(building, path)
-        end)
-      end
-
-    with {:error, reason} <- made do
-      File.rm_rf!(building)
-      {:error, reason}
-    end
-  end
-
-  # A checkout made again over work its last one synced starts with that work in it, uncommitted as it was.
-  # Only a snapshot taken on the branch's head is that work; one from an earlier head would undo commits.
-  defp restore_wip(repo, building) do
-    with {:ok, head} <- git(building, ["rev-parse", "HEAD"]),
-         {:ok, shas} <- git(repo, ["rev-parse", "refs/rail/wip", "refs/rail/wip^"]),
-         [wip, ^head] <- String.split(shas),
-         {:ok, _read} <- git(building, ["read-tree", "-u", "--reset", wip]) do
-      ok(git(building, ["reset", "--quiet"]))
-    else
-      _no_snapshot_on_the_head -> :ok
-    end
-  end
 
   defp rename(from, to) do
     case File.rename(from, to) do

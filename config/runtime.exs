@@ -65,7 +65,7 @@ config :ueberauth, Ueberauth.Strategy.Github.OAuth,
   client_secret: get_env.("GITHUB_CLIENT_SECRET", "github_client_secret")
 
 if config_env() == :prod do
-  # JSON lines, so the otel-collector ships level and metadata to PostHog as fields.
+  # JSON lines, so the cluster's log agent keeps level and metadata as fields.
   config :logger, :default_handler, formatter: LoggerJSON.Formatters.Basic.new(metadata: :all)
 
   # Shares dishbooks' PostHog project; `service` tells rail's errors apart there.
@@ -85,7 +85,7 @@ if config_env() == :prod do
   # Rail reaches Cloud SQL at its private IP, encrypted. DATABASE_CA_CERT is the instance's server CA, as the PEM itself
   # or a path to it; with it set Rail insists on TLS and checks the server's certificate against it. Cloud SQL's
   # certificate names no IP, so the chain is checked and the hostname is not, as libpq's verify-ca does. Unset, as for
-  # the compose Postgres on localhost, Rail connects without TLS.
+  # a Postgres on localhost, Rail connects without TLS.
   case System.get_env("DATABASE_CA_CERT", "") do
     "" ->
       :ok
@@ -108,43 +108,48 @@ if config_env() == :prod do
   if scratch_root = System.get_env("RAIL_SCRATCH_ROOT"), do: config(:rail, scratch_root: scratch_root)
   if tasks_root = System.get_env("RAIL_TASKS_ROOT"), do: config(:rail, tasks_root: tasks_root)
   if backends_root = System.get_env("RAIL_BACKENDS_ROOT"), do: config(:rail, backends_root: backends_root)
+end
 
-  # Compose sets `docker`, so every agent, setup and CI command gets a sandbox of its own, on a network of its own whose
-  # gateway is the only address of the host it reaches: the socket's own listener there.
-  docker? = System.get_env("RAIL_SANDBOX_RUNTIME") == "docker"
-  sandbox_gateway = System.get_env("RAIL_SANDBOX_NETWORK_GATEWAY", "172.30.0.1")
-  sandbox_listen_port = String.to_integer(System.get_env("RAIL_SANDBOX_LISTEN_PORT", "4001"))
+# Where sandboxes run, in prod and on a developer's laptop alike; the suite sets its own.
+if config_env() != :test do
+  # `key=value` pairs, comma separated; a toleration is `key=value:Effect`.
+  pairs = fn name -> name |> System.get_env("") |> String.split(",", trim: true) |> Enum.map(&String.trim/1) end
 
-  sandbox_url =
-    if docker?,
-      do: "ws://#{sandbox_gateway}:#{sandbox_listen_port}/sandbox/socket",
-      else: "ws://localhost:#{System.get_env("PORT", "4000")}/sandbox/socket"
+  config :rail, :browser, max_per_task: String.to_integer(System.get_env("RAIL_BROWSER_MAX_PER_TASK", "6"))
 
+  config :rail, :k8s,
+    namespace: System.get_env("RAIL_K8S_NAMESPACE", "rail-sandboxes"),
+    storage_class: System.get_env("RAIL_K8S_STORAGE_CLASS"),
+    disk_gb: String.to_integer(System.get_env("RAIL_K8S_DISK_GB", "20")),
+    node_selector: Map.new(pairs.("RAIL_K8S_NODE_SELECTOR"), &(&1 |> String.split("=", parts: 2) |> List.to_tuple())),
+    tolerations:
+      Enum.map(pairs.("RAIL_K8S_TOLERATIONS"), fn toleration ->
+        [pair, effect] = String.split(toleration, ":", parts: 2)
+        [key, value] = String.split(pair, "=", parts: 2)
+        %{"key" => key, "operator" => "Equal", "value" => value, "effect" => effect}
+      end),
+    browser_image: System.get_env("RAIL_K8S_BROWSER_IMAGE", "chromedp/headless-shell:latest"),
+    seed_checkout: System.get_env("RAIL_K8S_SEED_CHECKOUT", "/workspace")
+
+  # A laptop's Rail reaches its cluster through `kubectl proxy` on loopback; in a cluster, leave it unset.
+  if proxy = System.get_env("RAIL_K8S_PROXY"), do: config(:rail, :kube, proxy: proxy)
+
+  # Every agent, setup and CI command runs in its task's pod in this cluster, whose runner dials the socket's own
+  # listener through its Service. Rail reaches the cluster's API as its Google identity (Workload Identity). On a
+  # laptop with Docker Desktop's cluster, pods reach Rail as host.docker.internal, which Docker brings to loopback.
   config :rail, :sandbox,
-    runtime: if(docker?, do: :docker, else: :local),
-    image: System.get_env("RAIL_SANDBOX_IMAGE", "rail-sandbox:latest"),
-    headroom_cpus: String.to_integer(System.get_env("RAIL_SANDBOX_HEADROOM_CPUS", "2")),
-    url: System.get_env("RAIL_SANDBOX_URL", sandbox_url),
-    network: System.get_env("RAIL_SANDBOX_NETWORK", "rail-sandboxes"),
-    network_subnet: System.get_env("RAIL_SANDBOX_NETWORK_SUBNET", "172.30.0.0/24"),
-    network_gateway: sandbox_gateway,
-    listen_port: sandbox_listen_port,
-    # 0.0.0.0 in Rail's own pod, where a k8s host's pods dial the same listener through a Service (docs/k8s-host.md).
-    listen_addresses: "RAIL_SANDBOX_LISTEN_ADDRESSES" |> System.get_env("") |> String.split([",", " "], trim: true),
+    url:
+      if(config_env() == :prod,
+        do: System.fetch_env!("RAIL_SANDBOX_URL"),
+        else: System.get_env("RAIL_SANDBOX_URL", "ws://host.docker.internal:4001/sandbox/socket")
+      ),
+    listen_port: String.to_integer(System.get_env("RAIL_SANDBOX_LISTEN_PORT", "4001")),
+    listen_addresses:
+      "RAIL_SANDBOX_LISTEN_ADDRESSES"
+      |> System.get_env(if(config_env() == :prod, do: "0.0.0.0", else: "127.0.0.1"))
+      |> String.split([",", " "], trim: true),
     k8s_ready_ms: String.to_integer(System.get_env("RAIL_K8S_READY_MS", "180000")),
-    postgres_image: System.get_env("RAIL_SANDBOX_POSTGRES_IMAGE", "pgvector/pgvector:pg17-trixie"),
-    max_sandboxes: if(max = System.get_env("RAIL_MAX_SANDBOXES"), do: String.to_integer(max)),
     idle_minutes: String.to_integer(System.get_env("RAIL_SANDBOX_IDLE_MINUTES", "2")),
-    runner_dir: System.get_env("RAIL_RUNNER_DIR", "/app/runner"),
-    toolchain_volume: System.get_env("RAIL_TOOLCHAIN_VOLUME"),
-    # CIDRs a host or runner may dial Rail from directly, without Cloudflare; loopback always may.
+    # CIDRs a host or runner may dial Rail from directly, without Cloudflare (the pods'); loopback always may.
     private_networks: "RAIL_PRIVATE_NETWORKS" |> System.get_env("") |> String.split([",", " "], trim: true)
-
-  # Beside Rail, where the Chrome every task shares keeps its profile and the address it writes into it.
-  if browser_root = System.get_env("RAIL_BROWSER_ROOT"), do: config(:rail, :browser, root: browser_root)
-
-  # What each sandbox's Chrome is weighed at, and how many tabs one task holds open in it at once.
-  config :rail, :browser,
-    cpus: String.to_integer(System.get_env("RAIL_BROWSER_CPUS", "2")),
-    max_per_task: String.to_integer(System.get_env("RAIL_BROWSER_MAX_PER_TASK", "6"))
 end

@@ -1289,7 +1289,7 @@ defmodule RailWeb.TaskLive do
   defp stage_run(runs, %Task{stage: :custom} = task), do: runs[Task.current_stage(task)]
   defp stage_run(runs, %Task{stage: stage}), do: runs[Task.role_stage(stage)]
 
-  # What the stage's run waits on: its account's usage, or its place in the line for a sandbox.
+  # What the stage's run waits on: its account's usage, or an account that is signed out.
   defp line(%Run{status: :waiting_for_usage} = run) do
     case Tools.get_usage_wait(run) do
       {:ok, wait} -> wait
@@ -1299,7 +1299,7 @@ defmodule RailWeb.TaskLive do
 
   defp line(%Run{} = run) do
     with :waiting <- Run.state(run),
-         {:ok, line} <- Tools.get_queue_position(run) do
+         {:ok, line} <- Tools.get_waiting_process(run) do
       line
     else
       _not_in_line -> nil
@@ -1574,9 +1574,9 @@ defmodule RailWeb.TaskLive do
   defp discard_error(:discard, _reason, _stopped), do: "Could not discard the task."
 
   defp left_as_was(choice, true),
-    do: "The runs are stopped; the worktree and ticket are as they were. #{again(choice)} to finish."
+    do: "The runs are stopped; the checkout and ticket are as they were. #{again(choice)} to finish."
 
-  defp left_as_was(choice, false), do: "The worktree and ticket are as they were. #{again(choice)} to finish."
+  defp left_as_was(choice, false), do: "The checkout and ticket are as they were. #{again(choice)} to finish."
 
   defp again(:plan), do: "Click Back to Plan again"
   defp again(:discard), do: "Discard again"

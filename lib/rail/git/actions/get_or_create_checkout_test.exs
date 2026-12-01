@@ -23,15 +23,15 @@ defmodule Rail.Git.Actions.GetOrCreateCheckoutTest do
     }
   end
 
-  test "a task whose repository and checkout are there is given them as they are", %{tasks: tasks, project: project} do
+  test "a task whose repository is there is given it as it is", %{tasks: tasks, project: project} do
     wt_path = Path.join([tasks, "feature-existing", "repo"])
     task = %Task{checkout_path: wt_path, branch_name: "feature-existing"}
     assert {:ok, ^wt_path} = Git.get_or_create_checkout(project, task)
-    File.write!(Path.join(wt_path, "work.ex"), "uncommitted\n")
+    head = git!(Task.repo_path(task), ["rev-parse", "refs/heads/feature-existing"])
     reject(Git, :fetch_default_branch, 2)
 
     assert {:ok, ^wt_path} = Git.get_or_create_checkout(project, task)
-    assert File.read!(Path.join(wt_path, "work.ex")) == "uncommitted\n"
+    assert git!(Task.repo_path(task), ["rev-parse", "refs/heads/feature-existing"]) == head
   end
 
   test "makes the task a bare repository of Rail's, borrowing the project clone's objects and holding its branch", %{
@@ -57,29 +57,25 @@ defmodule Rail.Git.Actions.GetOrCreateCheckoutTest do
              []
 
     refute File.exists?(task_repo <> ".new")
+    # The checkout is the sandbox's, which clones it from here.
+    refute File.exists?(wt_path)
   end
 
-  test "makes a clone of its own, pushing to the project's origin, with none of the clone's hooks, that the project's clone knows nothing of",
-       %{
-         remote: remote,
-         repo: repo,
-         tasks: tasks,
-         project: project
-       } do
+  test "takes none of the project clone's hooks, and the clone knows nothing of the task's branch", %{
+    repo: repo,
+    tasks: tasks,
+    project: project
+  } do
     File.write!(Path.join(repo, ".git/hooks/pre-push"), "#!/bin/sh\nexit 0\n")
     wt_path = Path.join([tasks, "feature-own", "repo"])
+    task = %Task{checkout_path: wt_path, branch_name: "feature-own"}
 
-    assert {:ok, ^wt_path} =
-             Git.get_or_create_checkout(project, %Task{checkout_path: wt_path, branch_name: "feature-own"})
+    assert {:ok, ^wt_path} = Git.get_or_create_checkout(project, task)
 
-    assert git!(wt_path, ["rev-parse", "--path-format=absolute", "--git-common-dir"]) =~ wt_path <> "/.git"
-    assert git!(wt_path, ["remote", "get-url", "origin"]) == remote <> "\n"
     # Rail runs none of a project's hooks, so the clone's are left behind.
-    refute File.exists?(Path.join(wt_path, ".git/hooks/pre-push"))
-    assert git!(wt_path, ["branch", "--show-current"]) == "feature-own\n"
+    refute File.exists?(Path.join(Task.repo_path(task), "hooks"))
     refute git!(repo, ["branch", "--list"]) =~ "feature-own"
     refute git!(repo, ["worktree", "list"]) =~ "feature-own"
-    refute File.exists?(wt_path <> ".new")
   end
 
   test "starts a new branch at origin's latest default branch, not the clone's stale local one, tracking nothing", %{
@@ -91,44 +87,45 @@ defmodule Rail.Git.Actions.GetOrCreateCheckoutTest do
     git!(remote, ["add", "."])
     git!(remote, ["commit", "-m", "upstream commit"])
     wt_path = Path.join([tasks, "feature-1", "repo"])
+    task = %Task{id: "tsk_feature_1", checkout_path: wt_path, branch_name: "feature-1"}
 
-    assert {:ok, ^wt_path} =
-             Git.get_or_create_checkout(project, %Task{checkout_path: wt_path, branch_name: "feature-1"})
+    assert {:ok, ^wt_path} = Git.get_or_create_checkout(project, task)
 
-    assert File.exists?(Path.join(wt_path, "upstream.txt"))
-    assert git!(wt_path, ["rev-parse", "HEAD"]) == git!(remote, ["rev-parse", "main"])
-    assert git!(wt_path, ["rev-parse", "origin/main"]) == git!(remote, ["rev-parse", "main"])
-    assert {_no_upstream, 1} = Tools.run("git", ["config", "branch.feature-1.merge"], cd: wt_path)
-    refute Git.branch_unpushed?(%Task{checkout_path: wt_path, branch_name: "feature-1"})
+    task_repo = Task.repo_path(task)
+    assert git!(task_repo, ["rev-parse", "refs/heads/feature-1"]) == git!(remote, ["rev-parse", "main"])
+    assert git!(task_repo, ["rev-parse", "refs/remotes/origin/main"]) == git!(remote, ["rev-parse", "main"])
+    assert {_no_upstream, 1} = Tools.run("git", ["config", "branch.feature-1.merge"], cd: task_repo)
+    refute Git.branch_unpushed?(task)
   end
 
-  test "lists only the default branch among its remote branches, not the project clone's other branches", %{
+  test "holds only the default branch among its remote branches, not the project clone's other branches", %{
     repo: repo,
     tasks: tasks,
     project: project
   } do
     git!(repo, ["branch", "another-task"])
     wt_path = Path.join([tasks, "feature-single", "repo"])
+    task = %Task{checkout_path: wt_path, branch_name: "feature-single"}
 
-    assert {:ok, ^wt_path} =
-             Git.get_or_create_checkout(project, %Task{checkout_path: wt_path, branch_name: "feature-single"})
-
-    # origin/HEAD is only a pointer, and whether a clone gets one depends on git's version, so it is left out.
-    assert wt_path
-           |> git!(["for-each-ref", "--format=%(refname)", "refs/remotes"])
-           |> String.split()
-           |> Enum.reject(&(&1 == "refs/remotes/origin/HEAD")) == ["refs/remotes/origin/main"]
-  end
-
-  test "a commit made in the checkout reads as the branch's own, not yet pushed", %{tasks: tasks, project: project} do
-    wt_path = Path.join([tasks, "feature-pushed", "repo"])
-    task = %Task{checkout_path: wt_path, branch_name: "feature-pushed"}
     assert {:ok, ^wt_path} = Git.get_or_create_checkout(project, task)
 
-    File.write!(Path.join(wt_path, "work.txt"), "work\n")
-    git!(wt_path, ["add", "."])
-    git!(wt_path, ["commit", "-m", "Work in the checkout"])
-    assert git!(wt_path, ["log", "--format=%s"]) == "Work in the checkout\ninitial commit\n"
+    assert task
+           |> Task.repo_path()
+           |> git!(["for-each-ref", "--format=%(refname)", "refs/remotes"])
+           |> String.split() == ["refs/remotes/origin/main"]
+  end
+
+  test "a commit the sandbox syncs onto the branch reads as the branch's own, not yet pushed", %{
+    tasks: tasks,
+    project: project
+  } do
+    wt_path = Path.join([tasks, "feature-pushed", "repo"])
+    task = %Task{id: "tsk_feature_pushed", checkout_path: wt_path, branch_name: "feature-pushed"}
+    assert {:ok, ^wt_path} = Git.get_or_create_checkout(project, task)
+    task_repo = Task.repo_path(task)
+
+    own = git!(task_repo, ["commit-tree", "-p", "feature-pushed", "-m", "Work in the checkout", "feature-pushed^{tree}"])
+    git!(task_repo, ["update-ref", "refs/heads/feature-pushed", String.trim(own)])
 
     assert Git.branch_unpushed?(task)
   end
@@ -144,17 +141,14 @@ defmodule Rail.Git.Actions.GetOrCreateCheckoutTest do
     git!(remote, ["commit", "-m", "Work done outside Rail"])
     git!(remote, ["checkout", "--quiet", "main"])
     wt_path = Path.join([tasks, "outside/work", "repo"])
+    task = %Task{checkout_path: wt_path, branch_name: "outside/work", pr_number: 7}
 
-    assert {:ok, ^wt_path} =
-             Git.get_or_create_checkout(project, %Task{
-               checkout_path: wt_path,
-               branch_name: "outside/work",
-               pr_number: 7
-             })
+    assert {:ok, ^wt_path} = Git.get_or_create_checkout(project, task)
 
-    assert git!(wt_path, ["branch", "--show-current"]) == "outside/work\n"
-    assert git!(wt_path, ["rev-parse", "HEAD"]) == git!(remote, ["rev-parse", "outside/work"])
-    assert {_no_upstream, 1} = Tools.run("git", ["config", "branch.outside/work.merge"], cd: wt_path)
+    task_repo = Task.repo_path(task)
+    assert git!(task_repo, ["symbolic-ref", "HEAD"]) == "refs/heads/outside/work\n"
+    assert git!(task_repo, ["rev-parse", "refs/heads/outside/work"]) == git!(remote, ["rev-parse", "outside/work"])
+    assert {_no_upstream, 1} = Tools.run("git", ["config", "branch.outside/work.merge"], cd: task_repo)
   end
 
   test "a pull request whose branch the remote does not have leaves nothing behind", %{tasks: tasks, project: project} do
@@ -219,15 +213,15 @@ defmodule Rail.Git.Actions.GetOrCreateCheckoutTest do
                %Task{checkout_path: wt_path, branch_name: "feature-from-dev"}
              )
 
-    assert git!(wt_path, ["rev-parse", "HEAD"]) == git!(remote, ["rev-parse", "develop"])
+    assert git!(wt_path <> ".git", ["rev-parse", "refs/heads/feature-from-dev"]) == git!(remote, ["rev-parse", "develop"])
   end
 
-  test "falls back to the task id when the task has no worktree name", %{tasks: tasks, project: project} do
+  test "falls back to the task id when the task has no branch name", %{tasks: tasks, project: project} do
     expected = Path.join([tasks, "tsk_by_id", "repo"])
     task = %Task{id: "tsk_by_id", checkout_path: expected}
 
     assert {:ok, ^expected} = Git.get_or_create_checkout(project, task)
-    assert git!(expected, ["branch", "--show-current"]) == "tsk_by_id\n"
+    assert git!(Task.repo_path(task), ["symbolic-ref", "HEAD"]) == "refs/heads/tsk_by_id\n"
   end
 
   test "errors when the clone path is not a repository", %{tasks: tasks, project: project} do
@@ -246,70 +240,7 @@ defmodule Rail.Git.Actions.GetOrCreateCheckoutTest do
     assert reason =~ "not a git repository"
   end
 
-  test "says what git said when the project's clone cannot be cloned", %{repo: repo, tasks: tasks, project: project} do
-    wt_path = Path.join([tasks, "feature-no-clone", "repo"])
-
-    stub(Tools, :run, fn
-      "git", ["clone" | _rest], _opts -> {"fatal: out of space\n", 128}
-      command, args, opts -> call_original(Tools, :run, [command, args, opts])
-    end)
-
-    reason = "Failed to create the task's clone at #{wt_path}: fatal: out of space"
-
-    assert {:error, ^reason} =
-             Git.get_or_create_checkout(project, %Task{checkout_path: wt_path, branch_name: "feature-no-clone"})
-
-    refute git!(repo, ["branch", "--list"]) =~ "feature-no-clone"
-  end
-
-  test "a new clone of a project with no setup script has the clone's .env at once, never as a change", %{
-    repo: repo,
-    tasks: tasks,
-    project: project
-  } do
-    File.write!(Path.join(repo, ".env"), "FOO=bar\n")
-    wt_path = Path.join([tasks, "feature-env", "repo"])
-
-    assert {:ok, ^wt_path} =
-             Git.get_or_create_checkout(project, %Task{checkout_path: wt_path, branch_name: "feature-env"})
-
-    assert File.read!(Path.join(wt_path, ".env")) =~ "\nFOO=bar\n"
-    assert git!(wt_path, ["status", "--porcelain"]) == ""
-  end
-
-  test "a new clone whose .env cannot be written is not left, so the next attempt makes it again", %{
-    repo: repo,
-    tasks: tasks,
-    project: project
-  } do
-    File.mkdir_p!(Path.join(repo, ".env"))
-    wt_path = Path.join([tasks, "feature-env-refused", "repo"])
-
-    assert {:error, "Failed to create the task's clone at " <> reason} =
-             Git.get_or_create_checkout(project, %Task{checkout_path: wt_path, branch_name: "feature-env-refused"})
-
-    assert reason =~ Path.join(repo, ".env")
-    refute File.exists?(wt_path)
-    refute File.exists?(wt_path <> ".new")
-  end
-
-  test "a new clone that cannot be moved into place is not left half made", %{tasks: tasks, project: project} do
-    wt_path = Path.join([tasks, "feature-stuck", "repo"])
-
-    stub(File, :rename, fn
-      _from, ^wt_path -> {:error, :eacces}
-      from, to -> call_original(File, :rename, [from, to])
-    end)
-
-    message = "Failed to create the task's clone at #{wt_path}: #{wt_path}: permission denied"
-
-    assert {:error, ^message} =
-             Git.get_or_create_checkout(project, %Task{checkout_path: wt_path, branch_name: "feature-stuck"})
-
-    refute File.exists?(wt_path <> ".new")
-  end
-
-  test "two starts at once make one whole clone, which both are given", %{tasks: tasks, project: project} do
+  test "two starts at once make one whole repository, which both are given", %{tasks: tasks, project: project} do
     wt_path = Path.join([tasks, "feature-twice", "repo"])
     task = %Task{checkout_path: wt_path, branch_name: "feature-twice"}
 
@@ -317,40 +248,23 @@ defmodule Rail.Git.Actions.GetOrCreateCheckoutTest do
     results = Elixir.Task.await_many(starts, 60_000)
 
     assert results == List.duplicate({:ok, wt_path}, 4)
-    assert git!(wt_path, ["branch", "--show-current"]) == "feature-twice\n"
-    assert git!(wt_path, ["status", "--porcelain"]) == ""
-    refute File.exists?(wt_path <> ".new")
+    assert git!(Task.repo_path(task), ["symbolic-ref", "HEAD"]) == "refs/heads/feature-twice\n"
+    refute File.exists?(Task.repo_path(task) <> ".new")
   end
 
-  test "a clone left half made by an earlier attempt is made again rather than reused", %{
+  test "a repository left half made by an earlier attempt is made again rather than reused", %{
     tasks: tasks,
     project: project
   } do
     wt_path = Path.join([tasks, "feature-retried", "repo"])
-    File.mkdir_p!(Path.join(wt_path <> ".new", "leftover"))
+    task_repo = wt_path <> ".git"
+    File.mkdir_p!(Path.join(task_repo <> ".new", "leftover"))
 
     assert {:ok, ^wt_path} =
              Git.get_or_create_checkout(project, %Task{checkout_path: wt_path, branch_name: "feature-retried"})
 
-    refute File.exists?(Path.join(wt_path, "leftover"))
-    refute File.exists?(wt_path <> ".new")
-  end
-
-  test "a new clone of a project with a setup script waits for it to succeed for its .env", %{
-    repo: repo,
-    tasks: tasks,
-    project: project
-  } do
-    File.write!(Path.join(repo, ".env"), "FOO=bar\n")
-    wt_path = Path.join([tasks, "feature-scripted", "repo"])
-
-    assert {:ok, ^wt_path} =
-             Git.get_or_create_checkout(
-               %{project | setup_script: "scripts/setup.sh"},
-               %Task{checkout_path: wt_path, branch_name: "feature-scripted"}
-             )
-
-    refute File.exists?(Path.join(wt_path, ".env"))
+    refute File.exists?(Path.join(task_repo, "leftover"))
+    refute File.exists?(task_repo <> ".new")
   end
 
   test "a repository that cannot be moved into place is not left half made", %{tasks: tasks, project: project} do
@@ -381,106 +295,5 @@ defmodule Rail.Git.Actions.GetOrCreateCheckoutTest do
              Git.get_or_create_checkout(project, %Task{checkout_path: wt_path, branch_name: "feature-no-config"})
 
     refute File.exists?(wt_path <> ".git")
-  end
-
-  test "a checkout made again over a repository it synced into starts with that work in it, uncommitted", %{
-    tasks: tasks,
-    project: project
-  } do
-    wt_path = Path.join([tasks, "feature-again", "repo"])
-    task = %Task{checkout_path: wt_path, branch_name: "feature-again"}
-    {:ok, ^wt_path} = Git.get_or_create_checkout(project, task)
-    git!(wt_path, ["commit", "--allow-empty", "-m", "committed"])
-    File.write!(Path.join(wt_path, "tracked.txt"), "edited\n")
-    File.write!(Path.join(wt_path, "new.ex"), "new\n")
-    File.rm_rf!(Path.join(wt_path, ".env"))
-    assert :ok = Git.sync_checkout(task)
-    File.rm_rf!(wt_path)
-
-    assert {:ok, ^wt_path} = Git.get_or_create_checkout(project, task)
-
-    assert git!(wt_path, ["log", "-1", "--format=%s"]) == "committed\n"
-    assert File.read!(Path.join(wt_path, "tracked.txt")) == "edited\n"
-    assert git!(wt_path, ["status", "--porcelain"]) == " M tracked.txt\n?? new.ex\n"
-  end
-
-  test "a snapshot taken on an earlier head is not put back over the branch", %{tasks: tasks, project: project} do
-    wt_path = Path.join([tasks, "feature-stale", "repo"])
-    task = %Task{checkout_path: wt_path, branch_name: "feature-stale"}
-    {:ok, ^wt_path} = Git.get_or_create_checkout(project, task)
-    File.write!(Path.join(wt_path, "tracked.txt"), "edited\n")
-    assert :ok = Git.sync_checkout(task)
-    git!(wt_path, ["commit", "--allow-empty", "-m", "committed after"])
-    git!(wt_path, ["push", "--quiet", "--force", wt_path <> ".git", "HEAD:refs/heads/feature-stale"])
-    File.rm_rf!(wt_path)
-
-    assert {:ok, ^wt_path} = Git.get_or_create_checkout(project, task)
-    assert git!(wt_path, ["status", "--porcelain"]) == ""
-  end
-
-  test "under the docker runtime makes the repository alone, since the sandbox clones its own checkout", %{
-    tasks: tasks,
-    project: project
-  } do
-    stub(Rail, :sandbox_runtime, fn -> :docker end)
-    wt_path = Path.join([tasks, "feature-docker", "repo"])
-    task = %Task{checkout_path: wt_path, branch_name: "feature-docker"}
-
-    assert {:ok, ^wt_path} = Git.get_or_create_checkout(project, task)
-    assert Task.checkout_present?(task)
-    refute File.exists?(wt_path)
-  end
-
-  describe "a task whose checkout was made before its repository" do
-    test "of its own clone, takes the branch from origin where origin has it, and keeps the checkout as it is", %{
-      remote: remote,
-      tasks: tasks,
-      project: project
-    } do
-      git!(remote, ["checkout", "--quiet", "-b", "feature-old"])
-      git!(remote, ["commit", "--allow-empty", "-m", "pushed before"])
-      git!(remote, ["checkout", "--quiet", "main"])
-      wt_path = Path.join([tasks, "feature-old", "repo"])
-      git!(System.tmp_dir!(), ["clone", "--quiet", "--branch", "feature-old", remote, wt_path])
-      git!(wt_path, ["commit", "--allow-empty", "-m", "not pushed"])
-      File.write!(Path.join(wt_path, "work.ex"), "uncommitted\n")
-      task = %Task{checkout_path: wt_path, branch_name: "feature-old"}
-
-      assert {:ok, ^wt_path} = Git.get_or_create_checkout(project, task)
-
-      assert git!(wt_path <> ".git", ["log", "-1", "--format=%s", "refs/heads/feature-old"]) == "pushed before\n"
-      assert git!(wt_path, ["log", "-1", "--format=%s"]) == "not pushed\n"
-      assert File.read!(Path.join(wt_path, "work.ex")) == "uncommitted\n"
-      # Its config is Rail's now, as any checkout's on Rail's disk.
-      assert git!(wt_path, ["config", "user.email"]) == "rail[bot]@railai.dev\n"
-
-      # The first sync brings the rest in.
-      assert Git.list_changed_paths(task) == ["work.ex"]
-      assert git!(wt_path <> ".git", ["log", "-1", "--format=%s", "refs/heads/feature-old"]) == "not pushed\n"
-    end
-
-    test "starts the branch from the default branch when origin does not have it", %{
-      remote: remote,
-      tasks: tasks,
-      project: project
-    } do
-      wt_path = Path.join([tasks, "feature-unpushed", "repo"])
-      git!(System.tmp_dir!(), ["clone", "--quiet", remote, wt_path])
-      task = %Task{checkout_path: wt_path, branch_name: "feature-unpushed"}
-
-      assert {:ok, ^wt_path} = Git.get_or_create_checkout(project, task)
-      assert git!(wt_path <> ".git", ["rev-parse", "refs/heads/feature-unpushed"]) == git!(remote, ["rev-parse", "main"])
-    end
-
-    test "on a worktree of the project's clone, leaves the clone's config alone", %{repo: repo, project: project} do
-      wt_path = Path.join(repo, ".worktrees/feature-worktree")
-      git!(repo, ["worktree", "add", "--quiet", "-b", "feature-worktree", wt_path])
-      task = %Task{checkout_path: wt_path, branch_name: "feature-worktree"}
-
-      assert {:ok, ^wt_path} = Git.get_or_create_checkout(project, task)
-      assert Task.checkout_present?(task)
-      refute File.read!(Path.join(repo, ".git/config")) =~ "worktreeConfig"
-      refute File.read!(Path.join(repo, ".git/config")) =~ "railai"
-    end
   end
 end

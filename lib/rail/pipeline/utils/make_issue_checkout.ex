@@ -1,8 +1,8 @@
 defmodule Rail.Pipeline.Utils.MakeIssueCheckout do
   @moduledoc """
-  Makes the worktree a start's task will work in before the task exists, so no transaction is open while git fetches:
+  Makes the checkout a start's task will work in before the task exists, so no transaction is open while git fetches:
   a fetch can outlast the pool's hold on a connection. The path is drawn from the issue alone, so the task the start
-  then records finds its worktree there, and a start that fails after this leaves one the next start reuses.
+  then records finds its checkout there, and a start that fails after this leaves one the next start reuses.
   """
 
   import Ecto.Query
@@ -16,7 +16,7 @@ defmodule Rail.Pipeline.Utils.MakeIssueCheckout do
   alias Rail.Repo
 
   @doc """
-  Gets or creates the worktree for `issue`'s task in `project` and returns `{:ok, checkout_path}`, or
+  Gets or creates the checkout for `issue`'s task in `project` and returns `{:ok, checkout_path}`, or
   `{:error, :task_exists}` for an issue with a live task, with no git asked, or `{:error, {:checkout_failed, reason}}`.
   """
   def make_issue_checkout(%Project{} = project, %Issue{} = issue) do

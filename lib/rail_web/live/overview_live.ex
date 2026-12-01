@@ -104,14 +104,6 @@ defmodule RailWeb.OverviewLive do
           id="overview-sidebar"
           class="space-y-8 lg:border-l lg:border-slate-200 lg:dark:border-slate-700/70 lg:pl-8"
         >
-          <.sandbox_meters
-            :if={@sandboxes.capacity}
-            capacity={@sandboxes.capacity}
-            running={@sandboxes.running}
-            waiting={length(@sandboxes.waiting)}
-            oldest_waiting={@stats.oldest_waiting_for_resources}
-          />
-
           <.in_progress_tasks
             groups={@in_progress_groups}
             count={@stats.in_progress}
@@ -203,7 +195,7 @@ defmodule RailWeb.OverviewLive do
         completed_after: DateTime.shift(now, day: -60)
       )
 
-    sandboxes = load_sandboxes()
+    waiting_for_resources = Tools.list_os_processes(status: [:waiting_for_resources], order: :queue)
 
     # Every ready task in the switcher's projects, whoever owns it, so My work and Everyone show one queue.
     review_queue =
@@ -215,8 +207,7 @@ defmodule RailWeb.OverviewLive do
     |> assign(:waiting, waiting)
     |> assign(:blocked, blocked)
     |> assign(:review_queue, review_queue)
-    |> assign(:sandboxes, sandboxes)
-    |> assign(:stats, stats(in_progress, completed, {waiting_on_user, blocked_on_user}, sandboxes.waiting, now))
+    |> assign(:stats, stats(in_progress, completed, {waiting_on_user, blocked_on_user}, waiting_for_resources, now))
     |> assign(:activity, activity(runs, completed, splits(tasks, children), DateTime.shift(now, day: -1)))
     |> assign(:in_progress_groups, build_in_progress_groups(in_progress, stage_runs, children, user_id, now))
     |> assign(:throughput, throughput(completed, DateTime.to_date(now)))
@@ -290,18 +281,7 @@ defmodule RailWeb.OverviewLive do
     end
   end
 
-  # The machine is shared, so what waits for it is counted whichever project is picked.
-  defp load_sandboxes do
-    %{
-      capacity:
-        case Tools.get_sandbox_capacity() do
-          {:ok, capacity} -> capacity
-          _unknown -> nil
-        end,
-      running: Tools.list_os_processes(status: [:starting, :running], sandboxed: true),
-      waiting: Tools.list_os_processes(status: [:waiting_for_resources], order: :queue)
-    }
-  end
+  # What waits is counted whichever project is picked.
 
   defp stats(in_progress, completed, {waiting, blocked}, waiting_for_resources, now) do
     shipped = shipped_between(completed, DateTime.shift(now, day: -30), now)

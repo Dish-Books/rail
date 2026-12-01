@@ -41,7 +41,7 @@ defmodule RailWeb.Components.FindingCode do
   defp note(%{missing: :unreadable}, _head),
     do: %{
       qa: "finding_code_missing",
-      text: "This file is not a regular file in the worktree, so its lines are not drawn."
+      text: "This file is not a regular file in the checkout, so its lines are not drawn."
     }
 
   defp note(%{missing: {:past_end, lines}}, _head),

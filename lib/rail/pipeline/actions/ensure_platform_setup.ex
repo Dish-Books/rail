@@ -1,7 +1,7 @@
 defmodule Rail.Pipeline.Actions.EnsurePlatformSetup do
   @moduledoc """
   Runs a platform's setup script once in a sandbox other than the engineer's, before an agent there drives the app:
-  the engineer's sandbox ran the worktree's setup already, and a QA or demo agent on another platform's needs its own.
+  the engineer's sandbox ran the task's setup already, and a QA or demo agent on another platform's needs its own.
   """
 
   import Rail.Pipeline.Utils.PlatformCommand

@@ -66,29 +66,30 @@ defmodule Rail.Pipeline.Utils.CiRunFinishedTest do
     {:ok, run} =
       Pipeline.create_run(%{task_id: task.id, role_id: role.id, status: :finished, started_at: DateTime.utc_now()})
 
-    # Each platform's CI on HEAD, with its log beside it.
+    # Each platform's CI on HEAD, with what it wrote in the run's log.
     ci = fn platform, attrs ->
-      log = Path.join(scratch, "#{platform}.log")
-      File.write!(log, "#{platform} said why\n")
-
-      %OsProcess{}
-      |> OsProcess.changeset(
-        Map.merge(
-          %{
-            run_id: run.id,
-            task_id: task.id,
-            kind: :ci,
-            platform: platform,
-            command: "#{platform} ci",
-            stream_path: log,
-            status: :finished,
-            head_sha: @head,
-            started_at: DateTime.utc_now()
-          },
-          attrs
+      os_process =
+        %OsProcess{}
+        |> OsProcess.changeset(
+          Map.merge(
+            %{
+              run_id: run.id,
+              task_id: task.id,
+              kind: :ci,
+              platform: platform,
+              command: "#{platform} ci",
+              stream_path: Path.join(scratch, "#{platform}.log"),
+              status: :finished,
+              head_sha: @head,
+              started_at: DateTime.utc_now()
+            },
+            attrs
+          )
         )
-      )
-      |> Repo.insert!()
+        |> Repo.insert!()
+
+      _logged = Pipeline.append_run_events(run.id, os_process.id, ["#{platform} said why"])
+      os_process
     end
 
     # What run_finished hands on: the run settled on this process's exit, with its task and role.

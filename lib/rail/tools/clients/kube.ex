@@ -1,11 +1,14 @@
 defmodule Rail.Tools.Clients.Kube do
   @moduledoc """
-  The Kubernetes API of the cluster Rail runs in, where a k8s host's sandboxes run (docs/k8s-host.md).
+  The Kubernetes API of the cluster Rail runs in, where every sandbox runs as a pod (`Rail.Tools.KubeEngine`).
 
   Rail reaches the API server at the cluster's own address (`KUBERNETES_SERVICE_HOST` and `_PORT`), trusting the
   cluster's CA from the pod's service account folder, and authenticates as its Google service account: each request
   carries Goth's access token, which GKE accepts, got from the GKE metadata server through Workload Identity. What
   that identity may do is the cluster's RBAC for its email. No Kubernetes token is kept anywhere.
+
+  On a laptop, `:proxy` (`RAIL_K8S_PROXY`) names a `kubectl proxy` on loopback instead, which signs each request in
+  with the developer's own kubeconfig: Rail sends it plain HTTP and no token, and holds no credential either way.
 
   It makes the call and hands back what the API said: `{:ok, body}` for any 2xx, `{:error, {:kube_api_error, status,
   body}}` for the rest, and `{:error, reason}` for a request that never got there or a cluster Rail is not in.
@@ -16,12 +19,6 @@ defmodule Rail.Tools.Clients.Kube do
   @receive_timeout_ms 15_000
 
   def config, do: Application.get_env(:rail, :kube, [])
-
-  @doc "The API server's version, which says it answers."
-  def version, do: request(method: :get, url: "/version")
-
-  @doc "The nodes carrying `selector`, labels as `key=value,key=value`."
-  def list_nodes(selector), do: request(method: :get, url: "/api/v1/nodes", params: [labelSelector: selector])
 
   @doc "Creates a PersistentVolumeClaim in `namespace`; one already there is `{:error, {:kube_api_error, 409, _}}`."
   def create_pvc(namespace, body),
@@ -49,16 +46,6 @@ defmodule Rail.Tools.Clients.Kube do
     )
   end
 
-  @doc "Adds `container` to running pod `name` as an ephemeral container, in its namespaces and with its volumes."
-  def add_ephemeral_container(namespace, name, container) do
-    request(
-      method: :patch,
-      url: "/api/v1/namespaces/#{namespace}/pods/#{name}/ephemeralcontainers",
-      headers: [{"content-type", "application/strategic-merge-patch+json"}],
-      body: Jason.encode!(%{"spec" => %{"ephemeralContainers" => [container]}})
-    )
-  end
-
   @doc """
   The API server as Rail reaches it from its pod: `{:ok, %{server, cacerts}}`, or `{:error, :not_in_cluster}` when
   Rail runs in none. `config` may name `:service_host` and `:service_port` (by default `KUBERNETES_SERVICE_HOST` and
@@ -78,18 +65,9 @@ defmodule Rail.Tools.Clients.Kube do
   end
 
   defp request(opts) do
-    with {:ok, cluster} <- cluster(),
-         {:ok, token} <- token() do
-      [
-        base_url: cluster.server,
-        auth: {:bearer, token},
-        connect_options: [
-          timeout: @connect_timeout_ms,
-          transport_opts: [verify: :verify_peer, cacerts: cluster.cacerts]
-        ],
-        receive_timeout: @receive_timeout_ms,
-        retry: false
-      ]
+    with {:ok, base} <- base() do
+      [receive_timeout: @receive_timeout_ms, retry: false]
+      |> Keyword.merge(base)
       |> Keyword.merge(opts)
       |> Req.request(Keyword.get(config(), :req_options, []))
       |> case do
@@ -97,6 +75,34 @@ defmodule Rail.Tools.Clients.Kube do
         {:ok, %Req.Response{status: status, body: body}} -> {:error, {:kube_api_error, status, body}}
         {:error, exception} -> {:error, exception}
       end
+    end
+  end
+
+  defp base do
+    case Keyword.get(config(), :proxy) do
+      proxy when is_binary(proxy) -> proxy(proxy)
+      nil -> in_cluster()
+    end
+  end
+
+  # Only a proxy on this machine: one anywhere else would carry the cluster's API in the clear.
+  defp proxy(proxy) do
+    case URI.parse(proxy) do
+      %URI{scheme: "http", host: host} when host in ["127.0.0.1", "localhost", "::1"] ->
+        {:ok, base_url: proxy, connect_options: [timeout: @connect_timeout_ms]}
+
+      _elsewhere ->
+        {:error, {:proxy_not_loopback, proxy}}
+    end
+  end
+
+  defp in_cluster do
+    with {:ok, cluster} <- cluster(),
+         {:ok, token} <- token() do
+      {:ok,
+       base_url: cluster.server,
+       auth: {:bearer, token},
+       connect_options: [timeout: @connect_timeout_ms, transport_opts: [verify: :verify_peer, cacerts: cluster.cacerts]]}
     end
   end
 

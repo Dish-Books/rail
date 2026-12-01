@@ -47,9 +47,9 @@ defmodule Rail.Pipeline.Actions.StartFixRound do
   alias Rail.Roles
   alias Rail.Scope
 
-  @plan_steps "Plan the round before anything changes: read the code each finding and comment touches and save one fix plan with `save_fix_plan` that says, for each finding by its key and each comment by its number, what will change or why nothing will. Change nothing in the worktree and commit nothing: end your turn once the plan is saved. The human approves it in Rail, and that is what starts the engineer."
+  @plan_steps "Plan the round before anything changes: read the code each finding and comment touches and save one fix plan with `save_fix_plan` that says, for each finding by its key and each comment by its number, what will change or why nothing will. Change nothing in the checkout and commit nothing: end your turn once the plan is saved. The human approves it in Rail, and that is what starts the engineer."
 
-  @revise_steps "Revise the fix plan to match and save it again with `save_fix_plan`, covering every finding now ruled Fix and every comment of the round, then end your turn. Change nothing in the worktree and commit nothing."
+  @revise_steps "Revise the fix plan to match and save it again with `save_fix_plan`, covering every finding now ruled Fix and every comment of the round, then end your turn. Change nothing in the checkout and commit nothing."
 
   @new_issue_rules "Each is a follow-up outside this task: change nothing for it on the branch, leave it out of every fix plan, and never save it with `save_finding`."
 

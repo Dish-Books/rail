@@ -22,7 +22,7 @@ defmodule RailWeb.Components.TaskLayout do
   # Said in place of the stage, `%{label:, icon:, class:}`, by a split parent or a child waiting on its
   # siblings, neither of which has a branch to show yet.
   attr :status, :map, default: nil
-  attr :open_sandboxes, :boolean, default: true, doc: "the reader opens Sandboxes, where the queue line links"
+  attr :open_sandboxes, :boolean, default: true, doc: "the reader opens Sandboxes, where the held line links"
 
   slot :breadcrumb
   slot :meta
@@ -33,7 +33,7 @@ defmodule RailWeb.Components.TaskLayout do
   def task_layout(assigns) do
     assigns =
       assigns
-      |> assign(:sandbox_line, if(is_map_key(assigns.line || %{}, :position), do: assigns.line))
+      |> assign(:sandbox_line, if(held?(assigns.line), do: assigns.line))
       |> assign(:starts_at, if(is_map_key(assigns.line || %{}, :accounts), do: assigns.line.resets_at))
       |> assign(:workflow, if(match?(%Workflow{}, assigns.task.issue.workflow), do: assigns.task.issue.workflow))
 
@@ -167,9 +167,7 @@ defmodule RailWeb.Components.TaskLayout do
             class="inline-flex items-center gap-1 text-blue-600 dark:text-blue-400 hover:underline"
           >
             <.icon name="pi-cube" class="size-4" />
-            {format_ordinal(@sandbox_line.position)} in line for {format_reservation(
-              @sandbox_line.os_process
-            )}
+            {held_label(@sandbox_line.os_process)}
           </.link>
           <%!-- Plain text for a role without Sandboxes, since it still says why the run waits. --%>
           <span
@@ -179,9 +177,7 @@ defmodule RailWeb.Components.TaskLayout do
             class="inline-flex items-center gap-1"
           >
             <.icon name="pi-cube" class="size-4" />
-            {format_ordinal(@sandbox_line.position)} in line for {format_reservation(
-              @sandbox_line.os_process
-            )}
+            {held_label(@sandbox_line.os_process)}
           </span>
 
           {render_slot(@meta)}
@@ -226,4 +222,12 @@ defmodule RailWeb.Components.TaskLayout do
       do: %{text_class: "text-emerald-600 dark:text-emerald-400", icon: "pi-check-circle"},
       else: run_state_style(run, task)
   end
+
+  # A usage wait says when it starts in its own line; a held process says what it waits for.
+  defp held?(%{os_process: _held} = line), do: not is_map_key(line, :accounts)
+  defp held?(_line), do: false
+
+  # Rail holds a process back only for the Mac, lent to another task, or for its account's sign-in.
+  defp held_label(%{platform: platform}) when platform in [:ios, :android], do: "Waiting for the Mac"
+  defp held_label(_os_process), do: "Waiting for its account to sign in"
 end

@@ -13,7 +13,6 @@ defmodule RailWeb.Helpers do
   defdelegate build_plan_sheet(content, numbers \\ []), to: Utils.BuildPlanSheet
   defdelegate format_age(seconds), to: Utils.FormatAge
   defdelegate format_duration(seconds), to: Utils.FormatDuration
-  defdelegate format_ordinal(position), to: Utils.FormatOrdinal
   defdelegate format_reservation(reservation), to: Utils.FormatReservation
   defdelegate format_run_status(status), to: Utils.FormatRunStatus
   defdelegate render_markdown(content), to: Utils.RenderMarkdown

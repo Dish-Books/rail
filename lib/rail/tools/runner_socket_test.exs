@@ -9,6 +9,7 @@ defmodule Rail.Tools.RunnerSocketTest do
   alias Rail.Roles
   alias Rail.Tools
   alias Rail.Tools.FollowerRegistry
+  alias Rail.Tools.HostRegistry
   alias Rail.Tools.RunnerRegistry
   alias Rail.Tools.RunnerSocket
   alias Rail.Tools.Schemas.OsProcess
@@ -63,7 +64,6 @@ defmodule Rail.Tools.RunnerSocketTest do
     sandbox =
       Repo.insert!(%Sandbox{
         task_id: task.id,
-        engine: :docker,
         image: "rail-sandbox:latest",
         volume: "rail-#{key}",
         status: :starting,
@@ -117,6 +117,9 @@ defmodule Rail.Tools.RunnerSocketTest do
   } do
     assert :error = RunnerSocket.connect([{"x-rail-sandbox-token", "nope"}])
     assert :error = RunnerSocket.connect([])
+
+    # Its pod dials from the cluster's private network, never through Cloudflare.
+    assert :error = RunnerSocket.connect([{"x-rail-sandbox-token", token}], {:access, "dishbooks-mac-mini.access"})
 
     Repo.update!(Sandbox.changeset(sandbox, %{status: :stopped}))
     assert :error = RunnerSocket.connect([{"x-rail-sandbox-token", token}])
@@ -330,9 +333,9 @@ defmodule Rail.Tools.RunnerSocketTest do
     assert {:ok, state} = runner_reply(state, "c2", %{"ok" => true, "result" => %{"head" => "abc"}})
     assert_received {^ref, {:ok, %{"head" => "abc"}}}
 
-    {:push, _frame, state} = RunnerSocket.handle_info({:call, self(), ref, "read", %{}}, state)
-    assert {:ok, state} = runner_reply(state, "c3", %{"ok" => false, "error" => "no such file"})
-    assert_received {^ref, {:error, "no such file"}}
+    {:push, _frame, state} = RunnerSocket.handle_info({:call, self(), ref, "status", %{}}, state)
+    assert {:ok, state} = runner_reply(state, "c3", %{"ok" => false, "error" => "no such checkout"})
+    assert_received {^ref, {:error, "no such checkout"}}
 
     # A reply to nothing Rail asked is dropped.
     assert {:ok, _state} = runner_reply(state, "c99", %{"ok" => true})
@@ -702,96 +705,485 @@ defmodule Rail.Tools.RunnerSocketTest do
       {:ok, backend} =
         Tools.create_backend(system_scope(), %{name: :claude, executable_path: "/usr/bin/true", label: project.key})
 
-      pass = fn checkout ->
-        token = "pass-#{System.unique_integer([:positive])}"
+      token = "pass-#{System.unique_integer([:positive])}"
 
-        sandbox =
-          %Sandbox{project_id: project.id, backend_id: backend.id}
-          |> Sandbox.pass_changeset(%{
-            engine: :docker,
-            image: "rail-sandbox:latest",
-            status: :starting,
-            token_hash: :crypto.hash(:sha256, token),
-            checkout_path: checkout
-          })
-          |> Repo.insert!()
+      sandbox =
+        %Sandbox{project_id: project.id, backend_id: backend.id}
+        |> Sandbox.pass_changeset(%{
+          image: "rail-sandbox:latest",
+          status: :starting,
+          token_hash: :crypto.hash(:sha256, token)
+        })
+        |> Repo.insert!()
 
-        {:ok, state} = RunnerSocket.connect([{"x-rail-sandbox-token", token}])
-        {:ok, state} = RunnerSocket.init(state)
-        {sandbox, state}
-      end
-
-      %{pass: pass}
+      {:ok, state} = RunnerSocket.connect([{"x-rail-sandbox-token", token}])
+      %{pass_sandbox: sandbox, pass_state: state}
     end
 
-    test "with nothing to check out is ready on its hello, and has no repository", %{pass: pass} do
-      {sandbox, state} = pass.(nil)
-      assert %RunnerSocket{task_id: nil, pass: %{checkout: nil}} = state
-
-      assert {:push, [{:text, welcome}], state} =
-               runner_message(state, %{"t" => "hello", "runner" => "1", "procs" => []})
-
+    test "is ready on its hello with nothing to check out: its image carries its checkout", %{
+      pass_sandbox: sandbox,
+      pass_state: state
+    } do
+      assert %RunnerSocket{task_id: nil, pass: %{}} = state
+      assert {:push, [{:text, welcome}], state} = runner_hello(state, [])
       assert %{"t" => "welcome"} = Jason.decode!(welcome)
       assert %RunnerSocket{ready?: true} = state
-      assert %Sandbox{status: :running} = Repo.reload!(sandbox)
-
-      assert {:push, frames, _state} =
-               runner_message(state, %{"t" => "open", "ch" => 2, "kind" => "git", "service" => "git-upload-pack"})
-
-      assert [%{"t" => "close", "ch" => 2, "error" => "A pass with no checkout has no repository."}] =
-               runner_frames(frames)
+      assert %Sandbox{status: :running, ready_at: %DateTime{}} = Repo.reload!(sandbox)
     end
 
-    test "checks the default branch out of Rail's clone for it, which it may fetch from but never push to", %{
-      pass: pass,
-      project: %{default_branch: branch}
-    } do
-      checkout = "/tmp/pass-checkout-#{System.unique_integer([:positive])}"
-      {_sandbox, state} = pass.(checkout)
-
-      assert {:push, [_welcome, {:text, call}], state} =
-               runner_message(state, %{"t" => "hello", "runner" => "1", "procs" => []})
-
-      assert %{"method" => "checkout", "params" => %{"path" => ^checkout, "branch" => ^branch, "files" => []}} =
-               Jason.decode!(call)
-
-      stub(Rail.Git, :pass_git_service, fn
-        ^checkout, "git-upload-pack" -> {System.find_executable("cat"), [], %{}}
-        ^checkout, "git-receive-pack" -> {:error, :unsupported}
-      end)
-
-      File.mkdir_p!(checkout)
-      on_exit(fn -> File.rm_rf(checkout) end)
-
-      assert {:ok, state} =
-               runner_message(state, %{"t" => "open", "ch" => 2, "kind" => "git", "service" => "git-upload-pack"})
-
-      assert %{port: port, task: nil} = state.chans[2]
-      assert is_port(port)
+    test "has no repository of Rail's, nothing Rail signs, and no Mac", %{pass_state: state} do
+      {:push, _welcome, state} = runner_hello(state, [])
 
       assert {:push, frames, state} =
-               runner_message(state, %{"t" => "open", "ch" => 4, "kind" => "git", "service" => "git-receive-pack"})
+               runner_message(state, %{"t" => "open", "ch" => 2, "kind" => "git", "service" => "git-upload-pack"})
 
-      assert [%{"t" => "close", "ch" => 4, "error" => "A pass pushes nothing."}] = runner_frames(frames)
+      assert [%{"t" => "close", "ch" => 2, "error" => "A pass has no repository of Rail's."}] = runner_frames(frames)
+
+      assert {:push, frames, state} = runner_message(state, %{"t" => "open", "ch" => 4, "kind" => "mac"})
+      assert [%{"t" => "close", "ch" => 4, "error" => "A pass is lent no Mac."}] = runner_frames(frames)
 
       assert {:push, [{:text, signed}], _state} = runner_message(state, %{"t" => "sign", "id" => 1, "payload" => "eA=="})
       assert %{"t" => "signed", "id" => 1, "error" => "A pass commits nothing" <> _rest} = Jason.decode!(signed)
     end
   end
 
-  test "Tools.call_sandbox calls the runner of the task's running sandbox only", %{sandbox: sandbox, task: task} do
-    assert {:error, :not_running} = Tools.call_sandbox(task, "sync", %{})
+  describe "a file put into the sandbox" do
+    test "crosses on a put channel of its own, 20 MB within the window as well as a few bytes", %{state: state} do
+      state = runner_ready(state, [])
+      big = :crypto.strong_rand_bytes(20 * 1_048_576)
+      big_sha = :sha256 |> :crypto.hash(big) |> Base.encode16(case: :lower)
+      small_sha = :sha256 |> :crypto.hash("export {}") |> Base.encode16(case: :lower)
+      files = [%{path: "/w/big.bin", data: big, mode: 0o600}, %{path: "/w/driver.mjs", data: "export {}"}]
+      ref = make_ref()
 
-    Repo.update!(Sandbox.changeset(sandbox, %{status: :running}))
+      assert {:push, frames, state} = RunnerSocket.handle_info({:transfer, self(), ref, {:put_files, files}}, state)
+
+      assert [
+               %{
+                 "t" => "put",
+                 "ch" => 1,
+                 "path" => "/w/big.bin",
+                 "mode" => 0o600,
+                 "size" => 20_971_520,
+                 "sha256" => ^big_sha
+               },
+               %{
+                 "t" => "put",
+                 "ch" => 3,
+                 "path" => "/w/driver.mjs",
+                 "mode" => 0o644,
+                 "size" => 9,
+                 "sha256" => ^small_sha
+               },
+               %{"t" => "eof", "ch" => 3, "stream" => 0}
+             ] = runner_frames(frames)
+
+      assert [{:binary, <<3::32, 0::8, 0::64, "export {}">>}] =
+               for({:binary, <<3::32, _rest::binary>>} = f <- frames, do: f)
+
+      # The runner acks what it has, and only then is more of the file sent, a window at a time, until its eof.
+      take = fn frames, received ->
+        for {:binary, <<1::32, 0::8, offset::64, payload::binary>>} <- frames, reduce: received do
+          received when offset == byte_size(received) -> received <> payload
+        end
+      end
+
+      received = take.(frames, "")
+      assert byte_size(received) == 1_048_576
+
+      {received, state} =
+        Enum.reduce_while(Stream.cycle([:ack]), {received, state}, fn :ack, {received, state} ->
+          ack = %{"t" => "ack", "ch" => 1, "stream" => 0, "offset" => byte_size(received)}
+          assert {:push, more, state} = runner_message(state, ack)
+          received = take.(more, received)
+
+          case runner_frames(more) do
+            [] -> {:cont, {received, state}}
+            [%{"t" => "eof", "ch" => 1, "stream" => 0}] -> {:halt, {received, state}}
+          end
+        end)
+
+      assert received == big
+      # Its eof is sent once: an ack after it sends nothing more.
+      assert {:push, [], state} =
+               runner_message(state, %{"t" => "ack", "ch" => 1, "stream" => 0, "offset" => byte_size(big)})
+
+      # The caller hears once the runner has every file in place.
+      assert {:ok, state} = runner_message(state, %{"t" => "close", "ch" => 3})
+      refute_received {^ref, _result}
+
+      none = %{}
+
+      assert {:push, [], %RunnerSocket{chans: ^none, transfers: ^none}} =
+               runner_message(state, %{"t" => "close", "ch" => 1})
+
+      assert_received {^ref, :ok}
+    end
+
+    test "the runner refusing a file fails the put, naming the first it refused", %{state: state} do
+      state = runner_ready(state, [])
+      files = [%{path: "/etc/a", data: "a"}, %{path: "/etc/b", data: "b"}]
+      ref = make_ref()
+      {:push, _frames, state} = RunnerSocket.handle_info({:transfer, self(), ref, {:put_files, files}}, state)
+
+      assert {:ok, state} = runner_message(state, %{"t" => "close", "ch" => 1, "error" => "/etc/a: permission denied"})
+
+      assert {:push, [], _state} =
+               runner_message(state, %{"t" => "close", "ch" => 3, "error" => "/etc/b: permission denied"})
+
+      assert_received {^ref, {:error, "/etc/a: permission denied"}}
+    end
+
+    test "nothing to put is in place at once, and nothing goes to a runner not yet ready", %{state: state} do
+      ref = make_ref()
+
+      assert {:ok, ^state} =
+               RunnerSocket.handle_info({:transfer, self(), ref, {:put_files, [%{path: "/a", data: ""}]}}, state)
+
+      assert_received {^ref, {:error, :not_running}}
+
+      state = runner_ready(state, [])
+      assert {:push, [], ^state} = RunnerSocket.handle_info({:transfer, self(), ref, {:put_files, []}}, state)
+      assert_received {^ref, :ok}
+
+      # A close for a put whose transfer is no longer known changes nothing else.
+      gone = %{state | chans: %{9 => %{put: make_ref(), queue: "", sent: 0, acked: 0, exit: :sent}}}
+      none = %{}
+      assert {:ok, %RunnerSocket{chans: ^none}} = runner_message(gone, %{"t" => "close", "ch" => 9})
+    end
+
+    test "a command's files and stdin are put before its exec, which reads its stdin from where it was put", %{
+      state: state
+    } do
+      state = runner_ready(state, [])
+
+      exec = %{
+        "argv" => ["claude"],
+        "env" => %{},
+        "cwd" => "/w",
+        "files" => [%{"path" => "/w/.rail/prompt.md", "data" => Base.encode64("Build it."), "mode" => 0o644}],
+        "stdin" => Base.encode64("hello"),
+        "stderr" => "separate"
+      }
+
+      assert {:push, frames, state} = RunnerSocket.handle_info({:follow, self(), "proc_files", 0, 0, exec}, state)
+
+      assert [
+               %{"t" => "put", "ch" => 3, "path" => "/w/.rail/prompt.md", "mode" => 0o644, "size" => 9},
+               %{"t" => "eof", "ch" => 3},
+               %{"t" => "put", "ch" => 5, "path" => "/tmp/rail-stdin-proc_files", "mode" => 0o600, "size" => 5},
+               %{"t" => "eof", "ch" => 5}
+             ] = runner_frames(frames)
+
+      assert [{:binary, <<3::32, 0::8, 0::64, "Build it.">>}, {:binary, <<5::32, 0::8, 0::64, "hello">>}] =
+               for({:binary, _bytes} = frame <- frames, do: frame)
+
+      assert {:ok, state} = runner_message(state, %{"t" => "close", "ch" => 3})
+      assert {:push, frames, _state} = runner_message(state, %{"t" => "close", "ch" => 5})
+
+      assert [%{"t" => "exec", "id" => "proc_files", "ch" => 1, "stdin_path" => "/tmp/rail-stdin-proc_files"} = sent] =
+               runner_frames(frames)
+
+      refute Map.has_key?(sent, "files") or Map.has_key?(sent, "stdin")
+    end
+
+    test "a command whose files could not be put fails, and one whose Follower went first is not started", %{
+      state: state
+    } do
+      state = runner_ready(state, [])
+      exec = %{"argv" => ["true"], "files" => [%{"path" => "/w/a", "data" => Base.encode64("a"), "mode" => 0o644}]}
+
+      {:push, _frames, state} = RunnerSocket.handle_info({:follow, self(), "proc_refused", 0, 0, exec}, state)
+
+      none = %{}
+
+      assert {:push, [], %RunnerSocket{procs: ^none} = state} =
+               runner_message(state, %{"t" => "close", "ch" => 3, "error" => "disk full"})
+
+      assert_received {:runner_failed, "proc_refused", "Could not put the command's files in its sandbox: disk full"}
+
+      follower = spawn(fn -> :ok end)
+      {:push, _frames, state} = RunnerSocket.handle_info({:follow, follower, "proc_orphan", 0, 0, exec}, state)
+      {:ok, state} = RunnerSocket.handle_info({:DOWN, make_ref(), :process, follower, :normal}, state)
+      assert {:push, [], _state} = runner_message(state, %{"t" => "close", "ch" => 7})
+    end
+  end
+
+  describe "a file brought out of the sandbox" do
+    setup do
+      dir = Path.join(System.tmp_dir!(), "runner_get_#{System.unique_integer([:positive])}")
+      File.mkdir_p!(dir)
+      on_exit(fn -> File.rm_rf(dir) end)
+      %{dir: dir}
+    end
+
+    test "crosses on a get channel, 20 MB of it, and is in place once its size and SHA-256 match", %{
+      dir: dir,
+      state: state
+    } do
+      state = runner_ready(state, [])
+      big = :crypto.strong_rand_bytes(20 * 1_048_576)
+      dest = Path.join([dir, "made", "big.bin"])
+      ref = make_ref()
+
+      assert {:push, [{:text, get}], state} =
+               RunnerSocket.handle_info({:transfer, self(), ref, {:get_file, "/w/big.bin", dest}}, state)
+
+      assert %{"t" => "get", "ch" => 1, "path" => "/w/big.bin"} = Jason.decode!(get)
+
+      state =
+        for offset <- 0..(byte_size(big) - 1)//65_536, reduce: state do
+          state ->
+            frame = <<1::32, 0::8, offset::64, binary_part(big, offset, 65_536)::binary>>
+            assert {:push, [{:text, ack}], state} = RunnerSocket.handle_in({frame, opcode: :binary}, state)
+            acked = offset + 65_536
+            assert %{"t" => "ack", "ch" => 1, "offset" => ^acked} = Jason.decode!(ack)
+            state
+        end
+
+      # A frame sent again after a reconnect is acked, and never written twice.
+      assert {:push, [_ack], state} = RunnerSocket.handle_in({<<1::32, 0::8, 0::64, "x">>, opcode: :binary}, state)
+      refute File.exists?(dest)
+
+      eof = %{
+        "t" => "eof",
+        "ch" => 1,
+        "stream" => 0,
+        "size" => byte_size(big),
+        "sha256" => :sha256 |> :crypto.hash(big) |> Base.encode16(case: :lower)
+      }
+
+      none = %{}
+      assert {:push, frames, %RunnerSocket{chans: ^none}} = runner_message(state, eof)
+      assert [%{"t" => "close", "ch" => 1}] = runner_frames(frames)
+      assert_received {^ref, :ok}
+      assert File.read!(dest) == big
+      assert File.ls!(Path.dirname(dest)) == ["big.bin"]
+    end
+
+    test "one whose size or SHA-256 does not match what the runner said is not put in place", %{
+      dir: dir,
+      state: state
+    } do
+      state = runner_ready(state, [])
+      dest = Path.join(dir, "short.txt")
+
+      for {eof, error} <- [
+            {%{"size" => 4, "sha256" => "x"}, "#{dest}: got 3 bytes of 4"},
+            {%{"size" => 3, "sha256" => "x"}, "#{dest}: its SHA-256 did not match what the runner sent"}
+          ] do
+        ref = make_ref()
+        {:push, _get, state} = RunnerSocket.handle_info({:transfer, self(), ref, {:get_file, "/w/a", dest}}, state)
+        ch = state.next_ch - 2
+        {:push, _ack, state} = RunnerSocket.handle_in({<<ch::32, 0::8, 0::64, "abc">>, opcode: :binary}, state)
+        assert {:push, _close, _state} = runner_message(state, Map.merge(eof, %{"t" => "eof", "ch" => ch, "stream" => 0}))
+        assert_received {^ref, {:error, ^error}}
+      end
+
+      assert File.ls!(dir) == []
+    end
+
+    test "one that is missing, or that the runner closes before its end, is an error and leaves nothing", %{
+      dir: dir,
+      state: state
+    } do
+      state = runner_ready(state, [])
+      dest = Path.join(dir, "gone.txt")
+
+      for {close, error} <- [
+            {%{"error" => "missing", "code" => 404}, :missing},
+            {%{"error" => "/w/a: permission denied"}, "/w/a: permission denied"},
+            {%{}, "the runner closed the file before its end"}
+          ] do
+        ref = make_ref()
+        {:push, _get, state} = RunnerSocket.handle_info({:transfer, self(), ref, {:get_file, "/w/a", dest}}, state)
+        ch = state.next_ch - 2
+        assert {:ok, _state} = runner_message(state, Map.merge(close, %{"t" => "close", "ch" => ch}))
+        assert_received {^ref, {:error, ^error}}
+      end
+
+      assert File.ls!(dir) == []
+    end
+
+    test "one with nowhere to go on Rail's disk is refused before it is asked for", %{dir: dir, state: state} do
+      state = runner_ready(state, [])
+      ref = make_ref()
+      File.write!(Path.join(dir, "file"), "")
+
+      assert {:ok, ^state} =
+               RunnerSocket.handle_info(
+                 {:transfer, self(), ref, {:get_file, "/w/a", Path.join([dir, "file", "a", "b"])}},
+                 state
+               )
+
+      assert_received {^ref, {:error, error}}
+      assert error == "#{dir}/file/a: not a directory"
+
+      # A folder where the file should go keeps it from being put there.
+      taken = Path.join(dir, "taken")
+      File.mkdir_p!(Path.join(taken, "inside"))
+      {:push, _get, state} = RunnerSocket.handle_info({:transfer, self(), ref, {:get_file, "/w/a", taken}}, state)
+
+      eof = %{
+        "t" => "eof",
+        "ch" => 1,
+        "stream" => 0,
+        "size" => 0,
+        "sha256" => Base.encode16(:crypto.hash(:sha256, ""), case: :lower)
+      }
+
+      assert {:push, _close, _state} = runner_message(state, eof)
+      assert_received {^ref, {:error, error}}
+      assert String.starts_with?(error, "#{taken}: ")
+    end
+
+    test "nothing is asked of a runner not yet ready", %{state: state} do
+      ref = make_ref()
+      assert {:ok, ^state} = RunnerSocket.handle_info({:transfer, self(), ref, {:get_file, "/w/a", "/tmp/a"}}, state)
+      assert_received {^ref, {:error, :not_running}}
+    end
+  end
+
+  test "a transfer is waited on until the connection answers, and not past its timeout or the connection's end", %{
+    sandbox: sandbox
+  } do
+    assert {:error, :not_running} = RunnerSocket.put_files(sandbox.id, [])
     test_pid = self()
+
+    conn =
+      spawn(fn ->
+        Registry.register(RunnerRegistry, sandbox.id, nil)
+        send(test_pid, :registered)
+        receive(do: ({:transfer, from, ref, {:put_files, []}} -> send(from, {ref, :ok})))
+        receive(do: ({:transfer, _from, _ref, {:get_file, "/slow", _dest}} -> receive(do: (:never -> :ok))))
+      end)
+
+    assert_receive :registered
+    assert :ok = RunnerSocket.put_files(sandbox.id, [])
+    assert {:error, :timeout} = RunnerSocket.get_file(sandbox.id, "/slow", "/tmp/slow", 10)
+    Process.exit(conn, :kill)
 
     spawn(fn ->
       Registry.register(RunnerRegistry, sandbox.id, nil)
       send(test_pid, :registered)
-      receive(do: ({:call, from, ref, "sync", %{"x" => 1}} -> send(from, {ref, {:ok, %{}}})))
+      receive(do: ({:transfer, _from, _ref, _request} -> exit(:boom)))
     end)
 
     assert_receive :registered
-    assert {:ok, %{}} = Tools.call_sandbox(task, "sync", %{"x" => 1}, timeout: 1_000)
+    assert {:error, :not_running} = RunnerSocket.get_file(sandbox.id, "/w/a", "/tmp/a")
+  end
+
+  describe "a mac channel" do
+    setup %{live: live, project: project} do
+      {host, _token} = mac_host(%{"name" => "mac-#{project.key}"})
+      test_pid = self()
+
+      # The Mac's rail-host: it makes the task's user, and opens a tcp channel to its sshd as channel 7.
+      host_conn =
+        spawn_link(fn ->
+          {:ok, _owner} = Registry.register(HostRegistry, host.id, nil)
+          send(test_pid, :host_up)
+
+          fn ->
+            receive do
+              {:call, from, ref, "create", _params} ->
+                send(from, {ref, {:ok, %{"user" => "rail-mac"}}})
+
+              {:open_tcp, from, ref, sandbox, owner_ch} ->
+                send(test_pid, {:opened, sandbox, owner_ch})
+                send(from, {ref, {:ok, self(), 7}})
+
+              other ->
+                send(test_pid, {:host_got, other})
+            end
+          end
+          |> Stream.repeatedly()
+          |> Stream.run()
+        end)
+
+      assert_receive :host_up
+      %{host_conn: host_conn, os_process: Repo.update!(OsProcess.changeset(live, %{platform: :ios}))}
+    end
+
+    test "is refused while the task holds no grant, and once its grant is released", %{
+      os_process: os_process,
+      state: state
+    } do
+      state = runner_ready(state, [])
+      assert {:push, frames, state} = runner_message(state, %{"t" => "open", "ch" => 2, "kind" => "mac"})
+
+      assert [%{"t" => "close", "ch" => 2, "error" => "No Mac is lent to this task now: call mac_connect first."}] =
+               runner_frames(frames)
+
+      assert {:ok, _grant, _files} = Tools.grant_mac(os_process)
+      :ok = Tools.release_mac(os_process)
+      assert_receive {:host_got, {:tell, "stop", _params}}
+
+      assert {:push, frames, _state} = runner_message(state, %{"t" => "open", "ch" => 4, "kind" => "mac"})
+      assert [%{"t" => "close", "ch" => 4, "error" => "No Mac is lent" <> _rest}] = runner_frames(frames)
+    end
+
+    test "is refused while the Mac lent to the task is not connected", %{
+      host_conn: host_conn,
+      os_process: os_process,
+      state: state
+    } do
+      assert {:ok, _grant, _files} = Tools.grant_mac(os_process)
+      Process.unlink(host_conn)
+      ref = Process.monitor(host_conn)
+      Process.exit(host_conn, :kill)
+      assert_receive {:DOWN, ^ref, :process, ^host_conn, :killed}
+
+      state = runner_ready(state, [])
+      assert {:push, frames, _state} = runner_message(state, %{"t" => "open", "ch" => 2, "kind" => "mac"})
+      assert [%{"t" => "close", "ch" => 2, "error" => "The Mac is not connected to Rail."}] = runner_frames(frames)
+    end
+
+    test "is bridged to a tcp channel to the Mac's sshd, both ways, to its eof and close on either side", %{
+      os_process: os_process,
+      state: state,
+      task: %Task{id: task_id}
+    } do
+      assert {:ok, _grant, _files} = Tools.grant_mac(os_process)
+      state = runner_ready(state, [])
+
+      assert {:ok, state} = runner_message(state, %{"t" => "open", "ch" => 2, "kind" => "mac"})
+      assert_received {:opened, ^task_id, 2}
+
+      assert {:push, [{:text, ack}], state} =
+               RunnerSocket.handle_in({<<2::32, 0::8, 0::64, "SSH-2.0-OpenSSH">>, opcode: :binary}, state)
+
+      assert %{"t" => "ack", "ch" => 2, "offset" => 15} = Jason.decode!(ack)
+      assert_receive {:host_got, {:tcp_send, 7, "SSH-2.0-OpenSSH"}}
+
+      assert {:push, [{:binary, <<2::32, 0::8, 0::64, "SSH-2.0-sshd">>}], state} =
+               RunnerSocket.handle_info({:mac_data, 2, "SSH-2.0-sshd"}, state)
+
+      assert {:ok, state} = runner_message(state, %{"t" => "eof", "ch" => 2, "stream" => 0})
+      assert_receive {:host_got, {:tcp_eof, 7}}
+
+      assert {:push, frames, state} = RunnerSocket.handle_info({:mac_eof, 2}, state)
+      assert [%{"t" => "eof", "ch" => 2, "stream" => 0}] = runner_frames(frames)
+
+      assert {:push, frames, state} = RunnerSocket.handle_info({:mac_closed, 2, "sshd went away"}, state)
+      assert [%{"t" => "close", "ch" => 2, "error" => "sshd went away"}] = runner_frames(frames)
+
+      # Nothing more goes to a channel that is closed.
+      for message <- [{:mac_data, 2, "late"}, {:mac_eof, 2}, {:mac_closed, 2, nil}],
+          do: assert({:ok, ^state} = RunnerSocket.handle_info(message, state))
+
+      {:ok, state} = runner_message(state, %{"t" => "open", "ch" => 4, "kind" => "mac"})
+      assert {:push, frames, state} = RunnerSocket.handle_info({:mac_closed, 4, nil}, state)
+      assert [%{"t" => "close", "ch" => 4} = close] = runner_frames(frames)
+      refute Map.has_key?(close, "error")
+
+      {:ok, state} = runner_message(state, %{"t" => "open", "ch" => 6, "kind" => "mac"})
+      assert {:ok, state} = runner_message(state, %{"t" => "close", "ch" => 6})
+      assert_receive {:host_got, {:tcp_close, 7}}
+
+      {:ok, state} = runner_message(state, %{"t" => "open", "ch" => 8, "kind" => "mac"})
+      assert :ok = RunnerSocket.terminate(:closed, state)
+      assert_receive {:host_got, {:tcp_close, 7}}
+    end
   end
 end

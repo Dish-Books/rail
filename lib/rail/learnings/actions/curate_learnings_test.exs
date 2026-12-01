@@ -18,10 +18,8 @@ defmodule Rail.Learnings.Actions.CurateLearningsTest do
   alias Rail.Tools
 
   setup do
-    # A pass checks the default branch out and reads its role's prompt from it, both through Rail.Git.
-    # The project has no clone, so these answer as git would for a default branch with no .rail/prompts.
-    stub(Git, :clone_default_branch, fn _project, checkout_path -> {:ok, checkout_path} end)
-    stub(Git, :remove_clone, fn _clone_path, _checkout_path -> :ok end)
+    # A pass reads its role's prompt from the default branch through Rail.Git.
+    # The project has no clone, so this answers as git would for a default branch with no .rail/prompts.
     stub(Git, :read_default_branch_file, fn _project, path -> {:error, "fatal: path '#{path}' does not exist"} end)
 
     %{project: project} = triage_project()
@@ -77,9 +75,9 @@ defmodule Rail.Learnings.Actions.CurateLearningsTest do
 
     expect(Tools, :run_agent, fn _role, argv, opts ->
       assert Enum.any?(argv, &(&1 =~ Learning.writing_guide()))
-      # The checkout sits outside the scratch folder the curator works in, so it is mounted, to read only.
-      assert [checkout] = opts[:read_only_mounts]
-      assert checkout =~ Path.join(project.clone_path, ".worktrees/curator-")
+      # The checkout it reads is the one its image carries of the default branch, beside its scratch folder.
+      assert Enum.any?(argv, &(&1 =~ "/workspace is a checkout of the default branch"))
+      refute Keyword.has_key?(opts, :read_only_mounts)
 
       send(
         test,
@@ -535,20 +533,8 @@ defmodule Rail.Learnings.Actions.CurateLearningsTest do
     assert %LearningProposal{status: :pending} = Repo.reload!(proposal)
   end
 
-  test "the pass's folder and its checkout of the default branch are gone after it, whether it finished or failed", %{
-    project: %{id: project_id, clone_path: clone_path} = project
-  } do
+  test "the pass's folder is gone after it, whether it finished or failed", %{project: project} do
     test = self()
-
-    expect(Git, :clone_default_branch, 2, fn %{id: ^project_id}, checkout ->
-      send(test, {:checked_out, checkout})
-      {:ok, checkout}
-    end)
-
-    expect(Git, :remove_clone, 2, fn ^clone_path, checkout ->
-      send(test, {:removed, checkout})
-      :ok
-    end)
 
     expect(Tools, :run_agent, fn _role, _argv, opts ->
       send(test, {:dir, opts[:cd]})
@@ -559,8 +545,6 @@ defmodule Rail.Learnings.Actions.CurateLearningsTest do
     assert {:ok, _pass} = Learnings.curate_learnings(project)
     assert_received {:dir, dir}
     refute File.exists?(dir)
-    assert_received {:checked_out, checkout}
-    assert_received {:removed, ^checkout}
 
     expect(Tools, :run_agent, fn _role, _argv, opts ->
       send(test, {:dir, opts[:cd]})
@@ -570,8 +554,6 @@ defmodule Rail.Learnings.Actions.CurateLearningsTest do
     assert {:error, _failed} = Learnings.curate_learnings(project)
     assert_received {:dir, failed_dir}
     refute File.exists?(failed_dir)
-    assert_received {:checked_out, failed_checkout}
-    assert_received {:removed, ^failed_checkout}
   end
 
   test "an add citing a sighting that made a provisional rule leaves the sighting with that rule", %{

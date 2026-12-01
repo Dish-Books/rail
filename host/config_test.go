@@ -25,15 +25,12 @@ func TestLoadConfigDefaults(t *testing.T) {
 	if c.controlURL() != "wss://rail.test/sandbox/socket/host" {
 		t.Fatal(c.controlURL())
 	}
-	if c.runnerURL() != "ws://rail.test/sandbox/socket" {
-		t.Fatal(c.runnerURL())
-	}
-	if c.httpURL("/host/runner") != "https://rail.test/sandbox/socket/host/runner" {
-		t.Fatal(c.httpURL("/host/runner"))
+	if c.httpURL("/host/ssh-ca") != "https://rail.test/sandbox/socket/host/ssh-ca" {
+		t.Fatal(c.httpURL("/host/ssh-ca"))
 	}
 	plain := Config{URL: "ws://127.0.0.1:4000/sandbox/socket"}
-	if plain.runnerURL() != plain.URL || plain.httpURL("") != "http://127.0.0.1:4000/sandbox/socket" {
-		t.Fatal(plain.runnerURL(), plain.httpURL(""))
+	if plain.httpURL("") != "http://127.0.0.1:4000/sandbox/socket" {
+		t.Fatal(plain.httpURL(""))
 	}
 }
 

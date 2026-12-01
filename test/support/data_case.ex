@@ -7,7 +7,8 @@ defmodule Rail.DataCase do
   use ExUnit.CaseTemplate
 
   alias Ecto.Adapters.SQL.Sandbox
-  alias Rail.Pipeline.Schemas.Task
+  alias Rail.Tools.FollowerSupervisor
+  alias Rail.Tools.KubeEngine
 
   using do
     quote do
@@ -55,27 +56,31 @@ defmodule Rail.DataCase do
   end
 
   @doc """
-  Keeps every test off the real agent CLIs.
+  Keeps every test off the cluster and the real agent CLIs.
 
-  Dispatch is on in test, the same as anywhere else, so what stops a test
-  spawning `claude` is this: the spawn boundary answers with a pretend pid. A
-  test that is about spawning overrides it with its own `expect/3`, or tags
-  itself `@moduletag :real_spawn` to run a real child.
+  Dispatch is on in test, the same as anywhere else, so what stops a test making
+  a pod is this: a command's task gets a sandbox that is running already, with
+  no pod behind it, and the cluster's API answers every pod and claim call with
+  `:ok`. A test about sandboxes overrides these with its own `expect/3`, or tags
+  itself `@moduletag :real_spawn` to reach the cluster's stubbed API itself.
 
-  A pretend pid has nothing to follow, so no Follower is started for it either.
-  One would outlive the test with no sandbox to read from, and enough of those
+  A pretend sandbox has no runner, so no Follower is started for it either.
+  One would outlive the test with nothing to read from, and enough of those
   crashing takes `Rail.Tools.FollowerSupervisor` down under every other test.
   """
   def stub_agent_spawn(%{real_spawn: true}), do: :ok
 
   def stub_agent_spawn(_context) do
-    Mimic.stub(Rail.Tools, :spawn_os_process, fn _executable, _args, _opts ->
-      {:ok, nil, System.unique_integer([:positive])}
+    Mimic.stub(Rail.Tools.Utils.StartSandbox, :start_sandbox, fn %Rail.Tools.Schemas.OsProcess{} = os_process ->
+      {:ok, RailTest.RunnerHelpers.running_sandbox(os_process.task_id)}
     end)
 
-    Mimic.stub(Rail.Tools.FollowerSupervisor, :start_follower, fn _os_process, _opts -> {:ok, self()} end)
-
-    Mimic.stub(Rail.Tools, :os_process_alive?, fn _os_pid -> false end)
+    Mimic.stub(KubeEngine, :stop, fn _sandbox -> :ok end)
+    Mimic.stub(KubeEngine, :end_disk, fn _sandbox -> :ok end)
+    Mimic.stub(KubeEngine, :pods, fn -> {:ok, []} end)
+    Mimic.stub(KubeEngine, :delete, fn _name -> :ok end)
+    Mimic.stub(FollowerSupervisor, :start_follower, fn _os_process -> {:ok, self()} end)
+    Mimic.stub(FollowerSupervisor, :start_follower, fn _os_process, _opts -> {:ok, self()} end)
     Mimic.stub(Rail.Tools, :terminate_os_process, fn _os_pid, _opts -> :ok end)
 
     :ok

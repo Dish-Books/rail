@@ -40,6 +40,8 @@ defmodule Rail.Git.Actions.LoadDiffTest do
     git!(remote, ["add", "."])
     git!(remote, ["commit", "-m", "upstream change"])
     :ok = Git.fetch_default_branch(project, task)
+    # The sandbox's checkout fetches what its repository fetched, as `git fetch` there would.
+    git!(checkout, ["fetch", "--quiet", "origin"])
     git!(checkout, ["merge", "--no-edit", "origin/main"])
 
     assert {:ok, files} = Git.load_diff(scope, task, :branch)
@@ -82,6 +84,8 @@ defmodule Rail.Git.Actions.LoadDiffTest do
     git!(remote, ["add", "."])
     git!(remote, ["commit", "-m", "upstream change"])
     :ok = Git.fetch_default_branch(project, task)
+    # The sandbox's checkout fetches what its repository fetched, as `git fetch` there would.
+    git!(checkout, ["fetch", "--quiet", "origin"])
     git!(checkout, ["merge", "--no-edit", "origin/main"])
     sha = checkout |> git!(["rev-parse", "HEAD"]) |> String.trim()
 
@@ -213,6 +217,8 @@ defmodule Rail.Git.Actions.LoadDiffTest do
     git!(remote, ["add", "."])
     git!(remote, ["commit", "-m", "upstream change"])
     :ok = Git.fetch_default_branch(project, task)
+    # The sandbox's checkout fetches what its repository fetched, as `git fetch` there would.
+    git!(checkout, ["fetch", "--quiet", "origin"])
     git!(checkout, ["merge", "--no-edit", "origin/main"])
     git!(checkout, ["mv", "was.ex", "renamed.ex"])
 
@@ -285,6 +291,8 @@ defmodule Rail.Git.Actions.LoadDiffTest do
     git!(remote, ["add", "."])
     git!(remote, ["commit", "-m", "upstream change"])
     :ok = Git.fetch_default_branch(project, task)
+    # The sandbox's checkout fetches what its repository fetched, as `git fetch` there would.
+    git!(checkout, ["fetch", "--quiet", "origin"])
     git!(checkout, ["merge", "--no-edit", "origin/main"])
     committed = List.replace_at(was, 5, "  def f6, do: :six")
     File.write!(Path.join(checkout, "plain.ex"), Enum.join(["defmodule Plain do" | committed], "\n") <> "\nend\n")

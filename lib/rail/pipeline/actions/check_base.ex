@@ -15,7 +15,7 @@ defmodule Rail.Pipeline.Actions.CheckBase do
 
   @doc """
   Checks `task`'s branch against its project's default branch and saves what was found. Returns `{:ok, task}`. A
-  task with no worktree is left as it is.
+  task with no checkout is left as it is.
   """
   def check_base(%Task{} = task) do
     if Task.checkout_present?(task) do

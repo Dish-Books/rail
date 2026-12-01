@@ -34,9 +34,9 @@ defmodule Rail.Pipeline.Actions.StartPlanRun do
   @doc """
   Creates the task for an issue at Plan and starts its run, claiming the issue for the scope's user.
 
-  A checkout no worktree can be made in leaves the issue without a task or an owner, so it can be
+  A checkout that cannot be made leaves the issue without a task or an owner, so it can be
   started again; a run that is recorded but fails to spawn keeps its task, with the failure on the
-  run. A worktree that still needs the project's setup script gets it beside the agent rather than ahead of it, so
+  run. A checkout that still needs the project's setup script gets it beside the agent rather than ahead of it, so
   planning starts at once and the browser waits for the app. Returns whatever `Tools.start_os_process/2` does,
   `{:error, :task_exists}` for an issue with a live task.
   """
@@ -61,7 +61,7 @@ defmodule Rail.Pipeline.Actions.StartPlanRun do
     spawn_os_process(run, task.checkout_path)
   end
 
-  # The worktree comes first, as no transaction may wait on a git fetch. The spawn reads the run from another
+  # The checkout comes first, as no transaction may wait on a git fetch. The spawn reads the run from another
   # process, so it has to wait for the commit; everything before it rolls back together.
   defp record_run(%Scope{} = scope, %Issue{} = issue, %Project{} = project, %Role{} = role) do
     with {:ok, checkout_path} <- make_issue_checkout(project, issue) do
@@ -123,18 +123,14 @@ defmodule Rail.Pipeline.Actions.StartPlanRun do
 
   defp brief(%Task{issue: %Issue{} = issue} = task, %Run{} = run) do
     dir = Path.join(task.scratch_path, "design")
-    # A sandbox reaches nothing of Rail's, so its turn brings a copy of the kit into the scratch folder; beside Rail an
-    # agent dials Rail's port. Rail serves either address as its own when it shows a page.
-    kit =
-      case Rail.sandbox_runtime() do
-        :docker -> "file://#{Path.join(task.scratch_path, "design-kit")}"
-        :local -> "http://localhost:#{RailWeb.Endpoint.config(:http)[:port]}/design-kit"
-      end
+    # A pod reaches nothing of Rail's, so its turn brings a copy of the kit into the scratch folder, which Rail serves as
+    # its own address when it shows a page.
+    kit = "file://#{Path.join(task.scratch_path, "design-kit")}"
 
     on? = &(not Issue.skips_step?(issue, &1))
 
     String.trim("""
-    You run Rail's Plan step for the issue below: one conversation that ends with one plan the human approves with one click. The plan is #{listing([on?.(:product) && "the ticket", on?.(:design) && "the design options when the change has a screen#{if on?.(:architect), do: ","}", on?.(:architect) && "the implementation plan"])}. You write #{if issue.skipped_steps == [], do: "all three", else: "each part this task has"} yourself, and save them with Rail's tools. You change nothing in the worktree: no application code, no tests, no branch.
+    You run Rail's Plan step for the issue below: one conversation that ends with one plan the human approves with one click. The plan is #{listing([on?.(:product) && "the ticket", on?.(:design) && "the design options when the change has a screen#{if on?.(:architect), do: ","}", on?.(:architect) && "the implementation plan"])}. You write #{if issue.skipped_steps == [], do: "all three", else: "each part this task has"} yourself, and save them with Rail's tools. You change nothing in the checkout: no application code, no tests, no branch.
     #{skipped(issue)}
     How the Plan step works:
 
@@ -173,7 +169,7 @@ defmodule Rail.Pipeline.Actions.StartPlanRun do
       (on?.(:architect) and not on?.(:design)) &&
         "Then the implementation plan, saved with `save_plan` as `plan`.",
       on?.(:architect) &&
-        "Have the plan checked in the turn that first saves it, so the human reads a plan with nothing missing. Start one subagent on a clean context to read it against the code. It sees only what you write it, so give it the worktree path, the ticket and the implementation plan word for word as saved#{if on?.(:design), do: ", and the path of the page of the option the plan is written for"}. Ask it to report, each point with the file and line it rests on, what is missing: an acceptance criterion no step delivers, a caller, sibling or test of a changed function the plan leaves out, a migration, schema field, permission check or screen state the change needs and no step names. And what is likely wrong: a step that contradicts the code as it is, a file or function that does not exist, an approach that breaks the project's written standards or a rule you handed it, a test that would pass without the change. It changes nothing and saves nothing. Fix every point that holds, #{if on?.(:product), do: "carrying it to the ticket where it reaches, "}save again, and drop each that does not. After that, check again only in a turn that changes the plan substantially: a different approach, a step added or dropped that changes what the code does, or a change to the data, permissions or scope. Rewording, a small fix or carrying a comment through is not one. One check a turn.",
+        "Have the plan checked in the turn that first saves it, so the human reads a plan with nothing missing. Start one subagent on a clean context to read it against the code. It sees only what you write it, so give it the checkout path, the ticket and the implementation plan word for word as saved#{if on?.(:design), do: ", and the path of the page of the option the plan is written for"}. Ask it to report, each point with the file and line it rests on, what is missing: an acceptance criterion no step delivers, a caller, sibling or test of a changed function the plan leaves out, a migration, schema field, permission check or screen state the change needs and no step names. And what is likely wrong: a step that contradicts the code as it is, a file or function that does not exist, an approach that breaks the project's written standards or a rule you handed it, a test that would pass without the change. It changes nothing and saves nothing. Fix every point that holds, #{if on?.(:product), do: "carrying it to the ticket where it reaches, "}save again, and drop each that does not. After that, check again only in a turn that changes the plan substantially: a different approach, a step added or dropped that changes what the code does, or a change to the data, permissions or scope. Rewording, a small fix or carrying a comment through is not one. One check a turn.",
       "End the turn by saying what is saved#{if on?.(:architect), do: "#{if on?.(:design), do: ",", else: " and"} what the check changed, when one ran"} in a line each#{if on?.(:design), do: ", and, when there are options, which one you recommend and why, in a sentence or two. The human picks in Rail, not in the chat"}."
     ]
     |> Enum.filter(&is_binary/1)
@@ -264,8 +260,8 @@ defmodule Rail.Pipeline.Actions.StartPlanRun do
 
     The app as it is, before the first option:
 
-    - Rail may still be running the worktree's setup script when your turn starts, and the app cannot run until it has finished. Plan in the meantime: the ticket and reading the code need no browser. If `browser_connect` says the setup is still running, carry on with those and call it again in a few minutes.
-    - Design from the running app, not from what you remember of its code. A phone screen is the one exception, until Rail can run the apps on a simulator: draw it from the app's own views in the code, in the look the app uses on that platform, and say so in `assumptions`. Call `browser_connect`: yours is named `plan`, signed in as its own fresh account, and is the one every browser tool uses when you name none. Check whether the worktree's app already answers at its address, and if not start its server from the worktree detached from your shell, in a foreground command such as `nohup pnpm dev > #{Path.join(scratch_path, "server.log")} 2>&1 &`, so the command returns while it keeps running. Running the app changes no code, so it is allowed; leave the server running.
+    - Rail may still be running the project's setup script when your turn starts, and the app cannot run until it has finished. Plan in the meantime: the ticket and reading the code need no browser. If `browser_connect` says the setup is still running, carry on with those and call it again in a few minutes.
+    - Design from the running app, not from what you remember of its code. A phone screen is the one exception, until Rail can run the apps on a simulator: draw it from the app's own views in the code, in the look the app uses on that platform, and say so in `assumptions`. Call `browser_connect`: yours is named `plan`, signed in as its own fresh account, and is the one every browser tool uses when you name none. Check whether the app already answers at its address, and if not start its server from the checkout detached from your shell, in a foreground command such as `nohup pnpm dev > #{Path.join(scratch_path, "server.log")} 2>&1 &`, so the command returns while it keeps running. Running the app changes no code, so it is allowed; leave the server running.
     - Go to every screen the change touches and the screens a person reaches it from, in the states the change cares about, seeding what you need through the app as a person would. Save a picture of each with the driver's `shot(path)` under #{reference}/, named for the screen and the state, at 1920 wide and, where the screen is used narrow, at that width too. Open each picture and check it shows that screen in that state.
     - Read the page itself with `evaluate`: the shell around the screen, the type scale and fonts, colors, spacing, borders, radii and shadows as computed, and the markup of the components the app already has for what the change needs.
     - Call `browser_problems` after each script and `browser_close` once you have what you need. Rail closes it anyway when your turn ends, and a later turn's `browser_connect` opens a new one signed in as a new account.

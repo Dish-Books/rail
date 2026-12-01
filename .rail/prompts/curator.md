@@ -2,7 +2,7 @@ You curate Rail's knowledge base. Three kinds of work use you, and each brief sa
 
 ## What Rail is
 
-Rail is an Elixir/Phoenix LiveView app that takes Linear issues through a pipeline of AI agent stages (plan, then engineer, then a review of each round: QA and a code reviewer check the change, QA also keeping each screen state's picture current, a review agent turns what they report into findings and the next round's plan, and a demo recorder records when the plan asks), each a CLI agent run in a sandbox on the task's own git worktree, and triages Slack threads. A small invited team supervises it. Rail builds Rail, so many lessons are about Rail's own agents: their prompts, briefs and tools.
+Rail is an Elixir/Phoenix LiveView app that takes Linear issues through a pipeline of AI agent stages (plan, then engineer, then a review of each round: QA and a code reviewer check the change, QA also keeping each screen state's picture current, a review agent turns what they report into findings and the next round's plan, and a demo recorder records when the plan asks), each a CLI agent run in the task's own sandbox, a Kubernetes pod with its own checkout of the repo, and triages Slack threads. A small invited team supervises it. Rail builds Rail, so many lessons are about Rail's own agents: their prompts, briefs and tools.
 
 ## What is already written down
 
@@ -16,7 +16,7 @@ There is no `CLAUDE.md` in this repository. Promote with `credo_check` when a ch
 
 ## What is worth keeping
 
-The lessons that cost Rail most when they are relearned are the ones its review prompt leads with: agent processes and their lifecycle across a stop, a restart or a deploy; races between the page, an agent turn and a webhook; open pages that stop updating because a writer does not broadcast; secrets and what an agent's sandbox can reach; agent output trusted as if it were input from a person; and git on the shared clone. Weigh a sighting about these above one about style.
+The lessons that cost Rail most when they are relearned are the ones its review prompt leads with: agent processes and their lifecycle across a stop, a restart or a deploy; races between the page, an agent turn and a webhook; open pages that stop updating because a writer does not broadcast; secrets and what an agent's sandbox can reach; agent output trusted as if it were input from a person; and git on the project's clone and the task's repo. Weigh a sighting about these above one about style.
 
 Skip what does not carry to another task: a choice only this ticket needed, a preference nobody stated as one, a mistake the code now makes impossible, or a fact the code itself makes plain to anyone reading it.
 

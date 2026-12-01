@@ -4,7 +4,6 @@ defmodule Rail.Pipeline.Actions.EnterStageTest do
 
   alias Rail.Git
   alias Rail.Issues
-  alias Rail.Issues.Schemas.Issue
   alias Rail.Issues.Schemas.IssueStage
   alias Rail.Issues.Workers.AdvanceTrackerState
   alias Rail.Pipeline
@@ -199,7 +198,7 @@ defmodule Rail.Pipeline.Actions.EnterStageTest do
     end)
 
     assert {:ok, %Run{status: :failed, error: error}} = Pipeline.enter_stage(task, :review)
-    assert error =~ "Could not prepare the worktree"
+    assert error =~ "Could not prepare the checkout"
     assert %Task{stage: :review} = Repo.reload!(task)
   end
 
@@ -255,7 +254,7 @@ defmodule Rail.Pipeline.Actions.EnterStageTest do
 
     expect(Tools, :start_command_process, fn _run, :setup, _command, _opts -> {:error, {:bad_cwd, "/gone"}} end)
 
-    assert {:ok, %Run{status: :failed, error: "Could not start the worktree setup script: {:bad_cwd, \"/gone\"}"}} =
+    assert {:ok, %Run{status: :failed, error: "Could not start the setup script: {:bad_cwd, \"/gone\"}"}} =
              Pipeline.enter_stage(task, :review)
   end
 end

@@ -58,14 +58,14 @@ defmodule Rail.Pipeline.Utils.DispatchMessage do
     end
   end
 
-  # A worktree that still needs setting up gets that first, with the message left
+  # A checkout that still needs setting up gets that first, with the message left
   # queued: the setup's finish drains it.
   defp execute(%Run{} = run, opts) do
     with %Run{task: %Task{}, role: %Role{}} = run <- run |> reload() |> reopen(),
          true <- open?(run),
          {:ok, role} <- Roles.get_role(id: run.role_id),
          %Project{} = project <- Repo.get(Project, run.task.project_id),
-         {:ok, task, checkout_path} <- worktree(project, run.task) do
+         {:ok, task, checkout_path} <- checkout(project, run.task) do
       case start_setup(%{run | task: task}) do
         :not_needed ->
           send_message(task, role, run, checkout_path, opts)
@@ -85,7 +85,7 @@ defmodule Rail.Pipeline.Utils.DispatchMessage do
     end
   end
 
-  # The curator's conversation closes with the merge, before cleanup takes its worktree.
+  # The curator's conversation closes with the merge, before cleanup takes its checkout.
   defp open?(%Run{role: %Role{stage: :curator}, task: %Task{merged_at: %DateTime{}}}), do: false
   defp open?(%Run{}), do: true
 
@@ -101,7 +101,7 @@ defmodule Rail.Pipeline.Utils.DispatchMessage do
 
   defp reopen(run), do: run
 
-  defp worktree(%Project{} = project, %Task{} = task) do
+  defp checkout(%Project{} = project, %Task{} = task) do
     case prepare_checkout(project, task) do
       {:ok, task, resolved} -> {:ok, task, resolved}
       {:error, reason} -> {:error, {:checkout_failed, reason}}

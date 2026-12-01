@@ -4,91 +4,58 @@ defmodule Rail do
   itself without changing them for the tests beside it.
   """
 
-  @doc "Where sandboxes run: `:local`, beside Rail, or `:docker`, each in a container of its own."
-  def sandbox_runtime, do: sandbox(:runtime, :local)
+  @doc "Where a sandbox's runner dials Rail's socket: the socket's own listener, through its Service in the cluster."
+  def sandbox_url, do: sandbox(:url, "ws://localhost:4001/sandbox/socket")
 
-  @doc "The image a Docker sandbox is created from."
-  def sandbox_image, do: sandbox(:image, "rail-sandbox:latest")
-
-  @doc "Where a sandbox's runner dials Rail's socket: under Docker, the socket's own listener on the sandbox network."
-  def sandbox_url, do: sandbox(:url, "ws://localhost:4000/sandbox/socket")
-
-  @doc """
-  The Docker network every sandbox is on, `%{name: name, subnet: cidr, gateway: ip}`: a bridge of its own, whose
-  sandboxes reach neither each other nor anything of the host's but the socket's listener on its gateway.
-  """
-  def sandbox_network do
-    %{
-      name: sandbox(:network, "rail-sandboxes"),
-      subnet: sandbox(:network_subnet, "172.30.0.0/24"),
-      gateway: sandbox(:network_gateway, "172.30.0.1")
-    }
-  end
-
-  @doc "The port on the sandbox network's gateway where Rail serves `/sandbox/socket` and nothing else."
+  @doc "The port where Rail serves `/sandbox/socket` and nothing else."
   def sandbox_listen_port, do: sandbox(:listen_port, 4001)
 
   @doc """
-  The addresses besides the sandbox network's gateway where the same listener serves `/sandbox/socket`: `0.0.0.0` in
-  Rail's own pod, where a k8s host's pods dial it through a Service (docs/k8s-host.md). None by default.
+  The addresses the socket's own listener serves `/sandbox/socket` on: `0.0.0.0` in Rail's pod, where sandbox pods
+  dial it through a Service. None by default, which leaves only the endpoint's own `/sandbox/socket`.
   """
   def sandbox_listen_addresses, do: sandbox(:listen_addresses, [])
-
-  @doc "The image of the Postgres each Docker sandbox gets of its own, on its loopback."
-  def sandbox_postgres_image, do: sandbox(:postgres_image, "pgvector/pgvector:pg17-trixie")
 
   @doc "Where Rail's design kit is built, which a design turn in a sandbox gets a copy of."
   def design_kit_dir, do: Application.app_dir(:rail, "priv/static/design-kit")
 
-  @doc "How long a sandbox's Postgres has to answer before its sandbox fails to start, in milliseconds."
-  def sandbox_postgres_ready_ms, do: sandbox(:postgres_ready_ms, 60_000)
-
-  @doc """
-  How long a k8s sandbox's pod has to be scheduled, pull its images and have its Postgres answer, in milliseconds.
-  """
+  @doc "How long a sandbox's pod may be stuck before its sandbox fails to start, in milliseconds."
   def k8s_ready_ms, do: sandbox(:k8s_ready_ms, 180_000)
-
-  @doc "How many sandboxes' containers this host runs at once, or nil for no cap beyond the CPUs commands reserve."
-  def max_sandboxes, do: sandbox(:max_sandboxes, nil)
 
   @doc "The CIDRs, such as `10.0.0.0/8`, a host or runner may reach the sandbox sockets from without Cloudflare."
   def private_networks, do: sandbox(:private_networks, [])
 
-  @doc "How long a sandbox's container stays up with nothing running, in minutes, before it is stopped."
+  @doc "How long a sandbox's pod stays up with nothing running, in minutes, before it is stopped."
   def sandbox_idle_minutes, do: sandbox(:idle_minutes, 2)
 
-  @doc "How long a pass's sandbox has to connect and check its checkout out before the pass gives up, in milliseconds."
-  def pass_ready_ms, do: sandbox(:pass_ready_ms, 60_000)
+  @doc "How long a pass's pod has to connect before the pass gives up, in milliseconds."
+  def pass_ready_ms, do: sandbox(:pass_ready_ms, 180_000)
 
-  @doc "Where the runner's binaries for each Linux architecture are, as `linux-<arch>/rail-runner`."
-  def runner_dir, do: sandbox(:runner_dir, Path.expand("../runner/dist", __DIR__))
+  @doc """
+  The cluster a sandbox's pod runs in (`RAIL_K8S_*`):
 
-  @doc "The Docker volume of toolchains a sandbox reads at `mise_data_dir/0`, or nil for none."
-  def toolchain_volume, do: sandbox(:toolchain_volume, nil)
+  - `namespace`, where every sandbox's pod and claim are
+  - `storage_class`, the claims' class, or nil for the cluster's default
+  - `disk_gb`, each task's claim
+  - `node_selector` and `tolerations`, which nodes a pod may run on
+  - `browser_image`, the Chrome each task's pod runs beside it
+  - `seed_checkout`, where a project's image keeps its checkout of the default branch
+  - `shm_size_gb`, the memory-backed `/dev/shm` each pod gets, which Chrome renders through
+  """
+  def k8s do
+    config = Application.get_env(:rail, :k8s, [])
 
-  @doc "Where mise keeps the toolchains Rail installs, which a sandbox reads and never writes; nil when unset."
-  def mise_data_dir, do: System.get_env("MISE_DATA_DIR")
-
-  @doc "The shared memory a Docker sandbox gets, in GB, so a headless Chrome in it has room."
-  def sandbox_shm_size_gb, do: sandbox(:shm_size_gb, 1)
-
-  @doc "The CPUs kept back from sandboxes for Rail, Postgres and project services."
-  def sandbox_headroom_cpus, do: sandbox(:headroom_cpus, 0)
-
-  @doc "The CPUs the local runtime is fixed to, or nil to read the machine's."
-  def local_cpus, do: sandbox(:local_cpus, nil)
-
-  @doc "The memory the local runtime is fixed to, in GB, or nil to read the machine's."
-  def local_memory_gb, do: sandbox(:local_memory_gb, nil)
-
-  @doc "Where the shared browser keeps its profile, and the address Chrome writes into it."
-  def browser_root, do: browser(:root, nil) || Path.join([System.tmp_dir!(), "rail", "browser"])
-
-  @doc "The CPUs the shared browser's container is given, and kept back from the sandbox line."
-  def browser_cpus, do: browser(:cpus, 2)
-
-  @doc "The shared memory the browser's container gets, in GB; Chrome renders every tab through it."
-  def browser_shm_size_gb, do: browser(:shm_size_gb, 2)
+    %{
+      namespace: Keyword.get(config, :namespace, "rail-sandboxes"),
+      storage_class: Keyword.get(config, :storage_class),
+      disk_gb: Keyword.get(config, :disk_gb, 20),
+      node_selector: Keyword.get(config, :node_selector, %{}),
+      tolerations: Keyword.get(config, :tolerations, []),
+      browser_image: Keyword.get(config, :browser_image, "chromedp/headless-shell:latest"),
+      seed_checkout: Keyword.get(config, :seed_checkout, "/workspace"),
+      shm_size_gb: Keyword.get(config, :shm_size_gb, 2)
+    }
+  end
 
   @doc "The browsers one task may hold open at once; an agent asking for one beyond it waits for another to close."
   def browser_max_per_task, do: browser(:max_per_task, 6)
@@ -102,13 +69,13 @@ defmodule Rail do
   @doc "Where scratch directories live, outside any repository."
   def scratch_root, do: Application.get_env(:rail, :scratch_root) || Path.join(File.cwd!(), "output")
 
-  @doc "Where each task's own clone of its project lives."
+  @doc "Where each task's own repository lives on Rail's disk."
   def tasks_root, do: Application.get_env(:rail, :tasks_root) || Path.join(File.cwd!(), "output/tasks")
 
   @doc "How long, in milliseconds, a task's checkout counts as synced into its repository after a sync starts."
   def checkout_sync_ms, do: Application.get_env(:rail, :checkout_sync_ms, 2_000)
 
-  @doc "Whether Goth runs, so Rail can reach Google for embeddings."
+  @doc "Whether Goth runs, so Rail can reach Google for embeddings, storage and its cluster."
   def goth_enabled?, do: Application.get_env(:rail, :goth_enabled, false)
 
   @doc "The Cloudflare Access team domain and application audience tag when both are set, so Access signs people in."

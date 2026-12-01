@@ -11,6 +11,8 @@ defmodule Rail.Git.Actions.ListRoundPathsTest do
     git!(remote, ["add", "."])
     git!(remote, ["commit", "-m", "base"])
     :ok = Git.fetch_default_branch(context.project, context.task)
+    # The sandbox's checkout fetches what its repository fetched, as `git fetch` there would.
+    git!(context.checkout, ["fetch", "--quiet", "origin"])
     git!(checkout, ["merge", "--quiet", "origin/main"])
     File.write!(Path.join(checkout, "bill.ex"), "ONE\ntwo\nthree\nfour\nfive\n")
     git!(checkout, ["commit", "-am", "round 1"])
@@ -39,6 +41,8 @@ defmodule Rail.Git.Actions.ListRoundPathsTest do
     File.write!(Path.join(remote, "vendor.ex"), "vendors\n")
     git!(remote, ["commit", "-am", "the default branch's work"])
     :ok = Git.fetch_default_branch(project, task)
+    # The sandbox's checkout fetches what its repository fetched, as `git fetch` there would.
+    git!(checkout, ["fetch", "--quiet", "origin"])
     git!(checkout, ["merge", "--quiet", "--no-edit", "origin/main"])
     File.write!(Path.join(checkout, "notes.md"), "notes\n")
     git!(checkout, ["add", "."])

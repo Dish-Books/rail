@@ -2,7 +2,6 @@ package main
 
 import (
 	"bytes"
-	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -12,7 +11,6 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
-	"syscall"
 )
 
 // call runs one call and sends its reply on the session it came from.
@@ -20,12 +18,17 @@ func (d *daemon) call(s *session, m inMsg) {
 	result, err := d.runCall(m.Method, m.Params)
 	r := replyMsg{T: "reply", ID: m.ID, OK: err == nil}
 	if err != nil {
-		r.Error = err.Error()
+		r.Error = truncate(err.Error(), maxErrorText)
 	} else {
 		r.Result = result
 	}
-	if err := s.sendJSON(r); err != nil {
-		d.log.Printf("reply to %s: %v", m.Method, err)
+	err = s.sendJSON(r)
+	if errors.Is(err, errControlTooLarge) {
+		// Never a frame Rail would drop the connection for: the call fails instead.
+		err = s.sendJSON(replyMsg{T: "reply", ID: m.ID, Error: "the reply is over the 1 MiB limit for a control message"})
+	}
+	if err != nil {
+		d.log.Printf("reply to %s: %v", truncate(m.Method, 100), err)
 	}
 }
 
@@ -50,35 +53,11 @@ func (d *daemon) runCall(method string, raw json.RawMessage) (any, error) {
 		d.gitMu.Lock()
 		defer d.gitMu.Unlock()
 		return d.sync(p)
-	case "write":
-		var p struct {
-			Path  string     `json:"path"`
-			Files []fileSpec `json:"files"`
-		}
-		if err := json.Unmarshal(raw, &p); err != nil {
-			return nil, fmt.Errorf("write params: %w", err)
-		}
-		return struct{}{}, d.writeFilesAs(p.Path, p.Files)
-	case "read":
-		var p struct {
-			Path string `json:"path"`
-		}
-		if err := json.Unmarshal(raw, &p); err != nil {
-			return nil, fmt.Errorf("read params: %w", err)
-		}
-		data, missing, err := d.readFileAs(p.Path)
-		if err != nil {
-			return nil, err
-		}
-		if missing {
-			return map[string]bool{"missing": true}, nil
-		}
-		return map[string]string{"data": base64.StdEncoding.EncodeToString(data)}, nil
 	}
-	return nil, fmt.Errorf("unknown method %q", method)
+	return nil, fmt.Errorf("unknown method %q", truncate(method, 100))
 }
 
-// git runs git as the command user in dir, on the command PATH (State/bin
+// git runs git in dir, on the command PATH (State/bin
 // first, so git finds git-remote-rail and rail-sign) and with no prompts.
 func (d *daemon) git(dir string, extraEnv map[string]string, args ...string) (string, error) {
 	out, code, stderr, err := d.runGit(dir, extraEnv, args...)
@@ -99,7 +78,7 @@ func (d *daemon) gitAnswer(dir string, args ...string) (string, int, error) {
 	return out, code, err
 }
 
-// runGit runs git as the command user in dir, on the command PATH (State/bin
+// runGit runs git in dir, on the command PATH (State/bin
 // first, so git finds git-remote-rail and rail-sign) and with no prompts. A
 // nonzero exit comes back as its code and stderr, not as err.
 func (d *daemon) runGit(dir string, extraEnv map[string]string, args ...string) (out string, code int, stderr string, err error) {
@@ -116,7 +95,6 @@ func (d *daemon) runGit(dir string, extraEnv map[string]string, args ...string) 
 	cmd := exec.Command(gitPath, args...)
 	cmd.Dir = dir
 	cmd.Env = env
-	cmd.SysProcAttr = &syscall.SysProcAttr{Credential: d.cred()}
 	var stdoutBuf, stderrBuf bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &stdoutBuf, &stderrBuf
 	err = cmd.Run()
@@ -206,7 +184,7 @@ func (d *daemon) checkout(p checkoutParams) (any, error) {
 	// Files seed a new checkout only: on a disk that already has one they may
 	// have been changed since, as an agent adds to its .env.
 	if created {
-		if err := d.writeFilesAs(p.Path, p.Files); err != nil {
+		if err := writeFiles(p.Path, p.Files); err != nil {
 			return nil, err
 		}
 	}
@@ -286,8 +264,14 @@ func (d *daemon) advance(path, branch, head string) (kept string, paths []string
 // progress Rail kept for it restored, uncommitted. It is git init and fetch
 // rather than git clone so that it works in a folder that isn't empty (a
 // fresh volume's mount point) and with Rail's refspec from the start.
+//
+// With a seed checkout it does what git clone's --reference-if-able <seed>
+// --dissociate would: the fetch borrows the seed's objects through
+// objects/info/alternates, so only what the seed lacks comes over the
+// socket; then a repack copies the borrowed objects in and the alternates go.
+// The seed's ignored paths (deps, _build, node_modules) come along too.
 func (d *daemon) clone(path, branch string, follow bool) error {
-	if err := d.prepareDir(path); err != nil {
+	if err := os.MkdirAll(path, 0o755); err != nil {
 		return err
 	}
 	steps := [][]string{
@@ -297,6 +281,15 @@ func (d *daemon) clone(path, branch string, follow bool) error {
 	}
 	for _, args := range steps {
 		if _, err := d.git(path, nil, args...); err != nil {
+			return err
+		}
+	}
+	seed, seedObjects := d.seedCheckout()
+	alternates := filepath.Join(path, ".git", "objects", "info", "alternates")
+	if seed != "" {
+		// Left in place if the clone fails part way, so the objects it
+		// fetched still find the ones they build on.
+		if err := os.WriteFile(alternates, []byte(seedObjects+"\n"), 0o644); err != nil {
 			return err
 		}
 	}
@@ -346,38 +339,84 @@ func (d *daemon) clone(path, branch string, follow bool) error {
 			return err
 		}
 	}
+	if seed != "" {
+		// Dissociate: copy in every object the branch and origin's refs reach,
+		// borrowed ones included, then stop borrowing.
+		if _, err := d.git(path, nil, "repack", "-a", "-d", "-q"); err != nil {
+			return err
+		}
+		if err := os.Remove(alternates); err != nil {
+			return err
+		}
+		d.copySeedIgnored(seed, path)
+	}
 	return nil
 }
 
-// prepareDir makes sure the checkout's folder exists and, when commands run
-// as another user, that it belongs to them (a fresh volume's mount point is
-// root's).
-func (d *daemon) prepareDir(path string) error {
-	c := d.cred()
-	if c == nil {
-		return os.MkdirAll(path, 0o755)
+// seedCheckout is the seed checkout (RAIL_SEED_CHECKOUT) and its objects
+// folder, or empty when there is none or it isn't a git checkout.
+func (d *daemon) seedCheckout() (seed, objects string) {
+	seed = d.cfg.Seed
+	if seed == "" {
+		return "", ""
 	}
-	st, err := os.Stat(path)
-	if errors.Is(err, fs.ErrNotExist) {
-		parent := filepath.Dir(path)
-		if err := os.MkdirAll(parent, 0o755); err != nil {
-			return err
-		}
-		if err := os.Mkdir(path, 0o755); err != nil {
-			return err
-		}
-		return os.Chown(path, int(c.Uid), int(c.Gid))
+	if !filepath.IsAbs(seed) {
+		d.log.Printf("seed checkout %q: not an absolute path; cloning without it", seed)
+		return "", ""
 	}
+	if _, err := os.Stat(filepath.Join(seed, ".git")); err != nil {
+		d.log.Printf("seed checkout %s: not a git checkout; cloning without it", seed)
+		return "", ""
+	}
+	common, err := d.git(seed, nil, "-c", "safe.directory="+seed, "rev-parse", "--path-format=absolute", "--git-common-dir")
 	if err != nil {
-		return err
+		d.log.Printf("seed checkout %s: %v; cloning without it", seed, err)
+		return "", ""
 	}
-	if !st.IsDir() {
-		return fmt.Errorf("%s is not a folder", path)
+	objects = filepath.Join(common, "objects")
+	if st, err := os.Stat(objects); err != nil || !st.IsDir() {
+		d.log.Printf("seed checkout %s: no objects folder; cloning without it", seed)
+		return "", ""
 	}
-	if sys, ok := st.Sys().(*syscall.Stat_t); ok && sys.Uid == 0 {
-		return os.Chown(path, int(c.Uid), int(c.Gid))
+	return seed, objects
+}
+
+// copySeedIgnored copies, as cp -a would, each path the seed's git ignores
+// (its deps, _build, node_modules) that the new checkout at path lacks, so a
+// task starts with the image's built dependencies. A path that fails to copy
+// is logged and left out: the checkout works without it, only slower to build.
+func (d *daemon) copySeedIgnored(seed, path string) {
+	out, err := d.git(seed, nil, "-c", "safe.directory="+seed, "ls-files", "-z", "--others", "--ignored", "--exclude-standard", "--directory")
+	if err != nil {
+		d.log.Printf("seed checkout %s: %v", seed, err)
+		return
 	}
-	return nil
+	for _, rel := range strings.Split(out, "\x00") {
+		rel = strings.TrimSuffix(rel, "/")
+		if rel == "" || !filepath.IsLocal(rel) {
+			continue
+		}
+		dst := filepath.Join(path, rel)
+		if _, err := os.Lstat(dst); err == nil {
+			continue // the checkout has its own
+		}
+		// A folder the branch no longer has needs nothing of the seed's.
+		if st, err := os.Stat(filepath.Dir(dst)); err != nil || !st.IsDir() {
+			continue
+		}
+		// Copied beside it first, so a copy cut short never looks complete.
+		tmp := dst + ".rail-seed"
+		_ = os.RemoveAll(tmp)
+		if b, err := exec.Command("cp", "-a", filepath.Join(seed, rel), tmp).CombinedOutput(); err != nil {
+			d.log.Printf("copying %s from the seed checkout: %v: %s", rel, err, strings.TrimSpace(string(b)))
+			_ = os.RemoveAll(tmp)
+			continue
+		}
+		if err := os.Rename(tmp, dst); err != nil {
+			d.log.Printf("copying %s from the seed checkout: %v", rel, err)
+			_ = os.RemoveAll(tmp)
+		}
+	}
 }
 
 type syncParams struct {

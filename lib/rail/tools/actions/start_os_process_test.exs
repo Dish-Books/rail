@@ -16,16 +16,13 @@ defmodule Rail.Tools.Actions.StartOsProcessTest do
   alias Rail.Tools.Schemas.OsProcess
   alias Rail.Tools.Workers.StartAfterUsageReset
 
-  # These tests are about the spawn itself, so they run real children.
-  @moduletag :real_spawn
-
   # A signed-in account offering `models`, with its usage windows as a probe stores them,
   # each `{label, percent left, resets_at}`; `attrs` may label it, repoint it or sign it out.
   setup do
     # A role's prompt is read from the project's clone, which another test may have made, so reading it here
     # would spawn git: these see no prompt file on the default branch, as when there is no clone.
     stub(Rail.Git, :read_default_branch_file, fn _project, path -> {:error, "fatal: path '#{path}' does not exist"} end)
-    # An engineer turn that ends asks git whether it left uncommitted work; the worktree here is a plain directory.
+    # An engineer turn that ends asks git whether it left uncommitted work; the checkout here is a plain directory.
     stub(Rail.Git, :checkout_dirty?, fn _checkout_path -> false end)
 
     ready_backend = fn models, windows, attrs ->
@@ -60,15 +57,14 @@ defmodule Rail.Tools.Actions.StartOsProcessTest do
     unique = System.unique_integer([:positive])
 
     tmp_dir = Path.join(System.tmp_dir!(), "start_run_test_#{unique}")
-    checkout_path = Path.join(tmp_dir, "worktree")
+    checkout_path = Path.join(tmp_dir, "checkout")
     scratch_path = Path.join(tmp_dir, "scratch")
     File.mkdir_p!(checkout_path)
     File.mkdir_p!(scratch_path)
     on_exit(fn -> File.rm_rf(tmp_dir) end)
 
-    # The executable is whatever the account the turn is placed on points at, and
-    # only this one offers the role's model, so a test that wants to spawn
-    # something else repoints this row before calling start_os_process.
+    # The executable is whatever the account the turn is placed on points at, and only this one offers the role's
+    # model. It runs in the task's pod, which here is the suite's pretend one, so nothing runs it.
     model = "claude-start-#{unique}"
     backend = ready_backend.(model, [], %{executable_path: "/bin/sleep"})
 
@@ -118,20 +114,34 @@ defmodule Rail.Tools.Actions.StartOsProcessTest do
     }
   end
 
-  test "spawns child, records runs row, sets os_pid and running status", %{run: run} do
-    expect(FollowerSupervisor, :start_follower, fn _os_process, _opts -> {:ok, self()} end)
+  test "starts the turn in its task's sandbox, and records its row running", %{
+    run: %{id: run_id, task_id: task_id} = run
+  } do
+    assert {:ok, %OsProcess{status: :running, sandbox_id: "sbx_" <> _id, run_id: ^run_id, task_id: ^task_id}} =
+             Tools.start_os_process(run, ["2"])
+  end
 
-    {:ok, os_process} = Tools.start_os_process(run, ["2"])
+  test "a QA turn is for its run's platform, web's when it names none, and every other turn for the engineer's", %{
+    run: run,
+    scope: scope
+  } do
+    {:ok, qa} = Roles.get_role(project_id: Repo.preload(run, :task).task.project_id, stage: :qa)
+    {:ok, qa} = Roles.update_role(scope, qa, %{model: Repo.preload(run, :role).role.model})
 
-    assert %OsProcess{} = os_process
-    assert os_process.run_id == run.id
-    assert os_process.task_id == run.task_id
-    assert os_process.status == :running
-    assert is_integer(os_process.os_pid)
-    assert os_process.os_pid > 0
-    assert Tools.os_process_alive?(os_process.os_pid)
+    for {platform, expected} <- [{:ios, :ios}, {nil, :web}] do
+      {:ok, qa_run} =
+        Pipeline.create_run(%{
+          task_id: run.task_id,
+          role_id: qa.id,
+          platform: platform,
+          status: :starting,
+          started_at: DateTime.utc_now()
+        })
 
-    Tools.terminate_os_process(os_process.os_pid, grace_period: 100)
+      assert {:ok, %OsProcess{platform: ^expected}} = Tools.start_os_process(qa_run, ["2"])
+    end
+
+    assert {:ok, %OsProcess{platform: :web}} = Tools.start_os_process(run, ["2"])
   end
 
   # Every turn is pointed at Rail and given a token for it, whatever its role is
@@ -139,41 +149,28 @@ defmodule Rail.Tools.Actions.StartOsProcessTest do
   # Deciding it twice is how a QA turn ended up told to connect with no token and
   # got a 401 on its first call.
   test "gives every turn a run token in its environment, and records only its hash", %{run: run} do
-    test_pid = self()
-
-    expect(Tools, :spawn_os_process, fn _executable, _args, opts ->
-      send(test_pid, {:env, Keyword.fetch!(opts, :env)})
-      {:ok, nil, 4242}
-    end)
-
-    expect(FollowerSupervisor, :start_follower, fn _os_process, _opts -> {:ok, self()} end)
-
     assert {:ok, %OsProcess{id: os_process_id}} = Tools.start_os_process(run, ["2"])
-    assert_received {:env, %{"RAIL_MCP_TOKEN" => token}}
-
-    hash = :crypto.hash(:sha256, token)
-    assert %OsProcess{mcp_token_hash: ^hash} = Repo.get!(OsProcess, os_process_id)
+    %OsProcess{launch: launch, mcp_token_hash: hash} = Repo.get!(OsProcess, os_process_id)
+    assert %{"env" => %{"RAIL_MCP_TOKEN" => token}} = Jason.decode!(launch)
+    assert hash == :crypto.hash(:sha256, token)
   end
 
   # A token is good only while its turn is, so the next turn cannot be driven
   # with the last one's.
   test "a second turn gets a token of its own", %{run: run} do
-    test_pid = self()
-
-    stub(Tools, :spawn_os_process, fn _executable, _args, opts ->
-      send(test_pid, {:env, Keyword.fetch!(opts, :env)})
-      {:ok, nil, 4243}
-    end)
-
-    stub(FollowerSupervisor, :start_follower, fn _os_process, _opts -> {:ok, self()} end)
+    {:ok, again} =
+      Pipeline.create_run(%{
+        task_id: run.task_id,
+        role_id: run.role_id,
+        status: :starting,
+        started_at: DateTime.utc_now()
+      })
 
     {:ok, %OsProcess{} = first} = Tools.start_os_process(run, ["2"])
-    assert_received {:env, %{"RAIL_MCP_TOKEN" => first_token}}
+    {:ok, %OsProcess{} = second} = Tools.start_os_process(again, ["2"])
 
-    {:ok, _finished} = Tools.stop_os_process(system_scope(), first)
-    {:ok, %OsProcess{}} = Tools.start_os_process(run, ["2"])
-    assert_received {:env, %{"RAIL_MCP_TOKEN" => second_token}}
-
+    tokens = for turn <- [first, second], do: Jason.decode!(Repo.reload!(turn).launch)["env"]["RAIL_MCP_TOKEN"]
+    assert [first_token, second_token] = tokens
     refute first_token == second_token
   end
 
@@ -181,136 +178,53 @@ defmodule Rail.Tools.Actions.StartOsProcessTest do
     run: run,
     scratch_path: scratch_path
   } do
-    expect(FollowerSupervisor, :start_follower, fn _os_process, _opts -> {:ok, self()} end)
-
     {:ok, os_process} = Tools.start_os_process(run, ["2"])
 
     assert os_process.stream_path == Path.join([scratch_path, "streams", "#{run.id}.ndjson"])
     assert File.exists?(os_process.stream_path)
     assert File.exists?("#{os_process.stream_path}.err")
-
-    Tools.terminate_os_process(os_process.os_pid, grace_period: 100)
   end
 
-  test "runs the child in the task's worktree and points it at the stream files", %{
-    backend: backend,
+  test "runs the turn in the task's checkout, its output kept apart from its errors", %{
     run: run,
-    scope: scope,
     checkout_path: checkout_path
   } do
-    {:ok, _backend} = Tools.update_backend(scope, backend, %{executable_path: "/bin/sh"})
+    {:ok, os_process} = Tools.start_os_process(run, ["2"])
 
-    script = ~s(printf '{"cwd":"%s"}\n' "$PWD")
-
-    expect(FollowerSupervisor, :start_follower, fn _os_process, _opts -> {:ok, self()} end)
-
-    {:ok, os_process} = Tools.start_os_process(run, ["-c", script])
-
-    content =
-      Enum.reduce_while(1..200, "", fn _i, _acc ->
-        content = if File.exists?(os_process.stream_path), do: File.read!(os_process.stream_path), else: ""
-
-        if content =~ Path.basename(checkout_path) do
-          {:halt, content}
-        else
-          Process.sleep(10)
-          {:cont, content}
-        end
-      end)
-
-    assert content =~ Path.basename(checkout_path)
-
-    Tools.terminate_os_process(os_process.os_pid, grace_period: 50)
+    assert %{"argv" => ["/bin/sleep", "2"], "cwd" => ^checkout_path, "stderr" => "separate"} =
+             Jason.decode!(Repo.reload!(os_process).launch)
   end
 
-  test "runs the child as the account in the backend's config directory", %{
-    backend: backend,
-    run: run,
-    scope: scope
-  } do
-    {:ok, backend} = Tools.update_backend(scope, backend, %{executable_path: "/bin/sh"})
-    config_dir = Backend.config_dir(backend)
-
-    expect(FollowerSupervisor, :start_follower, fn _os_process, _opts -> {:ok, self()} end)
-
-    {:ok, os_process} = Tools.start_os_process(run, ["-c", ~s(printf '%s\n' "$CLAUDE_CONFIG_DIR")])
-
-    content =
-      Enum.reduce_while(1..200, "", fn _i, _acc ->
-        content = File.read!(os_process.stream_path)
-
-        if content =~ config_dir do
-          {:halt, content}
-        else
-          Process.sleep(10)
-          {:cont, content}
-        end
-      end)
-
-    assert content == config_dir <> "\n"
-
-    Tools.terminate_os_process(os_process.os_pid, grace_period: 50)
-  end
-
-  test "trusts the project's clone and the task's worktree in the backend's config", %{
+  test "trusts the project's clone and the task's checkout in the backend's config", %{
     backend: backend,
     project: project,
     run: run,
     checkout_path: checkout_path
   } do
-    expect(FollowerSupervisor, :start_follower, fn _os_process, _opts -> {:ok, self()} end)
-
-    {:ok, os_process} = Tools.start_os_process(run, ["5"])
+    {:ok, _os_process} = Tools.start_os_process(run, ["5"])
 
     %{"projects" => projects} =
       backend |> Backend.config_dir() |> Path.join(".claude.json") |> File.read!() |> Jason.decode!()
 
     assert %{"hasTrustDialogAccepted" => true} = projects[project.clone_path]
     assert %{"hasTrustDialogAccepted" => true} = projects[checkout_path]
-
-    Tools.terminate_os_process(os_process.os_pid, grace_period: 50)
   end
 
   # Linux refuses to exec with any one argument over 128KB, so a brief that inlines
   # an approved design's page used to die with E2BIG before the CLI ever ran.
-  test "hands Claude its prompt on stdin, whatever its size", %{backend: backend, run: run, scope: scope} do
-    {:ok, _backend} = Tools.update_backend(scope, backend, %{executable_path: "/bin/sh"})
+  test "hands Claude its prompt on stdin, whatever its size", %{run: run} do
     prompt = String.duplicate("design ", 40_000)
 
-    expect(FollowerSupervisor, :start_follower, fn _os_process, _opts -> {:ok, self()} end)
+    {:ok, os_process} = Tools.start_os_process(run, ["-p", prompt, "--verbose"])
 
-    # The shell stands in for the CLI: `-p` is a flag it accepts too, and `cat`
-    # echoes whatever arrived on stdin into the stream.
-    {:ok, os_process} = Tools.start_os_process(run, ["-p", prompt, "-c", "cat"])
-
-    content =
-      Enum.reduce_while(1..200, "", fn _i, _acc ->
-        content = File.read!(os_process.stream_path)
-
-        if byte_size(content) == byte_size(prompt) do
-          {:halt, content}
-        else
-          Process.sleep(10)
-          {:cont, content}
-        end
-      end)
-
-    assert content == prompt
+    assert %{"argv" => [_claude, "-p", "--verbose"], "stdin" => stdin} = Jason.decode!(Repo.reload!(os_process).launch)
+    assert Base.decode64!(stdin) == prompt
     assert File.read!("#{os_process.stream_path}.prompt") == prompt
   end
 
   # In argv the role prompt is in the agent's own command line, so a `pgrep -f`
   # for anything it mentions finds the agent, which then kills itself.
   test "hands Claude its role prompt in a file, out of its command line", %{run: run} do
-    test_pid = self()
-
-    expect(Tools, :spawn_os_process, fn _executable, args, opts ->
-      send(test_pid, {:spawned, args, opts})
-      {:ok, nil, 4245}
-    end)
-
-    expect(FollowerSupervisor, :start_follower, fn _os_process, _opts -> {:ok, self()} end)
-
     {:ok, os_process} =
       Tools.start_os_process(run, [
         "-p",
@@ -321,24 +235,18 @@ defmodule Rail.Tools.Actions.StartOsProcessTest do
       ])
 
     system_prompt_path = "#{os_process.stream_path}.system-prompt"
-    assert_received {:spawned, ["-p", "--append-system-prompt-file", ^system_prompt_path, "--verbose"], _opts}
+
+    assert %{"argv" => [_claude, "-p", "--append-system-prompt-file", ^system_prompt_path, "--verbose"]} =
+             Jason.decode!(Repo.reload!(os_process).launch)
+
     assert File.read!(system_prompt_path) == "Start it with mix phx.server."
   end
 
   test "leaves argv alone when it carries no prompt", %{run: run} do
-    test_pid = self()
+    {:ok, os_process} = Tools.start_os_process(run, ["--model", "claude-opus-5-5", "--version"])
 
-    expect(Tools, :spawn_os_process, fn _executable, args, opts ->
-      send(test_pid, {:spawned, args, opts})
-      {:ok, nil, 4244}
-    end)
-
-    expect(FollowerSupervisor, :start_follower, fn _os_process, _opts -> {:ok, self()} end)
-
-    {:ok, _os_process} = Tools.start_os_process(run, ["--model", "claude-opus-5-5", "--version"])
-
-    assert_received {:spawned, ["--model", "claude-opus-5-5", "--version"], opts}
-    refute Keyword.has_key?(opts, :stdin_path)
+    assert %{"argv" => [_claude, "--model", "claude-opus-5-5", "--version"], "stdin" => nil} =
+             Jason.decode!(Repo.reload!(os_process).launch)
   end
 
   test "with a missing backend binary reports error and settles the run", %{
@@ -361,35 +269,29 @@ defmodule Rail.Tools.Actions.StartOsProcessTest do
   end
 
   test "a Follower that will not start fails the run with the reason", %{run: run} do
-    expect(FollowerSupervisor, :start_follower, fn _os_process, _opts -> {:error, :no_follower} end)
+    expect(FollowerSupervisor, :start_follower, fn _os_process -> {:error, :no_follower} end)
 
     assert {:error, {:spawn_failed, :no_follower, %Run{error: "Failed to spawn runner: :no_follower"}}} =
              Tools.start_os_process(run, ["2"])
-
-    %OsProcess{os_pid: os_pid} = Repo.get_by!(OsProcess, run_id: run.id)
-    Tools.terminate_os_process(os_pid, grace_period: 100)
   end
 
-  test "hands the spawned port and stream to a Follower", %{backend: %Backend{id: backend_id}, run: run} do
+  test "hands the started row to a Follower", %{backend: %Backend{id: backend_id}, run: run} do
     test_pid = self()
 
-    expect(FollowerSupervisor, :start_follower, fn followed, opts ->
-      send(test_pid, {:followed, followed, opts})
+    expect(FollowerSupervisor, :start_follower, fn followed ->
+      send(test_pid, {:followed, followed})
       {:ok, test_pid}
     end)
 
     {:ok, os_process} = Tools.start_os_process(run, ["2"])
 
     # Everything the Follower needs rides on the row it is handed.
-    assert_receive {:followed, followed, opts}
+    assert_receive {:followed, followed}
     assert followed.id == os_process.id
     assert followed.stream_path == os_process.stream_path
-    assert followed.os_pid == os_process.os_pid
+    assert followed.sandbox_id == os_process.sandbox_id
     assert followed.run.id == run.id
     assert followed.backend_id == backend_id
-    assert is_port(opts[:port])
-
-    Tools.terminate_os_process(os_process.os_pid, grace_period: 100)
   end
 
   test "a turn on a signed-out backend is held in line, and starts once the backend is signed in", %{
@@ -398,204 +300,26 @@ defmodule Rail.Tools.Actions.StartOsProcessTest do
   } do
     signed_out = Repo.update!(Backend.usage_changeset(backend, %{status: :signed_out}))
 
-    assert {:ok, %OsProcess{id: held_id, status: :waiting_for_resources, os_pid: nil}} =
+    assert {:ok, %OsProcess{id: held_id, status: :waiting_for_resources, sandbox_id: nil}} =
              Tools.start_os_process(run, ["2"])
 
     assert :waiting = run.id |> then(&Repo.get!(Run, &1)) |> Run.state()
 
     assert [
-             "[rail] Turn 1 is held, because the claude backend is signed out. " <>
+             "[rail] This turn is held, because the claude backend is signed out. " <>
                "It starts on its own once someone signs it in under Settings → Backends."
            ] = run |> Pipeline.list_run_events() |> Enum.map(& &1.line)
 
     Repo.update!(Backend.usage_changeset(signed_out, %{status: :ready}))
-    expect(Tools, :spawn_os_process, fn _executable, _args, _opts -> {:ok, nil, 4242} end)
-    expect(FollowerSupervisor, :start_follower, fn _os_process, _opts -> {:ok, self()} end)
 
     assert %{^held_id => {:ok, %OsProcess{status: :running}}} = admit_sandboxes()
     assert %Run{status: :running} = Repo.get!(Run, run.id)
-  end
-
-  describe "on a machine with too little free" do
-    # Another run's sandbox holds what the test machine (4 CPUs, 8 GB) can reserve.
-    setup %{run: run} do
-      {:ok, other} =
-        Pipeline.create_run(%{
-          task_id: run.task_id,
-          role_id: run.role_id,
-          status: :running,
-          started_at: DateTime.utc_now()
-        })
-
-      %{other: other}
-    end
-
-    test "waits in line, reads as waiting, and says every CPU is reserved", %{run: run, other: other} do
-      Repo.insert!(%OsProcess{
-        run_id: other.id,
-        task_id: other.task_id,
-        stream_path: "/dev/null",
-        status: :running,
-        started_at: DateTime.utc_now(),
-        reserved_cpus: 4
-      })
-
-      reject(Tools, :spawn_os_process, 3)
-
-      assert {:ok, %OsProcess{status: :waiting_for_resources, reserved_cpus: 1, os_pid: nil}} =
-               Tools.start_os_process(run, ["2"])
-
-      assert :waiting = run.id |> then(&Repo.get!(Run, &1)) |> Run.state()
-
-      assert [
-               "[rail] Turn 1 needs 1 CPU, and every CPU on this machine is reserved. " <>
-                 "It is 1st in line and starts on its own as soon as enough is free."
-             ] = run |> Pipeline.list_run_events() |> Enum.map(& &1.line)
-    end
-
-    # Strictly oldest first: a run that would fit still waits behind one that does not.
-    test "waits behind an older run even when it would fit", %{run: run, other: other} do
-      Repo.insert!(%OsProcess{
-        run_id: other.id,
-        task_id: other.task_id,
-        stream_path: "/dev/null",
-        status: :running,
-        started_at: DateTime.utc_now(),
-        reserved_cpus: 2
-      })
-
-      Repo.insert!(%OsProcess{
-        run_id: other.id,
-        task_id: other.task_id,
-        stream_path: "/dev/null",
-        status: :waiting_for_resources,
-        started_at: DateTime.utc_now(),
-        queued_at: DateTime.shift(DateTime.utc_now(), minute: -1),
-        reserved_cpus: 3,
-        launch: "{}"
-      })
-
-      reject(Tools, :spawn_os_process, 3)
-
-      assert {:ok, %OsProcess{status: :waiting_for_resources}} = Tools.start_os_process(run, ["2"])
-
-      assert [
-               "[rail] Turn 1 needs 1 CPU, and the runs ahead of it in line get what is free first. " <>
-                 "It is 2nd in line and starts on its own as soon as enough is free."
-             ] = run |> Pipeline.list_run_events() |> Enum.map(& &1.line)
-    end
-
-    # Possible only when headroom was raised after its role was saved.
-    test "a run at the front that could never fit is failed rather than holding the line", %{run: run, other: other} do
-      Repo.insert!(%OsProcess{
-        run_id: other.id,
-        task_id: other.task_id,
-        stream_path: "/dev/null",
-        status: :waiting_for_resources,
-        started_at: DateTime.utc_now(),
-        queued_at: DateTime.shift(DateTime.utc_now(), minute: -1),
-        reserved_cpus: 16,
-        launch: "{}"
-      })
-
-      expect(Tools, :spawn_os_process, fn _executable, _args, _opts -> {:ok, nil, 4245} end)
-      expect(FollowerSupervisor, :start_follower, fn _os_process, _opts -> {:ok, self()} end)
-
-      assert {:ok, %OsProcess{status: :running}} = Tools.start_os_process(run, ["2"])
-
-      assert {:ok,
-              %Run{
-                status: :finished,
-                error:
-                  "It needs 16 CPUs, and no host it could run on has more than 4 CPUs to reserve, so it could never start."
-              }} = Pipeline.get_run(other.id)
-    end
-
-    test "says how many CPUs are free when there are some, but too few", %{run: run, other: other, scope: scope} do
-      {:ok, role} = Roles.get_role(id: run.role_id)
-      {:ok, _role} = Roles.update_role(scope, role, %{reserved_cpus: 3})
-
-      Repo.insert!(%OsProcess{
-        run_id: other.id,
-        task_id: other.task_id,
-        stream_path: "/dev/null",
-        status: :running,
-        started_at: DateTime.utc_now(),
-        reserved_cpus: 2
-      })
-
-      reject(Tools, :spawn_os_process, 3)
-
-      assert {:ok, %OsProcess{status: :waiting_for_resources}} = Tools.start_os_process(run, ["2"])
-
-      assert [
-               "[rail] Turn 1 needs 3 CPUs, and only 2 CPUs on this machine are free. " <>
-                 "It is 1st in line and starts on its own as soon as enough is free."
-             ] = run |> Pipeline.list_run_events() |> Enum.map(& &1.line)
-    end
-
-    test "a run ahead in line whose sandbox cannot start is failed with why, and the line moves on", %{
-      run: run,
-      other: other
-    } do
-      launch =
-        Jason.encode!(%{
-          "executable" => "/bin/true",
-          "args" => [],
-          "env" => %{},
-          "cwd" => "/nonexistent/worktree",
-          "stdout_path" => "/dev/null",
-          "stderr_path" => "/dev/null"
-        })
-
-      Repo.insert!(%OsProcess{
-        run_id: other.id,
-        task_id: other.task_id,
-        stream_path: "/dev/null",
-        status: :waiting_for_resources,
-        started_at: DateTime.utc_now(),
-        queued_at: DateTime.shift(DateTime.utc_now(), minute: -1),
-        reserved_cpus: 1,
-        launch: launch
-      })
-
-      expect(FollowerSupervisor, :start_follower, fn _os_process, _opts -> {:ok, self()} end)
-
-      assert {:ok, %OsProcess{status: :running} = os_process} = Tools.start_os_process(run, ["2"])
-
-      assert {:ok, %Run{status: :finished, error: ~s|Could not start its sandbox: {:bad_cwd, "/nonexistent/worktree"}|}} =
-               Pipeline.get_run(other.id)
-
-      Tools.terminate_os_process(os_process.os_pid, grace_period: 100)
-    end
-
-    # What raising the headroom in prod does to a role saved before it.
-    test "a turn the machine can no longer ever hold fails its run, rather than leaving it running", %{
-      run: run,
-      scope: scope
-    } do
-      {:ok, role} = Roles.get_role(id: run.role_id)
-      {:ok, _role} = Roles.update_role(scope, role, %{reserved_cpus: 3})
-      stub(Rail, :local_cpus, fn -> 2 end)
-      Phoenix.PubSub.subscribe(Rail.PubSub, "run:#{run.id}")
-      reject(Tools, :spawn_os_process, 3)
-
-      error = "It needs 3 CPUs, and no host it could run on has more than 2 CPUs to reserve, so it could never start."
-
-      assert {:error, {:spawn_failed, _reason, %Run{status: :finished, error: ^error} = failed}} =
-               Tools.start_os_process(run, ["2"])
-
-      assert Run.state(failed) == :failed
-      assert_receive {:run_changed, _run_id}
-    end
   end
 
   describe "across accounts" do
     # Each test sets up the accounts it ranks, so the one from the file's setup is gone.
     setup %{backend: backend} do
       Repo.delete!(backend)
-      stub(Tools, :spawn_os_process, fn _executable, _args, _opts -> {:ok, nil, 4242} end)
-      stub(FollowerSupervisor, :start_follower, fn _os_process, _opts -> {:ok, self()} end)
 
       # `hours` from now, so a window's reset reads the way a probe stores it.
       %{
@@ -724,7 +448,6 @@ defmodule Rail.Tools.Actions.StartOsProcessTest do
       _weekly = ready_backend.(model, [{"Weekly", 0.0, at.(30)}], %{})
       _session = ready_backend.(model, [{"Session", 0.0, soonest}], %{})
       _signed_out = ready_backend.(model, [], %{status: :signed_out})
-      reject(Tools, :spawn_os_process, 3)
 
       assert {:ok,
               %OsProcess{
@@ -732,7 +455,6 @@ defmodule Rail.Tools.Actions.StartOsProcessTest do
                 status: :waiting_for_usage,
                 backend_id: nil,
                 reserved_cpus: nil,
-                os_pid: nil,
                 run: %Run{status: :waiting_for_usage}
               }} = Tools.start_os_process(run, ["2"])
 
@@ -817,7 +539,6 @@ defmodule Rail.Tools.Actions.StartOsProcessTest do
       {:ok, run} = Pipeline.update_run(Repo.get!(Run, run.id), %{conversation_id: "sess-home", status: :finished})
       home |> Backend.usage_changeset(%{name: :claude, status: :signed_out}) |> Repo.update!()
       _other = ready_backend.(model, [], %{})
-      reject(Tools, :spawn_os_process, 3)
 
       assert {:ok, %OsProcess{status: :waiting_for_resources, backend_id: ^home_id}} = Tools.start_os_process(run, ["2"])
 

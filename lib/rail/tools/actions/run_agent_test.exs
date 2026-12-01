@@ -1,31 +1,29 @@
 defmodule Rail.Tools.Actions.RunAgentTest do
+  # A pass runs in a pod of its own: the cluster's API is answered by `stub_pass_pod/1`, whose runner the test plays.
   # Dispatch is switched off application-wide in one test, so nothing may run beside it.
   use Rail.DataCase, async: false
 
   alias Rail.Repo
   alias Rail.Tools
-  alias Rail.Tools.Clients.Docker
   alias Rail.Tools.Schemas.Backend
   alias Rail.Tools.Schemas.Sandbox
+
+  @moduletag :real_spawn
 
   setup %{project: project} do
     dir = Path.join(System.tmp_dir!(), "run_agent_#{System.unique_integer([:positive])}")
     File.mkdir_p!(dir)
     on_exit(fn -> File.rm_rf(dir) end)
 
-    script = Path.join(dir, "agent")
+    # The CLI runs in the pass's pod, so nothing runs it here: it only has to be named.
+    script = "/usr/local/bin/claude"
+    File.write!(Path.join(dir, "thread.md"), "the thread")
+    File.mkdir_p!(Path.join(dir, "images"))
+    File.write!(Path.join(dir, "images/1.png"), "png")
 
-    File.write!(script, ~S"""
-    #!/bin/sh
-    case "$1" in
-      fail) echo "broke"; exit 3 ;;
-      refused) echo '{"type":"result","is_error":true,"error":"authentication_failed","result":"Invalid bearer token"}'; exit 1 ;;
-      hang) sleep 5 ;;
-      *) echo "$CLAUDE_CONFIG_DIR|$RAIL_MCP_TOKEN|$(pwd)" ;;
-    esac
-    """)
-
-    File.chmod!(script, 0o755)
+    Repo.update!(Ecto.Changeset.change(project, sandbox_image: "registry.test/app:1"))
+    stub(Rail, :goth_enabled?, fn -> true end)
+    stub(Goth, :fetch, fn Rail.Goth -> {:ok, %Goth.Token{token: "ya29.rail"}} end)
 
     model = "claude-run-agent-#{System.unique_integer([:positive])}"
     {:ok, triage} = Rail.Roles.get_role(project_id: project.id, stage: :triage)
@@ -56,40 +54,78 @@ defmodule Rail.Tools.Actions.RunAgentTest do
       Repo.update!(Backend.usage_changeset(backend, %{name: :claude, status: attrs[:status] || :ready, usage: reported}))
     end
 
-    %{account: account, backend: account.(model, [], %{}), dir: dir, role: role, script: script}
+    %{account: account, backend: account.(model, [], %{}), dir: dir, project: project, role: role, script: script}
   end
 
-  # No Docker request is stubbed here, so one made under the local runtime would fail the test.
-  test "runs the agent in the directory given, with the caller's env over the account's", %{
+  test "runs in a pod of its own on its project's image, holding no login, the pass's folder sent in as files", %{
     backend: backend,
     dir: dir,
-    role: role
+    role: role,
+    script: script
   } do
-    config_dir = Backend.config_dir(backend)
+    stub_pass_pod(fn follower, id ->
+      send(follower, {:runner_started, id, 42})
+      send(follower, {:runner_data, id, 1, 0, "triaged\n"})
+      # Sent again after a reconnect, with more: only what lies past what was taken counts.
+      send(follower, {:runner_data, id, 1, 0, "triaged\ndone"})
+      send(follower, {:runner_data, id, 1, 8, "done"})
+      send(follower, {:runner_exit, id, %{code: 0, oom: false, out: 12, err: 0}})
+    end)
 
-    assert {:ok, output} = Tools.run_agent(role, [], env: %{"RAIL_MCP_TOKEN" => "tok"}, cd: dir, timeout: 5_000)
-    # `pwd` prints the physical path, which on macOS puts /private ahead of $TMPDIR.
-    {physical_dir, 0} = System.cmd("pwd", ["-P"], cd: dir, env: %{})
-    assert String.trim(output) == "#{config_dir}|tok|#{String.trim(physical_dir)}"
+    assert {:ok, "triaged\ndone"} =
+             Tools.run_agent(role, ["-p", "Triage it."],
+               env: %{"RAIL_MCP_TOKEN" => "pass-token", "FOO" => "bar"},
+               cd: dir,
+               timeout: 60_000
+             )
 
-    assert {:ok, overridden} =
-             Tools.run_agent(role, [], env: %{"CLAUDE_CONFIG_DIR" => "mine"}, cd: dir, timeout: 5_000)
+    assert_received {:created,
+                     %{
+                       "spec" => %{
+                         "containers" => [
+                           %{"image" => "registry.test/app:1", "volumeMounts" => [%{"mountPath" => ^dir} | _rest]}
+                         ],
+                         "volumes" => [%{"emptyDir" => %{"medium" => "Memory"}} | _state]
+                       }
+                     }}
 
-    assert overridden =~ "mine|"
+    assert_received {:pass_sandbox, %Sandbox{kind: :pass, backend_id: backend_id} = sandbox}
+    assert backend_id == backend.id
+    assert sandbox.mcp_token_hash == :crypto.hash(:sha256, "pass-token")
+
+    assert_received {:exec, exec}
+    assert %{"argv" => ["timeout", "-k", "5", "60", ^script, "-p", "Triage it."], "cwd" => ^dir} = exec
+    assert %{"claude" => true, "stderr" => "merge", "env" => run_env} = exec
+    assert %{"CLAUDE_CONFIG_DIR" => "/tmp/rail-claude", "RAIL_MCP_TOKEN" => "pass-token", "FOO" => "bar"} = run_env
+    sent = Map.new(exec["files"], &{&1["path"], Base.decode64!(&1["data"])})
+    assert sent[Path.join(dir, "thread.md")] == "the thread"
+    assert sent[Path.join(dir, "images/1.png")] == "png"
+
+    assert %{"projects" => %{^dir => _trusted, "/workspace" => _too}} =
+             Jason.decode!(sent[Path.join(Backend.sandbox_config_dir(), ".claude.json")])
+
+    assert_receive {:runner_got, {:ack_proc, _id, 1, 12}}
+    assert_receive {:runner_got, {:done, _id}}
+    assert_received {:deleted, "p-pass"}
+    assert %Sandbox{status: :ended, container_id: nil} = Repo.reload!(sandbox)
   end
 
-  test "a non-zero exit, or no agent to run, is an error", %{backend: backend, dir: dir, role: role} do
+  test "a pass that reads the code works in its image's checkout as it is, sending nothing in", %{role: role} do
+    stub_pass_pod(fn follower, id -> send(follower, {:runner_exit, id, %{code: 0, oom: false, out: 0, err: 0}}) end)
+
+    assert {:ok, ""} = Tools.run_agent(role, [], cd: "/workspace")
+    assert_received {:created, %{"spec" => %{"volumes" => [%{"name" => "state"}, %{"name" => "shm"}]}}}
+    assert_received {:exec, %{"cwd" => "/workspace", "argv" => [_script], "files" => [_claude_config]}}
+    assert_received {:pass_sandbox, %Sandbox{mcp_token_hash: nil}}
+  end
+
+  test "a non-zero exit is an error with what it wrote", %{dir: dir, role: role} do
+    stub_pass_pod(fn follower, id ->
+      send(follower, {:runner_data, id, 1, 0, "broke\n"})
+      send(follower, {:runner_exit, id, %{code: 3, oom: false, out: 6, err: 0}})
+    end)
+
     assert {:error, {:exit, 3, "broke\n"}} = Tools.run_agent(role, ["fail"], cd: dir, timeout: 5_000)
-
-    {:ok, _missing} = Tools.update_backend(system_scope(), backend, %{executable_path: Path.join(dir, "no-such-agent")})
-    assert {:error, %ErlangError{original: :enoent}} = Tools.run_agent(role, [], cd: dir, timeout: 5_000)
-  end
-
-  test "runs nothing when the only account offering the model is signed out", %{backend: backend, dir: dir, role: role} do
-    backend |> Backend.usage_changeset(%{name: :claude, status: :signed_out}) |> Repo.update!()
-    reject(&Tools.run/3)
-
-    assert {:error, :backend_signed_out} = Tools.run_agent(role, [], cd: dir, timeout: 5_000)
   end
 
   test "a sign-in Claude refuses signs the account out once, so nothing more is started on it", %{
@@ -97,6 +133,13 @@ defmodule Rail.Tools.Actions.RunAgentTest do
     dir: dir,
     role: role
   } do
+    refused = ~s({"type":"result","is_error":true,"error":"authentication_failed","result":"Invalid bearer token"}\n)
+
+    stub_pass_pod(fn follower, id ->
+      send(follower, {:runner_data, id, 1, 0, refused})
+      send(follower, {:runner_exit, id, %{code: 1, oom: false, out: byte_size(refused), err: 0}})
+    end)
+
     assert {:error, {:exit, 1, output}} = Tools.run_agent(role, ["refused"], cd: dir, timeout: 5_000)
     assert Tools.agent_failure_reason(output) =~ "Invalid bearer token. Sign the backend in again"
 
@@ -111,8 +154,44 @@ defmodule Rail.Tools.Actions.RunAgentTest do
     assert %Backend{session_lost_at: ^lost_at} = Repo.get!(Backend, backend.id)
   end
 
-  test "an agent still running at the timeout is stopped", %{dir: dir, role: role} do
-    assert {:error, :timeout} = Tools.run_agent(role, ["hang"], cd: dir, timeout: 100)
+  test "a pass that outruns its timeout is killed, and its pod still goes", %{dir: dir, role: role} do
+    stub_pass_pod(fn _follower, _id -> :ok end)
+
+    assert {:error, :timeout} = Tools.run_agent(role, [], cd: dir, timeout: 50)
+    assert_receive {:runner_got, {:signal, _id, "KILL"}}
+    assert_received {:deleted, "p-pass"}
+  end
+
+  test "a runner that is lost or fails is an error, and its pod still goes", %{dir: dir, role: role} do
+    for {message, said} <- [
+          {&{:runner_down, &1}, "The pass's sandbox lost its connection to Rail"},
+          {&{:runner_failed, &1, "Could not start it"}, "Could not start it"}
+        ] do
+      stub_pass_pod(fn follower, id -> send(follower, message.(id)) end)
+      assert {:error, ^said} = Tools.run_agent(role, [], cd: dir)
+      assert_receive {:deleted, "p-pass"}
+    end
+  end
+
+  test "a pod whose runner never connects is given up on, and goes", %{dir: dir, role: role} do
+    stub(Rail, :pass_ready_ms, fn -> 300 end)
+    stub_pass_pod(nil)
+
+    assert {:error, "The pass's pod did not connect in time"} = Tools.run_agent(role, [], cd: dir)
+    assert_received {:deleted, "p-pass"}
+  end
+
+  test "a pass that hands its result in gets a token for it, good while it waits on the pass", %{dir: dir, role: role} do
+    result_path = Path.join(dir, "result.json")
+    stub_pass_pod(fn follower, id -> send(follower, {:runner_exit, id, %{code: 0, oom: false, out: 0, err: 0}}) end)
+
+    assert {:ok, ""} = Tools.run_agent(role, [], cd: dir, result_path: result_path)
+    assert_received {:exec, %{"env" => %{"RAIL_MCP_TOKEN" => token}}}
+    assert_received {:pass_sandbox, %Sandbox{mcp_token_hash: hash}}
+    assert hash == :crypto.hash(:sha256, token)
+
+    assert {:ok, %Rail.Mcp.RunContext{result_path: ^result_path, os_process: nil}} =
+             Rail.Mcp.authenticate_run_token(token)
   end
 
   test "runs on the account a new conversation would, skipping one used up", %{
@@ -124,10 +203,40 @@ defmodule Rail.Tools.Actions.RunAgentTest do
     Repo.delete!(backend)
     in_a_day = DateTime.shift(DateTime.utc_now(), day: 1)
     _used_up = account.(role.model, [{"Weekly", 0.0, in_a_day}], %{label: "work"})
-    roomy = account.(role.model, [{"Weekly", 80.0, in_a_day}], %{label: "personal"})
+    %Backend{id: roomy_id} = account.(role.model, [{"Weekly", 80.0, in_a_day}], %{label: "personal"})
+    stub_pass_pod(fn follower, id -> send(follower, {:runner_exit, id, %{code: 0, oom: false, out: 0, err: 0}}) end)
 
-    assert {:ok, output} = Tools.run_agent(role, [], cd: dir, timeout: 5_000)
-    assert output =~ Backend.config_dir(roomy)
+    assert {:ok, ""} = Tools.run_agent(role, [], cd: dir, timeout: 5_000)
+    assert_received {:pass_sandbox, %Sandbox{backend_id: ^roomy_id}}
+  end
+
+  test "a folder that is not there fails before any pod is made", %{dir: dir, role: role} do
+    missing = Path.join(dir, "missing")
+    assert {:error, {:bad_cwd, ^missing}} = Tools.run_agent(role, [], cd: missing)
+  end
+
+  test "a project with no sandbox image runs no pass, and says where to set one", %{
+    dir: dir,
+    project: project,
+    role: role
+  } do
+    Repo.update!(Ecto.Changeset.change(Repo.reload!(project), sandbox_image: nil))
+
+    assert {:error, "Test Project has no sandbox image, so no pass can run for it. Set one under Settings › Projects."} =
+             Tools.run_agent(role, [], cd: dir)
+  end
+
+  test "a pod the cluster refuses is an error, and its sandbox ends", %{dir: dir, role: role} do
+    Req.Test.expect(Rail.Tools.Clients.Kube, &(&1 |> Plug.Conn.put_status(403) |> Req.Test.json(%{"message" => "no"})))
+
+    assert {:error, {:kube_api_error, 403, _body}} = Tools.run_agent(role, [], cd: dir)
+    assert %Sandbox{status: :ended, container_id: nil} = Repo.one!(from s in Sandbox, where: s.kind == :pass)
+  end
+
+  test "runs nothing when the only account offering the model is signed out", %{backend: backend, dir: dir, role: role} do
+    backend |> Backend.usage_changeset(%{name: :claude, status: :signed_out}) |> Repo.update!()
+
+    assert {:error, :backend_signed_out} = Tools.run_agent(role, [], cd: dir, timeout: 5_000)
   end
 
   test "waits for the earliest reset when every account is used up, and runs nothing", %{
@@ -142,7 +251,6 @@ defmodule Rail.Tools.Actions.RunAgentTest do
     _first = account.(role.model, [{"Weekly", 0.0, later}], %{})
     _second = account.(role.model, [{"Session", 0.0, soon}], %{})
 
-    reject(&Tools.run/3)
     assert {:error, {:waiting_for_usage, ^soon}} = Tools.run_agent(role, [], cd: dir, timeout: 5_000)
   end
 
@@ -172,156 +280,5 @@ defmodule Rail.Tools.Actions.RunAgentTest do
     on_exit(fn -> Application.put_env(:rail, :no_dispatch, previous) end)
 
     assert {:error, :dispatch_disabled} = Tools.run_agent(role, [], cd: dir, timeout: 5_000)
-  end
-
-  describe "under Docker" do
-    setup %{dir: dir} do
-      stub(Rail, :sandbox_runtime, fn -> :docker end)
-      scratch = Path.join(dir, "scratch")
-      checkout = Path.join(dir, "checkout")
-      Enum.each([scratch, checkout], &File.mkdir_p!/1)
-      File.write!(Path.join(scratch, "thread.md"), "the thread")
-      File.mkdir_p!(Path.join(scratch, "images"))
-      File.write!(Path.join(scratch, "images/1.png"), "png")
-
-      runner = Path.join(dir, "runner")
-      File.mkdir_p!(Path.join(runner, "linux-arm64"))
-      File.write!(Path.join([runner, "linux-arm64", "rail-runner"]), "#!runner")
-      stub(Rail, :runner_dir, fn -> runner end)
-      assert Rail.pass_ready_ms() == 60_000
-      stub(Rail, :pass_ready_ms, fn -> 2_000 end)
-
-      %{checkout: checkout, scratch: scratch}
-    end
-
-    test "runs in a sandbox of its own that binds nothing and holds no login, the pass's folders sent in as files", %{
-      backend: backend,
-      checkout: checkout,
-      role: role,
-      scratch: scratch,
-      script: script
-    } do
-      stub_pass_docker(fn follower, id ->
-        send(follower, {:runner_started, id, 42})
-        send(follower, {:runner_data, id, 1, 0, "triaged\n"})
-        # Sent again after a reconnect, with more: only what lies past what was taken counts.
-        send(follower, {:runner_data, id, 1, 0, "triaged\ndone"})
-        send(follower, {:runner_data, id, 1, 8, "done"})
-        send(follower, {:runner_exit, id, %{code: 0, oom: false, out: 12, err: 0}})
-      end)
-
-      assert {:ok, "triaged\ndone"} =
-               Tools.run_agent(role, ["-p", "Triage it."],
-                 env: %{"RAIL_MCP_TOKEN" => "pass-token"},
-                 cd: scratch,
-                 read_only_mounts: [checkout],
-                 timeout: 60_000
-               )
-
-      assert_received {:created, "name=rail-agent-pass" <> _id, body}
-      assert %{"Entrypoint" => ["/opt/rail/rail-runner"], "User" => "0:0", "Env" => env} = body
-      assert "RAIL_SANDBOX_URL=ws://localhost:4000/sandbox/socket" in env
-      refute Map.has_key?(body["HostConfig"], "Binds")
-      assert body["HostConfig"]["Tmpfs"] == %{scratch => "uid=1000,gid=1000,mode=0700"}
-
-      assert_received {:pass_sandbox, %Sandbox{kind: :pass, checkout_path: ^checkout, backend_id: backend_id} = sandbox}
-      assert backend_id == backend.id
-      assert sandbox.mcp_token_hash == :crypto.hash(:sha256, "pass-token")
-
-      assert_received {:exec, exec}
-      assert %{"argv" => ["timeout", "-k", "5", "60", ^script, "-p", "Triage it."], "cwd" => ^scratch} = exec
-      assert %{"claude" => true, "stderr" => "merge", "env" => run_env} = exec
-      assert run_env["CLAUDE_CONFIG_DIR"] == Backend.sandbox_config_dir()
-      assert run_env["RAIL_MCP_TOKEN"] == "pass-token"
-      refute Map.has_key?(run_env, "RAIL_MCP_URL")
-      sent = Map.new(exec["files"], &{&1["path"], Base.decode64!(&1["data"])})
-      assert sent[Path.join(scratch, "thread.md")] == "the thread"
-      assert sent[Path.join(scratch, "images/1.png")] == "png"
-
-      assert %{"projects" => %{^scratch => _trusted, ^checkout => _too}} =
-               Jason.decode!(sent[Path.join(Backend.sandbox_config_dir(), ".claude.json")])
-
-      assert_receive {:runner_got, {:ack_proc, _id, 1, 12}}
-      assert_receive {:runner_got, {:done, _id}}
-      assert_received {:removed, "c-pass"}
-      assert %Sandbox{status: :ended} = Repo.reload!(sandbox)
-    end
-
-    test "a pass that writes nothing of its own runs on a sandbox with no checkout", %{role: role, scratch: scratch} do
-      stub_pass_docker(fn follower, id -> send(follower, {:runner_exit, id, %{code: 3, oom: false, out: 0, err: 0}}) end)
-
-      assert {:error, {:exit, 3, ""}} = Tools.run_agent(role, [], cd: scratch)
-      assert_received {:pass_sandbox, %Sandbox{checkout_path: nil, mcp_token_hash: nil}}
-      assert_received {:exec, %{"argv" => [_script]}}
-    end
-
-    test "a pass that outruns its timeout is killed, and its sandbox still ends", %{role: role, scratch: scratch} do
-      stub_pass_docker(fn _follower, _id -> :ok end)
-
-      assert {:error, :timeout} = Tools.run_agent(role, [], cd: scratch, timeout: 50)
-      assert_receive {:runner_got, {:signal, _id, "KILL"}}
-      assert_received {:removed, "c-pass"}
-    end
-
-    test "a runner that is lost or fails is an error, and its sandbox still ends", %{role: role, scratch: scratch} do
-      for {message, said} <- [
-            {&{:runner_down, &1}, "The pass's sandbox lost its connection to Rail"},
-            {&{:runner_failed, &1, "Could not check the task out"}, "Could not check the task out"}
-          ] do
-        stub_pass_docker(fn follower, id -> send(follower, message.(id)) end)
-        assert {:error, ^said} = Tools.run_agent(role, [], cd: scratch)
-        assert_received {:removed, "c-pass"}
-      end
-    end
-
-    test "a sandbox whose runner never connects gives up, and ends", %{role: role, scratch: scratch} do
-      stub(Rail, :pass_ready_ms, fn -> 300 end)
-      stub_pass_docker(nil)
-
-      assert {:error, "The pass's sandbox did not connect and check its checkout out in time"} =
-               Tools.run_agent(role, [], cd: scratch)
-
-      assert_received {:removed, "c-pass"}
-    end
-
-    test "a pass that hands its result in gets a token for it, good while it waits on the pass", %{
-      role: role,
-      scratch: scratch
-    } do
-      result_path = Path.join(scratch, "result.json")
-      stub_pass_docker(fn follower, id -> send(follower, {:runner_exit, id, %{code: 0, oom: false, out: 0, err: 0}}) end)
-
-      assert {:ok, ""} = Tools.run_agent(role, [], cd: scratch, result_path: result_path)
-      assert_received {:exec, %{"env" => %{"RAIL_MCP_TOKEN" => token}}}
-      assert_received {:pass_sandbox, %Sandbox{mcp_token_hash: hash}}
-      assert hash == :crypto.hash(:sha256, token)
-
-      assert {:ok, %Rail.Mcp.RunContext{result_path: ^result_path, os_process: nil}} =
-               Rail.Mcp.authenticate_run_token(token)
-    end
-
-    test "a mount that is not there, or a runner Rail has not got, fails before any container is made", %{
-      dir: dir,
-      role: role,
-      scratch: scratch
-    } do
-      missing = Path.join(dir, "missing")
-      assert {:error, {:bad_cwd, ^missing}} = Tools.run_agent(role, [], cd: missing)
-
-      Req.Test.stub(Docker, fn conn -> Req.Test.json(conn, %{"Architecture" => "riscv64"}) end)
-      assert {:error, "/" <> _path} = Tools.run_agent(role, [], cd: scratch)
-    end
-
-    test "a container Docker will not create is an error, and its sandbox ends", %{role: role, scratch: scratch} do
-      Req.Test.stub(Docker, fn conn ->
-        case {conn.method, conn.request_path} do
-          {"GET", "/info"} -> Req.Test.json(conn, %{"Architecture" => "aarch64"})
-          {"POST", "/containers/create"} -> conn |> Plug.Conn.put_status(500) |> Req.Test.json(%{"message" => "no"})
-        end
-      end)
-
-      assert {:error, {:docker_api_error, 500, _body}} = Tools.run_agent(role, [], cd: scratch)
-      assert %Sandbox{status: :ended, container_id: nil} = Repo.one!(from s in Sandbox, where: s.kind == :pass)
-    end
   end
 end

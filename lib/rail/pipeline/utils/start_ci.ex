@@ -1,6 +1,6 @@
 defmodule Rail.Pipeline.Utils.StartCi do
   @moduledoc """
-  Runs each platform's CI command against the commit the engineer's worktree is on, in that platform's sandbox, all at
+  Runs each platform's CI command against the commit the engineer's checkout is on, in that platform's sandbox, all at
   once. A platform whose CI passed on an earlier commit that nothing since touched for it is carried forward rather
   than run again, unless a person asked for every platform.
 

@@ -508,7 +508,7 @@ defmodule RailWeb.IssuesLive do
         socket
         |> assign(:starting, Map.put(starting, issue_id, issue.identifier))
         |> start_async({:start, issue_id}, fn ->
-          # Unlinked, so leaving the page does not cut a start off between its worktree and its agent.
+          # Unlinked, so leaving the page does not cut a start off between its checkout and its agent.
           Rail.TaskSupervisor
           |> Elixir.Task.Supervisor.async_nolink(fn -> start_issue(scope, issue_id) end)
           |> Elixir.Task.await(:infinity)

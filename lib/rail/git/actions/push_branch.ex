@@ -20,7 +20,6 @@ defmodule Rail.Git.Actions.PushBranch do
   is refused rather than overwritten. `check_push/1` says which way it would be.
   """
 
-  import Rail.Git.Utils.LocalCheckout
   import Rail.Git.Utils.WithCloneLock
 
   alias Rail.Git
@@ -61,7 +60,7 @@ defmodule Rail.Git.Actions.PushBranch do
          {:ok, env} <- Git.credential_env(project),
          {:ok, receipt} <- with_clone_lock(clone_path, fn -> take(clone_path, repo, sha, ci_passed?) end),
          :ok <- git_push(clone_path, ["#{sha}:refs/heads/#{branch}" | receipt], env) do
-      track(task, repo, branch, sha)
+      track(repo, branch, sha)
     end
   end
 
@@ -122,23 +121,9 @@ defmodule Rail.Git.Actions.PushBranch do
     end
   end
 
-  # Origin's branch at the commit, where the repository's reads see it pushed; and in a checkout on Rail's disk
-  # what `git push --set-upstream` from it would have left, so the agent's git counts it pushed too.
-  defp track(%Task{} = task, repo, branch, sha) do
-    ref = "refs/remotes/origin/#{branch}"
-
-    with {:ok, _ref} <- git(repo, ["update-ref", ref, sha]) do
-      case local_checkout(task) do
-        checkout when is_binary(checkout) ->
-          with {:ok, _ref} <- git(checkout, ["update-ref", ref, sha]),
-               {:ok, _remote} <- git(checkout, ["config", "branch.#{branch}.remote", "origin"]),
-               {:ok, _merge} <- git(checkout, ["config", "branch.#{branch}.merge", "refs/heads/#{branch}"]),
-               do: :ok
-
-        nil ->
-          :ok
-      end
-    end
+  # Origin's branch at the commit, where the repository's reads see it pushed.
+  defp track(repo, branch, sha) do
+    with {:ok, _ref} <- git(repo, ["update-ref", "refs/remotes/origin/#{branch}", sha]), do: :ok
   end
 
   defp git(path, args) do

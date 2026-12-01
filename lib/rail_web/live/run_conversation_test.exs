@@ -290,7 +290,7 @@ defmodule RailWeb.Live.RunConversationTest do
 
       second = Repo.insert!(%Question{task_id: run.task_id, run_id: run.id, prompt: "Which region?"})
       stub(Tools, :start_os_process, fn spawned, _argv -> {:ok, %OsProcess{run: spawned}} end)
-      # Sending answers resumes the run, in a worktree the project has no clone to make.
+      # Sending answers resumes the run, in a checkout the project has no clone to make.
       stub(Git, :get_or_create_checkout, fn _project, _task -> {:error, "There is no clone to make it from."} end)
 
       {:ok, reader} =
@@ -536,7 +536,7 @@ defmodule RailWeb.Live.RunConversationTest do
         run_id: run.id,
         task_id: task.id,
         kind: :setup,
-        command: "./scripts/setup-worktree.sh",
+        command: "./scripts/setup.sh",
         exit_code: 1,
         stream_path: "/tmp/#{run.id}.log",
         status: :finished,
@@ -544,20 +544,20 @@ defmodule RailWeb.Live.RunConversationTest do
       })
       |> Repo.insert!()
 
-    Pipeline.append_run_events(run.id, setup.id, ["Worktree slot \e[1m3\e[0m", "Cannot copy dishbooks_dev"])
+    Pipeline.append_run_events(run.id, setup.id, ["Seeded \e[1m3\e[0m rows", "Cannot copy dishbooks_dev"])
     Pipeline.append_run_events(run.id, nil, ["[rail] the stage was not entered"])
 
     html = render_component(RunConversation, id: "conv", task: task, runs: [run], roles_map: roles_map)
 
     refute html =~ ~s(data-qa="turn-start")
     assert html =~ ~s(data-qa="command-block")
-    assert html =~ "./scripts/setup-worktree.sh"
+    assert html =~ "./scripts/setup.sh"
     assert html =~ "Failed · exit 1"
-    assert html =~ "Worktree slot 3\nCannot copy dishbooks_dev"
+    assert html =~ "Seeded 3 rows\nCannot copy dishbooks_dev"
     assert html =~ ~s(data-qa="rail-event")
   end
 
-  # Plan's worktree setup writes beside its agent, so their lines arrive mixed; each still reads as one piece.
+  # Plan's checkout setup writes beside its agent, so their lines arrive mixed; each still reads as one piece.
   test "a setup's lines landing between a Plan turn's leave that turn whole, and the setup one block", %{
     task: task,
     roles: roles,
@@ -572,7 +572,7 @@ defmodule RailWeb.Live.RunConversationTest do
       })
 
     [agent, setup] =
-      for {kind, command} <- [agent: nil, setup: "./scripts/setup-worktree.sh"] do
+      for {kind, command} <- [agent: nil, setup: "./scripts/setup.sh"] do
         %OsProcess{}
         |> OsProcess.changeset(%{
           run_id: run.id,
@@ -589,7 +589,7 @@ defmodule RailWeb.Live.RunConversationTest do
     text = &~s({"type":"assistant","message":{"content":[{"type":"text","text":"#{&1}"}]}})
 
     Pipeline.append_run_events(run.id, agent.id, [text.("Reading the ticket first.")])
-    Pipeline.append_run_events(run.id, setup.id, ["Worktree slot 3"])
+    Pipeline.append_run_events(run.id, setup.id, ["Seeded 3 rows"])
     Pipeline.append_run_events(run.id, agent.id, [text.("The ticket is saved.")])
     Pipeline.append_run_events(run.id, setup.id, ["Copied rail_dev"])
 
@@ -599,7 +599,7 @@ defmodule RailWeb.Live.RunConversationTest do
     assert html =~ "Turn 1"
     refute html =~ "Turn 2"
     assert [_one] = Regex.scan(~r/data-qa="command-block"/, html)
-    assert html =~ "Worktree slot 3\nCopied rail_dev"
+    assert html =~ "Seeded 3 rows\nCopied rail_dev"
     assert html =~ "Reading the ticket first."
     assert html =~ "The ticket is saved."
   end
@@ -678,7 +678,7 @@ defmodule RailWeb.Live.RunConversationTest do
     assert html =~ "Platform check · web"
   end
 
-  test "an open CI block and an open Worktree setup block each render their output in a box that scrolls to its end",
+  test "an open CI block and an open Setup block each render their output in a box that scrolls to its end",
        %{task: task, roles: roles, roles_map: roles_map} do
     {:ok, run} =
       Pipeline.create_run(%{
@@ -825,7 +825,7 @@ defmodule RailWeb.Live.RunConversationTest do
     refute html =~ "Plain words from the agent."
   end
 
-  test "tool activity names each step, reads paths from the worktree root and flags errors", %{
+  test "tool activity names each step, reads paths from the checkout root and flags errors", %{
     task: task,
     roles: roles,
     roles_map: roles_map
@@ -942,7 +942,8 @@ defmodule RailWeb.Live.RunConversationTest do
       html = render_component(RunConversation, id: "conv", task: task, runs: [run], roles_map: roles_map)
 
       assert html =~ ~s(id="waiting-banner")
-      assert html =~ "engineer role is waiting for resources · 1st in line ·"
+      assert html =~ "engineer role is waiting ·"
+      refute html =~ "in line"
       assert html =~ ~s(data-started-at="2026-09-09T14:27:00.000000Z")
       assert html =~ ~s(id="stop-run")
       refute html =~ ~s(id="thinking-banner")
@@ -1264,7 +1265,7 @@ defmodule RailWeb.Live.RunConversationTest do
         task_id: task.id,
         role_id: roles[:engineer].id,
         status: :finished,
-        error: "The worktree setup script failed (Exited with code 1).",
+        error: "The setup script failed (Exited with code 1).",
         pending_chat: "Please add a test",
         started_at: DateTime.utc_now()
       })
@@ -1798,10 +1799,10 @@ defmodule RailWeb.Live.RunConversationTest do
 
   describe "the Review tray" do
     setup %{conn: conn, project: project, task: task, roles: roles} do
-      # Git is only ever asked through Rail.Git, so the worktree is a plain directory, on a branch that has
+      # Git is only ever asked through Rail.Git, so the checkout is a plain directory, on a branch that has
       # changed nothing against main yet: no commits, an empty diff, nothing uncommitted.
-      worktree = Path.join(task.scratch_path, "worktree")
-      Enum.each([worktree, worktree <> ".git"], &File.mkdir_p!/1)
+      checkout = Path.join(task.scratch_path, "checkout")
+      Enum.each([checkout, checkout <> ".git"], &File.mkdir_p!/1)
 
       stub(Git, :load_branch_history, fn _task, _rounds ->
         %{base: "main", head: nil, commits: [], files: 0, additions: 0, deletions: 0}
@@ -1813,7 +1814,7 @@ defmodule RailWeb.Live.RunConversationTest do
       stub(Git, :branch_fingerprint, fn _checkout_path -> %{head_sha: String.duplicate("a", 40), dirty_digest: ""} end)
       stub(Git, :checkout_dirty?, fn _checkout_path -> false end)
 
-      {:ok, task} = Pipeline.update_task(task, %{stage: :review, checkout_path: worktree})
+      {:ok, task} = Pipeline.update_task(task, %{stage: :review, checkout_path: checkout})
       on_exit(fn -> File.rm_rf(task.scratch_path) end)
 
       {:ok, run} =

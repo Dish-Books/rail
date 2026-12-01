@@ -4,8 +4,8 @@ defmodule RailWeb.Live.DiffView do
   one commit against its first parent, picked in the toolbar, with the reader's comments, which the Review
   tray sends. A merge's view takes no comments.
 
-  The diff is read off the worktree on mount, when the page asks with `reload`, and when HEAD or the
-  worktree's status has moved since; a file whose digest has not moved keeps its highlighting. Marking a
+  The diff is read off the task's checkout on mount, when the page asks with `reload`, and when HEAD or the
+  checkout's status has moved since; a file whose digest has not moved keeps its highlighting. Marking a
   file read is per person and pinned to the file as it was read. The pane is drawn again only when the files
   in it, the filter or the stray comments change; otherwise each part an event moved, the toolbar, the file
   list or a file, is sent its own update, so the browser patches that part and not the whole diff.
@@ -54,7 +54,7 @@ defmodule RailWeb.Live.DiffView do
     {:ok, socket}
   end
 
-  # The page saw the worktree move under a run, which a status that did not change can hide.
+  # The page saw the checkout move under a run, which a status that did not change can hide.
   def update(%{reload: true}, socket) do
     socket = if socket.assigns.loading? or put_away?(socket.assigns), do: socket, else: load_diff(socket)
 
@@ -722,7 +722,7 @@ defmodule RailWeb.Live.DiffView do
   defp toggle(paths, path, true), do: Enum.uniq([path | paths])
   defp toggle(paths, path, false), do: List.delete(paths, path)
 
-  defp empty_message(:uncommitted), do: "Everything in the worktree is committed."
+  defp empty_message(:uncommitted), do: "Everything in the checkout is committed."
   defp empty_message(:branch), do: "Nothing has been changed on this branch yet."
   defp empty_message({:commit, _sha}), do: "This commit changed nothing that can be shown."
 end

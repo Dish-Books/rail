@@ -2,8 +2,9 @@ package main
 
 import (
 	"context"
-	"errors"
+	"encoding/json"
 	"net/http"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -31,12 +32,12 @@ func serve(t *testing.T, env *testEnv) context.CancelFunc {
 func TestControlSocket(t *testing.T) {
 	rail := newFakeRail(t, false)
 	env := newTestHost(t, func(c *Config) {
-		withRunner(c)
 		c.URL = rail.url()
 		c.AccessClientID = "client.access"
 		c.AccessClientSecret = "access-secret"
 		c.CPUs = 6
 	})
+	os.WriteFile(sshHostKeyPath, []byte("ssh-ed25519 AAAAhostkey root@mac\n"), 0o644)
 	env.h.st.Sandboxes["sbx_old"] = &Sandbox{ID: "sbx_old", User: User{Name: "rail799", UID: 799}}
 	env.h.gone = []string{"sbx_gone"}
 	serve(t, env)
@@ -47,17 +48,21 @@ func TestControlSocket(t *testing.T) {
 		t.Fatal(c.header)
 	}
 	hello := c.read(t)
-	if hello["t"] != "hello" || hello["cpus"] != 6.0 || hello["memory_gb"] != 13.0 || hello["slots"] != 1.0 {
+	if hello["t"] != "hello" || hello["cpus"] != 6.0 || hello["memory_gb"] != 13.0 || hello["slots"] != 1.0 ||
+		hello["ssh_host_key"] != "ssh-ed25519 AAAAhostkey root@mac" {
 		t.Fatal(hello)
 	}
 	if sb := hello["sandboxes"].([]any); len(sb) != 1 || sb[0].(map[string]any)["state"] != "stopped" {
 		t.Fatal(hello)
 	}
-	// Junk and binary frames are let be; a second welcome too.
+	// Junk, short binary frames and frames for no channel are let be; a
+	// second welcome too.
 	c.c.Write(context.Background(), websocket.MessageBinary, []byte{1})
+	c.c.Write(context.Background(), websocket.MessageBinary, make([]byte, 20))
 	c.c.Write(context.Background(), websocket.MessageText, []byte("junk"))
-	c.send(t, map[string]any{"t": "welcome", "host": "hst_1", "ping_ms": 5})
-	c.send(t, map[string]any{"t": "welcome", "host": "hst_1", "ping_ms": 5})
+	c.send(t, map[string]any{"t": "ack", "ch": 9, "stream": 0, "offset": 1})
+	c.send(t, map[string]any{"t": "welcome", "host": "hst_1", "ping_ms": 1000})
+	c.send(t, map[string]any{"t": "welcome", "host": "hst_1", "ping_ms": 1000})
 	if m := c.read(t); m["t"] != "state" || m["sandbox"] != "sbx_gone" || m["state"] != "gone" {
 		t.Fatal(m)
 	}
@@ -67,11 +72,9 @@ func TestControlSocket(t *testing.T) {
 	if r["ok"] != true || r["result"].(map[string]any)["user"] != "rail700" {
 		t.Fatal(r)
 	}
-	r = c.call(t, "c2", "start", map[string]any{"sandbox": "sbx_1", "token": "tok", "env": map[string]string{}})
-	if r["ok"] != true || r["result"].(map[string]any)["pid"] == nil {
-		t.Fatal(r)
-	}
-	if r = c.call(t, "c3", "launch", map[string]any{}); r["ok"] != false || !strings.Contains(r["error"].(string), "unknown method") {
+	// Rail starts no runner here any more.
+	if r = c.call(t, "c2", "start", map[string]any{"sandbox": "sbx_1", "token": "tok"}); r["ok"] != false ||
+		!strings.Contains(r["error"].(string), "unknown method") {
 		t.Fatal(r)
 	}
 	if r = c.call(t, "c4", "create", "not an object"); r["ok"] != false || !strings.Contains(r["error"].(string), "bad params") {
@@ -83,21 +86,21 @@ func TestControlSocket(t *testing.T) {
 	if r = c.call(t, "c6", "stop", map[string]any{"sandbox": "nope"}); r["ok"] != true {
 		t.Fatal(r)
 	}
-
-	// The runner exits on its own: Rail hears.
-	env.sys.proc(0).exit(errors.New("exit status 2"))
-	if m := c.readType(t, "state"); m["sandbox"] != "sbx_1" || m["state"] != "stopped" || !strings.Contains(m["reason"].(string), "exit status 2") {
-		t.Fatal(m)
+	// A reply over 1 MiB goes as an error instead.
+	if r = c.call(t, "c7", "create", map[string]any{"sandbox": strings.Repeat("x", maxText)}); r["ok"] != false ||
+		r["error"] != "the reply was over 1 MiB" {
+		t.Fatal(r)
 	}
-	// So does a change of capacity.
+
+	// A change of capacity is news.
 	cfg := *env.h.cfg
 	cfg.Slots = 2
 	writeConfig(t, env.cfg, cfg)
-	c.send(t, map[string]any{"t": "call", "id": "c7", "method": "start", "params": map[string]any{"sandbox": "sbx_1", "token": "tok"}})
+	c.send(t, map[string]any{"t": "call", "id": "c8", "method": "create", "params": map[string]any{"sandbox": "sbx_1", "path": repo}})
 	if m := c.readType(t, "capacity"); m["slots"] != 2.0 {
 		t.Fatal(m)
 	}
-	if r = c.readType(t, "reply"); r["id"] != "c7" || r["ok"] != true {
+	if r = c.readType(t, "reply"); r["id"] != "c8" || r["ok"] != true {
 		t.Fatal(r)
 	}
 
@@ -110,6 +113,17 @@ func TestControlSocket(t *testing.T) {
 	c.send(t, map[string]any{"t": "welcome", "host": "hst_1"})
 	if r = c.call(t, "c1", "delete", map[string]any{"sandbox": "sbx_old"}); r["ok"] != true {
 		t.Fatal(r)
+	}
+}
+
+func TestHelloWithoutHostKey(t *testing.T) {
+	env := newTestHost(t, nil)
+	if h := env.h.hello(context.Background()); h.SSHHostKey != "" {
+		t.Fatal(h.SSHHostKey)
+	}
+	data, _ := json.Marshal(env.h.hello(context.Background()))
+	if strings.Contains(string(data), "ssh_host_key") {
+		t.Fatal(string(data))
 	}
 }
 

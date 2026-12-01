@@ -23,12 +23,10 @@ defmodule RailWeb.TriageLiveTest do
   alias Rail.Users
 
   setup %{conn: conn} do
-    # What is merged is read from the project's clone, and a pass checks the default branch out, all through
-    # Rail.Git. The project has no clone, so these see nothing on the default branch, as when there is none.
+    # What is merged is read from the project's clone through Rail.Git. The project has no clone, so these see
+    # nothing on the default branch, as when there is none.
     stub(Git, :read_default_branch_file, fn _project, path -> {:error, "fatal: path '#{path}' does not exist"} end)
     stub(Git, :list_default_branch_paths, fn _project, paths -> if paths == [], do: MapSet.new() end)
-    stub(Git, :clone_default_branch, fn _project, checkout_path -> {:ok, checkout_path} end)
-    stub(Git, :remove_clone, fn _clone_path, _checkout_path -> :ok end)
 
     %{project: project} = triage_project()
     %{workspace: workspace, channel: channel} = connect_slack_channel(project, users: %{"U_PRIYA" => "Priya Natarajan"})

@@ -4,12 +4,14 @@ defmodule Rail.Tools.HostSocketTest do
   use Oban.Testing, repo: Rail.Repo
 
   alias Rail.Issues.Schemas.Issue
+  alias Rail.Pipeline
   alias Rail.Pipeline.Schemas.Task
   alias Rail.Projects
+  alias Rail.Roles
   alias Rail.Tools
   alias Rail.Tools.HostRegistry
   alias Rail.Tools.HostSocket
-  alias Rail.Tools.Schemas.Sandbox
+  alias Rail.Tools.Schemas.OsProcess
   alias Rail.Tools.Schemas.SandboxHost
   alias Rail.Tools.Workers.ReconcileOsProcesses
 
@@ -49,7 +51,6 @@ defmodule Rail.Tools.HostSocketTest do
 
     {%SandboxHost{id: host_id} = host, token} = mac_host(%{"name" => "dishbooks-mac-mini"})
     Phoenix.PubSub.subscribe(Rail.PubSub, "sandbox_hosts")
-    Phoenix.PubSub.subscribe(Rail.PubSub, "sandboxes")
 
     {:ok, state} =
       HostSocket.connect([{"x-rail-host-token", token}, {"x-rail-host", "0.1.0"}], {:access, nil}, "203.0.113.7")
@@ -138,39 +139,73 @@ defmodule Rail.Tools.HostSocketTest do
       assert %SandboxHost{reported: %{"version" => "0.1.0"}} = Repo.reload!(host)
     end
 
-    test "brings what the host holds in line with what Rail has", %{host: host, state: state, tasks: [one, two, three]} do
-      up = Repo.insert!(%Sandbox{task_id: one.id, host_id: host.id, engine: :mac, status: :running})
+    test "keeps the Mac's SSH host key, which the tasks it lends to pin", %{host: host, state: state} do
+      hello = %{"t" => "hello", "ssh_host_key" => "ssh-ed25519 AAAAhostkey", "sandboxes" => []}
+      {:push, _frames, _state} = HostSocket.handle_in({Jason.encode!(hello), opcode: :text}, state)
+      assert %SandboxHost{reported: %{"ssh_host_key" => "ssh-ed25519 AAAAhostkey"}} = Repo.reload!(host)
+    end
 
-      %Sandbox{id: stopped_id} =
-        stopped = Repo.insert!(%Sandbox{task_id: two.id, host_id: host.id, engine: :mac, status: :stopped})
+    test "brings the users the Mac holds in line with the grants Rail has", %{
+      host: host,
+      state: state,
+      tasks: [lent, %Task{id: running_id} = running, %Task{id: idle_id} = idle]
+    } do
+      {:ok, role} =
+        Roles.create_role(system_scope(), Repo.preload(lent, :project).project, %{
+          stage: :engineer,
+          cli: :claude,
+          name: "Engineer",
+          model: "claude-mac",
+          system_prompt: "Build it."
+        })
 
-      still = Repo.insert!(%Sandbox{task_id: three.id, host_id: host.id, engine: :mac, status: :running})
+      {:ok, run} =
+        Pipeline.create_run(%{task_id: lent.id, role_id: role.id, status: :running, started_at: DateTime.utc_now()})
+
+      os_process =
+        Repo.insert!(%OsProcess{
+          run_id: run.id,
+          task_id: lent.id,
+          kind: :check,
+          platform: :ios,
+          stream_path: "/dev/null",
+          status: :running,
+          started_at: DateTime.utc_now()
+        })
+
+      connect_host(host.id, self(), %{"create" => {:ok, %{"user" => "rail-lent"}}})
+      {:ok, _grant, _files} = Tools.grant_mac(os_process)
+      Repo.update!(Ecto.Changeset.change(idle, cleaned_up_at: DateTime.utc_now()))
 
       hello = %{
         "t" => "hello",
         "sandboxes" => [
-          %{"id" => stopped.id, "state" => "running"},
-          %{"id" => still.id, "state" => "running"},
-          %{"id" => "sbx_unknown", "state" => "stopped"}
+          %{"id" => lent.id, "state" => "running"},
+          %{"id" => running.id, "state" => "running"},
+          %{"id" => idle.id, "state" => "stopped"},
+          %{"id" => "tsk_unknown", "state" => "stopped"}
         ]
       }
 
       assert {:push, [_welcome | calls], state} = HostSocket.handle_in({Jason.encode!(hello), opcode: :text}, state)
 
+      # The lent task's user is let be; one running without a grant is stopped; a cleaned-up or unknown task's goes.
       assert [
-               %{"t" => "call", "id" => "c1", "method" => "stop", "params" => %{"sandbox" => ^stopped_id}},
-               %{"t" => "call", "id" => "c2", "method" => "delete", "params" => %{"sandbox" => "sbx_unknown"}}
-             ] = calls |> runner_frames() |> Enum.sort_by(& &1["id"])
-
-      # The one Rail thought was up that the host no longer runs is stopped; the rest are as they were.
-      assert %Sandbox{status: :stopped, token_hash: nil} = Repo.reload!(up)
-      assert %Sandbox{status: :running} = Repo.reload!(still)
+               %{"method" => "delete", "params" => %{"sandbox" => ^idle_id}},
+               %{"method" => "delete", "params" => %{"sandbox" => "tsk_unknown"}},
+               %{"method" => "stop", "params" => %{"sandbox" => ^running_id, "grace_ms" => 10_000}}
+             ] = calls |> runner_frames() |> Enum.sort_by(&{&1["method"], &1["params"]["sandbox"] == "tsk_unknown"})
 
       # Nobody waits on those calls' replies.
       assert {:ok, %HostSocket{calls: calls}} =
                HostSocket.handle_in({Jason.encode!(%{"t" => "reply", "id" => "c1", "ok" => true}), opcode: :text}, state)
 
       refute Map.has_key?(calls, "c1")
+    end
+
+    test "a stopped user whose task holds no grant is let be", %{state: state, tasks: [task | _rest]} do
+      hello = %{"t" => "hello", "sandboxes" => [%{"id" => task.id, "state" => "stopped"}]}
+      assert {:push, [_welcome], _state} = HostSocket.handle_in({Jason.encode!(hello), opcode: :text}, state)
     end
   end
 
@@ -188,33 +223,9 @@ defmodule Rail.Tools.HostSocketTest do
     refute Map.has_key?(reported, "os")
   end
 
-  describe "state" do
-    test "a sandbox whose runner went is stopped, and one whose user went is ended", %{
-      host: host,
-      state: state,
-      tasks: [one, two | _rest]
-    } do
-      stopping = Repo.insert!(%Sandbox{task_id: one.id, host_id: host.id, engine: :mac, status: :running})
-      going = Repo.insert!(%Sandbox{task_id: two.id, host_id: host.id, engine: :mac, status: :stopped})
-
-      for {id, held} <- [{stopping.id, "stopped"}, {going.id, "gone"}] do
-        message = %{"t" => "state", "sandbox" => id, "state" => held, "reason" => "exited"}
-        assert {:ok, ^state} = HostSocket.handle_in({Jason.encode!(message), opcode: :text}, state)
-      end
-
-      assert %Sandbox{status: :stopped} = Repo.reload!(stopping)
-      assert %Sandbox{status: :ended, ended_at: %DateTime{}} = Repo.reload!(going)
-      assert_received :sandboxes_changed
-    end
-
-    test "says nothing of a sandbox that is not this host's", %{state: state, tasks: [one | _rest]} do
-      {other, _token} = mac_host()
-      theirs = Repo.insert!(%Sandbox{task_id: one.id, host_id: other.id, engine: :mac, status: :running})
-      message = %{"t" => "state", "sandbox" => theirs.id, "state" => "stopped"}
-
-      assert {:ok, ^state} = HostSocket.handle_in({Jason.encode!(message), opcode: :text}, state)
-      assert %Sandbox{status: :running} = Repo.reload!(theirs)
-    end
+  test "what the Mac says of a task's user is only noted", %{state: state, tasks: [task | _rest]} do
+    message = %{"t" => "state", "sandbox" => task.id, "state" => "stopped", "reason" => "exited"}
+    assert {:ok, ^state} = HostSocket.handle_in({Jason.encode!(message), opcode: :text}, state)
   end
 
   describe "call/4" do
@@ -286,8 +297,9 @@ defmodule Rail.Tools.HostSocketTest do
     assert {:stop, :normal, ^state} = HostSocket.handle_info(:disconnect, state)
   end
 
-  test "a binary frame closes the socket, and anything else unasked for is let be", %{state: state} do
-    assert {:stop, :normal, ^state} = HostSocket.handle_in({<<0, 0, 0, 1, 0>>, opcode: :binary}, state)
+  test "a binary frame for no channel, and anything else unasked for, is let be", %{state: state} do
+    assert {:ok, ^state} = HostSocket.handle_in({<<0, 0, 0, 1, 0>>, opcode: :binary}, state)
+    assert {:ok, ^state} = HostSocket.handle_in({<<0, 0, 0, 9, 0, 0::64, "x">>, opcode: :binary}, state)
     assert {:ok, ^state} = HostSocket.handle_in({Jason.encode!(%{"t" => "later"}), opcode: :text}, state)
     assert {:ok, ^state} = HostSocket.handle_control({"", opcode: :ping}, state)
     assert {:ok, ^state} = HostSocket.handle_info(:whatever, state)
@@ -374,5 +386,126 @@ defmodule Rail.Tools.HostSocketTest do
   test "authorize/2 names the host a request's token opens", %{host_id: host_id, token: token} do
     assert {:ok, %SandboxHost{id: ^host_id}} = HostSocket.authorize([{"x-rail-host-token", token}], {:access, nil})
     assert :error = HostSocket.authorize([{"x-rail-host-token", token}], :private)
+  end
+
+  describe "a tcp channel" do
+    test "is opened for its owner, to the sshd of the Mac, for the task's user", %{host: host, state: state} do
+      {:ok, state} = HostSocket.init(state)
+      test_pid = self()
+      owner = spawn(fn -> send(test_pid, {:opened, HostSocket.open_tcp(host.id, "tsk_1", 2)}) end)
+
+      assert_receive {:open_tcp, ^owner, _ref, "tsk_1", 2} = open
+      assert {:push, [frame], _state} = HostSocket.handle_info(open, state)
+      assert [%{"t" => "open", "ch" => 1, "kind" => "tcp", "sandbox" => "tsk_1"}] = runner_frames([frame])
+      conn = self()
+      assert_receive {:opened, {:ok, ^conn, 1}}
+    end
+
+    test "is not opened to a Mac that is not connected, or that drops before it answers", %{host: host} do
+      assert {:error, :host_offline} = HostSocket.open_tcp(host.id, "tsk_1", 2)
+      test_pid = self()
+
+      spawn(fn ->
+        {:ok, _owner} = Registry.register(HostRegistry, host.id, nil)
+        send(test_pid, :registered)
+        receive(do: ({:open_tcp, _from, _ref, _sandbox, _owner_ch} -> exit(:gone)))
+      end)
+
+      assert_receive :registered
+      assert {:error, :host_offline} = HostSocket.open_tcp(host.id, "tsk_1", 2)
+    end
+
+    test "carries bytes both ways, acked, and never more than the window ahead of the Mac's acks", %{state: state} do
+      {:push, _open, state} = HostSocket.handle_info({:open_tcp, self(), make_ref(), "tsk_1", 6}, state)
+
+      assert {:push, [ack], state} =
+               HostSocket.handle_in({<<1::32, 0::8, 0::64, "SSH-2.0-sshd">>, opcode: :binary}, state)
+
+      assert [%{"t" => "ack", "ch" => 1, "stream" => 0, "offset" => 12}] = runner_frames([ack])
+      assert_received {:mac_data, 6, "SSH-2.0-sshd"}
+
+      # What comes again after a reconnect reaches the owner once.
+      assert {:push, [_ack], state} = HostSocket.handle_in({<<1::32, 0::8, 8::64, "sshd\r\n">>, opcode: :binary}, state)
+      assert_received {:mac_data, 6, "\r\n"}
+      assert {:push, [_ack], state} = HostSocket.handle_in({<<1::32, 0::8, 0::64, "SSH">>, opcode: :binary}, state)
+      refute_received {:mac_data, 6, _bytes}
+
+      big = :binary.copy("k", 1_048_576 + 10)
+      assert {:push, frames, state} = HostSocket.handle_info({:tcp_send, 1, big}, state)
+      assert length(frames) == 16
+      assert {:binary, <<1::32, 0::8, 0::64, _payload::binary-size(65_536)>>} = hd(frames)
+
+      # An eof waits for what is queued before it.
+      assert {:push, [], state} = HostSocket.handle_info({:tcp_eof, 1}, state)
+      ack = Jason.encode!(%{"t" => "ack", "ch" => 1, "stream" => 0, "offset" => 1_048_576})
+
+      assert {:push, [{:binary, <<1::32, 0::8, 1_048_576::64, "kkkkkkkkkk">>}, eof], state} =
+               HostSocket.handle_in({ack, opcode: :text}, state)
+
+      assert [%{"t" => "eof", "ch" => 1, "stream" => 0}] = runner_frames([eof])
+
+      # An ack after the eof sends nothing more.
+      ack = Jason.encode!(%{"t" => "ack", "ch" => 1, "stream" => 0, "offset" => 1_048_586})
+      assert {:push, [], _state} = HostSocket.handle_in({ack, opcode: :text}, state)
+    end
+
+    test "hears the Mac's eof and close, and closes when its owner says", %{state: state} do
+      {:push, _open, state} = HostSocket.handle_info({:open_tcp, self(), make_ref(), "tsk_1", 6}, state)
+      {:push, _open, state} = HostSocket.handle_info({:open_tcp, self(), make_ref(), "tsk_1", 8}, state)
+
+      assert {:ok, state} =
+               HostSocket.handle_in({Jason.encode!(%{"t" => "eof", "ch" => 1, "stream" => 0}), opcode: :text}, state)
+
+      assert_received {:mac_eof, 6}
+
+      close = Jason.encode!(%{"t" => "close", "ch" => 1, "error" => "sshd exited"})
+      assert {:ok, state} = HostSocket.handle_in({close, opcode: :text}, state)
+      assert_received {:mac_closed, 6, "sshd exited"}
+
+      assert {:push, [frame], state} = HostSocket.handle_info({:tcp_close, 2}, state)
+      assert [%{"t" => "close", "ch" => 2}] = runner_frames([frame])
+
+      # Nothing more goes either way on a channel that is closed.
+      for message <- [
+            %{"t" => "eof", "ch" => 1},
+            %{"t" => "close", "ch" => 1},
+            %{"t" => "ack", "ch" => 1, "stream" => 0, "offset" => 9}
+          ],
+          do: assert({:ok, ^state} = HostSocket.handle_in({Jason.encode!(message), opcode: :text}, state))
+
+      for message <- [{:tcp_send, 2, "late"}, {:tcp_eof, 2}, {:tcp_close, 2}],
+          do: assert({:ok, ^state} = HostSocket.handle_info(message, state))
+
+      refute_received {:mac_eof, _ch}
+      refute_received {:mac_closed, _ch, _error}
+    end
+
+    test "goes with its owner", %{state: state} do
+      owner = spawn(fn -> :ok end)
+      {:push, _open, state} = HostSocket.handle_info({:open_tcp, owner, make_ref(), "tsk_1", 6}, state)
+      {:push, _open, state} = HostSocket.handle_info({:open_tcp, self(), make_ref(), "tsk_1", 8}, state)
+
+      assert {:push, [frame], %HostSocket{chans: chans}} =
+               HostSocket.handle_info({:DOWN, make_ref(), :process, owner, :normal}, state)
+
+      assert [%{"t" => "close", "ch" => 1}] = runner_frames([frame])
+      assert [2] = Map.keys(chans)
+    end
+
+    test "tells its owner when the Mac's connection drops", %{state: state} do
+      {:push, _open, state} = HostSocket.handle_info({:open_tcp, self(), make_ref(), "tsk_1", 6}, state)
+      assert :ok = HostSocket.terminate(:closed, state)
+      assert_received {:mac_closed, 6, "The Mac's connection to Rail dropped."}
+    end
+
+    test "send, eof and close reach the connection that holds the channel" do
+      conn = self()
+      HostSocket.tcp_send(conn, 1, "bytes")
+      HostSocket.tcp_eof(conn, 1)
+      HostSocket.tcp_close(conn, 1)
+      assert_received {:tcp_send, 1, "bytes"}
+      assert_received {:tcp_eof, 1}
+      assert_received {:tcp_close, 1}
+    end
   end
 end

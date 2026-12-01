@@ -25,6 +25,8 @@ defmodule Rail.Git.Actions.LoadBranchHistoryTest do
     git!(remote, ["commit", "-m", "Landed on main"])
     main = remote |> git!(["rev-parse", "--short", "HEAD"]) |> String.trim()
     :ok = Git.fetch_default_branch(project, task)
+    # The sandbox's checkout fetches what its repository fetched, as `git fetch` there would.
+    git!(checkout, ["fetch", "--quiet", "origin"])
     # It stops on a conflict in a.ex, which the next lines resolve.
     {_conflicted, 1} = Rail.Tools.run("git", ["merge", "--no-edit", "origin/main"], cd: checkout, stderr_to_stdout: true)
     File.write!(Path.join(checkout, "a.ex"), "engineer\nfirst\n")
@@ -77,6 +79,8 @@ defmodule Rail.Git.Actions.LoadBranchHistoryTest do
     git!(remote, ["add", "."])
     git!(remote, ["commit", "-m", "Landed on main"])
     :ok = Git.fetch_default_branch(project, task)
+    # The sandbox's checkout fetches what its repository fetched, as `git fetch` there would.
+    git!(checkout, ["fetch", "--quiet", "origin"])
     git!(checkout, ["merge", "--no-edit", "origin/main"])
 
     assert %{commits: [%{label: "Merge main", conflicts: 0}, %{label: "Implement", conflicts: 0}]} =
@@ -90,13 +94,13 @@ defmodule Rail.Git.Actions.LoadBranchHistoryTest do
     remote: remote
   } do
     git!(checkout, ["commit", "--allow-empty", "-m", "The engineer's work"])
-    git!(checkout, ["push", "--quiet", "origin", "feature"])
+    git!(checkout, ["push", "--quiet", remote, "feature"])
     git!(remote, ["checkout", "--quiet", "feature"])
     git!(remote, ["commit", "--allow-empty", "-m", "Add Sam's review notes"])
     theirs = remote |> git!(["rev-parse", "--short", "HEAD"]) |> String.trim()
     git!(checkout, ["commit", "--allow-empty", "-m", "More of the engineer's work"])
-    git!(checkout, ["fetch", "--quiet", "origin", "feature"])
-    git!(checkout, ["merge", "--no-edit", "-m", "Merge remote-tracking branch 'origin/feature'", "origin/feature"])
+    git!(checkout, ["fetch", "--quiet", remote, "feature"])
+    git!(checkout, ["merge", "--no-edit", "-m", "Merge remote-tracking branch 'origin/feature'", "FETCH_HEAD"])
 
     assert %{
              commits: [

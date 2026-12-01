@@ -80,9 +80,6 @@ defmodule Rail.Pipeline.Utils.DispatchMessageTest do
 
   test "sends the queued message to the one Plan agent, with no subagents and the stored prompt the repo has no file for, and takes it off the run",
        %{run: %{task_id: task_id} = run, run_id: run_id} do
-    # Only a sandbox's checkout is moved up to the default branch.
-    stub(Rail, :sandbox_runtime, fn -> :docker end)
-
     expect(Tools, :start_os_process, fn spawned, argv ->
       # A fix merged since the task started reaches the turn, and the setup that starts beside it.
       assert_received {:fast_forwarded, ^task_id}

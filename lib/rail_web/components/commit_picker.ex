@@ -8,7 +8,7 @@ defmodule RailWeb.Components.CommitPicker do
 
   attr :view, :any, required: true, doc: "`:branch`, `:uncommitted` or `{:commit, sha}`"
   attr :history, :map, required: true, doc: "the branch as `Rail.Git.load_branch_history/1` reads it"
-  attr :dirty?, :boolean, default: false, doc: "the worktree has uncommitted work"
+  attr :dirty?, :boolean, default: false, doc: "the checkout has uncommitted work"
   attr :target, :any, required: true
 
   def commit_picker(assigns) do

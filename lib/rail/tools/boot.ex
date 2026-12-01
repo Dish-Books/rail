@@ -8,38 +8,29 @@ defmodule Rail.Tools.Boot do
   its unlogged lines written to the run's log first. A process that has a
   Follower is left to it, alive or not: the Follower sees its own exit.
 
-  Browser sessions are reconciled on the same pass: the shared Chrome outlives
-  Rail, so a tab whose task has moved on is closed here, and one a running pass
-  is still using is reconnected to.
+  Browser sessions are reconciled on the same pass: a task's Chrome outlives
+  Rail with its pod, so a tab whose task has moved on is closed here, and one a
+  running pass is still using is reconnected to.
   """
   use Task, restart: :transient
 
   import Ecto.Query
   import Rail.Tools.Utils.AdmitSandboxes
-  import Rail.Tools.Utils.DecodeUtf8Lenient
-  import Rail.Tools.Utils.DrainErrFile
   import Rail.Tools.Utils.NewEventState
   import Rail.Tools.Utils.ParseLine
-  import Rail.Tools.Utils.ReadExitFile
   import Rail.Tools.Utils.ReconcileSandboxes
-  import Rail.Tools.Utils.RemoveSandbox
-  import Rail.Tools.Utils.SandboxState
 
-  alias Ecto.Adapters.SQL.Sandbox
   alias Rail.Pipeline
   alias Rail.Pipeline.Schemas.Run
   alias Rail.Repo
   alias Rail.Roles.Schemas.Role
   alias Rail.Tools
-  alias Rail.Tools.Clients.Docker
   alias Rail.Tools.FollowerSupervisor
+  alias Rail.Tools.KubeEngine
   alias Rail.Tools.Schemas.OsProcess
-  alias Rail.Tools.Schemas.ToolchainInstall
-  alias Rail.Tools.Workers.InstallToolchain
+  alias Rail.Tools.Schemas.Sandbox
 
   @default_starting_timeout_seconds 60
-  @label "dev.railai.sandbox"
-  @agent_label "dev.railai.agent"
 
   @doc """
   Starts the Boot reconciliation task in the supervision tree, unless adoption on
@@ -55,21 +46,16 @@ defmodule Rail.Tools.Boot do
 
   @doc """
   Adopts every in-flight os process, once the runs tables exist, then starts
-  whatever now fits in the line, removes containers whose rows have settled, and
-  brings tasks' sandboxes in line with their containers, stopping idle ones.
-  With `boot: true`, a toolchain install the last BEAM left unsettled is queued again, and an agent pass's container
-  that went down with it is removed.
+  whatever waits, and brings tasks' sandboxes in line with their pods, stopping
+  idle ones. With `boot: true`, a pass's pod that went down with the last BEAM is
+  ended: nothing waits on it any more.
   """
   def reconcile(opts \\ []) do
-    if Keyword.get(opts, :boot, false) do
-      requeue_toolchain_installs()
-      remove_agent_containers()
-    end
+    if Keyword.get(opts, :boot, false), do: end_orphaned_passes()
 
     adopted = adopt_live_os_processes(opts)
     _browsers = Tools.reconcile_browser_sessions(opts)
     _admitted = admit_sandboxes()
-    remove_settled_containers()
     reconcile_sandboxes()
 
     adopted
@@ -81,23 +67,18 @@ defmodule Rail.Tools.Boot do
       # coveralls-ignore-stop
   end
 
-  # Only as Rail boots: whatever was running one went down with the BEAM.
-  defp requeue_toolchain_installs do
-    for id <- Repo.all(from i in ToolchainInstall, where: i.status in [:queued, :installing], select: i.id) do
-      {:ok, _job} = %{install_id: id} |> InstallToolchain.new() |> Oban.insert()
-    end
-  end
-
-  # Oban and the triage runner start passes before this runs, so only a container older than this BEAM is orphaned.
-  defp remove_agent_containers do
+  # Oban and the triage runner start passes before this runs, so only a pass older than this BEAM is orphaned.
+  defp end_orphaned_passes do
     {up_ms, _since_last_call} = :erlang.statistics(:wall_clock)
-    booted_at = System.os_time(:second) - div(up_ms, 1000)
+    booted_at = DateTime.add(DateTime.utc_now(), -up_ms, :millisecond)
 
-    with :docker <- Rail.sandbox_runtime(),
-         {:ok, containers} <- Docker.list_containers(@agent_label) do
-      for %{"Id" => id, "Created" => created} <- containers, created < booted_at do
-        Docker.remove_container(id, force: true)
-      end
+    for %Sandbox{} = sandbox <-
+          Repo.all(from s in Sandbox, where: s.kind == :pass and s.status != :ended and s.inserted_at < ^booted_at) do
+      _deleted = KubeEngine.stop(sandbox)
+
+      sandbox
+      |> Sandbox.changeset(%{status: :ended, container_id: nil, token_hash: nil, ended_at: DateTime.utc_now()})
+      |> Repo.update!()
     end
   end
 
@@ -126,44 +107,20 @@ defmodule Rail.Tools.Boot do
         [{pid, _value}] = follower
         {:already_following, os_process, pid}
 
-      os_process.status == :starting and is_nil(os_process.os_pid) and is_nil(os_process.container_id) ->
+      is_nil(os_process.sandbox_id) ->
         handle_starting_os_process(os_process, now, timeout_seconds)
 
       true ->
-        adopt_sandbox(os_process, sandbox_state(os_process), now, opts)
+        adopt_sandbox(os_process, sandbox_live?(os_process), now, opts)
     end
   end
 
-  # Asked of whatever it runs in, so a container that outlived Rail is adopted like
-  # any other, and one that exited meanwhile settles on how it exited.
-  defp adopt_sandbox(os_process, :running, _now, opts), do: handle_live_os_process(os_process, opts)
+  # A process lives as long as its sandbox has a pod: the Follower adopting it waits for the runner, which holds it.
+  defp sandbox_live?(%OsProcess{sandbox_id: sandbox_id}), do: Sandbox.live?(Repo.get!(Sandbox, sandbox_id))
 
-  defp adopt_sandbox(os_process, {:exited, exit_code, oom_killed?}, now, _opts),
-    do: handle_dead_os_process(os_process, {exit_code, oom_killed?}, now)
+  defp adopt_sandbox(os_process, true, _now, opts), do: handle_live_os_process(os_process, opts)
 
-  defp adopt_sandbox(os_process, :gone, now, _opts), do: handle_dead_os_process(os_process, nil, now)
-
-  # A container is removed by its Follower once its run settles; this catches any
-  # whose Follower never got to, and any whose row is gone.
-  defp remove_settled_containers do
-    with :docker <- Rail.sandbox_runtime(),
-         {:ok, containers} <- Docker.list_containers(@label) do
-      ids = Enum.map(containers, & &1["Labels"][@label])
-
-      in_flight =
-        Repo.all(
-          from p in OsProcess,
-            where: p.id in ^ids and p.status in [:waiting_for_resources, :starting, :running],
-            select: p.id
-        )
-
-      # Forced, since a settled row's container can still be running: a stop that
-      # never reached Docker, or a launch Rail went down in the middle of.
-      for container <- containers, container["Labels"][@label] not in in_flight do
-        Docker.remove_container(container["Id"], force: true)
-      end
-    end
-  end
+  defp adopt_sandbox(os_process, false, now, _opts), do: handle_dead_os_process(os_process, now)
 
   defp handle_starting_os_process(os_process, now, timeout_seconds) do
     started_at = os_process.started_at || os_process.inserted_at
@@ -176,7 +133,7 @@ defmodule Rail.Tools.Boot do
         |> Repo.update()
 
       if os_process.run do
-        error_msg = "Spawn timed out: process never acquired a PID after #{diff}s"
+        error_msg = "Start timed out: it never reached a sandbox after #{diff}s"
 
         {:ok, _updated_run} =
           Pipeline.update_run(os_process.run, %{
@@ -208,62 +165,53 @@ defmodule Rail.Tools.Boot do
 
   # coveralls-ignore-start (test sandbox fallback)
   defp allow_sandbox(pid) do
-    if Code.ensure_loaded?(Sandbox) do
-      Sandbox.allow(Repo, self(), pid)
+    if Code.ensure_loaded?(Ecto.Adapters.SQL.Sandbox) do
+      Ecto.Adapters.SQL.Sandbox.allow(Repo, self(), pid)
     end
   rescue
     _error -> :ok
   end
 
-  defp handle_dead_os_process(os_process, exited, now) do
-    # A stream is parsed by the CLI that wrote it, and the row arrives
-    # preloaded down to the role that produced the run.
+  # coveralls-ignore-stop
+
+  # Its pod is gone, and what is known of it is what its Follower logged: whatever it wrote after that went with it.
+  defp handle_dead_os_process(os_process, now) do
+    # A stream is parsed by the CLI that wrote it, and the row arrives preloaded down to the role that produced the run.
     %Run{role: %Role{cli: cli}} = run = os_process.run
 
     event_state =
-      new_event_state(if(OsProcess.command?(os_process), do: :command, else: cli),
-        conversation_id: run.conversation_id
+      Enum.reduce(
+        Pipeline.list_run_events(run, os_process_id: os_process.id),
+        new_event_state(if(OsProcess.command?(os_process), do: :command, else: cli),
+          conversation_id: run.conversation_id
+        ),
+        &parse_line(&2, &1.line)
       )
 
-    {lines, unlogged_lines, err_lines} = read_entire_stream_and_err(os_process, run)
-
-    # Nobody wrote these to the run's log while the process was alive, so the
-    # conversation would otherwise end wherever its last Follower stopped.
-    Pipeline.append_run_events(run.id, os_process.id, unlogged_lines)
-
-    updated_event_state =
-      Enum.reduce(lines, event_state, fn line, acc ->
-        parse_line(acc, line)
-      end)
-
-    {exit_code, error} = settle_dead_exit(os_process, updated_event_state, Enum.join(err_lines, "\n"), exited)
+    {exit_code, error} = settle_dead_exit(os_process, event_state)
 
     {:ok, updated_os_process} =
       os_process
-      |> OsProcess.changeset(%{
-        status: :adopted_dead,
-        exit_code: exit_code,
-        ended_at: now,
-        ended_reason: ended_reason(exited, exit_code)
-      })
+      |> OsProcess.changeset(%{status: :adopted_dead, exit_code: exit_code, ended_at: now, ended_reason: :finished})
       |> Repo.update()
 
-    run_attrs = %{
-      status: :finished,
-      completed_at: now,
-      exit_code: exit_code,
-      error: error,
-      usage: updated_event_state.usage,
-      conversation_id: updated_event_state.conversation_id || run.conversation_id
-    }
+    conversation_id = event_state.conversation_id || run.conversation_id
 
-    {:ok, updated_run} = Pipeline.update_run(run, run_attrs)
+    # Usage is the outcome's to count, as for a process Rail watched exit.
+    {:ok, updated_run} =
+      Pipeline.update_run(run, %{
+        status: :finished,
+        completed_at: now,
+        exit_code: exit_code,
+        error: error,
+        conversation_id: conversation_id
+      })
 
     outcome = %{
       exit_code: exit_code,
       error: error,
-      usage: updated_event_state.usage,
-      conversation_id: updated_event_state.conversation_id || run.conversation_id,
+      usage: event_state.usage,
+      conversation_id: conversation_id,
       os_process: updated_os_process,
       run: updated_run
     }
@@ -271,117 +219,20 @@ defmodule Rail.Tools.Boot do
     # A process adopted dead settles exactly as one Rail watched exit: the row
     # says which task and run it belonged to and whether it was a chat turn.
     Pipeline.run_finished(updated_os_process, outcome)
-
-    # coveralls-ignore-stop
+    :ok = Tools.release_mac(updated_os_process)
     Phoenix.PubSub.broadcast(Rail.PubSub, "run:#{run.id}", {:os_process_finished, updated_os_process, outcome})
-
-    remove_sandbox(updated_os_process)
 
     {:adopted_dead, updated_os_process}
   end
 
-  defp ended_reason({_exit_code, true}, _code), do: :out_of_memory
-  defp ended_reason(_exited, 137), do: :killed
-  defp ended_reason(_exited, _code), do: :finished
-
-  defp settle_dead_exit(%OsProcess{}, _event_state, _raw_stderr, {_exit_code, true}) do
-    {137, "Killed: this machine ran out of memory."}
+  # A command that ended unwatched never said how it exited: it went with its pod.
+  defp settle_dead_exit(%OsProcess{kind: kind}, _event_state) when kind != :agent do
+    {-1, "Ended while Rail was not watching it, without recording how it exited."}
   end
 
-  # A command says how it went with its status, which it wrote to a file on its
-  # way out, or its container kept. One that has neither was killed before it could finish.
-  defp settle_dead_exit(%OsProcess{kind: kind} = os_process, _event_state, _raw_stderr, exited) when kind != :agent do
-    case read_exit_file(os_process) || with({exit_code, _oom} <- exited, do: exit_code) do
-      0 -> {0, nil}
-      code when is_integer(code) -> {code, "Exited with code #{code}"}
-      nil -> {-1, "Ended while Rail was not watching it, without recording how it exited."}
-    end
-  end
+  defp settle_dead_exit(%OsProcess{}, %{result_error: error}) when is_binary(error) and error != "", do: {-1, error}
+  defp settle_dead_exit(%OsProcess{}, %{saw_result: true}), do: {0, nil}
 
-  # A container says how it exited, so an agent that ended without a result is
-  # settled on that rather than on a guess.
-  defp settle_dead_exit(%OsProcess{}, event_state, raw_stderr, {exit_code, false}) do
-    error =
-      cond do
-        is_binary(event_state.result_error) and event_state.result_error != "" and raw_stderr != "" ->
-          "#{event_state.result_error}\n#{raw_stderr}"
-
-        is_binary(event_state.result_error) and event_state.result_error != "" ->
-          event_state.result_error
-
-        raw_stderr != "" ->
-          raw_stderr
-
-        exit_code != 0 ->
-          "Exited with code #{exit_code}"
-
-        true ->
-          nil
-      end
-
-    {if(is_nil(error) or exit_code != 0, do: exit_code, else: 1), error}
-  end
-
-  defp settle_dead_exit(%OsProcess{} = os_process, event_state, raw_stderr, nil) do
-    error = compute_dead_error(event_state.result_error, raw_stderr, event_state.saw_result, os_process.os_pid)
-    {compute_dead_exit_code(event_state.saw_result, event_state.result_error, raw_stderr), error}
-  end
-
-  defp compute_dead_error(result_error, raw_stderr, saw_result, os_pid) do
-    cond do
-      is_binary(result_error) and result_error != "" and raw_stderr != "" ->
-        "#{result_error}\n#{raw_stderr}"
-
-      is_binary(result_error) and result_error != "" ->
-        result_error
-
-      raw_stderr != "" ->
-        raw_stderr
-
-      saw_result ->
-        nil
-
-      true ->
-        "Reattached to pid #{os_pid || "unknown"}, which ended without reporting a result."
-    end
-  end
-
-  defp compute_dead_exit_code(saw_result, result_error, raw_stderr) do
-    if saw_result and is_nil(result_error) and raw_stderr == "" do
-      0
-    else
-      -1
-    end
-  end
-
-  # A process in a task's sandbox wrote nothing on Rail's disk: what is known of it is what its Follower logged, and
-  # whatever it wrote after that went with its container.
-  defp read_entire_stream_and_err(%OsProcess{sandbox_id: sandbox_id, id: id}, %Run{} = run) when is_binary(sandbox_id) do
-    {Enum.map(Pipeline.list_run_events(run, os_process_id: id), & &1.line), [], []}
-  end
-
-  defp read_entire_stream_and_err(%OsProcess{stream_path: stream_path, stream_offset: offset}, %Run{}),
-    do: read_entire_stream_and_err(stream_path, offset)
-
-  # Every line, for the event state, and the lines past what was already logged.
-  defp read_entire_stream_and_err(stream_path, logged_offset) do
-    binary =
-      case File.read(stream_path) do
-        {:ok, binary} -> binary
-        {:error, _missing} -> ""
-      end
-
-    logged_offset = min(logged_offset || 0, byte_size(binary))
-    unlogged = binary_part(binary, logged_offset, byte_size(binary) - logged_offset)
-
-    err_lines = drain_err_file("#{stream_path}.err")
-    {stream_lines(binary), stream_lines(unlogged), err_lines}
-  end
-
-  defp stream_lines(binary) do
-    binary
-    |> decode_utf8_lenient()
-    |> String.split("\n")
-    |> Enum.reject(&(&1 == ""))
-  end
+  defp settle_dead_exit(%OsProcess{id: id}, _event_state),
+    do: {-1, "#{id} ended while Rail was not watching it, without reporting a result."}
 end
