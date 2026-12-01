@@ -47,13 +47,14 @@ config :rail, :goth_enabled, config_env() == :prod or get_env.("ENABLE_GOTH", ni
 config :rail, :no_dispatch, get_env.("RAIL_NO_DISPATCH", nil) == "1"
 
 # The private bucket a Rail-tracked issue's screenshots and demo videos are kept in, over the S3 API: R2's endpoint
-# (https://<account>.r2.cloudflarestorage.com), GCS's (https://storage.googleapis.com, HMAC keys) or S3's.
+# (https://<account>.r2.cloudflarestorage.com), GCS's (https://storage.googleapis.com) or S3's. R2 and S3 need both
+# keys. On GCS leave them unset, and Rail signs in as its own Google identity through Goth. Tests sign with SigV4.
 config :rail, :object_storage,
   endpoint: get_env.("STORAGE_ENDPOINT", "https://storage.test"),
   region: get_env.("STORAGE_REGION", "auto"),
   bucket: get_env.("STORAGE_BUCKET", "rail_bucket"),
-  access_key_id: get_env.("STORAGE_ACCESS_KEY_ID", "storage_access_key_id"),
-  secret_access_key: get_env.("STORAGE_SECRET_ACCESS_KEY", "storage_secret_access_key")
+  access_key_id: get_env.("STORAGE_ACCESS_KEY_ID", if(config_env() == :test, do: "storage_access_key_id")),
+  secret_access_key: get_env.("STORAGE_SECRET_ACCESS_KEY", if(config_env() == :test, do: "storage_secret_access_key"))
 
 config :rail, :slack_oauth,
   client_id: get_env.("SLACK_CLIENT_ID", "slack_client_id"),
