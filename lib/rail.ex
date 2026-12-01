@@ -29,8 +29,8 @@ defmodule Rail do
   def sandbox_listen_port, do: sandbox(:listen_port, 4001)
 
   @doc """
-  The addresses besides the sandbox network's gateway where the same listener serves `/sandbox/socket`, such as the
-  VM's private address that a k8s host's pods dial (docs/k8s-host.md). None by default.
+  The addresses besides the sandbox network's gateway where the same listener serves `/sandbox/socket`: `0.0.0.0` in
+  Rail's own pod, where a k8s host's pods dial it through a Service (docs/k8s-host.md). None by default.
   """
   def sandbox_listen_addresses, do: sandbox(:listen_addresses, [])
 

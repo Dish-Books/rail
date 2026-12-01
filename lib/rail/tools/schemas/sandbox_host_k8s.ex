@@ -1,7 +1,7 @@
 defmodule Rail.Tools.Schemas.SandboxHostK8s do
   @moduledoc """
-  Where a k8s host's sandboxes go in its cluster, and what they run: its namespace, the node pool they are held to,
-  the images the cluster pulls, the address its pods dial Rail on, and the size of each sandbox's disks.
+  Where a k8s host's sandboxes go in the cluster Rail runs in, and what they run: their namespace, the node pool they
+  are held to, the images the cluster pulls, the address its pods dial Rail on, and the size of each sandbox's disks.
   docs/k8s-host.md.
   """
   use Rail.Schema
@@ -17,8 +17,6 @@ defmodule Rail.Tools.Schemas.SandboxHostK8s do
   @primary_key false
   embedded_schema do
     field :namespace, :string, default: "rail-sandboxes"
-    # The kubeconfig context to use, nil for its current one; ignored in-cluster.
-    field :context, :string
     # `key=value`: the label of the node pool's nodes, which sandboxes are held to and capacity is read from.
     field :node_selector, :string
     # `key=value:Effect`: the taint the pool's nodes carry, which sandboxes tolerate.
@@ -29,7 +27,7 @@ defmodule Rail.Tools.Schemas.SandboxHostK8s do
     field :image, :string
     # An image with `rail-runner` at `/rail-runner` and a `cp`, built from Rail's own commit (`--target runner-image`).
     field :runner_image, :string
-    # Where a pod's runner dials Rail: its socket's listener on the VM's private address.
+    # Where a pod's runner dials Rail: the Service in front of Rail's socket listener.
     field :sandbox_url, :string
     field :storage_class, :string
     field :disk_gb, :integer, default: 50
@@ -40,7 +38,6 @@ defmodule Rail.Tools.Schemas.SandboxHostK8s do
 
   @fields [
     :namespace,
-    :context,
     :node_selector,
     :taint,
     :arch,

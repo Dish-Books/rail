@@ -17,11 +17,11 @@ Rail's own host is not a row: it is Rail's Docker, read from config as now, and 
 | `reported` | what the host last said it has: `cpus`, `memory_gb`, `slots`, `version`, `os`, `arch` |
 | `connected_at`, `seen_at`, `address` | its last connection, the last frame Rail heard, and the address it came from (`Cf-Connecting-Ip` through Access) |
 | `removed_at` | a removed host keeps its row, so a sandbox that ran there can still name it |
-| `k8s` | a k8s host's namespace, kubeconfig context, node pool, taint and architecture, images, socket address, storage class, disk sizes and memory per pod (docs/k8s-host.md) |
+| `k8s` | a k8s host's namespace, node pool, taint and architecture, images, socket address, storage class, disk sizes and memory per pod (docs/k8s-host.md) |
 
 - **Docker is Rail's own host only.** Rail drives Docker through its own socket. With no SSH and no Docker port, Rail has no way to drive another machine's Docker, so a row's engine is never Docker.
 - **Mac** hosts are added in the Hosts tab, offering `web`, `ios` and `android` unless the admin unticks one. Rail makes the control token then, shows it once, and keeps only its hash. "New token" replaces it and drops the host's connection.
-- **k8s** hosts are added in the Hosts tab too, offering web only, connecting privately and with no control token: Rail drives the cluster through its API, with the kubeconfig in `RAIL_KUBECONFIG` (docs/k8s-host.md). The cluster answering is the host being online, and its node pool's allocatable CPUs and memory are its capacity.
+- **k8s** hosts are added in the Hosts tab too, offering web only, connecting privately and with no control token: Rail runs in the same cluster and drives it through its API as its Google service account, through Workload Identity (docs/k8s-host.md). The cluster answering is the host being online, and its node pool's allocatable CPUs and memory are its capacity.
 - `sandboxes` gains `host_id` (nil on Rail's own host) and `platform`; the `host` string goes. A sandbox's disk is on its host, so a sandbox keeps its host for life. One whose host was removed is ended at its next start and a new one placed; its checkout comes back from the task's repo in Rail.
 
 ## Placement
@@ -54,7 +54,7 @@ The Docker code is RAIL-227's, moved behind the same switch. The Mac engine is n
 ## Connections
 
 - **Through Cloudflare Access** (`access`): the Mac reaches Rail only as `https://rail.dishbooks.com/sandbox/socket...`, through the tunnel. The Access application, its Service Auth policy, a service token per host and the IP allowlist are Terraform in DishBooks (Dish-Books/dishbooks#1750), applied: the app, its policy (service token and the Mac mini's IP) and the Mac mini's token exist. Rail creates and changes nothing in Cloudflare, and never holds a host's Access secret; that goes into `rail-host`'s root-only config by hand (RAIL-230). Rail checks what Access signed, as RAIL-227 does, and, when the host has an `access_client_id`, that the token's `common_name` is that client ID, so one host's service token cannot speak for another.
-- **Private** (`private`): a host inside Rail's network or cluster dials Rail's private address. Rail lets a request without `Cf-Ray` in only from loopback or from `RAIL_PRIVATE_NETWORKS` (CIDRs, none by default), on both sockets. A k8s host's pods are always private: each runner dials the socket's listener on the VM's private address (`RAIL_SANDBOX_LISTEN_ADDRESSES`) on its own token, with no host to relay it, and Rail lets it in only from a private peer.
+- **Private** (`private`): a host inside Rail's network or cluster dials Rail's private address. Rail lets a request without `Cf-Ray` in only from loopback or from `RAIL_PRIVATE_NETWORKS` (CIDRs, none by default), on both sockets. A k8s host's pods are always private: each runner dials the socket's listener on Rail's own pods (`RAIL_SANDBOX_LISTEN_ADDRESSES`), through a Service, on its own token, with no host to relay it, and Rail lets it in only from a private peer.
 - A host must come the way its row says: an `access` host's request must carry Access's assertion, and a `private` one must come from a private peer.
 - Rail never SSHes into a host, uses no Tailscale, and no host opens a Docker port. Hosts pull their own images (Artifact Registry) and build their own caches (RAIL-230).
 

@@ -178,7 +178,7 @@ defmodule RailWeb.Settings.HostsLive do
               id="host-engine-k8s-note"
               class="mt-1.5 text-xs text-slate-500 dark:text-slate-400"
             >
-              Each task runs as a pod in the cluster's namespace, on disks of its own, through the kubeconfig Rail reads from RAIL_KUBECONFIG.
+              Each task runs as a pod in the cluster Rail runs in, in a namespace of its own, on disks of its own. Rail drives it as its Google service account.
             </p>
           </div>
           <.host_fields changeset={@changeset} placeholders={true} />
@@ -803,8 +803,6 @@ defmodule RailWeb.Settings.HostsLive do
 
     fields = [
       {:namespace, "Namespace", "rail-sandboxes", "Where its pods and disks go; Rail may touch nothing outside it."},
-      {:context, "Kubeconfig context", "gke_project_zone_cluster",
-       "Empty for the kubeconfig's current one, or in-cluster."},
       {:node_selector, "Node pool", "cloud.google.com/gke-nodepool=rail-sandboxes",
        "The label of the nodes sandboxes run on, as key=value. Its CPUs and memory are the host's."},
       {:taint, "Taint", "railai.dev/sandboxes=true:NoSchedule",
@@ -814,8 +812,8 @@ defmodule RailWeb.Settings.HostsLive do
        "Rail's sandbox image as the cluster pulls it, for a project with none of its own and for browsers."},
       {:runner_image, "Runner image", "us-docker.pkg.dev/project/rail/rail-runner:<commit>",
        "Rail's runner-image build, which holds the runner its pods start with."},
-      {:sandbox_url, "Rail's socket", "ws://10.128.0.2:4001/sandbox/socket",
-       "Where a pod's runner dials Rail: the socket's listener on Rail's private address."},
+      {:sandbox_url, "Rail's socket", "ws://rail-sandbox-socket.rail.svc.cluster.local:4001/sandbox/socket",
+       "Where a pod's runner dials Rail: the Service in front of Rail's socket listener."},
       {:storage_class, "Storage class", "hyperdisk-balanced",
        "Empty for the cluster's default. C4A nodes take Hyperdisk only (docs/k8s/storageclass.yaml)."},
       {:disk_gb, "Checkout disk, GB", "50", "Each sandbox's checkout, with its Postgres's data."},

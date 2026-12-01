@@ -63,7 +63,7 @@ spec:
       image: us-docker.pkg.dev/<project>/rail/rail-sandbox:<tag>
       command: ["/opt/rail/rail-runner"]
       env:
-        - {name: RAIL_SANDBOX_URL, value: "ws://10.128.0.2:4001/sandbox/socket"}
+        - {name: RAIL_SANDBOX_URL, value: "ws://rail-sandbox-socket.rail.svc.cluster.local:4001/sandbox/socket"}
         - {name: RAIL_SANDBOX_TOKEN, value: "<made for this pod, kept by Rail only as its hash>"}
         - {name: RAIL_RUNNER_STATE, value: /opt/rail/state}
       # Little CPU and no CPU limit: it uses what the node's other pods leave idle. Memory as the host or the first

@@ -253,8 +253,9 @@ defmodule Rail.Tools.KubeEngineTest do
 
   test "why a cluster did not answer reads for a person" do
     assert KubeEngine.describe({:kube_api_error, 401, ""}) == "The cluster answered 401"
-    assert KubeEngine.describe({:kubeconfig, "no user \"rail\""}) == "Kubeconfig: no user \"rail\""
-    assert KubeEngine.describe(:no_cluster) == "Rail has no kubeconfig: set RAIL_KUBECONFIG"
+    assert KubeEngine.describe(:not_in_cluster) == "Rail isn't running in a cluster"
+    assert KubeEngine.describe(:goth_disabled) == "Goth is off, so Rail has no Google identity to reach the cluster as"
+    assert KubeEngine.describe({:goth_unavailable, :timeout}) == "No Google token from Goth: :timeout"
     assert KubeEngine.describe(%Req.TransportError{reason: :econnrefused}) == "connection refused"
     assert KubeEngine.describe(:enoent) == ":enoent"
   end

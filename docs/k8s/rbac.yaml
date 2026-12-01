@@ -1,12 +1,7 @@
-# What Rail may do in the cluster (docs/k8s-host.md): pods and PersistentVolumeClaims in its namespace, a browser added
-# to one of its pods, and, cluster-wide, only reading nodes, which is how it knows what the sandbox pool allocates.
-apiVersion: v1
-kind: ServiceAccount
-metadata:
-  name: rail
-  namespace: rail-sandboxes
-automountServiceAccountToken: false
----
+# What Rail may do in the cluster (docs/k8s-host.md). Rail runs in the cluster and reaches its API as its Google
+# service account, through Workload Identity, so the subject here is that account's email: put in Rail's own.
+# Inside `rail-sandboxes` it may manage pods and PersistentVolumeClaims and add a browser to one of its pods; outside
+# it, only read nodes, which is how it knows what the sandbox pool allocates. Nothing else.
 apiVersion: rbac.authorization.k8s.io/v1
 kind: Role
 metadata:
@@ -34,12 +29,12 @@ roleRef:
   kind: Role
   name: rail
 subjects:
-  - kind: ServiceAccount
-    name: rail
-    namespace: rail-sandboxes
+  - apiGroup: rbac.authorization.k8s.io
+    kind: User
+    name: rail@PROJECT_ID.iam.gserviceaccount.com
 ---
 # Nodes are cluster-wide, so reading them is the one thing Rail does outside its namespace. Rail filters them by the
-# host's node selector; it changes none of them.
+# host's node selector and architecture; it changes none of them.
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRole
 metadata:
@@ -58,17 +53,6 @@ roleRef:
   kind: ClusterRole
   name: rail-sandbox-nodes
 subjects:
-  - kind: ServiceAccount
-    name: rail
-    namespace: rail-sandboxes
----
-# A token for Rail's kubeconfig while Rail runs on the VM, outside the cluster: the API server fills it in, and it
-# lasts until this Secret is deleted. Once Rail runs in the cluster, it uses its pod's own token instead, and this goes.
-apiVersion: v1
-kind: Secret
-metadata:
-  name: rail-token
-  namespace: rail-sandboxes
-  annotations:
-    kubernetes.io/service-account.name: rail
-type: kubernetes.io/service-account-token
+  - apiGroup: rbac.authorization.k8s.io
+    kind: User
+    name: rail@PROJECT_ID.iam.gserviceaccount.com

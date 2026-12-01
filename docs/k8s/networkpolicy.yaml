@@ -1,8 +1,7 @@
-# What a sandbox pod may reach (docs/k8s-host.md): Rail's socket on the VM, the cluster's DNS to resolve names, and the
-# public internet for its dependencies. Not the metadata server, not the cluster's or the VPC's private ranges, not
-# another sandbox. Nothing comes in. A pod's own Postgres and browser are on its loopback, which no policy touches.
-#
-# 10.128.0.2 stands for Rail's VM's private address: put in its own. The cluster must enforce NetworkPolicy (GKE
+# What a sandbox pod may reach (docs/k8s-host.md): Rail's socket on Rail's own pods, the cluster's DNS to resolve
+# names, and the public internet for its dependencies. Not the rest of Rail, not the metadata server, not the
+# cluster's or the VPC's private ranges (Cloud SQL's among them), not another sandbox. Nothing comes in. A pod's own
+# Postgres and browser are on its loopback, which no policy touches. The cluster must enforce NetworkPolicy (GKE
 # Dataplane V2, or network policy enforcement turned on).
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
@@ -14,10 +13,15 @@ spec:
   policyTypes: ["Ingress", "Egress"]
   ingress: []
   egress:
-    # Rail's socket, the listener on port 4001 of the VM's private address.
+    # Rail's socket: port 4001 of Rail's pods, which the rail-sandbox-socket Service reaches. Port 4000, the rest of
+    # Rail, stays out of reach.
     - to:
-        - ipBlock:
-            cidr: 10.128.0.2/32
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: rail
+          podSelector:
+            matchLabels:
+              app.kubernetes.io/name: rail
       ports:
         - protocol: TCP
           port: 4001

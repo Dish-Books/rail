@@ -9,6 +9,7 @@ defmodule RailWeb.SandboxListenerTest do
     test_pid = self()
     assert Rail.sandbox_listen_port() == 4001
     assert Rail.sandbox_listen_addresses() == []
+    stub(Rail, :sandbox_runtime, fn -> :docker end)
     stub(Rail, :sandbox_network, fn -> %{name: "rail-sandboxes", subnet: "127.0.0.0/8", gateway: "127.0.0.1"} end)
     stub(Rail, :sandbox_listen_port, fn -> 0 end)
     {:ok, answers} = Agent.start_link(fn -> [{:error, :docker_down}, :ok] end)
@@ -35,6 +36,7 @@ defmodule RailWeb.SandboxListenerTest do
   end
 
   test "listens on each address a k8s host's pods dial as well, or on none until every one can" do
+    stub(Rail, :sandbox_runtime, fn -> :docker end)
     stub(Rail, :sandbox_network, fn -> %{name: "rail-sandboxes", subnet: "127.0.0.0/8", gateway: "127.0.0.1"} end)
     stub(Rail, :sandbox_listen_port, fn -> 0 end)
     stub(Tools, :ensure_sandbox_network, fn -> :ok end)
@@ -64,5 +66,16 @@ defmodule RailWeb.SandboxListenerTest do
     ref = Process.monitor(listener)
     Process.exit(gateway, :kill)
     assert_receive {:DOWN, ^ref, :process, ^listener, :killed}
+  end
+
+  test "with no Docker, as in Rail's own pod, it listens on its addresses alone and asks nothing of Docker" do
+    reject(Tools, :ensure_sandbox_network, 0)
+    stub(Rail, :sandbox_listen_port, fn -> 0 end)
+    stub(Rail, :sandbox_listen_addresses, fn -> ["127.0.0.1"] end)
+
+    listener = start_supervised!(RailWeb.SandboxListener)
+    [server] = :sys.get_state(listener)
+    {:ok, {{127, 0, 0, 1}, port}} = ThousandIsland.listener_info(server)
+    assert {:ok, %{status: 404}} = Req.get("http://127.0.0.1:#{port}/issues", adapter: Req.Finch, retry: false)
   end
 end

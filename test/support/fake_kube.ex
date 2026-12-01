@@ -1,7 +1,8 @@
 defmodule RailTest.FakeKube do
   @moduledoc """
   A fake Kubernetes API server, enough of one for the k8s engine: pods, PersistentVolumeClaims, nodes and the version,
-  kept in an Agent of the test's own and answered through `Req.Test`. It tells the test `{:kube, method, path, body}`
+  kept in an Agent of the test's own and answered through `Req.Test`. Rail reaches it as its Google identity: Goth is
+  stubbed to hand out `token/0`, and a request without it is a 401. It tells the test `{:kube, method, path, body}`
   for every request, and holds:
 
   - `pods` and `pvcs` by name, as Rail made them; a new pod gets the status `pod_status` gives it (ready by default,
@@ -22,8 +23,13 @@ defmodule RailTest.FakeKube do
     ]
   }
 
+  @token "goth-token"
+
   @doc "A pod's status once its runner and Postgres run and Postgres answers."
   def ready, do: @ready
+
+  @doc "The Google access token Goth hands Rail in the fake, which the fake API server takes."
+  def token, do: @token
 
   @doc """
   A node of the sandbox pool, of `cpu` and `memory` allocatable, arm64, Ready and schedulable unless `opts` (`arch`,
@@ -46,9 +52,14 @@ defmodule RailTest.FakeKube do
     }
   end
 
-  @doc "Starts the fake for the calling test and stubs `Rail.Tools.Clients.Kube` with it. Returns its Agent."
+  @doc """
+  Starts the fake for the calling test and stubs `Rail.Tools.Clients.Kube` with it, and Goth with a token for it.
+  Returns its Agent.
+  """
   def start(state \\ %{}) do
     owner = self()
+    Mimic.stub(Rail, :goth_enabled?, fn -> true end)
+    Mimic.stub(Goth, :fetch, fn Rail.Goth -> {:ok, %Goth.Token{token: @token}} end)
 
     {:ok, agent} =
       Agent.start_link(fn ->
@@ -84,10 +95,15 @@ defmodule RailTest.FakeKube do
     conn = Plug.Conn.fetch_query_params(conn)
     send(owner, {:kube, conn.method, conn.request_path, body})
 
-    if get(agent, :down) do
-      conn |> Plug.Conn.put_status(503) |> Req.Test.json(%{"kind" => "Status", "message" => "the cluster is down"})
-    else
-      answer(conn, String.split(conn.request_path, "/", trim: true), body, agent)
+    cond do
+      get(agent, :down) ->
+        conn |> Plug.Conn.put_status(503) |> Req.Test.json(%{"kind" => "Status", "message" => "the cluster is down"})
+
+      Plug.Conn.get_req_header(conn, "authorization") != ["Bearer #{@token}"] ->
+        status(conn, 401, "Unauthorized")
+
+      true ->
+        answer(conn, String.split(conn.request_path, "/", trim: true), body, agent)
     end
   end
 

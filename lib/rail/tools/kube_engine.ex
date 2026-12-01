@@ -1,6 +1,7 @@
 defmodule Rail.Tools.KubeEngine do
   @moduledoc """
-  The k8s engine: a task's sandbox on a k8s host, driven through its cluster's API (docs/k8s-host.md).
+  The k8s engine: a task's sandbox on a k8s host, driven through the API of the cluster Rail runs in
+  (docs/k8s-host.md).
 
   - **Its disk** is two PersistentVolumeClaims in the host's namespace, `<volume>` for the checkout (and, beside it,
     its Postgres's data) and `<volume>-scratch` for the scratch folder, kept between pods.
@@ -64,7 +65,7 @@ defmodule Rail.Tools.KubeEngine do
     with :ok <- claim(k8s, sandbox.volume, k8s.disk_gb, sandbox.id),
          :ok <- claim(k8s, Sandbox.scratch_volume(sandbox), k8s.scratch_gb, sandbox.id),
          {:ok, %{"metadata" => %{"name" => name}}} <-
-           Kube.create_pod(k8s.context, k8s.namespace, pod(sandbox, k8s, task, token, reserved_memory_gb)) do
+           Kube.create_pod(k8s.namespace, pod(sandbox, k8s, task, token, reserved_memory_gb)) do
       case await(k8s, name, System.monotonic_time(:millisecond) + Rail.k8s_ready_ms()) do
         :ok ->
           {:ok, name}
@@ -88,7 +89,7 @@ defmodule Rail.Tools.KubeEngine do
     if is_binary(sandbox.container_id), do: delete_pod(k8s, sandbox.container_id)
 
     for name <- [sandbox.volume, Sandbox.scratch_volume(sandbox)] do
-      case Kube.delete_pvc(k8s.context, k8s.namespace, name) do
+      case Kube.delete_pvc(k8s.namespace, name) do
         {:ok, _deleting} -> :ok
         {:error, {:kube_api_error, 404, _body}} -> :ok
         {:error, reason} -> Logger.warning("Could not delete claim #{name}: #{inspect(reason)}")
@@ -100,7 +101,7 @@ defmodule Rail.Tools.KubeEngine do
 
   @doc "The sandbox pods in `host`'s namespace: `{:ok, pods}`, or `{:error, reason}` when the cluster can't say."
   def pods(%SandboxHost{k8s: k8s}) do
-    with {:ok, %{"items" => items}} <- Kube.list_pods(k8s.context, k8s.namespace, @label), do: {:ok, items}
+    with {:ok, %{"items" => items}} <- Kube.list_pods(k8s.namespace, @label), do: {:ok, items}
   end
 
   @doc "Whether a pod's runner is running, so its sandbox still has compute."
@@ -123,8 +124,8 @@ defmodule Rail.Tools.KubeEngine do
   def capacity(%SandboxHost{k8s: k8s} = host, now \\ DateTime.utc_now()) do
     case checked(host, now) do
       :stale ->
-        with {:ok, %{} = version} <- Kube.version(k8s.context),
-             {:ok, %{"items" => nodes}} <- Kube.list_nodes(k8s.context, SandboxHostK8s.label_selector(k8s)) do
+        with {:ok, %{} = version} <- Kube.version(),
+             {:ok, %{"items" => nodes}} <- Kube.list_nodes(SandboxHostK8s.label_selector(k8s)) do
           ready = Enum.filter(nodes, &schedulable?/1)
 
           reported = %{
@@ -147,8 +148,9 @@ defmodule Rail.Tools.KubeEngine do
   @doc "Why the cluster did not answer, as a person reads it."
   def describe({:kube_api_error, status, %{"message" => message}}), do: "#{status}: #{message}"
   def describe({:kube_api_error, status, _body}), do: "The cluster answered #{status}"
-  def describe({:kubeconfig, why}), do: "Kubeconfig: #{why}"
-  def describe(:no_cluster), do: "Rail has no kubeconfig: set RAIL_KUBECONFIG"
+  def describe(:not_in_cluster), do: "Rail isn't running in a cluster"
+  def describe(:goth_disabled), do: "Goth is off, so Rail has no Google identity to reach the cluster as"
+  def describe({:goth_unavailable, reason}), do: "No Google token from Goth: #{inspect(reason)}"
   def describe(%{__exception__: true} = exception), do: Exception.message(exception)
   def describe(other), do: inspect(other)
 
@@ -160,7 +162,7 @@ defmodule Rail.Tools.KubeEngine do
   def browser(%Sandbox{container_id: name} = sandbox, %Task{scratch_path: scratch}, start?, command) do
     %Sandbox{host: %SandboxHost{k8s: k8s}} = Repo.preload(sandbox, :host)
 
-    with {:ok, pod} <- Kube.get_pod(k8s.context, k8s.namespace, name) do
+    with {:ok, pod} <- Kube.get_pod(k8s.namespace, name) do
       names = for %{"name" => "browser" <> _rest = name} <- pod["spec"]["ephemeralContainers"] || [], do: name
       states = Map.new(pod["status"]["ephemeralContainerStatuses"] || [], &{&1["name"], &1["state"]})
       latest = List.last(names)
@@ -225,7 +227,7 @@ defmodule Rail.Tools.KubeEngine do
       ]
     }
 
-    with {:ok, _pod} <- Kube.add_ephemeral_container(k8s.context, k8s.namespace, pod_name, container), do: :ok
+    with {:ok, _pod} <- Kube.add_ephemeral_container(k8s.namespace, pod_name, container), do: :ok
   end
 
   defp claim(%SandboxHostK8s{} = k8s, name, gb, sandbox_id) do
@@ -242,7 +244,7 @@ defmodule Rail.Tools.KubeEngine do
       "spec" => spec
     }
 
-    case Kube.create_pvc(k8s.context, k8s.namespace, body) do
+    case Kube.create_pvc(k8s.namespace, body) do
       {:ok, _claim} -> :ok
       {:error, {:kube_api_error, 409, _body}} -> :ok
       {:error, reason} -> {:error, reason}
@@ -356,7 +358,7 @@ defmodule Rail.Tools.KubeEngine do
 
   # Ready is every container's word: the runner running, and its Postgres answering.
   defp await(%SandboxHostK8s{} = k8s, name, deadline) do
-    with {:ok, pod} <- Kube.get_pod(k8s.context, k8s.namespace, name) do
+    with {:ok, pod} <- Kube.get_pod(k8s.namespace, name) do
       case state(pod) do
         :ready ->
           :ok
@@ -415,7 +417,7 @@ defmodule Rail.Tools.KubeEngine do
   end
 
   defp delete_pod(%SandboxHostK8s{} = k8s, name) do
-    case Kube.delete_pod(k8s.context, k8s.namespace, name, @stop_grace_seconds) do
+    case Kube.delete_pod(k8s.namespace, name, @stop_grace_seconds) do
       {:ok, _deleting} -> :ok
       {:error, {:kube_api_error, 404, _body}} -> :ok
       {:error, reason} -> {:error, reason}

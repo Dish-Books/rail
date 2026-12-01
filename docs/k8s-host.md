@@ -1,6 +1,6 @@
 # A k8s sandbox host
 
-A k8s host runs Rail's web sandboxes as pods in a Kubernetes cluster, with no shared file system and no VM of their own. Rail drives the cluster through its API (`Rail.Tools.KubeEngine`, `Rail.Tools.Clients.Kube`); each pod's `rail-runner` dials Rail's socket and reaches Rail over nothing else (docs/sandbox-socket.md). This is how to set a cluster up for it while Rail itself still runs on the VM. The cluster in mind is DishBooks' existing prod GKE Standard cluster, on a node pool of its own: `c4a-standard-16` (Axion, arm64), fixed size, no autoscaling, tainted for sandboxes.
+A k8s host runs Rail's web sandboxes as pods in a Kubernetes cluster, with no shared file system and no VM of their own. Rail drives the cluster through its API (`Rail.Tools.KubeEngine`, `Rail.Tools.Clients.Kube`); each pod's `rail-runner` dials Rail's socket and reaches Rail over nothing else (docs/sandbox-socket.md). Rail itself runs in the same cluster, as its Google service account through Workload Identity; this is how to set the cluster up for its sandboxes. The cluster in mind is DishBooks' existing prod GKE Standard cluster, on a node pool of its own: `c4a-standard-16` (Axion, arm64), fixed size, no autoscaling, tainted for sandboxes.
 
 Nothing here is applied by Rail or its CI: an admin applies the manifests in `docs/k8s/` and adds the host on Settings › Hosts.
 
@@ -45,60 +45,46 @@ The cluster must enforce NetworkPolicy: GKE Dataplane V2 does, or turn on networ
 
 **GKE Sandbox (gVisor) is not used.** Rail doesn't set a `runtimeClassName`, and nothing here relies on gVisor. Google's GKE Sandbox pages (concepts and how-to, read in December 2026) list gVisor as "supported by most x86 CPUs, Arm architecture, and accelerator machine types", but name neither C4A nor Axion, give no minimum version for Arm, and mention only the Persistent Disk CSI driver for volumes, not Hyperdisk. gVisor also needs a pool of its own created with `--sandbox type=gvisor` on Container-Optimized OS, adds its own `sandbox.gke.io/runtime=gvisor:NoSchedule` taint, and doesn't support seccomp profiles (the pod's `RuntimeDefault` would be moot there); whether such a pool also takes a custom taint isn't stated. Before turning it on, try it on a small C4A pool with a Hyperdisk claim, an ephemeral container and Postgres, and then add the runtime class to the pod spec.
 
-## 2. The namespace, Rail's access and the network policy
+## 2. Rail's identity
+
+Rail runs in the cluster, in the `rail` namespace, as the `rail` Kubernetes service account. Through Workload Identity that account stands for Rail's Google service account (`rail@PROJECT_ID.iam.gserviceaccount.com` in the manifests), so Goth, which asks the GKE metadata server, gets that account's access token. Rail sends it as the bearer token on every call to the cluster's API, at the cluster's own address (`KUBERNETES_SERVICE_HOST`) and trusting the CA in its pod's service account folder. No Kubernetes token or kubeconfig is kept anywhere, and Rail reaches GCS and Vertex as the same identity.
+
+- The cluster has Workload Identity on (its workload pool is `PROJECT_ID.svc.id.goog`), and the node pool Rail's own pods run on uses the GKE metadata server (`--workload-metadata GKE_METADATA`).
+- The Kubernetes service account may act as the Google one:
 
 ```bash
-kubectl apply -f docs/k8s/namespace.yaml -f docs/k8s/rbac.yaml
+gcloud iam service-accounts add-iam-policy-binding rail@PROJECT_ID.iam.gserviceaccount.com --role roles/iam.workloadIdentityUser --member "serviceAccount:PROJECT_ID.svc.id.goog[rail/rail]"
+```
+
+- The Google service account can see the cluster, `roles/container.clusterViewer`. That grants nothing inside it; the cluster's RBAC does that, for the account's email:
+
+```bash
+gcloud projects add-iam-policy-binding PROJECT_ID --role roles/container.clusterViewer --member "serviceAccount:rail@PROJECT_ID.iam.gserviceaccount.com"
+```
+
+- Goth is on (it is in prod: `config :rail, :goth_enabled`). With it off, or with no token from the metadata server, the host's row says so and nothing is asked of the cluster.
+
+`docs/k8s/rail.yaml` has the `rail` service account, annotated with the Google account, and the Service sandboxes dial Rail through (below). Rail's own Deployment is its own work; it runs its pods as that service account, labeled `app.kubernetes.io/name: rail`.
+
+## 3. The namespace, Rail's access and the network policy
+
+Put Rail's Google service account's email in `docs/k8s/rbac.yaml`, then apply:
+
+```bash
+kubectl apply -f docs/k8s/namespace.yaml -f docs/k8s/rbac.yaml -f docs/k8s/networkpolicy.yaml
 ```
 
 - `namespace.yaml`: `rail-sandboxes`, held to Pod Security's restricted profile, whose default service account mounts no token.
-- `rbac.yaml`: the `rail` service account, which may get, list, create and delete pods and PersistentVolumeClaims in `rail-sandboxes`, patch a pod's ephemeral containers there, and, outside it, only get and list nodes. A `rail-token` Secret holds its token for the kubeconfig below.
+- `rbac.yaml`: binds Rail's Google service account, as a `User`, to get, list, create and delete pods and PersistentVolumeClaims in `rail-sandboxes` and patch a pod's ephemeral containers there, and, outside it, only to get and list nodes.
+- `networkpolicy.yaml`: lets a sandbox pod reach only Rail's socket (port 4001 of Rail's pods), the cluster's DNS, and the public internet. It blocks the rest of Rail (port 4000), the metadata server (`169.254.169.254`, with the rest of link-local), the cluster's and the VPC's private ranges (`10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`, `100.64.0.0/10`, Cloud SQL's among them) and IPv6's private ones. Nothing comes in. With NodeLocal DNSCache, add its address to the DNS rule.
 
-Edit `docs/k8s/networkpolicy.yaml` so its first rule names the VM's private address, then apply it:
+## 4. Rail's socket
 
-```bash
-kubectl apply -f docs/k8s/networkpolicy.yaml
-```
+A sandbox's runner dials Rail on a listener of its own that serves `/sandbox/socket` and nothing else, as Docker sandboxes do on their network's gateway:
 
-It lets a sandbox pod reach only Rail's socket (the VM's private address, TCP 4001), the cluster's DNS, and the public internet. It blocks the metadata server (`169.254.169.254`, with the rest of link-local), the cluster's and the VPC's private ranges (`10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`, `100.64.0.0/10`) and IPv6's private ones. Nothing comes in. With NodeLocal DNSCache, add its address to the DNS rule.
-
-## 3. Rail's kubeconfig
-
-Rail reads `RAIL_KUBECONFIG`, a kubeconfig whose user is the `rail` service account's token. Rail doesn't run an `exec` plugin, so GKE's own kubeconfig (`gke-gcloud-auth-plugin`) won't do. The cluster's API must be reachable from the VM: its private endpoint from the VPC, or its public one with the VM's address in the authorized networks.
-
-Write it from the cluster as an admin, outside the repo:
-
-```bash
-kubectl -n rail-sandboxes get secret rail-token -o jsonpath='{.data.token}' | base64 --decode > rail-token
-```
-
-```bash
-kubectl config view --minify --raw -o jsonpath='{.clusters[0].cluster.certificate-authority-data}' | base64 --decode > rail-ca.crt
-```
-
-```bash
-KUBECONFIG=rail-kubeconfig kubectl config set-cluster gke --server "https://<endpoint>" --certificate-authority rail-ca.crt --embed-certs && KUBECONFIG=rail-kubeconfig kubectl config set-credentials rail --token "$(cat rail-token)" && KUBECONFIG=rail-kubeconfig kubectl config set-context rail --cluster gke --user rail && KUBECONFIG=rail-kubeconfig kubectl config use-context rail && rm rail-token rail-ca.crt
-```
-
-Put `rail-kubeconfig` on the VM where Rail's container reads it, such as `/srv/rail/kubeconfig`, owned by Rail's user and mode 600, and set `RAIL_KUBECONFIG` to it in the `rail-env` secret. Check it with `KUBECONFIG=rail-kubeconfig kubectl auth can-i create pods -n rail-sandboxes` (yes) and `... -n default` (no). Deleting the `rail-token` Secret revokes it.
-
-Once Rail runs in the cluster, it leaves `RAIL_KUBECONFIG` unset and uses its pod's own service account instead.
-
-## 4. What changes on the VM
-
-Pods reach Rail on the VM's private address as a `private` host. Pods in a VPC-native cluster keep their own addresses on the way to the VM, so Rail sees them come from the cluster's pod range.
-
-- **The socket listener on the VM's internal IP.** Rail's sandbox socket listener on port 4001 serves `/sandbox/socket` and nothing else. Set `RAIL_SANDBOX_LISTEN_ADDRESSES` to the VM's internal IP (such as `10.128.0.2`), and it listens there as well as on the Docker sandbox network's gateway. Rail's own port, 4000, needs nothing new: the firewall rule below lets the pod range reach 4001 alone.
-- **`RAIL_PRIVATE_NETWORKS`** set to the cluster's pod range (`gcloud container clusters describe <cluster> --zone <zone> --format 'value(clusterIpv4Cidr)'`), so the socket lets a runner from there in on its own token, without Cloudflare. A sandbox on a k8s host is let in only from such a private peer, never through Access.
-- **The firewall.** A VPC firewall rule letting the pod range in to the VM on TCP 4001 only, aimed at the VM's network tag:
-
-```bash
-gcloud compute firewall-rules create rail-sandbox-socket --network <network> --direction INGRESS --action ALLOW --rules tcp:4001 --source-ranges <pod range> --target-tags <rail VM's tag>
-```
-
-  `scripts/deploy.sh`'s rules for the Docker bridge stay as they are; they don't touch the VM's own interface.
-
-Both variables go in the `rail-env` secret, and the next deploy picks them up.
+- `RAIL_SANDBOX_LISTEN_ADDRESSES=0.0.0.0` in Rail's pods: the listener takes port 4001 (`RAIL_SANDBOX_LISTEN_PORT`) on the pod's own addresses. It doesn't need Docker.
+- The `rail-sandbox-socket` Service in `docs/k8s/rail.yaml` sends port 4001 to Rail's pods. Its address is the host's socket: `ws://rail-sandbox-socket.rail.svc.cluster.local:4001/sandbox/socket`.
+- `RAIL_PRIVATE_NETWORKS` set to the cluster's pod range (`gcloud container clusters describe <cluster> --zone <zone> --format 'value(clusterIpv4Cidr)'`). Inside the cluster a runner keeps its pod's address on the way to Rail, so the socket lets it in on its own token, without Cloudflare. A sandbox on a k8s host is let in only from such a private peer, never through Access.
 
 ## 5. Images
 
@@ -122,26 +108,25 @@ Settings › Hosts › Add host, engine k8s:
 | Field | |
 |---|---|
 | Namespace | `rail-sandboxes` |
-| Kubeconfig context | empty for the kubeconfig's current one |
 | Node pool | `cloud.google.com/gke-nodepool=rail-sandboxes` |
 | Taint | `railai.dev/sandboxes=true:NoSchedule` |
 | Architecture | `arm64` |
 | Sandbox image | Rail's sandbox image, as pushed |
 | Runner image | the runner image, as pushed |
-| Rail's socket | `ws://<VM internal IP>:4001/sandbox/socket` |
+| Rail's socket | `ws://rail-sandbox-socket.rail.svc.cluster.local:4001/sandbox/socket` |
 | Storage class | `hyperdisk-balanced` (from `docs/k8s/storageclass.yaml`); empty takes the cluster's default, which is Persistent Disk and won't attach to C4A |
 | Checkout disk, scratch disk | 50 and 10 GB by default |
 | Memory | what each sandbox's pod asks the scheduler for, 4 GB by default |
 
-The host connects privately and offers web. It has no control token: Rail drives it through the API. Its row says "Answering" with the pool's CPUs, memory and node count once the cluster answers, and why when it doesn't. A web command that doesn't fit on Rail's own host then goes to the cluster.
+The host connects privately and offers web. It has no control token: Rail drives the cluster it runs in through the API. Its row says "Answering" with the pool's CPUs, memory and node count once the cluster answers, and why when it doesn't. A web command that doesn't fit on Rail's own host then goes to the cluster.
 
 ## Testing
 
-The engine's tests run against `RailTest.FakeKube`, a fake API server the suite stubs `Rail.Tools.Clients.Kube` with, and the kubeconfig in `test/fixtures/kube/`. Nothing in the suite reaches a real cluster.
+The engine's tests run against `RailTest.FakeKube`, a fake API server the suite stubs `Rail.Tools.Clients.Kube` with, which takes only Goth's (stubbed) token, with the CA in `test/fixtures/kube/`. Nothing in the suite reaches a real cluster.
 
 ## Left for later
 
-- Rail in the cluster, with its pod's own service account; the socket's address then becomes a Service's.
+- Rail's own Deployment in the cluster, and what moving it there takes beyond the k8s engine.
 - Pre-pulling images on the pool's nodes, so a sandbox's first pod on a node doesn't wait for its image.
 - Pushing the runner image from CI on each deploy.
 - GKE Sandbox (gVisor), once tried on a C4A pool (see "The node pool").

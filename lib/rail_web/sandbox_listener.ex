@@ -1,9 +1,9 @@
 defmodule RailWeb.SandboxListener do
   @moduledoc """
   Where a sandbox's runner dials Rail: a listener of its own that serves `/sandbox/socket` and nothing else, so a
-  sandbox reaches none of the rest of Rail. A Docker sandbox dials it on the sandbox network's gateway; a k8s host's
-  pods on each of `Rail.sandbox_listen_addresses/0`, such as the VM's private address. It makes the network first,
-  and until Docker answers it tries again.
+  sandbox reaches none of the rest of Rail. A Docker sandbox dials it on the sandbox network's gateway, which it makes
+  first, trying again until Docker answers; a k8s host's pods dial it through a Service, on each of
+  `Rail.sandbox_listen_addresses/0` (`0.0.0.0` in Rail's own pod).
   """
   use GenServer
 
@@ -32,8 +32,11 @@ defmodule RailWeb.SandboxListener do
   def handle_info({:EXIT, _pid, _reason}, nil), do: {:noreply, nil}
 
   defp listen(nil) do
-    with :ok <- Rail.Tools.ensure_sandbox_network(),
-         {:ok, servers} <- serve([Rail.sandbox_network().gateway | Rail.sandbox_listen_addresses()], []) do
+    docker? = Rail.sandbox_runtime() == :docker
+    gateway = if docker?, do: [Rail.sandbox_network().gateway], else: []
+
+    with :ok <- if(docker?, do: Rail.Tools.ensure_sandbox_network(), else: :ok),
+         {:ok, servers} <- serve(gateway ++ Rail.sandbox_listen_addresses(), []) do
       servers
     else
       _not_yet ->

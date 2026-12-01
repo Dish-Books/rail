@@ -60,7 +60,7 @@ Both go when the container does, and their volumes when the checkout's does. Rai
 
 | Variable | |
 |---|---|
-| `RAIL_SANDBOX_URL` | `ws://172.30.0.1:4001/sandbox/socket` on Rail's host, the socket's own listener on the sandbox network; in a k8s host's pod, the same listener on the VM's private address (docs/k8s-host.md) |
+| `RAIL_SANDBOX_URL` | `ws://172.30.0.1:4001/sandbox/socket` on Rail's host, the socket's own listener on the sandbox network; in a k8s host's pod, the same listener on Rail's own pods, through the `rail-sandbox-socket` Service (docs/k8s-host.md) |
 | `RAIL_SANDBOX_UNIX_SOCKET` | a unix socket to reach `RAIL_SANDBOX_URL` through: on the Mac, the one `rail-host` relays to Rail |
 | `RAIL_SANDBOX_TOKEN` | this container's token |
 | `RAIL_ACCESS_CLIENT_ID`, `RAIL_ACCESS_CLIENT_SECRET` | a Cloudflare Access service token, only where the runner itself goes through Cloudflare; on the Mac `rail-host` adds them and only root can read them |
