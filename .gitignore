@@ -26,6 +26,7 @@ rail-*.tar
 
 npm-debug.log
 node_modules/
+.pnpm-store/
 
 .env
 /devhub-tunnel.json
