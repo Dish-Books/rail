@@ -14,8 +14,7 @@ export const draftStore = {
     try {
       if (value.trim() === "") window.localStorage.removeItem(key);
       else window.localStorage.setItem(key, value);
-    } catch {
-    }
+    } catch {}
   }
 };
 

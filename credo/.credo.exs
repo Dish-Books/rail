@@ -26,18 +26,15 @@
           {RailCredo.Checks.PipeIntoNoreplyOk, []},
           {RailCredo.Checks.PreferPositiveTypeGuard, []},
           {RailCredo.Checks.PrivateFunctionsLast, []},
-
           {Credo.Check.Consistency.ExceptionNames, []},
           {Credo.Check.Consistency.LineEndings, []},
           {Credo.Check.Consistency.SpaceAroundOperators, []},
           {Credo.Check.Consistency.SpaceInParentheses, []},
           {Credo.Check.Consistency.TabsOrSpaces, []},
           {Credo.Check.Consistency.UnusedVariableNames, []},
-
           {Credo.Check.Design.DuplicatedCode,
            [mass_threshold: 65, files: %{excluded: ["lib/rail_web/controllers/api/"]}]},
           {Credo.Check.Design.TagFIXME, []},
-
           {Credo.Check.Readability.FunctionNames, []},
           {Credo.Check.Readability.ModuleAttributeNames, []},
           {Credo.Check.Readability.ModuleNames, []},
@@ -49,7 +46,6 @@
           {Credo.Check.Readability.SpaceAfterCommas, []},
           {Credo.Check.Readability.VariableNames, []},
           {Credo.Check.Readability.WithCustomTaggedTuple, []},
-
           {Credo.Check.Refactor.ABCSize,
            [max_size: 80, files: %{excluded: ["priv/repo/migrations/"]}]},
           {Credo.Check.Refactor.AppendSingleItem, []},
@@ -71,7 +67,6 @@
            ]},
           {Credo.Check.Refactor.RejectFilter, []},
           {Credo.Check.Refactor.RejectReject, []},
-
           {Credo.Check.Warning.ApplicationConfigInModuleAttribute, []},
           {Credo.Check.Warning.BoolOperationOnSameValues, []},
           {Credo.Check.Warning.ExpensiveEmptyEnumCheck, []},
@@ -93,7 +88,6 @@
           {Credo.Check.Warning.UnusedStringOperation, []},
           {Credo.Check.Warning.UnusedTupleOperation, []},
           {Credo.Check.Warning.WrongTestFileExtension, []},
-
           {Jump.CredoChecks.AssertElementSelectorCanNeverFail, []},
           {Jump.CredoChecks.AvoidFunctionLevelElse, []},
           {Jump.CredoChecks.AvoidLoggerConfigureInTest, []},

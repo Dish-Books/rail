@@ -4,6 +4,7 @@ defmodule RailTest.RunnerHelpers do
   stands for the connection, and reads back what it would have sent.
   """
 
+  import Ecto.Query, only: [from: 2]
   import ExUnit.Assertions
 
   alias Rail.Tools.RunnerSocket
@@ -86,8 +87,6 @@ defmodule RailTest.RunnerHelpers do
   The running sandbox of task `task_id`, made when it has none: no pod is behind it, and a test plays its runner.
   """
   def running_sandbox(task_id) do
-    import Ecto.Query
-
     case Rail.Repo.one(from s in Sandbox, where: s.task_id == ^task_id and s.status != :ended) do
       %Sandbox{} = sandbox ->
         sandbox
@@ -126,17 +125,6 @@ defmodule RailTest.RunnerHelpers do
     end)
   end
 
-  defp wait_for_pod(pod) do
-    case Rail.Repo.get_by(Sandbox, container_id: pod) do
-      %Sandbox{} = sandbox ->
-        sandbox
-
-      nil ->
-        Process.sleep(10)
-        wait_for_pod(pod)
-    end
-  end
-
   @doc """
   Stubs the cluster for one pass's pod, `p-pass`, whose runner `fake_pass_runner/2` plays with `answer`, or which never
   connects when `answer` is nil. Tells the test `{:created, pod}` and `{:deleted, "p-pass"}`.
@@ -157,6 +145,17 @@ defmodule RailTest.RunnerHelpers do
           Req.Test.json(conn, %{})
       end
     end)
+  end
+
+  defp wait_for_pod(pod) do
+    case Rail.Repo.get_by(Sandbox, container_id: pod) do
+      %Sandbox{} = sandbox ->
+        sandbox
+
+      nil ->
+        Process.sleep(10)
+        wait_for_pod(pod)
+    end
   end
 
   defp fake_pass_runner_after(test) do

@@ -7,7 +7,6 @@ const PLAIN_ID = /^[A-Za-z][A-Za-z0-9_-]*$/;
 const SEGMENT = /^([A-Za-z][A-Za-z0-9-]*):nth-child\((\d+)\)$/;
 const TAG = /^[A-Za-z][A-Za-z0-9-]*$/;
 
-
 export function fitScale(available, size) {
   return available / size;
 }
@@ -188,8 +187,7 @@ export function keepDraft(storage, key, state) {
   try {
     if (!state.commenting && !state.draft) storage.removeItem(key);
     else storage.setItem(key, JSON.stringify({ commenting: state.commenting, draft: state.draft }));
-  } catch (_unavailable) {
-  }
+  } catch (_unavailable) {}
 }
 
 export function readDraft(storage, key) {
@@ -224,7 +222,6 @@ export function drawsHover(event) {
 export function shouldStartOverlay(script) {
   return Boolean(script && typeof script.hasAttribute === "function" && script.hasAttribute(OVERLAY_MARK));
 }
-
 
 function frameState(el, scale) {
   let markers = [];
@@ -413,7 +410,6 @@ export const ElementPreview = {
     this.el.style.height = `${height * scale}px`;
   }
 };
-
 
 const OVERLAY_STYLE = `
   :host { all: initial; }

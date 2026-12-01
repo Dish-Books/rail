@@ -44,8 +44,7 @@ export const SidebarResize = {
   save(width) {
     try {
       localStorage.setItem(this.key, String(width));
-    } catch {
-    }
+    } catch {}
   },
 
   start(event) {

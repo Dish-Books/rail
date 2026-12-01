@@ -145,8 +145,7 @@ export const IssueDescription = {
       this.writeDraft();
       try {
         this.pushEventTo(this.el, "save_description", { description: this.state.text });
-      } catch {
-      }
+      } catch {}
     }
     for (const timer of this.timers) clearTimeout(timer);
     clearInterval(this.retryTimer);
