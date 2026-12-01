@@ -11,7 +11,7 @@ make build   # dist/darwin-arm64/rail-host
 make test    # gofmt -l, go vet, go test -race, coverage held at 100% but main()
 ```
 
-Everything that touches macOS goes through `System` (`system.go`): its users (`sysadminctl`, `dscl`, `createhomedir`), pf, `launchctl asuser`, `pkill`. The tests stand a fake Mac in for it (`fake_test.go`) and a fake Rail (`rail_test.go`: the control socket, the sandbox socket the relay reaches, the archive and the runner), and use real files for state, relays and caches. They run as any user, on macOS or Linux.
+Everything that touches macOS goes through `System` (`system.go`): its users (`dscl`, `createhomedir`), pf, `launchctl asuser`, `pkill`. The tests stand a fake Mac in for it (`fake_test.go`) and a fake Rail (`rail_test.go`: the control socket, the sandbox socket the relay reaches, the archive and the runner), and use real files for state, relays and caches. They run as any user, on macOS or Linux.
 
 ## Files
 

@@ -55,10 +55,15 @@ func (h *Host) addUser(ctx context.Context) (*User, error) {
 	if err != nil {
 		return nil, err
 	}
+	names := map[string]bool{}
+	for _, name := range taken {
+		names[name] = true
+	}
 	h.mu.Lock()
 	uid := 0
 	for id := cfg.UIDMin; id <= cfg.UIDMax; id++ {
-		if _, ok := taken[id]; !ok && !h.reserved[id] {
+		// A user of the same name on another UID is left alone, too.
+		if _, ok := taken[id]; !ok && !names[userName(id)] && !h.reserved[id] {
 			uid = id
 			break
 		}
@@ -81,14 +86,23 @@ func (h *Host) addUser(ctx context.Context) (*User, error) {
 }
 
 func (h *Host) makeUser(ctx context.Context, u *User) error {
+	// dscl, not sysadminctl: macOS 27's sysadminctl ignores -UID, and the pf
+	// rule knows sandbox users only by their UIDs.
 	// Nobody ever logs in as it: its password is thrown away.
 	secret := make([]byte, 24)
 	_, _ = rand.Read(secret)
+	record := "/Users/" + u.Name
 	steps := [][]string{
-		{"sysadminctl", "-addUser", u.Name, "-fullName", "Rail sandbox", "-UID", strconv.Itoa(u.UID),
-			"-password", hex.EncodeToString(secret), "-home", u.Home},
+		{"dscl", ".", "-create", record},
+		{"dscl", ".", "-create", record, "UniqueID", strconv.Itoa(u.UID)},
+		// staff, as every standard user's.
+		{"dscl", ".", "-create", record, "PrimaryGroupID", "20"},
+		{"dscl", ".", "-create", record, "UserShell", "/bin/zsh"},
+		{"dscl", ".", "-create", record, "RealName", "Rail sandbox"},
+		{"dscl", ".", "-create", record, "NFSHomeDirectory", u.Home},
+		{"dscl", ".", "-create", record, "IsHidden", "1"},
+		{"dscl", ".", "-passwd", record, hex.EncodeToString(secret)},
 		{"createhomedir", "-c", "-u", u.Name},
-		{"dscl", ".", "-create", "/Users/" + u.Name, "IsHidden", "1"},
 		// A home is group-readable by staff by default, and every sandbox user
 		// is in staff.
 		{"chmod", "700", u.Home},
@@ -98,15 +112,28 @@ func (h *Host) makeUser(ctx context.Context, u *User) error {
 			return err
 		}
 	}
-	// sysadminctl can say nothing and still not make the user.
-	out, err := h.sys.Run(ctx, Cmd{Argv: []string{"id", "-u", u.Name}})
-	if err != nil || strings.TrimSpace(string(out)) != strconv.Itoa(u.UID) {
-		return fmt.Errorf("sysadminctl did not make %s with UID %d", u.Name, u.UID)
+	if uid, ok := h.userUID(ctx, u.Name); !ok || uid != u.UID {
+		return fmt.Errorf("%s did not get UID %d", u.Name, u.UID)
 	}
 	if _, err := h.sys.Run(ctx, Cmd{Argv: []string{"dseditgroup", "-o", "checkmember", "-m", u.Name, "admin"}}); err == nil {
 		return fmt.Errorf("%s is an admin", u.Name)
 	}
 	return nil
+}
+
+// userUID reads name's UID from the local directory itself, not through the
+// cache id reads, which can lag behind a change.
+func (h *Host) userUID(ctx context.Context, name string) (int, bool) {
+	out, err := h.sys.Run(ctx, Cmd{Argv: []string{"dscl", ".", "-read", "/Users/" + name, "UniqueID"}})
+	if err != nil {
+		return 0, false
+	}
+	f := strings.Fields(string(out))
+	if len(f) != 2 || f[0] != "UniqueID:" {
+		return 0, true
+	}
+	uid, err := strconv.Atoi(f[1])
+	return uid, err == nil
 }
 
 // removeUser stops the user's processes, deletes it and its home, and clears
@@ -117,9 +144,9 @@ func (h *Host) removeUser(ctx context.Context, u User) error {
 	uid := strconv.Itoa(u.UID)
 	// Its launchd domain, where the simulator's services run; there may be none.
 	_, _ = h.sys.Run(ctx, Cmd{Argv: []string{"launchctl", "bootout", "user/" + uid}})
-	_, _ = h.sys.Run(ctx, Cmd{Argv: []string{"sysadminctl", "-deleteUser", u.Name}})
-	if _, err := h.sys.Run(ctx, Cmd{Argv: []string{"id", "-u", u.Name}}); err == nil {
-		return fmt.Errorf("sandbox user %s is still there after sysadminctl -deleteUser", u.Name)
+	_, _ = h.sys.Run(ctx, Cmd{Argv: []string{"dscl", ".", "-delete", "/Users/" + u.Name}})
+	if _, ok := h.userUID(ctx, u.Name); ok {
+		return fmt.Errorf("sandbox user %s is still there after dscl -delete", u.Name)
 	}
 	if err := os.RemoveAll(u.Home); err != nil {
 		return err

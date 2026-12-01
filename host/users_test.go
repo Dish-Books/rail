@@ -21,9 +21,8 @@ func TestAddUser(t *testing.T) {
 	if u.Name != "rail702" || u.UID != 702 || u.Home != filepath.Join(homesDir, "rail702") {
 		t.Fatalf("%+v", u)
 	}
-	add := env.sys.ran("sysadminctl -addUser")[0]
-	if slices.Contains(add, "-admin") || !slices.Contains(add, "-UID") {
-		t.Fatal(add)
+	if len(env.sys.ran("dscl . -create /Users/rail702 UniqueID 702")) != 1 || len(env.sys.ran("dscl . -passwd /Users/rail702")) != 1 {
+		t.Fatal(env.sys.calls)
 	}
 	if len(env.sys.ran("IsHidden 1")) != 1 || len(env.sys.ran("dseditgroup -o checkmember -m rail702 admin")) != 1 {
 		t.Fatal(env.sys.calls)
@@ -52,8 +51,8 @@ func TestAddUserFails(t *testing.T) {
 		}
 	})
 	for name, setup := range map[string]func(*fakeSys){
-		"sysadminctl": func(f *fakeSys) { f.fail("sysadminctl -addUser") },
-		"not made":    func(f *fakeSys) { f.setOutput("id -u", "12\n") },
+		"dscl create": func(f *fakeSys) { f.fail("dscl . -create /Users/rail700 UniqueID") },
+		"not made":    func(f *fakeSys) { f.setOutput("-read /Users/rail700 UniqueID", "UniqueID: 12\n") },
 		"admin":       func(f *fakeSys) { f.admins["rail700"] = true },
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -66,10 +65,32 @@ func TestAddUserFails(t *testing.T) {
 			if env.h.reserved[700] != (name == "not made") {
 				t.Fatal("reserved:", env.h.reserved[700])
 			}
-			if len(env.sys.ran("sysadminctl -deleteUser rail700")) != 1 {
+			if len(env.sys.ran("dscl . -delete /Users/rail700")) != 1 {
 				t.Fatal("the half-made user wasn't deleted")
 			}
 		})
+	}
+}
+
+func TestAddUserSkipsTakenNames(t *testing.T) {
+	env := newTestHost(t, nil)
+	// A rail700 left on another UID keeps 700 from being used.
+	env.sys.users[502] = "rail700"
+	u, err := env.h.addUser(context.Background())
+	if err != nil || u.UID != 701 {
+		t.Fatal(u, err)
+	}
+}
+
+func TestUserUID(t *testing.T) {
+	env := newTestHost(t, nil)
+	env.sys.setOutput("-read /Users/odd UniqueID", "UniqueID:\n 700 701\n")
+	if uid, ok := env.h.userUID(context.Background(), "odd"); !ok || uid != 0 {
+		t.Fatal(uid, ok)
+	}
+	env.sys.setOutput("-read /Users/nan UniqueID", "UniqueID: x\n")
+	if _, ok := env.h.userUID(context.Background(), "nan"); ok {
+		t.Fatal("read a UID that isn't a number")
 	}
 }
 
@@ -89,9 +110,9 @@ func TestRemoveUser(t *testing.T) {
 		t.Fatal("home still there")
 	}
 
-	// sysadminctl leaves it.
+	// dscl leaves it.
 	u, _ = env.h.addUser(context.Background())
-	env.sys.setOutput("sysadminctl -deleteUser", "")
+	env.sys.setOutput("dscl . -delete", "")
 	if err := env.h.removeUser(context.Background(), *u); err == nil || !strings.Contains(err.Error(), "still there") {
 		t.Fatal(err)
 	}

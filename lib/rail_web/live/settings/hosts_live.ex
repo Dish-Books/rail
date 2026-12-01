@@ -679,7 +679,6 @@ defmodule RailWeb.Settings.HostsLive do
       name="sandbox_host[name]"
       id="host-name-input"
       value={Ecto.Changeset.get_field(@changeset, :name)}
-      placeholder={@placeholders && "ice"}
       class="font-mono"
       errors={errors(@changeset, :name)}
       phx-debounce="300"

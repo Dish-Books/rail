@@ -60,7 +60,7 @@ defmodule RailWeb.SandboxSocketControllerTest do
 
   test "a runner that came through Cloudflare needs the sandbox socket app's token as well", %{conn: conn} do
     stub(Users, :verify_sandbox_access, fn
-      "good" -> {:ok, %{"common_name" => "ice.access"}}
+      "good" -> {:ok, %{"common_name" => "dishbooks-mac-mini.access"}}
       _other -> {:error, :invalid_assertion}
     end)
 
@@ -121,10 +121,10 @@ defmodule RailWeb.SandboxSocketControllerTest do
 
   describe "the host socket" do
     test "lets rail-host in through Cloudflare with its token and its service token's client ID", %{conn: conn} do
-      {host, token} = mac_host(%{"access_client_id" => "ice.access"})
+      {host, token} = mac_host(%{"access_client_id" => "dishbooks-mac-mini.access"})
 
       stub(Users, :verify_sandbox_access, fn
-        "ice" -> {:ok, %{"common_name" => "ice.access"}}
+        "dishbooks-mac-mini" -> {:ok, %{"common_name" => "dishbooks-mac-mini.access"}}
         "other" -> {:ok, %{"common_name" => "other.access"}}
       end)
 
@@ -135,7 +135,7 @@ defmodule RailWeb.SandboxSocketControllerTest do
         |> put_req_header("x-rail-host-token", token)
 
       assert %Plug.Conn{state: :upgraded} =
-               through |> put_req_header("cf-access-jwt-assertion", "ice") |> get(~p"/sandbox/socket/host")
+               through |> put_req_header("cf-access-jwt-assertion", "dishbooks-mac-mini") |> get(~p"/sandbox/socket/host")
 
       assert through
              |> put_req_header("cf-access-jwt-assertion", "other")

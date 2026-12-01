@@ -115,7 +115,7 @@ func TestCreateStartStopDelete(t *testing.T) {
 	if _, err := os.Stat(repo); !os.IsNotExist(err) {
 		t.Fatal("checkout still there")
 	}
-	if len(env.h.st.Sandboxes) != 0 || len(env.sys.ran("sysadminctl -deleteUser rail700")) != 1 {
+	if len(env.h.st.Sandboxes) != 0 || len(env.sys.ran("dscl . -delete /Users/rail700")) != 1 {
 		t.Fatal(env.h.st.Sandboxes)
 	}
 	// Unknown sandboxes are done already.
@@ -264,7 +264,7 @@ func TestStartFails(t *testing.T) {
 func TestDeleteFails(t *testing.T) {
 	env := newTestHost(t, nil)
 	env.create(t, "sbx_1")
-	env.sys.setOutput("sysadminctl -deleteUser", "")
+	env.sys.setOutput("dscl . -delete", "")
 	if _, err := env.h.delete(context.Background(), deleteParams{Sandbox: "sbx_1"}); err == nil {
 		t.Fatal("deleted a user that stayed")
 	}
@@ -317,7 +317,7 @@ func TestRecover(t *testing.T) {
 		t.Fatal(env.h.st.Ready)
 	}
 	// rail705 is in the range and held by nothing; "other" isn't ours.
-	if len(env.sys.ran("sysadminctl -deleteUser rail705")) != 1 || len(env.sys.ran("-deleteUser other")) != 0 {
+	if len(env.sys.ran("dscl . -delete /Users/rail705")) != 1 || len(env.sys.ran("-delete /Users/other")) != 0 {
 		t.Fatal(env.sys.calls)
 	}
 
@@ -342,7 +342,7 @@ func TestRecover(t *testing.T) {
 	}
 	// A user it can't delete is logged.
 	env.sys.users[720] = "rail720"
-	env.sys.setOutput("sysadminctl -deleteUser", "")
+	env.sys.setOutput("dscl . -delete", "")
 	env.h.recover(context.Background())
 	if !strings.Contains(env.log.String(), "rail720 is still there") {
 		t.Fatal(env.log.String())
@@ -417,7 +417,7 @@ func TestPool(t *testing.T) {
 		t.Fatal("made a user before pf")
 	}
 	env.h.isolated = true
-	env.sys.fail("sysadminctl -addUser")
+	env.sys.fail("dscl . -create /Users/rail700 UniqueID")
 	env.h.fillPool(context.Background())
 	if env.h.st.Ready != nil || !strings.Contains(env.log.String(), "making the ready user") {
 		t.Fatal(env.log.String())
