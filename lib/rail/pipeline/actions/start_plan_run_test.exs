@@ -383,7 +383,9 @@ defmodule Rail.Pipeline.Actions.StartPlanRunTest do
     {:ok, %Run{id: run_id} = run} = Pipeline.start_or_resume_run(task, role, worktree_path)
     test_pid = self()
 
-    # A retry, or a task back at Plan, starts on the default branch as it is now.
+    # A retry, or a task back at Plan, starts on the default branch as it is now, in its sandbox.
+    stub(Rail, :sandbox_runtime, fn -> :docker end)
+
     expect(Git, :fast_forward_branch, fn %Project{}, %Task{id: ^task_id} ->
       send(test_pid, :fast_forwarded)
       {:ok, :up_to_date}

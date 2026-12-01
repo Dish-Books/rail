@@ -7,12 +7,19 @@ defmodule Rail.Git.Actions.SyncCheckout do
   """
 
   import Rail.Git.Utils.LocalCheckout
-  import Rail.Git.Utils.SnapshotWork
   import Rail.Git.Utils.TaskBranch
   import Rail.Git.Utils.WithCloneLock
 
   alias Rail.Pipeline.Schemas.Task
   alias Rail.Tools
+
+  # Fixed, so a snapshot of the same work is the same commit whoever's checkout it is.
+  @wip_identity %{
+    "GIT_AUTHOR_NAME" => "Rail",
+    "GIT_AUTHOR_EMAIL" => "rail@localhost",
+    "GIT_COMMITTER_NAME" => "Rail",
+    "GIT_COMMITTER_EMAIL" => "rail@localhost"
+  }
 
   @doc """
   Syncs `task`'s checkout into its repository, unless a sync started within `Rail.checkout_sync_ms/0`, since a diff
@@ -54,7 +61,7 @@ defmodule Rail.Git.Actions.SyncCheckout do
   end
 
   defp push(%Task{} = task, checkout) do
-    with {:ok, wip} <- snapshot_work(checkout),
+    with {:ok, wip} <- snapshot(checkout),
          {:ok, _pushed} <-
            git(checkout, [
              "push",
@@ -70,8 +77,25 @@ defmodule Rail.Git.Actions.SyncCheckout do
     end
   end
 
-  defp git(path, args) do
-    case Tools.run("git", args, cd: path, stderr_to_stdout: true) do
+  # Built in an index of its own, so the checkout's own index, which an agent may be committing from, is left alone.
+  # A file git cannot read is left out rather than failing the rest, and fails `add` only after the others are in.
+  defp snapshot(checkout) do
+    index = Path.join(System.tmp_dir!(), "rail-wip-#{System.unique_integer([:positive])}.index")
+    env = Map.put(@wip_identity, "GIT_INDEX_FILE", index)
+
+    try do
+      with {:ok, _read} <- git(checkout, ["read-tree", "HEAD"], env),
+           _added = git(checkout, ["add", "--all", "--ignore-errors"], env),
+           {:ok, tree} <- git(checkout, ["write-tree"], env) do
+        git(checkout, ["commit-tree", "--no-gpg-sign", "-p", "HEAD", "-m", "Uncommitted work", tree], env)
+      end
+    after
+      File.rm(index)
+    end
+  end
+
+  defp git(path, args, env \\ %{}) do
+    case Tools.run("git", args, cd: path, env: env, stderr_to_stdout: true) do
       {output, 0} -> {:ok, String.trim(output)}
       {output, _code} -> {:error, String.trim(output)}
     end

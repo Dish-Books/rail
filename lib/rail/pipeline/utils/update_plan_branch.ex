@@ -23,6 +23,10 @@ defmodule Rail.Pipeline.Utils.UpdatePlanBranch do
     %Project{default_branch: base} = project = Repo.get!(Project, task.project_id)
 
     cond do
+      # Only a sandbox's checkout is moved; one on Rail's own disk is left as it was.
+      Rail.sandbox_runtime() != :docker ->
+        :ok
+
       not Task.worktree_present?(task) ->
         :ok
 

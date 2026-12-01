@@ -283,6 +283,19 @@ func TestCheckoutAdvance(t *testing.T) {
 			t.Fatalf("checkout %v: %v", p, res)
 		}
 	}
+
+	// A fresh disk restores no snapshot taken on an earlier head than the
+	// branch's, which would undo the commits since.
+	clash, _ := params["head"].(string)
+	gitT(t, bare, "update-ref", "refs/heads/feature", clash)
+	fresh := filepath.Join(t.TempDir(), "task")
+	fc.callOK(t, "checkout", map[string]any{"path": fresh, "branch": "feature"})
+	if got := readT(t, filepath.Join(fresh, "a.txt")); got != "zero\nONE\n" {
+		t.Fatalf("fresh a.txt %q", got)
+	}
+	if got := gitT(t, fresh, "status", "--porcelain"); got != "" {
+		t.Fatalf("fresh status:\n%s", got)
+	}
 }
 
 func TestCheckoutMissingBranch(t *testing.T) {

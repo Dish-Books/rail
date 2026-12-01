@@ -4,15 +4,12 @@ defmodule Rail.Git.Actions.FastForwardBranch do
   own on top of where it forked: a fast-forward, which cannot conflict. Uncommitted work comes along, merged as git
   would merge it, and stays uncommitted.
 
-  A live checkout moves where it is, in its sandbox or on Rail's disk, and then syncs, so no later sync puts the old
-  branch back. With no sandbox running, the repository moves and its snapshot of the work with it; the sandbox's
-  checkout follows on its next connection, as `checkout` brings a branch that is behind up to Rail's.
+  A running sandbox moves its checkout itself and then syncs, so no later sync puts the old branch back. With no
+  sandbox running, the repository moves and its snapshot of the work with it; the sandbox's checkout follows on its
+  next connection, as `checkout` brings a branch that is behind up to Rail's.
   """
 
-  import Rail.Git.Utils.LocalCheckout
-  import Rail.Git.Utils.SnapshotWork
   import Rail.Git.Utils.TaskBranch
-  import Rail.Git.Utils.WipCommit
 
   alias Rail.Git
   alias Rail.Pipeline.Schemas.Task
@@ -20,6 +17,14 @@ defmodule Rail.Git.Actions.FastForwardBranch do
   alias Rail.Tools
 
   @wip "refs/rail/wip"
+
+  # Fixed, as the snapshots a sync takes are, so the same work is the same commit whoever's checkout it is.
+  @wip_identity %{
+    "GIT_AUTHOR_NAME" => "Rail",
+    "GIT_AUTHOR_EMAIL" => "rail@localhost",
+    "GIT_COMMITTER_NAME" => "Rail",
+    "GIT_COMMITTER_EMAIL" => "rail@localhost"
+  }
 
   @doc """
   Fast-forwards `task`'s branch to `origin/<default branch>`. Returns `{:ok, :up_to_date}`, `{:ok, %{from: sha, to:
@@ -36,29 +41,14 @@ defmodule Rail.Git.Actions.FastForwardBranch do
          {:ok, head} <- git(repo, ["rev-parse", "--verify", "refs/heads/#{task_branch(task)}^{commit}"]),
          {:ok, target} <- git(repo, ["rev-parse", "--verify", "refs/remotes/origin/#{base}^{commit}"]) do
       cond do
-        ancestor?(repo, target, head) ->
-          {:ok, :up_to_date}
-
-        not ancestor?(repo, head, target) ->
-          {:error, :own_commits}
-
-        true ->
-          with :ok <- move(Rail.sandbox_runtime(), project, task, head, target), do: {:ok, %{from: head, to: target}}
+        ancestor?(repo, target, head) -> {:ok, :up_to_date}
+        not ancestor?(repo, head, target) -> {:error, :own_commits}
+        true -> with :ok <- move(project, task, head, target), do: {:ok, %{from: head, to: target}}
       end
     end
   end
 
-  defp move(:local, %Project{}, %Task{} = task, head, target) do
-    case local_checkout(task) do
-      checkout when is_binary(checkout) ->
-        with :ok <- advance(checkout, head, target), do: Git.sync_checkout(task, fresh: true)
-
-      nil ->
-        move_repo(task, head, target)
-    end
-  end
-
-  defp move(:docker, %Project{} = project, %Task{} = task, head, target) do
+  defp move(%Project{} = project, %Task{} = task, head, target) do
     with {:ok, params} <- Git.checkout_params(project, task) do
       case Tools.call_sandbox(task, "checkout", %{params | "head" => target}) do
         {:ok, %{"kept" => "diverged"}} -> {:error, :own_commits}
@@ -69,21 +59,6 @@ defmodule Rail.Git.Actions.FastForwardBranch do
         {:error, :not_running} -> move_repo(task, head, target)
         {:error, reason} -> {:error, reason}
       end
-    end
-  end
-
-  # The same steps as the runner's advance: the work merged onto the new head, then the branch moved under it.
-  defp advance(checkout, head, target) do
-    with {:ok, ^head} <- git(checkout, ["rev-parse", "HEAD"]),
-         {:ok, work} <- snapshot_work(checkout),
-         {:ok, tree} <- merge_work(checkout, head, target, work),
-         {:ok, _read} <- git(checkout, ["read-tree", "-u", "--reset", tree]),
-         {:ok, _moved} <- git(checkout, ["update-ref", "-m", "rail: up to the default branch", "HEAD", target, head]),
-         {:ok, _reset} <- git(checkout, ["reset", "--quiet"]) do
-      :ok
-    else
-      {:ok, moved} -> {:error, "the checkout moved to #{moved} meanwhile"}
-      {:error, reason} -> {:error, reason}
     end
   end
 
@@ -109,18 +84,19 @@ defmodule Rail.Git.Actions.FastForwardBranch do
 
   defp carry(repo, [wip, head], head, target) do
     with {:ok, tree} <- merge_work(repo, head, target, wip),
-         {:ok, carried} <- wip_commit(repo, tree, target),
+         {:ok, carried} <-
+           git(repo, ["commit-tree", "--no-gpg-sign", "-p", target, "-m", "Uncommitted work", tree], @wip_identity),
          do: {:ok, {wip, carried}}
   end
 
   defp carry(_repo, _earlier_snapshot, _head, _target), do: {:ok, nil}
 
   # Merges `work`, a commit on `head`, onto `target`, as git would merge the two. Returns the merged tree.
-  defp merge_work(path, head, target, work) do
+  defp merge_work(repo, head, target, work) do
     case Tools.run(
            "git",
            ["merge-tree", "--write-tree", "--name-only", "--no-messages", "--merge-base=#{head}", target, work],
-           cd: path,
+           cd: repo,
            stderr_to_stdout: true
          ) do
       {output, 0} -> {:ok, String.trim(output)}
@@ -132,8 +108,8 @@ defmodule Rail.Git.Actions.FastForwardBranch do
   defp ancestor?(repo, ancestor, commit),
     do: match?({_output, 0}, Tools.run("git", ["merge-base", "--is-ancestor", ancestor, commit], cd: repo))
 
-  defp git(path, args) do
-    case Tools.run("git", args, cd: path, stderr_to_stdout: true) do
+  defp git(path, args, env \\ %{}) do
+    case Tools.run("git", args, cd: path, env: env, stderr_to_stdout: true) do
       {output, 0} -> {:ok, String.trim(output)}
       {output, _code} -> {:error, String.trim(output)}
     end

@@ -26,7 +26,16 @@ defmodule Rail.Pipeline.Utils.UpdatePlanBranchTest do
     {:ok, run} =
       Pipeline.create_run(%{task_id: task.id, role_id: role.id, status: :running, started_at: DateTime.utc_now()})
 
+    stub(Rail, :sandbox_runtime, fn -> :docker end)
+
     %{run: %{run | task: task}, task: task}
+  end
+
+  test "leaves a checkout on Rail's own disk as it was", %{run: run} do
+    stub(Rail, :sandbox_runtime, fn -> :local end)
+    reject(&Git.fast_forward_branch/2)
+
+    assert :ok = update_plan_branch(run)
   end
 
   test "fast-forwards the branch and says where it moved to", %{run: run, task: %Task{id: task_id}} do
