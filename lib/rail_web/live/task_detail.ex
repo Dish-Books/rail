@@ -46,8 +46,6 @@ defmodule RailWeb.Live.TaskDetail do
   @double_click_ms 400
   @no_code %{where: nil, places: %{}, where_place: nil}
 
-  # One picture upload serves the comment box open on a screen, a finding or a line of the fix plan, as only one is
-  # open at a time.
   @impl true
   def mount(socket) do
     socket =
@@ -62,7 +60,6 @@ defmodule RailWeb.Live.TaskDetail do
     {:ok, socket}
   end
 
-  # The conversation's tray asked for a finding or a screen state, which this stage shows.
   @impl true
   def update(%{open_finding: key}, socket) do
     socket = socket |> pick(:findings) |> assign(:selected_key, key) |> assign(:filed_index, 0) |> load()
@@ -74,16 +71,13 @@ defmodule RailWeb.Live.TaskDetail do
     {:ok, socket}
   end
 
-  # Something the page heard moved what the stage shows; it reads it again off the task it holds.
   def update(%{reload: true}, socket), do: {:ok, load(socket)}
 
-  # A proposal of this task's changed somewhere; only the item reads it again.
   def update(%{reload_learnings: true}, socket) do
     socket = socket |> assign_proposals() |> assign_items()
     {:ok, socket}
   end
 
-  # A comment in the Comments item opens the Plan item. Round 1 is the Plan stage, whose round the URL keeps.
   def update(%{open_plan: nil}, socket) do
     socket = socket |> pick(:plan) |> assign(:plan_round, nil) |> load()
     {:ok, socket}
@@ -154,7 +148,6 @@ defmodule RailWeb.Live.TaskDetail do
             data-no-repeat
             class="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg text-sm font-semibold bg-blue-600 dark:bg-blue-500 text-white hover:opacity-90 cursor-pointer shadow-xs disabled:opacity-60 disabled:cursor-not-allowed focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-500"
           >
-            <%!-- Not the PR's Approve, which sits in the same place at Finalize --%>
             <.icon name="pi-play" class="size-4" /> Start fix round
           </button>
 
@@ -200,9 +193,6 @@ defmodule RailWeb.Live.TaskDetail do
               data-item={@item}
               class="flex-1 min-w-0 min-h-0 flex flex-col @5xl:flex-row"
             >
-              <%!-- The plan is read beside its conversation, so a comment and the reply to it are both in view. --%>
-              <%!-- Its edge drags it wider, and the width the hook sets is kept through patches. A split's child
-              waiting on its turn has run nothing, so it has no conversation to show. --%>
               <aside
                 :if={@beside and @task.runs != []}
                 id="plan-chat"
@@ -543,7 +533,6 @@ defmodule RailWeb.Live.TaskDetail do
                   target={@myself}
                 />
 
-                <%!-- Under every other item, the comments waiting to be sent, so Send is never an item away. --%>
                 <div :if={!@beside} class="shrink-0">
                   {render_slot(@conversation)}
                 </div>
@@ -571,7 +560,6 @@ defmodule RailWeb.Live.TaskDetail do
   end
 
   @impl true
-  # Plan opens on the latest round: the next one's plan while it waits on approval.
   def handle_event("pick_item", %{"item" => "plan"}, socket) do
     item = if waiting_plan?(socket.assigns), do: :fix_plan, else: :plan
     socket = socket |> pick(item) |> assign(:plan_round, nil) |> load()
@@ -588,14 +576,12 @@ defmodule RailWeb.Live.TaskDetail do
     {:noreply, socket}
   end
 
-  # The URL names the round, so a refresh comes back to it.
   def handle_event("pick_round", %{"round" => round}, socket) do
     send(self(), {:plan_round, round})
     socket = socket |> assign(:item, :plan) |> assign(:plan_round, round) |> load()
     {:noreply, socket}
   end
 
-  # A finding's commit opens in the Diff item at the finding's file; none is the whole branch.
   def handle_event("open_diff", params, socket) do
     socket =
       socket
@@ -643,8 +629,6 @@ defmodule RailWeb.Live.TaskDetail do
     {:noreply, socket}
   end
 
-  # A comment with neither words nor pictures keeps the box open, and the comment shows once the reader's list is
-  # read again.
   def handle_event("save_screen_comment", %{"body" => body}, socket) do
     %{current_scope: scope, task: task, screen_open: key} = socket.assigns
     images = consume_images(socket, :comment_images)
@@ -668,7 +652,6 @@ defmodule RailWeb.Live.TaskDetail do
     end
   end
 
-  # Read back rather than dropped from the list, since another tab may have sent it.
   def handle_event("remove_screen_comment", %{"id" => id}, socket) do
     case Enum.find(socket.assigns.screen_comments, &(&1.id == id)) do
       %ScreenComment{} = comment ->
@@ -701,7 +684,6 @@ defmodule RailWeb.Live.TaskDetail do
     {:noreply, socket}
   end
 
-  # A comment with neither words nor pictures keeps the box open on what was typed.
   def handle_event("save_finding_comment", %{"body" => body}, %{assigns: %{finding_draft: %{} = draft}} = socket) do
     %{current_scope: scope, task: task} = socket.assigns
     attrs = %{"finding_id" => draft.finding_id, "piece" => draft.piece, "index" => draft.index, "body" => body}
@@ -733,7 +715,6 @@ defmodule RailWeb.Live.TaskDetail do
 
   def handle_event("save_finding_comment", _params, socket), do: {:noreply, socket}
 
-  # Read back rather than dropped from the list, since another tab may have sent it.
   def handle_event("remove_finding_comment", %{"id" => id}, socket) do
     case Enum.find(socket.assigns.finding_comments, &(&1.id == id)) do
       %FindingComment{} = comment ->
@@ -745,7 +726,6 @@ defmodule RailWeb.Live.TaskDetail do
     end
   end
 
-  # A finding the screen view cites is opened in Findings, so the view closes over it.
   def handle_event("open_finding", %{"key" => key}, socket) do
     socket =
       socket
@@ -761,7 +741,6 @@ defmodule RailWeb.Live.TaskDetail do
   def handle_event("order_comments", %{"order" => order}, socket) when order in ["newest", "oldest"],
     do: {:noreply, assign(socket, :comment_order, order)}
 
-  # A comment gone since the list was drawn opens nothing; the next read drops its row.
   def handle_event("open_comment", %{"kind" => kind, "id" => id}, socket) do
     case Enum.find(socket.assigns.comments, &(to_string(&1.kind) == kind and &1.id == id)) do
       %{} = entry -> {:noreply, open_comment(socket, entry)}
@@ -812,8 +791,6 @@ defmodule RailWeb.Live.TaskDetail do
   def handle_event("decide", %{"key" => key, "decision" => decision}, socket) do
     finding = Enum.find(socket.assigns.findings, &(&1.key == key))
 
-    # Judged before the ruling, since after it every finding looks decided and a
-    # changed ruling would move the reader on too.
     selected_key =
       if Finding.undecided?(finding),
         do: (next_undecided(socket.assigns.findings, finding) || finding).key,
@@ -839,11 +816,9 @@ defmodule RailWeb.Live.TaskDetail do
   def handle_event("approve_proposal", %{"id" => id}, socket), do: {:noreply, choose_proposal(socket, id, :approved)}
   def handle_event("reject_proposal", %{"id" => id}, socket), do: {:noreply, choose_proposal(socket, id, :rejected)}
 
-  # Approve moves the task on, so the page opens on the stage it moved to.
   def handle_event("approve_stage_output", _params, socket) do
     %{current_scope: scope, task: task} = socket.assigns
 
-    # A page drawn before another tab approved still sends this, and the approval refuses it.
     socket =
       with %Task{stage: :custom} <- task,
            {:ok, _run} <- Pipeline.approve_stage_output(scope, custom_run(task, task.custom_stage)) do
@@ -878,8 +853,6 @@ defmodule RailWeb.Live.TaskDetail do
     {:noreply, load(socket)}
   end
 
-  # Only a card this tab drew is marked, as the path comes from the page. The digest is the one the reader saw, so a
-  # click from a page drawn before a revision marks the version read, which then reads revised.
   def handle_event("toggle_plan_file_reviewed", %{"path" => path, "digest" => digest, "reviewed" => reviewed}, socket) do
     %{current_scope: scope, task: task, fix_plan_reviewed: marks, fix_plan_paths: paths} = socket.assigns
 
@@ -891,7 +864,6 @@ defmodule RailWeb.Live.TaskDetail do
     end
   end
 
-  # The line is read off this tab's own copy of the plan by its key, so only a line it shows can be commented on.
   def handle_event("open_document_comment", %{"doc" => "fix_plan", "key" => key}, socket) do
     %{fix_plan_lines: lines, fix_plan_offered: offered} = socket.assigns
 
@@ -934,8 +906,6 @@ defmodule RailWeb.Live.TaskDetail do
     {:noreply, socket}
   end
 
-  # A blank comment is refused and the box stays open on what was typed. It goes to the review agent, which writes
-  # the plan, through the conversation's tray.
   def handle_event("save_plan_comment", %{"body" => body}, %{assigns: %{fix_plan_draft: %{} = draft}} = socket) do
     attrs = %{
       target: :fix_plan,
@@ -970,7 +940,6 @@ defmodule RailWeb.Live.TaskDetail do
 
   def handle_event("save_plan_comment", _params, socket), do: {:noreply, socket}
 
-  # Read back rather than dropped from the list, since another tab may have sent it.
   def handle_event("remove_plan_comment", %{"id" => id}, socket) do
     case Enum.find(socket.assigns.plan_comments, &(&1.id == id)) do
       %PlanComment{} = comment ->
@@ -982,8 +951,6 @@ defmodule RailWeb.Live.TaskDetail do
     end
   end
 
-  # The URL's item opens a task the stage starts showing, a child switched to included; after that the stage
-  # keeps its own, so the page's patches never send it back to an item it has left.
   defp open_url_item(%{assigns: %{task: %Task{id: id}}} = socket, %{task: %Task{id: id}}), do: socket
 
   defp open_url_item(socket, assigns) do
@@ -994,7 +961,6 @@ defmodule RailWeb.Live.TaskDetail do
     assign(socket, :item, item)
   end
 
-  # A file the URL names opens in the diff, and stays open once the reader moves on from it.
   defp open_url_file(socket, %{url_file: file}) when is_binary(file) and file != "" do
     diff_file = if socket.assigns[:url_file] == file, do: socket.assigns.diff_file, else: file
     socket |> assign(:url_file, file) |> assign(:diff_file, diff_file)
@@ -1002,14 +968,11 @@ defmodule RailWeb.Live.TaskDetail do
 
   defp open_url_file(socket, _assigns), do: socket
 
-  # A page opens on what the task is waiting on now.
   defp default_item(%Task{stage: :custom} = task), do: custom_stage_item(task.issue, Task.current_stage(task)).key
   defp default_item(%Task{stage: :plan}), do: :plan
   defp default_item(%Task{stage: :engineer}), do: :diff
   defp default_item(%Task{}), do: :findings
 
-  # The page puts the open item in the URL, so a reload comes back to it.
-  # Another item's URL names no finding, so coming back to Findings names it again.
   defp pick(socket, item) do
     if item != socket.assigns.item, do: send(self(), {:review_item, item})
     socket |> assign(:item, item) |> assign(:finding_url, {nil, nil})
@@ -1029,11 +992,8 @@ defmodule RailWeb.Live.TaskDetail do
     |> assign(:url, browser && socket.assigns.item == :browser && Tools.get_browser_url(task, browser))
   end
 
-  # Where CI stands, each platform's included, and the commit it is on.
   defp assign_ci(socket, ci), do: socket |> assign(:ci, ci) |> assign(:sha, ci_sha(ci))
 
-  # Everything the open item shows is read off the rows and the disk again; what only one item needs is
-  # read only while it is the one open.
   defp load(socket) do
     %{task: task} = socket.assigns
     findings = Pipeline.list_findings(task)
@@ -1086,7 +1046,6 @@ defmodule RailWeb.Live.TaskDetail do
     |> tray(findings, passes, phase)
   end
 
-  # The piece is read off the finding this tab shows, so only a piece it draws can be commented on.
   defp open_finding_draft(socket, piece, index) do
     %{selected: selected, commentable: commentable} = socket.assigns
     piece = Enum.find(Ecto.Enum.values(FindingComment, :piece), &(Atom.to_string(&1) == piece))
@@ -1102,7 +1061,6 @@ defmodule RailWeb.Live.TaskDetail do
       else: socket
   end
 
-  # The box the URL names opens once, on the page's first read, so form recovery has it to put its text back in.
   defp reopen_finding_draft(%{assigns: %{reopen_comment: "" <> anchor}} = socket) do
     [piece | index] = String.split(anchor, "-", parts: 2)
     socket |> assign(:reopen_comment, nil) |> open_finding_draft(piece, List.first(index))
@@ -1110,8 +1068,6 @@ defmodule RailWeb.Live.TaskDetail do
 
   defp reopen_finding_draft(socket), do: socket
 
-  # The URL names the finding open in Findings and the piece its box is open on, so a reconnect or a reload opens
-  # both again. The stage remembers what it last named, as the page's patch draws nothing here.
   defp sync_finding_url(%{assigns: %{item: :findings, selected: %Finding{key: key}, finding_draft: draft}} = socket) do
     comment =
       case draft do
@@ -1133,7 +1089,6 @@ defmodule RailWeb.Live.TaskDetail do
   defp assign_comments(%{assigns: %{task: task, item: item, current_scope: scope}} = socket),
     do: assign(socket, :comments, if(item == :comments, do: Pipeline.list_comments(scope, task), else: []))
 
-  # The custom stage item open, with its run beside it, and whether the stage the task is at waits on its Approve.
   defp assign_custom_stage(%{assigns: %{task: task, item: item, current_scope: scope}} = socket) do
     open =
       with "stage-" <> _number <- item,
@@ -1157,7 +1112,6 @@ defmodule RailWeb.Live.TaskDetail do
 
   defp custom_run(%Task{runs: runs}, name), do: Enum.find(runs, &match?(%Run{role: %Role{custom_stage: ^name}}, &1))
 
-  # The curator's proposals for the task, read once it has a curator run to show beside them.
   defp assign_proposals(%{assigns: %{task: task}} = socket) do
     curator = curator_run(task)
 
@@ -1177,7 +1131,6 @@ defmodule RailWeb.Live.TaskDetail do
 
   defp curator_run(%Task{runs: runs}), do: Enum.find(runs, &match?(%Run{role: %Role{stage: :curator}}, &1))
 
-  # Only this task's proposal is chosen here; one decided elsewhere first says so on its card.
   defp choose_proposal(%{assigns: %{task: %Task{id: task_id}, current_scope: scope}} = socket, id, choice) do
     with {:ok, %LearningProposal{task_id: ^task_id} = proposal} <- Learnings.get_learning_proposal(id),
          {:ok, _chosen} <- Learnings.choose_task_proposal(scope, proposal, choice) do
@@ -1191,7 +1144,6 @@ defmodule RailWeb.Live.TaskDetail do
     end
   end
 
-  # Each comment opens where it was left, as the tray and the rail open the same places.
   defp open_comment(socket, %{kind: :diff, comment: comment}) do
     socket
     |> pick(:diff)
@@ -1204,7 +1156,6 @@ defmodule RailWeb.Live.TaskDetail do
     |> load()
   end
 
-  # A state a retake or a cleanup took away leaves the grid open.
   defp open_comment(socket, %{kind: :screen, comment: %ScreenComment{key: key}}) do
     key = if Enum.any?(socket.assigns.screens, &(&1.key == key)), do: key
     socket |> pick(:screens) |> open_screen(key) |> load()
@@ -1214,7 +1165,6 @@ defmodule RailWeb.Live.TaskDetail do
     socket |> pick(:findings) |> assign(:selected_key, finding.key) |> assign(:filed_index, 0) |> load()
   end
 
-  # A comment on a custom stage's file, or a message to its agent, opens the stage's item while its sequence has it.
   defp open_comment(socket, %{kind: :plan, comment: %PlanComment{target: :output, custom_stage: name}}),
     do: open_stage(socket, name)
 
@@ -1226,7 +1176,6 @@ defmodule RailWeb.Live.TaskDetail do
     socket |> pick(item) |> assign(:plan_round, nil) |> load()
   end
 
-  # The Plan stage and the conversation beside it are the page's, so the page opens them.
   defp open_comment(socket, %{kind: :plan, comment: %PlanComment{target: target}}) do
     send(self(), {:open_plan, %{tab: Atom.to_string(target)}})
     socket
@@ -1244,14 +1193,12 @@ defmodule RailWeb.Live.TaskDetail do
     end
   end
 
-  # The round's plan, what changed in its rulings and whether it can be approved. Its item opens only while there is one.
   defp assign_fix_plan(socket, fix_plan, plan_state, findings) do
     %{task: task, run: run, current_scope: scope} = socket.assigns
 
     ruling_changes =
       if fix_plan, do: FixPlan.calculate_ruling_changes(fix_plan, task, findings), else: %{unsent: [], since_plan: []}
 
-    # Once approved, the next round's plan is that round's, read in the Plan item like any other.
     socket =
       if socket.assigns.item == :fix_plan and (fix_plan == nil or plan_state == :approved),
         do: pick(socket, :plan),
@@ -1265,9 +1212,6 @@ defmodule RailWeb.Live.TaskDetail do
     |> assign(:show_approve, approve?(task, plan_state, scope))
   end
 
-  # The reader's comments on the next round's plan, numbered as the tray numbers them, under the lines they were
-  # written on. A line takes one while the plan waits on approval and the review agent can take a message; they are
-  # read only while the plan is the item open.
   defp assign_fix_plan_comments(socket) do
     %{fix_plan: fix_plan, plan_state: state, run: run, task: task, current_scope: scope, item: item} = socket.assigns
     open? = item == :fix_plan and match?(%FixPlan{plan: plan} when is_binary(plan), fix_plan)
@@ -1289,9 +1233,6 @@ defmodule RailWeb.Live.TaskDetail do
     |> report_lifted(if(open?, do: Enum.map(placement.lifted, &elem(&1, 0).id)))
   end
 
-  # The reader's marks on the round's cards, which of their files the default branch has and which the task already
-  # changed, read only while the plan is the item open. Git is asked once per set of paths and HEAD the round was sent
-  # on, so a comment or an unrelated update does not ask again.
   defp assign_fix_plan_cards(socket) do
     %{fix_plan: fix_plan, item: item, task: task, current_scope: scope} = socket.assigns
 
@@ -1319,14 +1260,12 @@ defmodule RailWeb.Live.TaskDetail do
     end
   end
 
-  # A card's digest starts with its round, so a mark on an earlier round's card for the same file does not stand.
   defp fix_plan_marks(scope, task, round) do
     scope
     |> Git.list_viewed_files(task, :fix_plan)
     |> Map.filter(fn {_path, digest} -> String.starts_with?(digest, "#{round}-") end)
   end
 
-  # The conversation's tray marks the same comments changed, and hears of it only when they change.
   defp report_lifted(%{assigns: %{reported_lifted: ids}} = socket, ids), do: socket
   defp report_lifted(socket, nil), do: socket
 
@@ -1335,33 +1274,25 @@ defmodule RailWeb.Live.TaskDetail do
     assign(socket, :reported_lifted, ids)
   end
 
-  # The conversation's tray shows what Send sends and whether it can; the page holds both and hands them on.
   defp tray(socket, findings, passes, phase) do
     %{stage: stage, cleaned_up_at: cleaned_up_at} = socket.assigns.task
-    # While a round's plan waits on approval, Send carries only what changed since the last Send.
     plan = socket.assigns.plan_state in [:writing, :revising, :waiting, :outdated]
 
-    # Past Review the review is over and nobody rules, so only the reader's comments go, with no Finish review.
     gate = %{
       working: phase in [:round, :planning, :fixing, :ci],
       finished: stage != :review or (passes != [] and List.last(passes).finished_at != nil),
       ci_failed: phase == :ci_failed,
       saved: passes != [],
       plan: plan,
-      # A waiting plan whose rulings now leave nothing to fix and no comment is finished, not revised, by a Send.
       emptied:
         plan and stage == :review and match?(%FixPlan{comments: []}, socket.assigns.fix_plan) and
           not Enum.any?(findings, &Finding.outstanding?/1),
       undecided: if(stage == :review, do: Enum.count(findings, &Finding.undecided?/1), else: 0)
     }
 
-    # The Fix findings went out with the Send, so they come back only if the round ends with them still outstanding.
-    # A fix commit moves HEAD past the pass, and the gate then reads :round, so every working phase hides them.
     fix = if gate.working or plan or stage != :review, do: [], else: Enum.filter(findings, &Finding.outstanding?/1)
-    # A Send files these whether or not a plan waits, so only a working lead hides them.
     new_issues = if gate.working or stage != :review, do: [], else: Enum.filter(findings, &Finding.awaiting_issue?/1)
 
-    # Comments are taken until cleanup, so a cleaned-up task, or one not yet at Review, sends nothing from it.
     tray =
       if stage in [:review, :finalize, :merged] and is_nil(cleaned_up_at),
         do: %{
@@ -1375,7 +1306,6 @@ defmodule RailWeb.Live.TaskDetail do
     socket
   end
 
-  # The reader's unsent screen comments mark the grid's cards and list in the screen view.
   defp assign_screen_comments(%{assigns: %{current_scope: %{user: %{}} = scope, task: task}} = socket) do
     comments = Pipeline.list_screen_comments(scope, task)
 
@@ -1385,7 +1315,6 @@ defmodule RailWeb.Live.TaskDetail do
     |> assign_opened()
   end
 
-  # Numbered as the tray numbers them, which lists finding comments first; the open finding's go under their pieces.
   defp assign_finding_comments(%{assigns: %{current_scope: %{user: %{}} = scope, task: task}} = socket) do
     comments = Pipeline.list_finding_comments(scope, task)
     %{selected: selected, finding_draft: draft, commentable: commentable} = socket.assigns
@@ -1397,7 +1326,6 @@ defmodule RailWeb.Live.TaskDetail do
       |> Enum.filter(fn {comment, _number} -> comment.finding_id == selected_id end)
       |> Enum.group_by(fn {comment, _number} -> {comment.piece, comment.index} end)
 
-    # A box left open on another finding, or on a task that stopped taking comments, closes.
     draft = if commentable and match?(%{finding_id: ^selected_id}, draft), do: draft
 
     socket
@@ -1406,7 +1334,6 @@ defmodule RailWeb.Live.TaskDetail do
     |> assign(:finding_draft, draft)
   end
 
-  # A state a retake or a cleanup took away closes the view, and its box with it.
   defp assign_opened(%{assigns: %{screens: screens, screen_open: key}} = socket) do
     case Enum.find_index(screens, &(&1.key == key)) do
       index when is_integer(index) ->
@@ -1421,7 +1348,6 @@ defmodule RailWeb.Live.TaskDetail do
   defp open_screen(socket, key),
     do: socket |> cancel_comment_images() |> assign(:screen_open, key) |> assign(:screen_draft, nil)
 
-  # Pictures waiting in the box were for where it was open. Not after a save, whose pictures it consumed.
   defp cancel_comment_images(socket) do
     socket =
       Enum.reduce(socket.assigns.uploads.comment_images.entries, socket, &cancel_upload(&2, :comment_images, &1.ref))
@@ -1429,7 +1355,6 @@ defmodule RailWeb.Live.TaskDetail do
     assign(socket, :comment_image_error, nil)
   end
 
-  # A picture the box cannot take comes straight back out, with why, so what is left is what saves.
   defp refuse_comment_images(socket, %{"_target" => ["comment_images"]}) do
     {socket, error} = refuse_images(socket, :comment_images)
     assign(socket, :comment_image_error, error)
@@ -1437,11 +1362,9 @@ defmodule RailWeb.Live.TaskDetail do
 
   defp refuse_comment_images(socket, _params), do: socket
 
-  # The box's pictures ride on the draft to the component that draws it.
   defp with_upload(nil, _upload, _error), do: nil
   defp with_upload(%{} = draft, upload, error), do: Map.merge(draft, %{upload: upload, image_error: error})
 
-  # A step never runs past either end, and leaves a box being written in alone.
   defp step_screen(%{assigns: %{opened: %{position: position}, screens: screens, screen_draft: nil}} = socket, step) do
     case Enum.at(screens, position - 1 + step) do
       %{key: key} when position + step >= 1 -> socket |> open_screen(key) |> assign_opened()
@@ -1451,12 +1374,9 @@ defmodule RailWeb.Live.TaskDetail do
 
   defp step_screen(socket, _step), do: socket
 
-  # The branch's commits label each finding's and screen's commit, count the Diff item and date the demo.
-  # The commits each round read are what tell the engineer's apart from each fix round's.
   defp assign_branch(%{assigns: %{task: task}} = socket, passes) do
     history = Git.load_branch_history(task, for(%{head: head} <- passes, is_binary(head), do: head))
     demo = Pipeline.read_demo(task, socket.assigns.demo_platform)
-    # iOS's and Android's states follow web's, each platform's together.
     screens = for platform <- [nil, :ios, :android], screen <- Pipeline.list_screens(task, platform: platform), do: screen
 
     checklists =
@@ -1473,7 +1393,6 @@ defmodule RailWeb.Live.TaskDetail do
     |> assign(:stale, stale(demo, history))
   end
 
-  # The page holds the subscription a frame arrives on, so it is told which browser is being watched.
   defp watch(socket) do
     watched = if socket.assigns.item == :browser, do: socket.assigns.browser
     send(self(), {:watch_browser, watched})
@@ -1508,7 +1427,6 @@ defmodule RailWeb.Live.TaskDetail do
     |> assign(:filed, if(open?, do: filed(socket, selected), else: []))
     |> assign(:names, if(open?, do: names(socket, selected), else: %{}))
     |> assign(:suppressor, if(open?, do: suppressor(selected)))
-    # The issue a Send would file, read the way the filing reads it. Nobody rules past Review, so none is offered there.
     |> assign(
       :preview,
       if(socket.assigns.task.stage not in [:finalize, :merged] and Finding.previews_issue?(selected),
@@ -1527,7 +1445,6 @@ defmodule RailWeb.Live.TaskDetail do
       icon: "pi-list-checks",
       picked_icon: "pi-list-checks-fill",
       state: findings_state(phase, counts, socket.assigns),
-      # Nothing is ruled while the engineer has the round, so what it waits on shows instead of the count to rule.
       badge: if(phase not in [:round, :fixing, :blocked, :stalled, :ci] and counts.undecided > 0, do: counts.undecided),
       dot: if(phase in [:round, :fixing, :ci], do: :running),
       mark:
@@ -1598,23 +1515,18 @@ defmodule RailWeb.Live.TaskDetail do
     end
   end
 
-  # Each part of the work shows once there is something of it to read: the diff and the browser once the task is
-  # built, the rest once it is reviewed.
   defp shown(%{task: task, passes: passes, sessions: sessions}, [findings, diff, screens, demo, browser]) do
     reviewed? = task.stage in [:review, :finalize, :merged] or passes != []
-    # A custom stage can run before the engineer has built anything, or after.
+
     built? =
       task.stage not in [:plan, :custom] or
         (task.stage == :custom and Enum.any?(task.runs, &match?(%Run{role: %Role{stage: :engineer}}, &1)))
 
-    # Plan drives a browser of its own to look at the app before it designs, so one open is shown before the build.
     browsing? = built? or sessions != []
 
     [reviewed? && findings, built? && diff, reviewed? && screens, reviewed? && demo, browsing? && browser]
   end
 
-  # The rounds the Plan item reads: each one approved, and the next one's while it waits. A round's plan reads as
-  # it was approved; the first round's is the whole combined plan.
   defp assign_rounds(socket, rounds, fix_plan, plan_state) do
     next? = fix_plan != nil and plan_state != :approved
 
@@ -1638,8 +1550,6 @@ defmodule RailWeb.Live.TaskDetail do
   defp waiting_plan?(%{fix_plan: %FixPlan{}, plan_state: state}), do: state != :approved
   defp waiting_plan?(_assigns), do: false
 
-  # The whole task's items before the review's: the issue, the plan with its conversation, each custom stage it has
-  # reached on the side of Plan its sequence puts it, a split's children and every comment on the task.
   defp page_items(assigns) do
     sequence = Issue.calculate_stages(assigns.task.issue)
     {before_plan, after_plan} = if :plan in sequence, do: Enum.split_while(sequence, &(&1 != :plan)), else: {[], sequence}
@@ -1665,7 +1575,6 @@ defmodule RailWeb.Live.TaskDetail do
             icon: "pi-clipboard-text",
             picked_icon: "pi-clipboard-text-fill",
             state: assigns.plan_label,
-            # Its conversation is beside it, so the questions waiting there are counted on it.
             badge: if(assigns.questions > 0 and assigns.task.stage != :custom, do: assigns.questions),
             dot: if(assigns.task.stage == :plan and Run.running?(assigns.plan_run), do: :running),
             mark: nil
@@ -1700,13 +1609,11 @@ defmodule RailWeb.Live.TaskDetail do
       ]
   end
 
-  # The curator's item shows once it has a run, counting the proposals still to decide as Findings counts its own.
   defp learnings_item(%{curator_run: nil}), do: nil
 
   defp learnings_item(%{curator_run: %Run{} = run, proposals: proposals}) do
     pending = Enum.count(proposals, &LearningProposal.undecided?/1)
 
-    # The badge takes the dot's and the mark's place, so the label says what the curator is doing too.
     {curator, dot, mark} =
       case Run.state(run) do
         :running -> {"Curator reading", :running, nil}
@@ -1733,7 +1640,6 @@ defmodule RailWeb.Live.TaskDetail do
     }
   end
 
-  # A custom stage shows once it has a run, saying what it waits on: an answer, its file, or the reader's Approve.
   defp custom_items(%Task{} = task, stages) do
     saved = task |> Pipeline.read_stage_outputs() |> Enum.map(& &1.name)
 
@@ -1763,7 +1669,6 @@ defmodule RailWeb.Live.TaskDetail do
     end
   end
 
-  # The next round's plan, while there is one, is what the Plan item says it is doing.
   defp fix_plan_item(%{fix_plan: nil}), do: nil
   defp fix_plan_item(%{plan_state: :approved}), do: nil
 
@@ -1781,8 +1686,6 @@ defmodule RailWeb.Live.TaskDetail do
     %{state: state, dot: dot, mark: mark}
   end
 
-  # What a plan being revised is revised on: the rulings changed since it was saved, the comments it does not cover,
-  # or else a message, which revises it too.
   defp revising(%FixPlan{plan: plan} = fix_plan, plan_state, run, ruling_changes) when is_binary(plan) do
     revising? = plan_state == :revising or (Run.running?(run) and plan_state in [:waiting, :outdated])
 
@@ -1803,7 +1706,6 @@ defmodule RailWeb.Live.TaskDetail do
   defp numbers([one]), do: "comment #{one}"
   defp numbers(many), do: "comments #{Enum.join(Enum.drop(many, -1), ", ")} and #{List.last(many)}"
 
-  # What the lead was sent to plan on, while it writes the first plan.
   defp asked(%FixPlan{findings: findings, comments: comments}) do
     findings = if findings != [], do: "the #{plural(length(findings), "finding")} ruled Fix"
 
@@ -1812,7 +1714,6 @@ defmodule RailWeb.Live.TaskDetail do
     |> Enum.join(" and ")
   end
 
-  # What goes before the change at `index` of `count`, so the banner reads as one sentence.
   defp separator(0, _count), do: ""
   defp separator(index, count), do: if(index == count - 1, do: " and ", else: ", ")
 
@@ -1820,8 +1721,6 @@ defmodule RailWeb.Live.TaskDetail do
   defp ruling(:skip), do: "Don't fix"
   defp ruling(:new_issue), do: "New issue"
 
-  # Approve starts the engineer, so it is offered only on the latest plan while it waits and nothing works on the
-  # task, the checks included, as the approval itself requires.
   defp approve?(%Task{} = task, :waiting, scope) do
     task.stage in [:review, :finalize, :merged] and is_nil(task.cleaned_up_at) and not Task.running?(task) and
       match?(%{user: %{}}, scope)
@@ -1829,8 +1728,6 @@ defmodule RailWeb.Live.TaskDetail do
 
   defp approve?(%Task{}, _plan_state, _scope), do: false
 
-  # Where the round is, read off its runs: the engineer building it and its CI, the agents checking it, and the
-  # review agent's plan for the next. Until that plan is approved, nothing changes the branch.
   defp phase(runs, %Task{} = task, passes, ci, plan_state) do
     checking? = Enum.any?([:qa, :review, :review_lead], &Run.running?(runs[&1]))
 
@@ -1846,21 +1743,16 @@ defmodule RailWeb.Live.TaskDetail do
     end
   end
 
-  # At Engineer the round is the engineer's: at work, in line or about to start, or waiting on an answer, or on a
-  # retry once it failed or stopped.
   defp engineer_phase(:blocked), do: :blocked
   defp engineer_phase(state) when state in [:failed, :stopped], do: :stalled
   defp engineer_phase(_running_waiting_or_starting), do: :fixing
 
-  # What the round at Engineer is: the fix plan approved for it, an Update merging the default branch in, which
-  # only those two start past round 1, or the task's own first plan.
   defp work(%Round{plan: plan}, %FixPlan{plan: plan, approved_at: %DateTime{}} = fix_plan),
     do: {:fix, length(fix_plan.covered_keys), fix_plan.covered_comments}
 
   defp work(%Round{number: number}, _fix_plan) when number > 1, do: :update
   defp work(_first_or_none, _fix_plan), do: :build
 
-  # What the engineer waits on: the first line of the question it asked, or the error it failed on.
   defp engineer(%Run{} = run) do
     question = Enum.find(run.questions, &(&1.status == :pending))
     %{question: question && first_line(question.prompt), error: run.error && first_line(run.error)}
@@ -1870,7 +1762,6 @@ defmodule RailWeb.Live.TaskDetail do
 
   defp first_line(text), do: text |> String.trim() |> String.split("\n", parts: 2) |> hd()
 
-  # Each role's run on the task, by its stage; a custom stage's role has none.
   defp role_runs(%Task{runs: runs}) do
     for %Run{role: %Role{stage: stage}} = run <- runs, is_atom(stage) and stage != nil, into: %{}, do: {stage, run}
   end
@@ -1878,8 +1769,6 @@ defmodule RailWeb.Live.TaskDetail do
   defp plan_label(%Task{stage: :plan}, plan_run, _first),
     do: if(Run.running?(plan_run), do: "Plan is writing", else: "Not approved yet")
 
-  # A task whose workflow turned every Plan step off has nothing to approve, and one a custom stage runs before
-  # Plan has not reached it yet. Work its owner started without a tech lead's approval still waits on one.
   defp plan_label(%Task{issue: issue} = task, plan_run, first) do
     cond do
       :plan not in Issue.calculate_stages(issue) -> "Off for this workflow"
@@ -1889,7 +1778,6 @@ defmodule RailWeb.Live.TaskDetail do
     end
   end
 
-  # A fix plan is numbered for the review it answers, and the engineer's work for the round it builds.
   defp round(phase, _passes, fix_plan, _latest) when phase in [:planning, :waiting, :outdated], do: fix_plan.round
 
   defp round(phase, _passes, _fix_plan, %Round{number: number})
@@ -1902,7 +1790,6 @@ defmodule RailWeb.Live.TaskDetail do
     %{
       total: length(findings),
       undecided: Enum.count(findings, &Finding.undecided?/1),
-      # An unruled finding recommended Fix goes to the round, but is counted as still to rule.
       fix: Enum.count(findings, &(Finding.outstanding?(&1) and not Finding.undecided?(&1))),
       fixed: Enum.count(findings, &(&1.status == :fixed)),
       new_issues: Enum.count(findings, &(Finding.state(&1) == :new_issue)),
@@ -1972,7 +1859,6 @@ defmodule RailWeb.Live.TaskDetail do
   defp diff_state(history),
     do: "#{plural(length(history.commits), "commit")} · +#{history.additions} -#{history.deletions}"
 
-  # The branch would conflict with the default branch, which the header's Update merges in.
   defp conflicts_state(%Task{base_conflicts: []}), do: ""
 
   defp conflicts_state(%Task{base_conflicts: paths, project: project}),
@@ -1986,7 +1872,6 @@ defmodule RailWeb.Live.TaskDetail do
     "#{plural(length(screens), "screen")}#{on}"
   end
 
-  # A demo the task's workflow turned off reads as off, whatever was recorded before.
   defp demo_label(assigns) do
     if Issue.skips_step?(assigns.task.issue, :demo), do: "Off for this workflow", else: demo_state(assigns)
   end
@@ -2024,7 +1909,6 @@ defmodule RailWeb.Live.TaskDetail do
     end
   end
 
-  # A tab is driving while the run works and Rail holds it, and the demo recorder's is recording while filmed.
   defp sessions(%Task{} = task, runs, recording) do
     running = Enum.any?(Map.values(runs), &Run.running?/1)
 
@@ -2044,7 +1928,6 @@ defmodule RailWeb.Live.TaskDetail do
     if Enum.any?(sessions, &(&1.name == picked)), do: picked, else: sessions |> List.first() |> then(&(&1 && &1.name))
   end
 
-  # The agents checking the round, each a run Rail started, with what each is for.
   defp agents(runs) do
     for {stage, work} <- [
           engineer: "Builds the round",
@@ -2058,8 +1941,6 @@ defmodule RailWeb.Live.TaskDetail do
         do: %{name: run.role.name, work: work, running: true}
   end
 
-  # How many of the branch's commits came after the one the demo was recorded on, counted when the tab draws.
-  # A commit the branch no longer has, after a rebase, is behind by a count nobody can give.
   defp stale(%{commit: commit}, %{commits: [_latest | _earlier] = commits}) when is_binary(commit) do
     case Enum.find_index(commits, &(&1.sha == commit)) do
       0 -> nil
@@ -2082,7 +1963,6 @@ defmodule RailWeb.Live.TaskDetail do
   defp ci_sha(%{os_process: %{head_sha: sha}}) when is_binary(sha), do: String.slice(sha, 0, 7)
   defp ci_sha(_no_ci), do: nil
 
-  # A finding's code is read once, and again only once the branch moves, as DiffView keeps its diff.
   defp assign_code(socket, nil), do: socket |> assign(:code, @no_code) |> assign(:head, nil)
 
   defp assign_code(socket, %Finding{key: key} = finding) do
@@ -2097,8 +1977,6 @@ defmodule RailWeb.Live.TaskDetail do
     |> assign(:code_cache, %{fingerprint: fingerprint, by_key: Map.put(by_key, key, code)})
   end
 
-  # The Where first, then each code place, in one read. A place on the Where's lines shares its code, and a
-  # finding with one place keeps its plain row, so only its Where's code is read.
   defp load_code(scope, task, %Finding{places: places} = finding) do
     where = if is_binary(finding.file), do: {finding.file, finding.line, finding.end_line}
     where_place = where && Enum.find_index(places, &same_lines?(&1, where))
@@ -2129,7 +2007,6 @@ defmodule RailWeb.Live.TaskDetail do
   defp last_line(line, end_line) when is_integer(end_line) and end_line > line, do: end_line
   defp last_line(line, _end_line), do: line
 
-  # Read off the row alone: a text file's opening was read into the finding when it was attached.
   defp filed(socket, %Finding{key: key, evidence: evidence}) do
     task = socket.assigns.task
 
@@ -2168,17 +2045,14 @@ defmodule RailWeb.Live.TaskDetail do
 
   defp suppressor(%Finding{}), do: nil
 
-  # The next one down that still needs a call, or else the first from the top.
   defp next_undecided(findings, finding) do
     {above, [_ruled | below]} = Enum.split_while(findings, &(&1.key != finding.key))
     Enum.find(below ++ above, &Finding.undecided?/1)
   end
 
-  # The second click of a double click lands on the finding just moved to, which nobody has read yet.
   defp double_click?({key, at}, key), do: monotonic_ms() - at < @double_click_ms
   defp double_click?(_advanced_to, _key), do: false
 
-  # A custom stage's item opens once its stage has a run to show.
   defp item("stage-" <> _number = item, %Task{} = task) do
     case custom_stage_item(task.issue, item) do
       %{key: key, name: name} -> if custom_run(task, name), do: key
@@ -2186,7 +2060,6 @@ defmodule RailWeb.Live.TaskDetail do
     end
   end
 
-  # A task with no curator run has no Learnings item, so its URL opens the task's default item.
   defp item("learnings", %Task{} = task), do: if(curator_run(task), do: :learnings)
 
   defp item(item, %Task{}), do: item(item)

@@ -53,8 +53,6 @@ defmodule Rail.Tools.Utils.LaunchSandbox do
     end
   end
 
-  # The command goes to its task's sandbox, whose runner starts it from `launch` once its Follower asks: the row keeps
-  # that until the runner says it started.
   defp start(%OsProcess{task: %Task{project: %Project{} = project}} = os_process, spec, files) do
     with {:ok, sandbox} <- start_sandbox(os_process) do
       exec = %{
@@ -76,7 +74,6 @@ defmodule Rail.Tools.Utils.LaunchSandbox do
     end
   end
 
-  # An agent's Claude keeps no login: the runner points it at Rail's proxy, and it sends nothing past it.
   defp claude_env(env, %OsProcess{kind: :agent}) do
     Map.merge(env, %{
       "CLAUDE_CONFIG_DIR" => Backend.sandbox_config_dir(),
@@ -86,8 +83,6 @@ defmodule Rail.Tools.Utils.LaunchSandbox do
 
   defp claude_env(env, %OsProcess{}), do: env
 
-  # The checkout is trusted, as accepting Claude Code's dialog there would, and a conversation the turn resumes is put
-  # back where the CLI looks for it: a new container has neither.
   defp claude_files(%OsProcess{kind: :agent, backend: %Backend{} = backend}, %{"cwd" => cwd, "args" => args}) do
     trust = %{"projects" => %{cwd => %{"hasTrustDialogAccepted" => true}}}
 
@@ -111,13 +106,11 @@ defmodule Rail.Tools.Utils.LaunchSandbox do
 
   defp claude_files(%OsProcess{}, _spec), do: []
 
-  # An agent turn finds what Rail wrote for it in the scratch folder, as it did when that folder was shared.
   defp turn_files(%OsProcess{kind: :agent, task: task} = os_process, %{"args" => args}),
     do: scratch_files(task, args) ++ kit_files(os_process)
 
   defp turn_files(%OsProcess{}, _spec), do: []
 
-  # A pod reaches nothing of Rail's port, so a design page loads Rail's kit from a copy in the scratch folder.
   defp kit_files(%OsProcess{run: %Run{role: %Role{stage: stage}}, task: %Task{scratch_path: scratch}})
        when stage in [:plan, :review_lead] do
     for path <- Path.wildcard(Path.join(Rail.design_kit_dir(), "*")), File.regular?(path) do
@@ -133,11 +126,6 @@ defmodule Rail.Tools.Utils.LaunchSandbox do
   defp encode_file(%{path: path, data: data, mode: mode}),
     do: %{"path" => path, "data" => Base.encode64(data), "mode" => mode}
 
-  # The BEAM sizes itself to the ceiling, and ExUnit runs twice as many cases as
-  # it has schedulers, so a CI suite on a busy machine would pile far more work on
-  # its share than its reservation. Pinning CI's schedulers to the reservation
-  # keeps its tests in proportion; a flag the project set itself comes after, and
-  # wins. An agent's turn keeps the whole ceiling for its compiles.
   defp schedulers(env, %OsProcess{kind: :ci, reserved_cpus: cpus}) do
     Map.put(env, "ERL_FLAGS", String.trim("+S #{cpus}:#{cpus} #{env["ERL_FLAGS"]}"))
   end

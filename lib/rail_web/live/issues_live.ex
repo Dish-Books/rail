@@ -16,7 +16,6 @@ defmodule RailWeb.IssuesLive do
   on_mount {RailWeb.UserAuth, {:require_tab, :issues}}
 
   @page_size 50
-  # The URL parameters a person's Issues page reopens on; search, the page and which cycle is open are not among them.
   @remembered ["priority", "mine", "finished", "cycle", "owner"]
   @preload [
     :project,
@@ -25,13 +24,10 @@ defmodule RailWeb.IssuesLive do
     :children,
     :merged_task,
     parent: [:project, :owner_user, :workflow, :children, :task, :merged_task],
-    # A run's questions, without which `Run.state/1` reads one with its round unanswered as stopped.
     task: [:rounds, :coderabbit_reviews, runs: [:role, :questions], parent_task: [children: :issue]]
   ]
 
   def mount(_params, _session, socket) do
-    # Workflows too, since a row names the workflow that opened it, runs, since a cycle's rows show theirs, and Rail's
-    # own cycles, which move without an issue changing.
     if connected?(socket) do
       Phoenix.PubSub.subscribe(Rail.PubSub, "issues")
       Phoenix.PubSub.subscribe(Rail.PubSub, "pipeline")
@@ -39,7 +35,6 @@ defmodule RailWeb.IssuesLive do
       Phoenix.PubSub.subscribe(Rail.PubSub, "cycles")
     end
 
-    # The navigation only selects a project it lists, so the selection is always one of these.
     project = Enum.find(socket.assigns.projects, &(&1.id == socket.assigns.current_project_id))
     cycle_projects = if project, do: [project], else: Enum.filter(socket.assigns.projects, & &1.active)
     %User{issues_filters: saved_filters} = socket.assigns.current_scope.user
@@ -54,21 +49,17 @@ defmodule RailWeb.IssuesLive do
       |> assign(:blockers, %{})
       |> assign(:blockers_for, [])
       |> assign(:cycle_dates, nil)
-      # Issue id to identifier, for each start under way, so its row reads Starting and its error names it.
       |> assign(:starting, %{})
       |> load_cycles(cycle_projects)
 
     {:ok, socket}
   end
 
-  # The search, filters and page are in the URL, so they can be linked to and
-  # survive a reload; the project is the switcher's.
   def handle_params(params, _uri, socket) do
     saved = socket.assigns.saved_filters
     restore? = socket.assigns.restore_filters
     socket = assign(socket, :restore_filters, false)
 
-    # Only the first URL after mount opens on the saved filters, replaced so Back still undoes a filter.
     if restore? and saved != %{} and Map.take(params, @remembered) == %{} do
       to = saved |> Map.merge(Map.take(params, ["q", "page"])) |> remembered_path()
       {:noreply, push_patch(socket, to: to, replace: true)}
@@ -85,7 +76,6 @@ defmodule RailWeb.IssuesLive do
         |> assign(:mine, mine)
         |> assign(:cycle_param, params["cycle"])
         |> assign(:cycle_offset, cycle_offset(params["offset"]))
-        # A link naming both keeps My issues.
         |> assign(:owner_param, if(mine, do: nil, else: params["owner"]))
         |> assign(:page, page_number(params["page"]))
         |> reload_data()
@@ -110,7 +100,6 @@ defmodule RailWeb.IssuesLive do
       lost_backends={@lost_backends}
     >
       <div id="issues-view" data-qa="issues-view" class="space-y-6">
-        <!-- Header row: Title + Subtitle on Left, Sync and New Issue buttons on Right -->
         <div class="flex items-center justify-between gap-4 flex-wrap" id="issues-header">
           <div>
             <h1
@@ -130,7 +119,6 @@ defmodule RailWeb.IssuesLive do
           </div>
 
           <div class="flex items-center gap-3">
-            <!-- New Issue button -->
             <button
               type="button"
               id="new-issue-button"
@@ -144,9 +132,7 @@ defmodule RailWeb.IssuesLive do
           </div>
         </div>
 
-        <!-- Filter chips bar: All, Priority chips, Show finished toggle -->
         <div class="flex items-center gap-2 flex-wrap py-1" id="issues-filters-bar">
-          <!-- All Chip -->
           <button
             type="button"
             id="filter-priority-all"
@@ -165,7 +151,6 @@ defmodule RailWeb.IssuesLive do
             All ({@all_count})
           </button>
 
-          <!-- Priority Chips -->
           <%= for p <- Issue.priorities() do %>
             <button
               type="button"
@@ -275,7 +260,6 @@ defmodule RailWeb.IssuesLive do
             <span>My issues</span>
           </button>
 
-          <!-- Show finished filter chip -->
           <button
             type="button"
             id="issues-show-finished"
@@ -295,7 +279,6 @@ defmodule RailWeb.IssuesLive do
             <span>Show finished</span>
           </button>
 
-          <!-- Search input -->
           <form
             id="issues-search-form"
             class="relative ml-auto"
@@ -316,7 +299,6 @@ defmodule RailWeb.IssuesLive do
           </form>
         </div>
 
-        <!-- Issues List or Empty State -->
         <div id="issues-content">
           <div :if={@view == :cycle} class="flex flex-col lg:flex-row gap-5 items-start">
             <div class="flex-1 min-w-0 w-full">
@@ -375,7 +357,6 @@ defmodule RailWeb.IssuesLive do
 
           <.empty_state :if={@view == :list and @issues == []} title={@empty_title} />
 
-          <!-- Issues Cards List -->
           <div
             :if={@view == :list and @issues != []}
             id="issues-list"
@@ -450,7 +431,6 @@ defmodule RailWeb.IssuesLive do
     {:noreply, save_and_patch(socket, priority: priority, page: 1)}
   end
 
-  # My issues and an owner both pick whose issues show, so turning one on turns the other off.
   def handle_event("toggle_mine", _params, socket) do
     mine = not socket.assigns.mine
     changes = if mine, do: [mine: true, owner: nil, page: 1], else: [mine: false, page: 1]
@@ -461,7 +441,6 @@ defmodule RailWeb.IssuesLive do
     {:noreply, save_and_patch(socket, finished: not socket.assigns.show_finished, page: 1)}
   end
 
-  # On, it opens the current cycle; off, it goes back to all issues and drops the owner, which only a cycle has.
   def handle_event("toggle_cycle", _params, socket) do
     changes =
       case socket.assigns do
@@ -473,13 +452,11 @@ defmodule RailWeb.IssuesLive do
     {:noreply, save_and_patch(socket, changes)}
   end
 
-  # Which cycle is open is not remembered, so stepping saves nothing. Across projects the arrows carry an offset.
   def handle_event("step_cycle", %{"number" => number}, socket) do
     key = if socket.assigns.current_project, do: :cycle, else: :offset
     {:noreply, push_patch(socket, to: issues_path(socket.assigns, [{key, number}, {:page, 1}]))}
   end
 
-  # The id only goes into the set of closed panels, so it is never queried.
   def handle_event("toggle_cycle_panel", %{"project_id" => project_id}, socket) do
     closed = socket.assigns.closed_panels
 
@@ -496,7 +473,6 @@ defmodule RailWeb.IssuesLive do
     {:noreply, save_and_patch(socket, changes)}
   end
 
-  # A second click on a row already starting, or one for an issue not on show, starts nothing.
   def handle_event("start_issue", %{"issue_id" => issue_id}, socket) do
     %{current_scope: scope, starting: starting} = socket.assigns
     issue = Enum.find(shown_issues(socket.assigns), &(&1.id == issue_id))
@@ -508,7 +484,6 @@ defmodule RailWeb.IssuesLive do
         socket
         |> assign(:starting, Map.put(starting, issue_id, issue.identifier))
         |> start_async({:start, issue_id}, fn ->
-          # Unlinked, so leaving the page does not cut a start off between its checkout and its agent.
           Rail.TaskSupervisor
           |> Elixir.Task.Supervisor.async_nolink(fn -> start_issue(scope, issue_id) end)
           |> Elixir.Task.await(:infinity)
@@ -518,7 +493,6 @@ defmodule RailWeb.IssuesLive do
     end
   end
 
-  # Only a cycle of the project on show that has not ended, as the panel offers.
   def handle_event("edit_cycle_dates", %{"cycle_id" => cycle_id}, socket) do
     project = socket.assigns.current_project
     entry = project && Enum.find(socket.assigns.cycles || [], &(&1.project.id == project.id))
@@ -538,7 +512,6 @@ defmodule RailWeb.IssuesLive do
     {:noreply, assign(socket, :cycle_dates, %{dialog | changeset: %{changeset | action: :validate}})}
   end
 
-  # A save that lands after the dialog closed, such as a second click, has nothing to save.
   def handle_event("save_cycle_dates", %{"cycle" => params}, %{assigns: %{cycle_dates: %{} = dialog}} = socket) do
     %{current_scope: scope, current_project: project} = socket.assigns
 
@@ -559,11 +532,8 @@ defmodule RailWeb.IssuesLive do
 
   def handle_event("close_cycle_dates", _params, socket), do: {:noreply, assign(socket, :cycle_dates, nil)}
 
-  # Newest first, so a created issue lands at the top of the first page.
   def handle_info({:issue_created, _issue_id}, socket), do: {:noreply, reload_data(socket)}
 
-  # A change from the tracker can move an issue in or out of the filters, finished ones included, and a blocker
-  # finishing takes its mark off the rows it blocked.
   def handle_info({:issue_changed, issue_id}, socket) do
     socket = reload_data(socket)
 
@@ -578,7 +548,6 @@ defmodule RailWeb.IssuesLive do
     {:noreply, socket}
   end
 
-  # Only a relation change reads blockers again, so the list is not asked about on every change.
   def handle_info({:issue_relations_changed, ids}, socket) do
     issues = shown_issues(socket.assigns)
 
@@ -594,7 +563,6 @@ defmodule RailWeb.IssuesLive do
 
   def handle_info({:workflows_changed, _project_id}, socket), do: {:noreply, reload_data(socket)}
 
-  # Rail moved a project's cycles, or the issues in them, so they are read again, which reloads the list.
   def handle_info({:cycles_changed, project_id}, socket) do
     case Enum.find(socket.assigns.cycle_projects, &(&1.id == project_id)) do
       %Project{} = project -> {:noreply, read_cycles(project, socket)}
@@ -602,15 +570,12 @@ defmodule RailWeb.IssuesLive do
     end
   end
 
-  # Whatever the task: a new one belongs to no row yet.
   def handle_info({:pipeline_changed, _task_id}, %{assigns: %{view: :cycle}} = socket) do
     {:noreply, reload_data(socket)}
   end
 
   def handle_info({:pipeline_changed, _task_id}, socket), do: {:noreply, socket}
 
-  # `:cycles` stays nil until every project has answered, so the view never gains a project after it shows. One
-  # project's cycle named only as the current one is written as its number, so a reload opens the same one.
   def handle_async({:cycles, project_id}, result, socket) do
     answer =
       case result do
@@ -638,7 +603,6 @@ defmodule RailWeb.IssuesLive do
     end
   end
 
-  # Every finished start reloads, so a row whose issue another tab started shows that task's chip.
   def handle_async({:start, issue_id}, result, socket) do
     {identifier, starting} = Map.pop(socket.assigns.starting, issue_id)
 
@@ -661,7 +625,6 @@ defmodule RailWeb.IssuesLive do
     {:noreply, socket}
   end
 
-  # An answer for issues the page no longer shows is dropped: a newer read is under way.
   def handle_async(:blockers, {:ok, {issue_ids, blockers}}, socket) do
     if issue_ids == socket.assigns.blockers_for,
       do: {:noreply, assign(socket, :blockers, blockers)},
@@ -703,12 +666,10 @@ defmodule RailWeb.IssuesLive do
   attr :blockers, :map, required: true
   attr :current_scope, :any, required: true
   attr :actionable, :boolean, default: false
-  # Every cycle the page read, by id, and those on view, whose rows need not name them.
   attr :cycles, :map, required: true
   attr :cycles_on_view, :list, default: []
   attr :starting, :map, default: %{}
 
-  # A dimmed copy is context for its children, so it carries no stage chip, though an actionable one opens its task.
   defp issue_rows(assigns) do
     ~H"""
     <%= for row <- @rows do %>
@@ -745,7 +706,6 @@ defmodule RailWeb.IssuesLive do
   attr :owner, :string, default: nil
   attr :closed_panels, :any, required: true
 
-  # Open panels are taller than a screen, so the column scrolls with the page rather than sticking.
   defp cycle_panels(assigns) do
     ~H"""
     <aside
@@ -777,7 +737,6 @@ defmodule RailWeb.IssuesLive do
     """
   end
 
-  # A finished issue's merged task stands in once cleaned up, with no run, which is all a merged task reads from.
   defp row_task(%Issue{task: %Task{} = task} = issue, _actionable), do: %{task | issue: issue}
 
   defp row_task(%Issue{merged_task: %Task{} = merged} = issue, true) do
@@ -786,11 +745,9 @@ defmodule RailWeb.IssuesLive do
 
   defp row_task(%Issue{}, _actionable), do: nil
 
-  # Picked out of the runs already loaded rather than queried per row.
   defp stage_run(%Task{} = task), do: Task.stage_run(task)
   defp stage_run(nil), do: nil
 
-  # A cycle the page has not read goes unnamed.
   defp row_cycle(cycles, on_view, %Issue{cycle_id: cycle_id}),
     do: if(cycle_id in on_view, do: nil, else: cycles[cycle_id])
 
@@ -801,9 +758,6 @@ defmodule RailWeb.IssuesLive do
 
   defp project_subtitle(%{name: name} = project), do: "Issues in #{project.key} (#{name})"
 
-  # --- Private Helpers ---
-
-  # Each project's cycles are asked for in a read of its own, so one failing loses no other's answer.
   defp load_cycles(socket, with_cycles) do
     socket =
       socket
@@ -817,7 +771,6 @@ defmodule RailWeb.IssuesLive do
 
   defp read_cycles(project, socket), do: start_async(socket, {:cycles, project.id}, fn -> Issues.get_cycles(project) end)
 
-  # A section is one project's cycle on show, if any, beside what its read answered for it.
   defp reload_data(socket) do
     assigns = socket.assigns
     entries = assigns.cycles || []
@@ -835,7 +788,6 @@ defmodule RailWeb.IssuesLive do
           {cycle_label(open.cycle), neighbor(open.cycles, open.cycle, -1), neighbor(open.cycles, open.cycle, 1)}
 
         true ->
-          # An arrow steps to where at least one project has a cycle.
           [previous, next] =
             for step <- [offset - 1, offset + 1], do: if(Enum.any?(entries, &cycle_at(&1.cycles, step)), do: step)
 
@@ -854,7 +806,6 @@ defmodule RailWeb.IssuesLive do
       |> assign(:next_cycle, next)
 
     cond do
-      # The trackers have not answered yet, so the whole list never flashes up before the cycle's.
       is_binary(assigns.cycle_param) and is_nil(assigns.cycles) ->
         socket
         |> assign(:view, :loading)
@@ -869,7 +820,6 @@ defmodule RailWeb.IssuesLive do
     end
   end
 
-  # Every cycle read, by id, so a row names its issue's cycle with no query of its own.
   defp assign_row_cycles(socket, entries, sections) do
     socket
     |> assign(:cycles_by_id, Map.new(for entry <- entries, cycle <- entry.cycles, do: {cycle.id, cycle}))
@@ -884,7 +834,6 @@ defmodule RailWeb.IssuesLive do
           do: Map.put(section, :progress, section.cycle && Issues.get_cycle_progress(section.project, section.cycle))
 
     shown = Enum.filter(sections, & &1.cycle)
-    # An owner with nothing in the cycles shown is no filter at all.
     picked = shown |> Enum.flat_map(& &1.progress.owners) |> Enum.find(&(&1.user.id == assigns.owner_param))
 
     %{issues: issues, total: total, priority_counts: priority_counts} =
@@ -915,7 +864,6 @@ defmodule RailWeb.IssuesLive do
     |> watch_blockers()
   end
 
-  # Across projects the most pressing come first; the sort is stable, so the latest update still breaks ties.
   defp status_groups(issues, shown, current_project) do
     rank = Issue.priorities() |> Enum.with_index() |> Map.new()
     rows = if current_project, do: issues, else: Enum.sort_by(issues, &rank[&1.priority])
@@ -949,7 +897,6 @@ defmodule RailWeb.IssuesLive do
 
     last_page = max(div(total + @page_size - 1, @page_size), 1)
 
-    # A linked page past the end (fewer matches since) shows the last one instead.
     if assigns.page > last_page do
       socket |> assign(:page, last_page) |> load_page()
     else
@@ -984,7 +931,6 @@ defmodule RailWeb.IssuesLive do
     |> assign(:next_path, if(offset + @page_size < total, do: issues_path(assigns, page: assigns.page + 1)))
   end
 
-  # Blockers are read again whenever the rows on the page change.
   defp watch_blockers(socket) do
     issues = shown_issues(socket.assigns)
     issue_ids = issues |> Enum.map(& &1.id) |> Enum.uniq() |> Enum.sort()
@@ -1004,7 +950,6 @@ defmodule RailWeb.IssuesLive do
       else: socket
   end
 
-  # Every issue a row shows, dimmed parents included.
   defp shown_issues(%{view: :cycle, groups: groups}), do: Enum.flat_map(groups, &row_issues(&1.rows))
   defp shown_issues(%{view: :list, rows: rows}), do: row_issues(rows)
   defp shown_issues(%{view: :loading}), do: []
@@ -1014,13 +959,11 @@ defmodule RailWeb.IssuesLive do
   defp pick_cycle(%{cycles: cycles}, %{current_project: nil, cycle_param: "current", cycle_offset: offset}),
     do: cycle_at(cycles, offset)
 
-  # No one number names several teams' cycles.
   defp pick_cycle(_entry, %{current_project: nil}), do: nil
 
   defp pick_cycle(%{cycles: cycles}, assigns),
     do: find_cycle(cycles, Enum.find(cycles, & &1.current), assigns.cycle_param)
 
-  # Counted from the project's current cycle, so a project with none has nowhere to count from.
   defp cycle_at(cycles, offset) do
     current = Enum.find_index(cycles, & &1.current)
     index = current && current + offset
@@ -1041,7 +984,6 @@ defmodule RailWeb.IssuesLive do
 
   defp cycle_label(cycle), do: cycle.name || "Cycle #{cycle.number}"
 
-  # What the dialog's changeset is built on; the save reads the cycle again under its lock.
   defp dates_cycle(cycle),
     do: %Cycle{id: cycle.id, number: cycle.number, starts_on: cycle.starts_on, ends_on: cycle.ends_on}
 
@@ -1051,7 +993,6 @@ defmodule RailWeb.IssuesLive do
   defp offset_label(offset) when offset < 0, do: "#{-offset} cycles back"
   defp offset_label(offset), do: "#{offset} cycles ahead"
 
-  # Every remembered filter is saved as it will now read, replacing what was there, before the patch shows it.
   defp save_and_patch(socket, changes) do
     params = issue_params(socket.assigns, changes)
 
@@ -1060,7 +1001,6 @@ defmodule RailWeb.IssuesLive do
         {to_string(key), if(key == :cycle, do: "current", else: to_string(value))}
       end
 
-    # Where no chip shows, a saved cycle view and owner are kept, since the person could not have turned them off here.
     kept =
       cond do
         socket.assigns.show_cycle_chip or Map.has_key?(filters, "cycle") -> %{}
@@ -1078,8 +1018,6 @@ defmodule RailWeb.IssuesLive do
 
   defp issues_path(assigns, changes), do: assigns |> issue_params(changes) |> params_path()
 
-  # Defaults stay out of the URL, so the plain list is still just /issues. One project's cycle is its number once
-  # its tracker has answered, every project's is current and an offset, and either is dropped when nothing shows.
   defp issue_params(assigns, changes) do
     {cycle, offset, owner} =
       cond do
@@ -1100,7 +1038,6 @@ defmodule RailWeb.IssuesLive do
       page: assigns.page
     ]
 
-    # Each key keeps its place, so the same filters always read as the same URL.
     params = for {key, value} <- current, do: {key, Keyword.get(changes, key, value)}
 
     params =

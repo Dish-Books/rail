@@ -21,7 +21,6 @@ defmodule Rail.Git.Actions.GetOrCreateCheckout do
   def get_or_create_checkout(%Project{} = project, %Task{checkout_path: path} = task) when is_binary(path) do
     repo = Task.repo_path(task)
 
-    # Two starts at once build in one place, so the second waits and then finds the first's repository.
     made = with_clone_lock(repo, fn -> make_repo(project, task, repo) end)
 
     case made do
@@ -35,7 +34,6 @@ defmodule Rail.Git.Actions.GetOrCreateCheckout do
     if File.dir?(repo) do
       :ok
     else
-      # Made beside its path and moved in last, so a failure or a restart midway leaves nothing to reuse.
       building = repo <> ".new"
       File.rm_rf!(building)
       File.mkdir_p!(Path.dirname(repo))
@@ -54,7 +52,6 @@ defmodule Rail.Git.Actions.GetOrCreateCheckout do
     end
   end
 
-  # No template, so no sample hooks, and the clone's objects borrowed rather than copied.
   defp init(%Project{clone_path: clone, default_branch: default}, building) do
     ref = "refs/remotes/origin/#{default}"
 
@@ -66,7 +63,6 @@ defmodule Rail.Git.Actions.GetOrCreateCheckout do
       File.mkdir_p!(Path.join(building, "objects/info"))
       File.write!(Path.join(building, "objects/info/alternates"), objects <> "\n")
 
-      # A bare repository keeps no reflog unless told to, and check_push/1 reads the branch's.
       settings = [
         {"core.logallrefupdates", "true"},
         {"remote.origin.url", origin},
@@ -93,7 +89,6 @@ defmodule Rail.Git.Actions.GetOrCreateCheckout do
       else: new_branch(project, building, branch)
   end
 
-  # No upstream, so the branch reads as never pushed rather than as tracking the base.
   defp new_branch(%Project{default_branch: default}, building, branch),
     do: ok(git(building, ["branch", "--no-track", branch, "origin/#{default}"]))
 

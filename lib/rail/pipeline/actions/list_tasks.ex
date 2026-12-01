@@ -10,7 +10,6 @@ defmodule Rail.Pipeline.Actions.ListTasks do
   alias Rail.Repo
   alias Rail.Roles.Schemas.Role
 
-  # A run in flight, as `Run.running?/1` reads one: executing, or waiting for a sandbox or an account.
   @running [:starting, :running, :waiting_for_resources, :waiting_for_usage]
 
   @doc """
@@ -48,7 +47,6 @@ defmodule Rail.Pipeline.Actions.ListTasks do
   defp default_order(opts) do
     cond do
       opts[:ready] -> [asc: :marked_ready_at, asc: :id]
-      # Ordered by its round, which the filter joins.
       opts[:plan_ready] -> []
       opts[:parent_task_id] -> [asc: :split_position]
       true -> [asc: :inserted_at]
@@ -93,13 +91,11 @@ defmodule Rail.Pipeline.Actions.ListTasks do
     where(query, [task: t], t.stage == ^stage)
   end
 
-  # A pull request merged on GitHub closes its issue without Rail hearing of the merge, so it leaves as on Overview.
   defp filter_ready(query, true) do
     query
     |> with_named_binding(:issue, &join(&1, :inner, [task: t], i in assoc(t, :issue), as: ^&2))
     |> where([task: t], t.stage == :finalize and not is_nil(t.marked_ready_at) and is_nil(t.merged_at))
     |> where([issue: i], is_nil(i.completed_at) and i.state not in ^Issue.finished_states())
-    # Any agent at work, the curator too, holds back the task's Approve and Merge, so it waits until they stop.
     |> where([task: t], not exists(runs_in_flight()))
   end
 
@@ -109,7 +105,6 @@ defmodule Rail.Pipeline.Actions.ListTasks do
     query
     |> join(:inner, [task: t], r in Round, as: :round, on: r.task_id == t.id and r.number == 1)
     |> where([round: r], not is_nil(r.ready_at) and is_nil(r.approved_at))
-    # The plan is still changing while Plan works, and the task's header offers no Approve until it stops.
     |> where(
       [task: t],
       not exists(
@@ -118,14 +113,12 @@ defmodule Rail.Pipeline.Actions.ListTasks do
         |> where([_run, role], role.stage == :plan)
       )
     )
-    # From the join, so a plan saved again between two queries cannot hand back a round the filter never matched.
     |> preload([round: r], rounds: r)
     |> order_by([task: t, round: r], asc: r.ready_at, asc: t.id)
   end
 
   defp filter_plan_ready(query, nil), do: query
 
-  # The runs in flight on the task the outer query names `:task`.
   defp runs_in_flight do
     from run in Run, where: run.task_id == parent_as(:task).id and run.status in ^@running
   end

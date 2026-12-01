@@ -108,8 +108,6 @@ defmodule Rail.Triage.Actions.GetTriageImageTest do
 
       assert {:ok, "image/png", "slack-bytes"} = Triage.get_triage_image(system_scope(), message_id, "F_SHOT")
 
-      # A pass reads the Triage prompt from the default branch through Rail.Git.
-      # The project has no clone, so this answers as git would for a default branch with no .rail/prompts.
       stub(Git, :read_default_branch_file, fn _project, path -> {:error, "fatal: path '#{path}' does not exist"} end)
 
       triage_with(thread, %{"items" => []})

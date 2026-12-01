@@ -14,17 +14,10 @@ import (
 	"time"
 )
 
-// Where sshd's TrustedUserCAKeys is (mac/sshd-rail-host.conf); a variable so
-// tests can use their own.
 var caPath = "/etc/rail-host/ssh_ca.pub"
 
-// The most of Rail's CA rail-host takes.
 const maxCA = 64 << 10
 
-// syncCA fetches the certificate authority Rail signs grants' keys with, and
-// installs it as sshd's TrustedUserCAKeys when it changed. sshd reads it at
-// each login, so nothing restarts. One that can't be fetched leaves the one
-// installed.
 func (h *Host) syncCA(ctx context.Context) {
 	if err := h.fetchCA(ctx); err != nil {
 		h.logf("Rail's SSH CA: %v", err)
@@ -63,8 +56,6 @@ func (h *Host) fetchCA(ctx context.Context) error {
 	return nil
 }
 
-// caKeys checks that body is OpenSSH public keys, one to a line, as
-// TrustedUserCAKeys takes them, and returns them cleaned up.
 func caKeys(body []byte) ([]byte, error) {
 	var out bytes.Buffer
 	for _, line := range strings.Split(string(body), "\n") {
@@ -84,8 +75,6 @@ func caKeys(body []byte) ([]byte, error) {
 	return out.Bytes(), nil
 }
 
-// keyBlobIs reports whether b64 is a public key blob of type typ: base64 of
-// a string holding typ, then the key.
 func keyBlobIs(b64, typ string) bool {
 	blob, err := base64.StdEncoding.DecodeString(b64)
 	if err != nil || len(blob) < 4 {

@@ -10,15 +10,12 @@ config :esbuild,
     cd: Path.expand("../assets", __DIR__),
     env: %{"NODE_PATH" => Path.expand("../deps", __DIR__)}
   ],
-  # The design page loads this as a classic script from Rail's origin; it starts the overlay only there.
   design_overlay: [
     args:
       ~w(js/hooks/design_frame.js --bundle --format=iife --target=es2020 --outfile=../priv/static/assets/design_overlay.js),
     cd: Path.expand("../assets", __DIR__),
     env: %{"NODE_PATH" => Path.expand("../deps", __DIR__)}
   ],
-  # Design pages load Tailwind and the icon font from Rail, so a CDN that fails can't leave them bare text.
-  # The woff2 fonts travel inside phosphor.css, since a sandboxed page's font requests carry no sign-in.
   design_kit: [
     args:
       ~w(tailwind=@tailwindcss/browser phosphor=css/design_kit.css screens=js/design_screens.js --bundle --format=iife --target=es2020 --loader:.woff2=dataurl --loader:.woff=file --loader:.ttf=file --loader:.svg=file --asset-names=[name] --outdir=../priv/static/design-kit),
@@ -32,7 +29,6 @@ config :logger, :default_formatter,
 
 config :phoenix, :json_library, Jason
 
-# Off until runtime.exs supplies the key in prod.
 config :posthog,
   enable: false,
   in_app_otp_apps: [:rail],
@@ -50,7 +46,6 @@ config :rail, Oban,
     support_agent: 3,
     issue_chat: 3
   ],
-  # A job a restart cut off stays executing, and a unique one blocks every later job, until rescued.
   lifeline: [rescue_after: {30, :minutes}],
   plugins: [
     {Oban.Plugins.Cron,
@@ -88,11 +83,7 @@ config :rail, RailWeb.Endpoint,
   pubsub_server: Rail.PubSub,
   live_view: [signing_salt: "rail_lv_salt_1234"]
 
-# How many tabs one task's agents hold open at once in the Chrome beside its sandbox.
 config :rail, :browser, max_per_task: 6
-
-# Every agent, setup and CI command runs in its task's pod, whose runner dials `url`, stopped after `idle_minutes`
-# with nothing running. docs/sandbox-socket.md.
 config :rail, :sandbox, url: "ws://localhost:4001/sandbox/socket", idle_minutes: 2
 
 config :rail,

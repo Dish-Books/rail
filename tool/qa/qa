@@ -1,31 +1,5 @@
 #!/bin/bash
-# Drives a running Rail Phoenix app from the shell, for QA.
-#
-#   tool/qa/qa start <worktree>   launch the app and browser behind the human's windows
-#   tool/qa/qa start --foreground ... or let it activate, the ordinary way
-#   tool/qa/qa texts              every visible text on screen, with its origin
-#   tool/qa/qa tap "Label"        tap the element whose text is exactly that
-#   tool/qa/qa tap --like Sub     ... or contains it
-#   tool/qa/qa tapicon <name>     tap icon by data-qa, aria-label, or title
-#   tool/qa/qa icons              every icon on screen, with its coordinates
-#   tool/qa/qa theme              the brightness the screen is actually painted with
-#   tool/qa/qa eval '<js>'        evaluate JavaScript in the page
-#   tool/qa/qa shot name.png      capture THIS instance's window (1800x1130)
-#   tool/qa/qa reload | restart   reload page / hot restart
-#   tool/qa/qa console [n]        tail the console logs
-#   tool/qa/qa exceptions         uncaught exceptions with context
-#   tool/qa/qa stop               quit the app and browser
-#   tool/qa/qa url                current page URL
-#   tool/qa/qa pid                PID of the Phoenix server process
-#   tool/qa/qa session            prints session directory path
-#
-# The app it starts runs with RAIL_NO_DISPATCH=1: the queue and every screen
-# work, and no agent is ever spawned.
-#
-# State lives in $RAIL_QA_DIR (default $TMPDIR/rail-qa/<worktree>).
 set -euo pipefail
-
-# ---------------------------------------------------------------- environment
 
 if ! command -v node >/dev/null 2>&1; then
   if [ -x "$HOME/.local/bin/mise" ]; then
@@ -131,7 +105,6 @@ cmd_start() {
   local base_url="http://127.0.0.1:$port"
   local login_url="$base_url/dev/login"
 
-  # Check if a server is already listening on port
   if ! curl -s -f "$login_url" >/dev/null 2>&1; then
     echo "qa: starting Phoenix server on $base_url (RAIL_NO_DISPATCH=$RAIL_NO_DISPATCH)..."
     : > "$SERVER_LOG"

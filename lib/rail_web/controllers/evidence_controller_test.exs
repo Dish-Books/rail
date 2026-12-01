@@ -69,7 +69,6 @@ defmodule RailWeb.EvidenceControllerTest do
     assert ["private, no-cache"] = get_resp_header(conn, "cache-control")
   end
 
-  # Copied when attached, so a later pass writing over the original changes nothing served.
   test "serves the copy, whatever became of the file it was copied from", %{conn: conn, task: task, qa: qa} do
     File.write!(Path.join(qa, "shots/total.png"), "a later pass's picture")
 
@@ -85,7 +84,6 @@ defmodule RailWeb.EvidenceControllerTest do
     assert ["text/plain; charset=utf-8"] = get_resp_header(conn, "content-type")
   end
 
-  # The agent chose the name, so the type comes from what the file holds, and it never runs as a page.
   test "serves a page a finding attached as text rather than as a page", %{conn: conn, task: task} do
     conn = get(conn, ~p"/tasks/#{task.id}/findings/total-unrounded/evidence/3")
 
@@ -118,8 +116,6 @@ defmodule RailWeb.EvidenceControllerTest do
     assert ["nosniff"] = get_resp_header(conn, "x-content-type-options")
   end
 
-  # The path is looked up, never taken from the URL: the worst a caller can do with a key or an index
-  # it invented is get a 404.
   test "serves nothing a finding does not name", %{conn: conn, task: task} do
     assert conn |> get(~p"/tasks/#{task.id}/findings/total-unrounded/evidence/2") |> response(404)
     assert conn |> get(~p"/tasks/#{task.id}/findings/total-unrounded/evidence/9") |> response(404)
@@ -130,7 +126,6 @@ defmodule RailWeb.EvidenceControllerTest do
     assert conn |> get("/tasks/#{task.id}/findings/total-unrounded/evidence/..%2F..%2Fsecret.log") |> response(404)
   end
 
-  # A link swapped in for the copy could name any file on the machine.
   test "a copy swapped for a symlink is not served", %{conn: conn, task: task, qa: qa, shot: shot} do
     outside = Path.join(System.tmp_dir!(), "ect-outside-#{System.unique_integer([:positive])}.png")
     File.write!(outside, "secret")

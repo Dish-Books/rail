@@ -17,11 +17,9 @@ defmodule Rail.Git.Actions.RemoveTaskCheckout do
     Enum.each([path <> ".new", repo <> ".new"], &File.rm_rf!/1)
     _forgotten = :persistent_term.erase({Git, :synced, task.id})
 
-    # Under the lock a .env save takes, so none writes into a checkout half gone.
     with_clone_lock(clone_path, fn -> File.rm_rf!(repo) end)
 
     with_clone_lock(clone_path, fn -> File.rm_rf!(path) end)
-    # The branch's folder goes too, once nothing else is in it.
     _kept_unless_empty = File.rmdir(Path.dirname(path))
 
     :ok

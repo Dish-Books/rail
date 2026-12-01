@@ -16,7 +16,6 @@ defmodule Rail.Pipeline.Actions.UpdatePlanCommentTest do
 
     {:ok, issue} = Issues.create_issue(system_scope(), project, %{title: "Issue", description: "Plan Comments"})
     {:ok, task} = Pipeline.create_task(issue, :plan)
-    # Git is stubbed, so the worktree is only ever looked for: a plain directory stands in for it.
     checkout_path = Path.join(System.tmp_dir!(), "rail_upc_wt_#{System.unique_integer([:positive])}")
     Enum.each([checkout_path, checkout_path <> ".git"], &File.mkdir_p!/1)
     on_exit(fn -> File.rm_rf(checkout_path) end)
@@ -92,7 +91,6 @@ defmodule Rail.Pipeline.Actions.UpdatePlanCommentTest do
     assert [%PlanComment{body: ^text}] = Pipeline.list_plan_comments(ada, task)
   end
 
-  # A send that got there first, or another tab, leaves the row as it is.
   test "a comment sent or removed meanwhile keeps the text it had", %{comment: %{id: id, body: text} = comment, ada: ada} do
     {1, nil} = Repo.update_all(from(c in PlanComment, where: c.id == ^id), set: [status: :sent])
 

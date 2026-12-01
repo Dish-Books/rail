@@ -15,13 +15,10 @@ defmodule RailWeb.SandboxesLiveTest do
   alias Rail.Users
 
   setup %{conn: conn, project: project} do
-    # A role's prompt is read from the project's clone, which another test may have made, so reading it here
-    # would spawn git: these see no prompt file on the default branch, as when there is no clone.
     stub(Rail.Git, :read_default_branch_file, fn _project, path -> {:error, "fatal: path '#{path}' does not exist"} end)
 
     id = System.unique_integer([:positive])
 
-    # Anyone signed in reads the page, admin or not.
     {:ok, user} =
       Users.register_oauth_user(%{
         github_id: "gh_sandboxes_#{id}",
@@ -82,7 +79,6 @@ defmodule RailWeb.SandboxesLiveTest do
     {building, building_issue} = run_on.("Recipe costs update when a supplier invoice changes an ingredient price")
     {checking, _issue} = run_on.("Backends page shows each account's remaining usage")
 
-    # The building task's pod is up, under its claim's name.
     pod =
       %Sandbox{task_id: building.task_id}
       |> Sandbox.changeset(%{
@@ -104,7 +100,6 @@ defmodule RailWeb.SandboxesLiveTest do
     ci = sandbox.(checking, %{kind: :ci, command: "mix ci"})
 
     {waiting_run, waiting_issue} = run_on.("Issues list remembers its filters per project")
-    # Turns that straddle a month are numbered by time, not by the day of the month.
     _first_turn = sandbox.(waiting_run, %{status: :finished, inserted_at: ~U[2026-09-30 23:59:00.000000Z]})
 
     next =
@@ -180,7 +175,6 @@ defmodule RailWeb.SandboxesLiveTest do
     {%{task_id: task_id} = run, _issue} = run_on.("Orphaned by an earlier delete")
     %OsProcess{id: sandbox_id} = sandbox.(run, %{status: :finished, ended_at: DateTime.shift(now, minute: -5)})
 
-    # Runs have no foreign key to their task, so a task deleted on its own leaves them behind.
     Repo.delete!(%Task{id: task_id})
 
     {:ok, view, _html} = live(conn, ~p"/sandboxes")
@@ -200,7 +194,6 @@ defmodule RailWeb.SandboxesLiveTest do
            )
   end
 
-  # The engineer role asks for 1 CPU and the project's CI 4: each row shows what its own command asks for.
   test "a CI shows what it asks for, not its role's, running and held", %{
     conn: conn,
     run_on: run_on,
@@ -287,7 +280,6 @@ defmodule RailWeb.SandboxesLiveTest do
              "Waiting: 0/3 nodes are available: 3 Insufficient cpu."
            )
 
-    # A command not yet placed in a pod has none to name.
     assert has_element?(view, "#running-#{ci.id} [data-qa='for']", "CI")
     assert has_element?(view, "#running-#{ci.id} [data-qa='pod']", "—")
   end
@@ -309,7 +301,6 @@ defmodule RailWeb.SandboxesLiveTest do
     refute has_element?(view, "#ended-sandboxes thead", "Freed")
     refute has_element?(view, "#ended-#{killed.id} [data-qa='freed']")
     assert has_element?(view, "#ended-#{stopped.id} [data-qa='ended-how']", "Stopped by Lucas Stellet")
-    # An engineer turn stopped to hand its work over finished; nobody stopped it.
     assert has_element?(view, "#ended-#{handed_over.id} [data-qa='ended-how']", "Finished")
     assert has_element?(view, "#ended-#{timed_out.id} [data-qa='ended-how']", "Timed out")
     assert has_element?(view, "#ended-#{killed_otherwise.id} [data-qa='ended-how']", "Killed")

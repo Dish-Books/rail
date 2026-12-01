@@ -65,10 +65,8 @@ defmodule Rail.Pipeline.Actions.StartFixRound do
     run = Run |> Repo.get!(run.id) |> Repo.preload([task: [:issue, :project, runs: :role]], force: true)
     findings = Pipeline.list_findings(run.task)
     passes = Pipeline.read_review(run.task)
-    # Past Review the review is over whatever its last pass says, so only comments resume the review agent there.
     finished? = run.task.stage != :review or (passes != [] and List.last(passes).finished_at != nil)
 
-    # Nobody rules past Review, so a finding a later turn marked not fixed is not sent as Fix there.
     fix = if run.task.stage == :review, do: Enum.filter(findings, &Finding.outstanding?/1), else: []
     awaiting = if run.task.stage == :review, do: Enum.filter(findings, &Finding.awaiting_issue?/1), else: []
     waiting = waiting_plan(Pipeline.read_fix_plan(run.task))
@@ -101,9 +99,6 @@ defmodule Rail.Pipeline.Actions.StartFixRound do
   defp waiting_plan(%FixPlan{approved_at: nil} = fix_plan), do: fix_plan
   defp waiting_plan(_none_or_approved), do: nil
 
-  # A plan waiting on approval is approved or changed: a Send with nothing new would only ask for the same plan. One
-  # whose rulings have left nothing to fix and no comment is no round any more, so the Send finishes the review.
-  # New issues to file are something new, though the plan stays as it is.
   defp changed(%FixPlan{comments: []}, [], [], [], _awaiting), do: :ok
   defp changed(%FixPlan{}, [], [], _fix, []), do: {:error, :fix_plan_waiting}
   defp changed(_waiting, _changes, _comments, _fix, _awaiting), do: :ok
@@ -121,11 +116,9 @@ defmodule Rail.Pipeline.Actions.StartFixRound do
     end
   end
 
-  # A finished review is finished once, so only comments can resume it.
   defp sendable(%Task{}, true, _fix, []), do: {:error, :nothing_to_start}
   defp sendable(%Task{}, true, _fix, _comments), do: :ok
 
-  # A fix whose commit has not passed CI is still waiting on it, however it was ruled.
   defp sendable(%Task{} = task, false, [], []) do
     cond do
       ci_platforms(task) == [] -> :ok
@@ -136,7 +129,6 @@ defmodule Rail.Pipeline.Actions.StartFixRound do
 
   defp sendable(%Task{}, false, _fix, _comments), do: :ok
 
-  # A Send that would finish the review waits until a person has ruled every finding, so none is left for nobody.
   defp ruled(false, [], [], findings) do
     case Enum.count(findings, &Finding.undecided?/1) do
       0 -> :ok
@@ -146,8 +138,6 @@ defmodule Rail.Pipeline.Actions.StartFixRound do
 
   defp ruled(_finished, _fix, _comments, _findings), do: :ok
 
-  # Claimed before sending, so a second tab's Send finds nothing left to send. Committed rather than held in a
-  # transaction: the spawn reads the run from another process, which would not see an uncommitted note.
   defp claim(%Scope{user: %{id: user_id}}, %Task{id: task_id}) do
     now = DateTime.utc_now()
 
@@ -175,7 +165,6 @@ defmodule Rail.Pipeline.Actions.StartFixRound do
         set: [status: :sent, updated_at: now]
       )
 
-    # The order the tray numbers them in.
     %{
       finding: finding |> Repo.preload(:finding) |> FindingComment.calculate_order(),
       diff: DiffComment.calculate_order(diff),
@@ -185,8 +174,6 @@ defmodule Rail.Pipeline.Actions.StartFixRound do
 
   defp claim(%Scope{}, %Task{}), do: %{finding: [], diff: [], screen: []}
 
-  # Filed once the gates pass, so a refused Send files nothing. A Send that waited on another's filing can find the
-  # review finished by it, and then has nothing left to start.
   defp filing(%Scope{}, %Run{}, [], _claimed), do: {:ok, []}
 
   defp filing(%Scope{} = scope, %Run{} = run, awaiting, claimed) do
@@ -204,12 +191,10 @@ defmodule Rail.Pipeline.Actions.StartFixRound do
     end
   end
 
-  # Another Send filed them while this one waited on the lock, so this one brings nothing new.
   # coveralls-ignore-start (only two Sends racing for one finding's row lock reach it)
   defp record_filed(%Run{}, %FixPlan{}, []), do: {:error, :fix_plan_waiting}
   # coveralls-ignore-stop
 
-  # The plan waiting on approval leaves the new issues out already, so the lead is not resumed for them.
   defp record_filed(%Run{} = run, %FixPlan{round: round}, filed) do
     note =
       join([
@@ -223,10 +208,7 @@ defmodule Rail.Pipeline.Actions.StartFixRound do
     {:ok, run}
   end
 
-  # Finishing the review is when its run completes, which every page showing the task hears. A chat turn that
-  # stopped or failed left the review agent in progress with its error, which the finished review settles.
   defp finish(%Run{} = run, waiting, filed) do
-    # A round changed down to nothing leaves no plan to approve, and its turns plan nothing more.
     if waiting, do: File.rm!(fix_plan_path(run.task))
 
     note =
@@ -247,7 +229,6 @@ defmodule Rail.Pipeline.Actions.StartFixRound do
     {:ok, finished}
   end
 
-  # A new round's Send asks for its plan, which replaces the last round's.
   defp resume(%Run{} = run, sent, round) do
     comments = numbered(sent, 1, run.task)
     note = note(sent, comments, round, run.task)
@@ -262,7 +243,6 @@ defmodule Rail.Pipeline.Actions.StartFixRound do
     start(run, note, sent, sent.fix, {fix_plan, Pipeline.read_fix_plan(run.task)})
   end
 
-  # What changed since the round's last Send goes, and the round's plan now has to cover it.
   defp revise(%Run{} = run, %FixPlan{} = waiting, sent, changes) do
     known = MapSet.new(waiting.findings, & &1.key)
     added = Enum.reject(sent.fix, &MapSet.member?(known, &1.key))
@@ -278,8 +258,6 @@ defmodule Rail.Pipeline.Actions.StartFixRound do
     start(run, note, sent, added, {fix_plan, waiting})
   end
 
-  # The note is consumed by the spawn and never written anywhere, so the conversation keeps it too. The run reads
-  # running from here, and only one of two Sends racing for it moves it there, so only one spawns.
   defp start(%Run{} = run, note, sent, learned, {fix_plan, before}) do
     {:ok, role} = Roles.get_role(id: run.role_id)
 
@@ -287,7 +265,6 @@ defmodule Rail.Pipeline.Actions.StartFixRound do
          :ok <- write_fix_plan(run.task, fix_plan),
          send_back(run.task, :review_lead, note),
          {:ok, os_process} <- Pipeline.start_review_run(%{reopened | task: run.task, role: role}) do
-      # Learned only once the note is delivered, since a ruling can still change before the next Send.
       {overrides, corrections} = Enum.split_with(learned, &is_binary(&1.suppressed_by_id))
       {:ok, _flagged} = Learnings.record_overrides(run.task, overrides)
       {:ok, _learned} = Learnings.record_corrections(run.task, corrections ++ sent.finding ++ sent.diff ++ sent.screen)
@@ -308,7 +285,6 @@ defmodule Rail.Pipeline.Actions.StartFixRound do
     end
   end
 
-  # Nothing was delivered, so the round's plan reads as it did before the Send.
   defp put_back(%Task{} = task, nil), do: File.rm!(fix_plan_path(task))
   defp put_back(%Task{} = task, %FixPlan{} = before), do: write_fix_plan(task, before)
 
@@ -324,15 +300,11 @@ defmodule Rail.Pipeline.Actions.StartFixRound do
     {:ok, run}
   end
 
-  # Nothing delivers the note a failed start leaves, so nothing of it is learned and its comments go back unsent.
-  # The start already settled the run.
   defp spawn_failed(%Task{} = task, sent, %Run{} = failed) do
     unsend(sent)
     sent(task, sent, failed)
   end
 
-  # Marked running before the spawn so a second click is refused; it goes back to how it read before, and the
-  # comments to unsent, when nothing spawned.
   defp unstarted(%Run{} = before, sent, reason) do
     {:ok, _settled} =
       Run
@@ -362,7 +334,6 @@ defmodule Rail.Pipeline.Actions.StartFixRound do
     :ok
   end
 
-  # Each comment in send order, numbered on from `first`: what the fix plan keeps of it, and its block for the note.
   defp numbered(%{finding: finding, diff: diff, screen: screen}, first, %Task{} = task) do
     screens = if screen == [], do: [], else: Pipeline.list_screens(task)
 
@@ -381,7 +352,6 @@ defmodule Rail.Pipeline.Actions.StartFixRound do
     end)
   end
 
-  # A line under the comment for each picture it carries, by the path the lead opens it at.
   defp attached(images, %Task{scratch_path: scratch_path}),
     do: Enum.map_join(images, &"\nImage attached: #{Path.join([scratch_path, "attachments", &1])}")
 
@@ -431,7 +401,6 @@ defmodule Rail.Pipeline.Actions.StartFixRound do
 
   defp join(sections), do: (sections |> List.flatten() |> Enum.filter(&is_binary/1) |> Enum.join("\n\n")) <> "\n"
 
-  # The line the conversation reads a Send back from.
   defp sent_line(parts) do
     said = for {count, word} <- parts, count > 0, do: if(count == 1, do: "1 #{word}", else: "#{count} #{word}s")
 
@@ -460,7 +429,6 @@ defmodule Rail.Pipeline.Actions.StartFixRound do
   defp count(items, word) when length(items) == 1, do: "1 #{word}"
   defp count(items, word), do: "#{length(items)} #{word}s"
 
-  # Tagged the way an issue's comments are, since the review agent's own prose could otherwise read as the next finding.
   defp finding(%Finding{} = finding) do
     still = if finding.status == :not_fixed, do: ~s( still_failing="true"), else: ""
 

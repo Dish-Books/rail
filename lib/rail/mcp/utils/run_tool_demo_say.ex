@@ -41,7 +41,6 @@ defmodule Rail.Mcp.Utils.RunToolDemoSay do
         nil -> Tools.get_browser_recording(task)
       end
 
-    # The caption is spoken word for word, and a symbol such as the hyphen in "Cash - Main" has no one spoken form.
     symbols = ~r/[^\p{L}\p{M}\p{Nd}\s.,;:?!'’]/u |> Regex.scan(text) |> List.flatten() |> Enum.uniq()
 
     cond do

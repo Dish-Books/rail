@@ -6,7 +6,6 @@ defmodule Rail.Projects.Actions.ReadEnvFileTest do
   alias Rail.Projects.Schemas.EnvFile.Variable
   alias Rail.Projects.Schemas.Project
 
-  # The .env is a plain file in the clone, so the clone is a plain directory.
   setup do
     clone = Path.join(System.tmp_dir!(), "rail_read_env_clone_#{System.unique_integer([:positive])}")
     File.mkdir_p!(clone)

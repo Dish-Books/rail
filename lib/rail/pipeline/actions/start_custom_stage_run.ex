@@ -70,7 +70,6 @@ defmodule Rail.Pipeline.Actions.StartCustomStageRun do
     """)
   end
 
-  # An approved Plan published its ticket over the issue, so only its plan is said here.
   defp plan(%Task{} = task) do
     case Pipeline.read_plan(task) do
       %Round{plan: content, approved_at: %DateTime{}} when is_binary(content) ->

@@ -114,12 +114,10 @@ defmodule RailWeb.Settings.ProjectsLiveTest do
     assert {:ok, view, _html} = live(conn, ~p"/settings/projects")
     refute has_element?(view, "#project-modal")
 
-    # Open modal
     view |> element("#new-project-button") |> render_click()
     assert has_element?(view, "#project-modal")
     assert has_element?(view, "#modal-title", "New Project")
 
-    # Validate with empty inputs -> shows errors
     view
     |> form("#project-form", %{
       "project" => %{
@@ -143,7 +141,6 @@ defmodule RailWeb.Settings.ProjectsLiveTest do
 
     assert render(view) =~ "is not a git repository"
 
-    # Submit with valid inputs
     id = System.unique_integer([:positive])
     repo = "example/created-#{id}"
 
@@ -161,7 +158,6 @@ defmodule RailWeb.Settings.ProjectsLiveTest do
     })
     |> render_submit()
 
-    # Modal closes, project is in list
     refute has_element?(view, "#project-modal")
     assert render(view) =~ "Brand New Project"
     assert render(view) =~ repo
@@ -226,12 +222,10 @@ defmodule RailWeb.Settings.ProjectsLiveTest do
 
     assert {:ok, view, _html} = live(conn, ~p"/settings/projects")
 
-    # Open edit modal
     view |> element("#edit-project-#{project_id}") |> render_click()
     assert has_element?(view, "#project-modal")
     assert has_element?(view, "#modal-title", "Edit Project")
 
-    # Edit form
     view
     |> form("#project-form", %{
       "project" => %{
@@ -729,7 +723,6 @@ defmodule RailWeb.Settings.ProjectsLiveTest do
       view |> element("#edit-project-#{project.id}") |> render_click()
 
       assert has_element?(view, "#slack-channel-#{channel.external_id}[checked]")
-      # The modal is taller than a laptop screen with the channel list, so it has to scroll.
       assert has_element?(view, "#project-modal-panel.overflow-y-auto")
       refute has_element?(view, "#slack-channel-#{posthog}[checked]")
       refute has_element?(view, "#slack-channel-bots-#{posthog}")
@@ -939,7 +932,6 @@ defmodule RailWeb.Settings.ProjectsLiveTest do
       assert has_element?(view, "#learnings-channel-picker-trigger", "#posthog-index")
       assert has_element?(view, "#learnings-channel-picker-trigger", "Acme")
 
-      # A channel Slack cannot name, such as one the app was removed from, shows its id.
       {:ok, _project} =
         Projects.update_project(system_scope(), project, %{
           "learnings_slack_workspace_id" => workspace.id,
@@ -979,7 +971,6 @@ defmodule RailWeb.Settings.ProjectsLiveTest do
       render_keydown(element(view, "#learnings-channel-picker-options"), %{"key" => "Escape"})
       refute has_element?(view, "#learnings-channel-picker-options")
 
-      # Opening again searches afresh, with the channels already listed.
       view |> element("#learnings-channel-picker-trigger") |> render_click()
       assert has_element?(view, "#learnings-channel-picker-channel-#{channel.external_id}")
 
@@ -1134,7 +1125,6 @@ defmodule RailWeb.Settings.ProjectsLiveTest do
       assert has_element?(view, "#project-name-#{project.id}", "Renamed elsewhere")
       assert has_element?(view, "#learnings-channel-picker-trigger", "#posthog-index")
 
-      # An edit to a project this page does not list, or another page's news, changes nothing here.
       send(view.pid, {:project_changed, "prj_not_listed"})
       send(view.pid, {:pipeline_event, "for another page"})
       assert has_element?(view, "#learnings-channel-picker-trigger", "#posthog-index")
@@ -1165,9 +1155,6 @@ defmodule RailWeb.Settings.ProjectsLiveTest do
   end
 
   describe "a project's .env" do
-    # Each project on a clone of its own, so no other test's checkout sees its .env. The clone and each task's bare
-    # repository are plain directories; a checkout's .env is written in its sandbox, which tells the test what it was
-    # given.
     setup do
       test = self()
       stub(Rail.Tools, :get_sandbox_file, fn _task, _path -> {:error, :missing} end)

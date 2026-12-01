@@ -15,7 +15,6 @@ defmodule Rail.Pipeline.Utils.RefreshTaskPlatformsTest do
   alias Rail.Tools.Schemas.OsProcess
 
   setup do
-    # The plan's cards name lib/ and priv/ files, so a rule for lib/rail_web makes it reach iOS.
     project =
       %Project{}
       |> Project.changeset(%{
@@ -94,7 +93,6 @@ defmodule Rail.Pipeline.Utils.RefreshTaskPlatformsTest do
     assert {:ok, %Run{}} = start_role_run(task, role)
     assert %Task{sandbox_platform: :ios, setup_finished_at: nil} = Repo.reload!(task)
 
-    # Placed once, it stays where it is.
     assert {:ok, %Run{}} = start_role_run(Repo.reload!(task), role)
     assert %Task{sandbox_platform: :ios} = Repo.reload!(task)
   end

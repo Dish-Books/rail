@@ -5,7 +5,6 @@ defmodule Rail.Pipeline.Schemas.PlanCommentCapture do
   """
   use Rail.Schema
 
-  # The overlay cuts at the same length with the same mark, so a capture it cut is kept as it is.
   @html_max 20_000
   @cut_mark "<!-- Rail cut the element's HTML here, at 20,000 characters. -->"
 

@@ -23,7 +23,6 @@ defmodule RailTest.OwnBroadcasts do
     Phoenix.PubSub.dispatch(entries, from, message)
   end
 
-  # The first of the process and its `$callers` that is a marked test.
   defp owner(pid) do
     callers =
       case List.keyfind(dictionary(pid), :"$callers", 0) do
@@ -34,7 +33,6 @@ defmodule RailTest.OwnBroadcasts do
     Enum.find([pid | callers], &List.keymember?(dictionary(&1), __MODULE__, 0))
   end
 
-  # A process that has exited, or lives on another node, has nothing to read.
   defp dictionary(pid) when pid == self(), do: Process.get()
 
   defp dictionary(pid) when node(pid) == node() do

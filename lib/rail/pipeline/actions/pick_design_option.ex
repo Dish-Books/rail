@@ -35,7 +35,6 @@ defmodule Rail.Pipeline.Actions.PickDesignOption do
       entry = Enum.find(entries, &match?(%{"key" => ^key}, &1))
       write_scratch_file(manifest, Jason.encode!(%{"options" => [entry]}, pretty: true))
 
-      # An option may never have had its screenshot taken.
       for other <- others, path <- [other.html_path, other.screenshot_path] do
         case File.rm(path) do
           :ok -> :ok
@@ -44,7 +43,6 @@ defmodule Rail.Pipeline.Actions.PickDesignOption do
       end
 
       write_scratch_file(Path.join(dir, "picked"), option.key)
-      # During a turn the task reads the same as before, so nothing else tells an open page the design moved.
       Pipeline.broadcast_output_saved(run.task)
       {:ok, told}
     end
@@ -53,7 +51,6 @@ defmodule Rail.Pipeline.Actions.PickDesignOption do
   defp pickable(%Task{stage: stage}) when stage != :plan, do: {:error, {:invalid_stage, stage}}
   defp pickable(%Task{}), do: :ok
 
-  # A turn in flight is left alone: the pick goes out with whatever the human sends next.
   defp tell(%Scope{} = scope, %Run{} = run, option) do
     if Task.running?(run.task) do
       {:ok, run}

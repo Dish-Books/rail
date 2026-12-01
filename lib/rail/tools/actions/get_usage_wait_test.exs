@@ -12,8 +12,6 @@ defmodule Rail.Tools.Actions.GetUsageWaitTest do
   alias Rail.Tools.Schemas.OsProcess
 
   setup %{project: project} do
-    # A role's prompt is read from the project's clone, which another test may have made, so reading it here
-    # would spawn git: these see no prompt file on the default branch, as when there is no clone.
     stub(Rail.Git, :read_default_branch_file, fn _project, path -> {:error, "fatal: path '#{path}' does not exist"} end)
 
     unique = System.unique_integer([:positive])
@@ -52,11 +50,9 @@ defmodule Rail.Tools.Actions.GetUsageWaitTest do
     {:ok, run} =
       Pipeline.create_run(%{task_id: task.id, role_id: role.id, status: :starting, started_at: DateTime.utc_now()})
 
-    # One clock for the whole test, so a reset and the one expected of it never fall either side of a second.
     now = DateTime.utc_now()
     at = fn hours -> now |> DateTime.shift(hour: hours) |> DateTime.truncate(:second) end
 
-    # A signed-in account offering the role's model, each window `{label, percent left, hours to its reset}`.
     ready_backend = fn windows, attrs ->
       usage =
         Enum.map(windows, fn {label, left, hours} ->

@@ -39,7 +39,6 @@ defmodule Rail.Users.Actions.SetSlackNotifications do
 
   defp authorize(_user, _kind, _on?), do: :ok
 
-  # Sent the way the notification workers send, so a first message that arrives proves the path every later one takes.
   defp send_first_message(%User{} = user, %Ecto.Changeset{valid?: true, changes: changes}, field, text) do
     with true <- Map.fetch!(user, field) == false and Map.get(changes, field) == true,
          "" <> team_id <- user.slack_team_id || {:error, :not_found},

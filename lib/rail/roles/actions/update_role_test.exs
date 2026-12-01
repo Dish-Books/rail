@@ -65,7 +65,6 @@ defmodule Rail.Roles.Actions.UpdateRoleTest do
            } = errors_on(changeset)
   end
 
-  # The cluster schedules the pod, so no machine of Rail's own caps what a role may ask for.
   test "saves a reservation of any size", %{role: role} do
     assert {:ok, %Role{reserved_cpus: 16, reserved_memory_gb: 64}} =
              Roles.update_role(system_scope(), role, %{reserved_cpus: 16, reserved_memory_gb: 64})

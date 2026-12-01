@@ -10,10 +10,7 @@ defmodule Rail.Tools.Claude do
   alias Rail.Tools.Schemas.Backend
 
   @timeout 20_000
-  # Long enough for a request that leaves now to reach Claude before its token expires.
   @refresh_margin_ms 120_000
-  # `claude -p` waits on a stdin that is not a terminal in case something is
-  # piped in, and System.cmd leaves stdin an open pipe; /dev/null says nothing is.
   @without_stdin ~s(exec "$0" "$@" </dev/null)
 
   @doc """
@@ -72,7 +69,6 @@ defmodule Rail.Tools.Claude do
     end)
   end
 
-  # A path is only worth running if it is a regular file with an execute bit.
   defp executable_file?(path) when is_binary(path) and path != "" do
     case File.stat(path) do
       {:ok, %File.Stat{type: :regular, mode: mode}} -> Bitwise.band(mode, 0o111) != 0
@@ -114,14 +110,11 @@ defmodule Rail.Tools.Claude do
     end
   end
 
-  # The CLI only writes usage into its config as a side effect of being asked
-  # for it, so the cache has to be warmed before the config is worth reading.
   defp refresh_quota_cache(backend, executable) do
     temp_dir = Path.join(System.tmp_dir!(), "rail_claude_usage")
     File.mkdir_p(temp_dir)
 
     try do
-      # A pass can write the account's .claude.json, so none of its MCP servers starts here beside Rail.
       Tools.run(
         "/bin/sh",
         ["-c", @without_stdin, executable, "-p", "/usage", "--output-format", "json", "--strict-mcp-config"],
@@ -143,7 +136,6 @@ defmodule Rail.Tools.Claude do
     end
   end
 
-  # Where the CLI keeps a login on Linux; on macOS it is in the keychain, and Rail there runs agents beside itself.
   defp read_oauth(backend) do
     path = Path.join(Backend.config_dir(backend), ".credentials.json")
 
@@ -204,8 +196,6 @@ defmodule Rail.Tools.Claude do
     end
   end
 
-  # Limits arrive flat; the UI groups them, and the order the CLI reported them
-  # in is the order they read best in.
   defp transform_limits(limits) when is_list(limits) do
     {ordered_keys, grouped_map} =
       Enum.reduce(limits, {[], %{}}, fn item, {order, acc} ->

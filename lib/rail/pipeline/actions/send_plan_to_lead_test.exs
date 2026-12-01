@@ -53,7 +53,6 @@ defmodule Rail.Pipeline.Actions.SendPlanToLeadTest do
 
     {:ok, issue} = Issues.create_issue(system_scope(), project, %{title: "Issue", description: "The raw ask."})
     {:ok, task} = Pipeline.create_task(issue, :plan)
-    # Git is stubbed, so the worktree is only ever looked for: a plain directory stands in for it.
     checkout_path = Path.join(System.tmp_dir!(), "rail_sptl_wt_#{System.unique_integer([:positive])}")
     Enum.each([checkout_path, checkout_path <> ".git"], &File.mkdir_p!/1)
     on_exit(fn -> File.rm_rf(checkout_path) end)

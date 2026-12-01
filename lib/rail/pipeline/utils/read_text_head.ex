@@ -16,8 +16,6 @@ defmodule Rail.Pipeline.Utils.ReadTextHead do
 
     truncated = byte_size(read) > limit
 
-    # The limit is in bytes, so it can land inside a character; half of one at
-    # the cut is the limit's doing rather than the file's.
     case :unicode.characters_to_binary(binary_part(read, 0, min(byte_size(read), limit))) do
       text when is_binary(text) -> text(text, truncated)
       {:incomplete, text, _cut} when truncated -> text(text, truncated)

@@ -17,7 +17,6 @@ defmodule Rail.Pipeline.Actions.SaveStageOutput do
   `{:error, :empty_output}`, or `{:error, {:invalid_stage, stage}}` once the task is at any other stage.
   """
   def save_stage_output(%Task{} = task, %{markdown: markdown}) when is_binary(markdown) do
-    # Read again, so a turn still going after its stage was approved cannot write over what was approved.
     task = Task |> Repo.get!(task.id) |> Repo.preload(:issue)
 
     with {:ok, position} <- position(task),

@@ -27,8 +27,6 @@ defmodule Rail.Git.Actions.ExpandDiffGapTest do
              Git.expand_diff_gap(task, "tracked.txt", 1, 2, 3, sha)
   end
 
-  # A gap is drawn by the same row the hunks around it are, so it carries the
-  # same highlighted html they do.
   test "highlights what it read", %{task: task, checkout: checkout} do
     File.write!(Path.join(checkout, "thing.ex"), "defmodule Thing do\n  :ok\nend\n")
 
@@ -47,7 +45,6 @@ defmodule Rail.Git.Actions.ExpandDiffGapTest do
     refute html =~ "l-keyword-function"
   end
 
-  # The highlighter cannot take a file that is not text whole, but the gap's own lines can be.
   test "a gap in a file with a byte that is not text elsewhere is still colored", %{task: task, checkout: checkout} do
     File.write!(Path.join(checkout, "latin.ex"), <<"# caf", 0xE9, "\ndefmodule Latin do\n  def one, do: 1\nend\n">>)
 

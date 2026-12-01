@@ -1,12 +1,3 @@
-// Command rail-runner is the process inside every Rail sandbox. It holds one
-// WebSocket to Rail (docs/sandbox-socket.md) and runs commands and git for it.
-//
-// One binary answers to several names, chosen by the basename of argv[0]:
-//
-//   - rail-runner: the daemon, or with "ssh-proxy" an OpenSSH ProxyCommand
-//     that reaches the Mac through Rail.
-//   - git-remote-rail: git's remote helper for rail:: URLs.
-//   - rail-sign: git's gpg.ssh.program, which has Rail sign commits.
 package main
 
 import (
@@ -18,7 +9,6 @@ import (
 	"syscall"
 )
 
-// version is set at build time with -ldflags "-X main.version=...".
 var version = "dev"
 
 const (

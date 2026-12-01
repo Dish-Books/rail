@@ -11,9 +11,6 @@
       color: true,
       checks: %{
         enabled: [
-          #
-          ## Custom Checks
-          #
           {RailCredo.Checks.ActionAndUtilAccess, []},
           {RailCredo.Checks.ActionModuleNaming, []},
           {RailCredo.Checks.BindFieldsAtOrigin, []},
@@ -30,9 +27,6 @@
           {RailCredo.Checks.PreferPositiveTypeGuard, []},
           {RailCredo.Checks.PrivateFunctionsLast, []},
 
-          #
-          ## Consistency Checks
-          #
           {Credo.Check.Consistency.ExceptionNames, []},
           {Credo.Check.Consistency.LineEndings, []},
           {Credo.Check.Consistency.SpaceAroundOperators, []},
@@ -40,16 +34,10 @@
           {Credo.Check.Consistency.TabsOrSpaces, []},
           {Credo.Check.Consistency.UnusedVariableNames, []},
 
-          #
-          ## Design Checks
-          #
           {Credo.Check.Design.DuplicatedCode,
            [mass_threshold: 65, files: %{excluded: ["lib/rail_web/controllers/api/"]}]},
           {Credo.Check.Design.TagFIXME, []},
 
-          #
-          ## Readability Checks
-          #
           {Credo.Check.Readability.FunctionNames, []},
           {Credo.Check.Readability.ModuleAttributeNames, []},
           {Credo.Check.Readability.ModuleNames, []},
@@ -62,9 +50,6 @@
           {Credo.Check.Readability.VariableNames, []},
           {Credo.Check.Readability.WithCustomTaggedTuple, []},
 
-          #
-          ## Refactoring Opportunities
-          #
           {Credo.Check.Refactor.ABCSize,
            [max_size: 80, files: %{excluded: ["priv/repo/migrations/"]}]},
           {Credo.Check.Refactor.AppendSingleItem, []},
@@ -87,9 +72,6 @@
           {Credo.Check.Refactor.RejectFilter, []},
           {Credo.Check.Refactor.RejectReject, []},
 
-          #
-          ## Warnings
-          #
           {Credo.Check.Warning.ApplicationConfigInModuleAttribute, []},
           {Credo.Check.Warning.BoolOperationOnSameValues, []},
           {Credo.Check.Warning.ExpensiveEmptyEnumCheck, []},
@@ -112,7 +94,6 @@
           {Credo.Check.Warning.UnusedTupleOperation, []},
           {Credo.Check.Warning.WrongTestFileExtension, []},
 
-          # JUMP credo rules
           {Jump.CredoChecks.AssertElementSelectorCanNeverFail, []},
           {Jump.CredoChecks.AvoidFunctionLevelElse, []},
           {Jump.CredoChecks.AvoidLoggerConfigureInTest, []},

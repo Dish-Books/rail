@@ -2,8 +2,6 @@ defmodule Rail.Repo.Migrations.DropDesignsAndDemos do
   @moduledoc false
   use Ecto.Migration
 
-  # Designs and demos are saved in the task's scratch folder now. Nothing has mapped
-  # these tables since, and with no foreign key to tasks their rows outlived them.
   def up do
     drop table(:designs)
     drop table(:demos)

@@ -311,7 +311,6 @@ defmodule RailWeb.Settings.McpServersLive do
     end)
   end
 
-  # The navigation hook subscribes this view to pipeline events it does not use.
   def handle_info(_message, socket) do
     {:noreply, socket}
   end

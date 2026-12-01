@@ -51,7 +51,6 @@ defmodule Rail.Pipeline.Schemas.RunEventTest do
 
     assert is_binary(event.id) and byte_size(event.id) > 0
     assert event.run_id == run.id
-    # The database hands back the position it assigned.
     assert is_integer(event.seq)
     assert event.line == "some raw line"
   end

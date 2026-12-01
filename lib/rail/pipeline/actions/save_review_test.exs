@@ -10,7 +10,6 @@ defmodule Rail.Pipeline.Actions.SaveReviewTest do
 
   setup do
     scratch = Path.join(System.tmp_dir!(), "save_review_#{System.unique_integer([:positive])}")
-    # HEAD is asked of Rail.Git, so the worktree is a plain directory and the stub says which commit it is on.
     worktree = Path.join(scratch, "worktree")
     Enum.each([worktree, worktree <> ".git"], &File.mkdir_p!/1)
     on_exit(fn -> File.rm_rf(scratch) end)
@@ -36,7 +35,6 @@ defmodule Rail.Pipeline.Actions.SaveReviewTest do
     assert_received {:output_saved, "tsk_svr"}
   end
 
-  # A round is a read of a new HEAD, so a lead saving twice on one commit has run one round.
   test "a save again at the HEAD the open pass read is that round again", %{task: task, head: head} do
     {:ok, %{round: 1, saved_at: first_saved_at}} = Pipeline.save_review(task)
 
@@ -54,7 +52,6 @@ defmodule Rail.Pipeline.Actions.SaveReviewTest do
     assert [%{round: 1, head: ^head}, %{round: 2, head: ^moved}] = Pipeline.read_review(task)
   end
 
-  # A finished review stays as it was finished, so whatever reads that commit again is a round of its own.
   test "a save at a HEAD whose pass was finished is the next round", %{task: task, head: head} do
     File.mkdir_p!(Path.join(task.scratch_path, "reviews"))
     finished_at = DateTime.utc_now()
@@ -68,7 +65,6 @@ defmodule Rail.Pipeline.Actions.SaveReviewTest do
     assert [%{round: 1, finished_at: ^finished_at}, %{round: 2, finished_at: nil}] = Pipeline.read_review(task)
   end
 
-  # A comment resumes the lead at Finalize and after the merge, and nobody can rule a round opened there.
   test "past Review a save is refused and no pass is added", %{task: task} do
     for stage <- [:finalize, :merged] do
       assert {:error, {:review_finished, ^stage}} = Pipeline.save_review(%{task | stage: stage})
@@ -82,7 +78,6 @@ defmodule Rail.Pipeline.Actions.SaveReviewTest do
     assert {:ok, %{round: 1, head: nil}} = Pipeline.save_review(%{task | checkout_path: "/nonexistent/svr"})
   end
 
-  # Cleanup takes the review file with the scratch folder, and learnings still compare against that commit.
   test "the commit read is kept on the task's Review lead run, and on no other", %{project: project, head: head} do
     task = learnings_task(project, "SVR-2", :review)
     worktree = Path.join(task.scratch_path, "worktree")

@@ -21,7 +21,6 @@ defmodule Rail.Learnings.Actions.SaveSupportProposals do
   def save_support_proposals(%Conversation{id: id, project_id: project_id}, %ChatMessage{id: line_id}, rules)
       when is_list(rules) do
     Repo.transaction(fn ->
-      # Locked, so an Approve waits for this pass and approves what it wrote, or this pass finds it decided.
       current =
         Repo.all(
           from p in LearningProposal,
@@ -33,7 +32,6 @@ defmodule Rail.Learnings.Actions.SaveSupportProposals do
       open = for %LearningProposal{status: :pending} = p <- current, into: %{}, do: {p.support_key, p}
       closed = for %LearningProposal{support_key: key} <- current, not Map.has_key?(open, key), do: key
 
-      # The agent's list is untrusted: a key it repeats is saved once, as it first wrote it.
       saved =
         for %{"key" => key} = attrs <- Enum.uniq_by(rules, &(is_map(&1) && &1["key"])),
             is_binary(key),
@@ -51,7 +49,6 @@ defmodule Rail.Learnings.Actions.SaveSupportProposals do
         from l in Learning, where: l.project_id == ^project_id and l.id in ^Enum.map(dropped, & &1.learning_id)
       )
 
-      # A changed rule or why cleared its draft's embedding; a new title alone leaves it.
       enqueue_embedding(
         for {_outcome, %LearningProposal{learning: %Learning{embedding: nil} = draft}} <- saved, do: draft
       )

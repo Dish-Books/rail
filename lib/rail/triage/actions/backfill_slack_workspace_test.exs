@@ -13,7 +13,6 @@ defmodule Rail.Triage.Actions.BackfillSlackWorkspaceTest do
     %{workspace: workspace, channel: channel} = connect_slack_channel(project)
     now = System.os_time(:second)
 
-    # Posted after the channel was connected, which is as far back as a backfill reads.
     %{workspace: workspace, channel: channel, heard: "#{now + 60}.000100", missed: "#{now + 120}.000200"}
   end
 
@@ -81,7 +80,6 @@ defmodule Rail.Triage.Actions.BackfillSlackWorkspaceTest do
       end
     end)
 
-    # Live first, then found again by a backfill.
     {:ok, %Thread{id: live}} =
       Triage.handle_slack_event(workspace, slack_message_event(channel, %{"text" => "Live", "ts" => heard}))
 
@@ -89,7 +87,6 @@ defmodule Rail.Triage.Actions.BackfillSlackWorkspaceTest do
     assert [^missed] = Triage.backfill_slack_workspace(workspace)
     refute_received {:triage_scheduled, ^live, _delay}
 
-    # Backfilled first, then delivered after all.
     {:ok, %Thread{}} =
       Triage.handle_slack_event(workspace, slack_message_event(channel, %{"text" => "Late", "ts" => missed}))
 
@@ -115,7 +112,6 @@ defmodule Rail.Triage.Actions.BackfillSlackWorkspaceTest do
     assert [] = Triage.backfill_slack_workspace(workspace)
     assert_received {:history, ^connected}
 
-    # A channel connected long ago, whose newest thread is older than the week too.
     Repo.update_all(from(c in SlackChannel, where: c.id == ^channel.id),
       set: [inserted_at: DateTime.shift(DateTime.utc_now(), day: -30)]
     )

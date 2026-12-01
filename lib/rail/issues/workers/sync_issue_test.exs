@@ -34,7 +34,6 @@ defmodule Rail.Issues.Workers.SyncIssueTest do
     [%Oban.Job{args: args}] = all_enqueued(worker: SyncIssue, args: %{issue_id: issue_id})
     Phoenix.PubSub.subscribe(Rail.PubSub, "issues")
 
-    # The default Req adapter raises on any request, so none is made.
     assert :ok = perform_job(SyncIssue, args)
     assert_receive {:issue_changed, ^issue_id}
   end

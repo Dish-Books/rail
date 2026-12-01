@@ -5,8 +5,6 @@ defmodule Rail.Git.Actions.PushBranchTest do
   alias Rail.GitHub.Client
   alias Rail.Tools.Schemas.OsProcess
 
-  # As Rail lays them out: origin, the project's clone of it, the task's repository and its checkout, on a branch
-  # of its own.
   setup do
     %{checkout: checkout} = context = create_task_checkout(task: [branch_name: "feature"])
     File.write!(Path.join(checkout, "feature.ex"), "one\n")
@@ -47,7 +45,6 @@ defmodule Rail.Git.Actions.PushBranchTest do
     assert git!(remote, ["rev-parse", "feature"]) == sha <> "\n"
   end
 
-  # The clone's hooks are the project's, which Rail runs none of.
   test "runs none of the clone's hooks", %{
     scope: scope,
     task: task,
@@ -69,7 +66,6 @@ defmodule Rail.Git.Actions.PushBranchTest do
     assert git!(remote, ["rev-parse", "feature"]) == sha <> "\n"
     assert File.ls!(ran) == []
 
-    # A plain git in the same clone does run them.
     System.cmd("git", ["update-ref", "refs/heads/probe", sha], cd: clone, stderr_to_stdout: true, env: [])
     assert "reference-transaction" in File.ls!(ran)
   end
@@ -101,7 +97,6 @@ defmodule Rail.Git.Actions.PushBranchTest do
     assert git!(remote, ["for-each-ref", "refs/ci-receipts"]) == ""
   end
 
-  # git ls-remote matches the end of a ref's name, so a ref that only ends like the receipt's is not taken for it.
   test "takes only the ref named exactly for the receipt", %{
     scope: scope,
     task: task,
@@ -119,8 +114,6 @@ defmodule Rail.Git.Actions.PushBranchTest do
     refute git!(remote, ["for-each-ref", "--format=%(refname)"]) =~ "ci-receipts"
   end
 
-  # A receipt says the tree passed every gate. Rail only says so of a tree it watched CI pass on: with no CI run, or
-  # one on another commit, the checkout's receipts stay where they are, whoever wrote them.
   test "never pushes a receipt for a tree it did not see CI pass on", %{
     scope: scope,
     task: task,
@@ -137,11 +130,9 @@ defmodule Rail.Git.Actions.PushBranchTest do
     later_tree = String.trim(git!(checkout, ["rev-parse", "#{later}^{tree}"]))
     git!(checkout, ["update-ref", "refs/ci-receipts/#{later_tree}", later])
 
-    # Pushed with no CI run at all.
     assert :ok = Git.push_branch(scope, task, sha)
     assert git!(remote, ["for-each-ref", "refs/ci-receipts"]) == ""
 
-    # CI passed on the first commit only, so the later tree's receipt stays behind even as the branch moves on.
     assert :ok = Git.push_branch(scope, task, %OsProcess{kind: :ci, exit_code: 0, head_sha: sha})
     assert git!(remote, ["for-each-ref", "--format=%(refname)", "refs/ci-receipts"]) == "refs/ci-receipts/#{tree}\n"
 
@@ -209,7 +200,6 @@ defmodule Rail.Git.Actions.PushBranchTest do
     assert git!(remote, ["rev-parse", "feature"]) == sha <> "\n"
   end
 
-  # A remote that moved on outside Rail holds work Rail never saw.
   test "refuses a remote that holds someone else's push", %{
     scope: scope,
     task: task,

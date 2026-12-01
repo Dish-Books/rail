@@ -13,7 +13,6 @@ import (
 	"github.com/coder/websocket"
 )
 
-// serve runs rail-host's control loop against rail until the test ends.
 func serve(t *testing.T, env *testEnv) context.CancelFunc {
 	ctx, cancel := context.WithCancel(context.Background())
 	env.h.ctx = ctx
@@ -55,8 +54,7 @@ func TestControlSocket(t *testing.T) {
 	if sb := hello["sandboxes"].([]any); len(sb) != 1 || sb[0].(map[string]any)["state"] != "stopped" {
 		t.Fatal(hello)
 	}
-	// Junk, short binary frames and frames for no channel are let be; a
-	// second welcome too.
+
 	c.c.Write(context.Background(), websocket.MessageBinary, []byte{1})
 	c.c.Write(context.Background(), websocket.MessageBinary, make([]byte, 20))
 	c.c.Write(context.Background(), websocket.MessageText, []byte("junk"))
@@ -72,7 +70,7 @@ func TestControlSocket(t *testing.T) {
 	if r["ok"] != true || r["result"].(map[string]any)["user"] != "rail700" {
 		t.Fatal(r)
 	}
-	// Rail starts no runner here any more.
+
 	if r = c.call(t, "c2", "start", map[string]any{"sandbox": "sbx_1", "token": "tok"}); r["ok"] != false ||
 		!strings.Contains(r["error"].(string), "unknown method") {
 		t.Fatal(r)
@@ -86,13 +84,12 @@ func TestControlSocket(t *testing.T) {
 	if r = c.call(t, "c6", "stop", map[string]any{"sandbox": "nope"}); r["ok"] != true {
 		t.Fatal(r)
 	}
-	// A reply over 1 MiB goes as an error instead.
+
 	if r = c.call(t, "c7", "create", map[string]any{"sandbox": strings.Repeat("x", maxText)}); r["ok"] != false ||
 		r["error"] != "the reply was over 1 MiB" {
 		t.Fatal(r)
 	}
 
-	// A change of capacity is news.
 	cfg := *env.h.cfg
 	cfg.Slots = 2
 	writeConfig(t, env.cfg, cfg)
@@ -104,7 +101,6 @@ func TestControlSocket(t *testing.T) {
 		t.Fatal(r)
 	}
 
-	// Rail drops it: it comes back with a new hello.
 	close(c.done)
 	c = rail.accept(t)
 	if m := c.read(t); m["t"] != "hello" {
@@ -141,7 +137,7 @@ func TestControlSocketPingUnanswered(t *testing.T) {
 	serve(t, env)
 	c := rail.accept(t)
 	c.read(t)
-	// Rail stops reading, so pings go unanswered and rail-host drops it.
+
 	c.send(t, map[string]any{"t": "welcome", "host": "hst_1", "ping_ms": 1})
 	next := rail.accept(t)
 	close(c.done)

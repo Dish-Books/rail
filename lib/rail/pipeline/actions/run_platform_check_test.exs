@@ -84,7 +84,6 @@ defmodule Rail.Pipeline.Actions.RunPlatformCheckTest do
       })
       |> Repo.insert!()
 
-    # What the command wrote reaches the run's log as its Follower takes it from the pod, beside the engineer's own.
     _logged = Pipeline.append_run_events(run.id, nil, ["The engineer's turn."])
     _logged = Pipeline.append_run_events(run.id, check.id, ["Compiling", "BUILD SUCCEEDED"])
 
@@ -106,7 +105,6 @@ defmodule Rail.Pipeline.Actions.RunPlatformCheckTest do
       {:ok, check}
     end)
 
-    # It exits a moment after the check starts waiting on it.
     finisher =
       spawn(fn ->
         receive do

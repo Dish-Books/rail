@@ -8,18 +8,12 @@ import (
 	"strings"
 )
 
-// Cmd is a command rail-host runs: macOS's own tools, and everything run as a
-// sandbox user (see asUser).
 type Cmd struct {
 	Argv  []string
 	Stdin io.Reader
 }
 
-// System is how rail-host touches the machine beyond its own files, so the
-// tests can stand in for macOS.
 type System interface {
-	// Run runs c to its end and returns its output, stdout and stderr
-	// together; the error carries the output's tail when it exits non-zero.
 	Run(ctx context.Context, c Cmd) ([]byte, error)
 }
 
@@ -35,7 +29,6 @@ func (realSystem) Run(ctx context.Context, c Cmd) ([]byte, error) {
 	return out, nil
 }
 
-// tail is the end of a command's output, for an error.
 func tail(out []byte) string {
 	s := strings.TrimSpace(string(out))
 	if len(s) > 400 {

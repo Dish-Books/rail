@@ -87,7 +87,6 @@ defmodule Rail.Support.Actions.SendSupportMessageTest do
                "body" => "<p>Hi Marta,<br>one more thing.</p><p>Sesame &lt;is&gt; next.</p>"
              } = conn |> Req.Test.raw_body() |> Jason.decode!()
 
-      # Intercom answers with the whole conversation, the new part included, and no id of its own here.
       Req.Test.json(conn, %{
         "type" => "conversation",
         "created_at" => 1_790_000_000,

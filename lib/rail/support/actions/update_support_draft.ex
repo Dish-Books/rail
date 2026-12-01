@@ -16,7 +16,6 @@ defmodule Rail.Support.Actions.UpdateSupportDraft do
       not Scope.can_access_project?(scope, conversation.project_id) ->
         {:error, :not_found}
 
-      # A reconnect's form recovery sends back the reply as it stands, which changes nothing.
       changeset.changes == %{} ->
         {:ok, conversation}
 

@@ -85,7 +85,6 @@ defmodule Rail.Tools.Clients.Kube do
     end
   end
 
-  # Only a proxy on this machine: one anywhere else would carry the cluster's API in the clear.
   defp proxy(proxy) do
     case URI.parse(proxy) do
       %URI{scheme: "http", host: host} when host in ["127.0.0.1", "localhost", "::1"] ->
@@ -106,8 +105,6 @@ defmodule Rail.Tools.Clients.Kube do
     end
   end
 
-  # Rail's Google identity, through Workload Identity. Goth exits when its server is slow or gone and raises when no
-  # credentials resolve; either fails the one request.
   defp token do
     if Rail.goth_enabled?() do
       case Goth.fetch(Rail.Goth) do

@@ -130,7 +130,6 @@ defmodule Rail.Support.Actions.RunSupportAgentTest do
     scratch = Path.dirname(result_path)
 
     expect(Tools, :run_agent, fn _role, _argv, opts ->
-      # The sandbox may write only the scratch folder, and starts in its image's checkout of the default branch.
       assert %{cd: "/workspace", mounts: [^scratch]} = Map.new(opts)
       refute Keyword.has_key?(opts, :read_only_mounts)
 
@@ -723,7 +722,6 @@ defmodule Rail.Support.Actions.RunSupportAgentTest do
                 agent_error: "The agent's pass crashed: boom"
               }} = Support.get_support_conversation(system_scope(), conversation_id)
 
-      # The expect above allows one call, so a second pass would fail the test here.
       assert :ok = Support.run_support_agent(conversation)
 
       assert {:ok, %Conversation{reply_text: "Kept reply", agent_error: "The agent's pass crashed: boom"}} =
@@ -816,7 +814,6 @@ defmodule Rail.Support.Actions.RunSupportAgentTest do
 
       assert :ok = Support.run_support_agent(conversation)
 
-      # finish clears Drafting, so only the new request sets it again.
       assert {:ok, %Conversation{drafting_since: %DateTime{}, drafted_at: %DateTime{}}} =
                Support.get_support_conversation(system_scope(), conversation_id)
     end

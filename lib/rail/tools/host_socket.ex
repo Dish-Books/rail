@@ -143,7 +143,6 @@ defmodule Rail.Tools.HostSocket do
     end
   end
 
-  # A host that reconnects before its last socket noticed it was gone takes the name over.
   @impl true
   def init(%__MODULE__{host_id: host_id} = state) do
     case Registry.register(HostRegistry, host_id, nil) do
@@ -163,7 +162,6 @@ defmodule Rail.Tools.HostSocket do
   @impl true
   def handle_in({text, opcode: :text}, state), do: text |> Jason.decode!() |> message(state)
 
-  # What the Mac's sshd says on a `tcp` channel goes to its owner, and is acked at once: the owner holds it.
   def handle_in({<<ch::32, 0::8, offset::64, payload::binary>>, opcode: :binary}, state) do
     case state.chans do
       %{^ch => %{owner: owner, owner_ch: owner_ch, received: received} = chan} ->
@@ -226,7 +224,6 @@ defmodule Rail.Tools.HostSocket do
     end
   end
 
-  # An owner that goes takes its channels with it.
   def handle_info({:DOWN, _ref, :process, pid, _reason}, state) do
     {closed, chans} = Map.split_with(state.chans, &match?({_ch, %{owner: ^pid}}, &1))
     {:push, for({ch, _chan} <- closed, do: json(%{t: "close", ch: ch})), %{state | chans: chans}}
@@ -252,8 +249,6 @@ defmodule Rail.Tools.HostSocket do
     :ok
   end
 
-  # What the Mac holds is brought in line with what Rail has: the user of a task that is gone or cleaned up is deleted,
-  # and one whose task holds no grant there has its processes stopped.
   defp message(%{"t" => "hello", "sandboxes" => sandboxes} = hello, state) do
     now = DateTime.utc_now()
 
@@ -283,7 +278,6 @@ defmodule Rail.Tools.HostSocket do
         settle(acc, id, held_state, id in lent, id in tasks)
       end)
 
-    # Each project's cache, which the host builds when it hasn't one at that commit.
     {frames, state} = Enum.reduce(cache_params(), {frames, state}, &queue_call(&2, "cache", &1))
 
     {:ok, _job} = %{} |> ReconcileOsProcesses.new() |> Oban.insert()
@@ -368,7 +362,6 @@ defmodule Rail.Tools.HostSocket do
   defp settle(acc, id, "running", false, true), do: queue_call(acc, "stop", %{sandbox: id, grace_ms: 10_000})
   defp settle(acc, _id, _held_state, false, true), do: acc
 
-  # A call whose reply nobody waits for: the next hello settles anything it left undone.
   defp queue_call({frames, state}, method, params) do
     {frame, state} = start_call(state, nil, method, params)
     {[frame | frames], state}
@@ -384,7 +377,6 @@ defmodule Rail.Tools.HostSocket do
     {frame, %{state | next_call: state.next_call + 1, calls: Map.put(state.calls, id, waiter)}}
   end
 
-  # What goes to the Mac's sshd goes as far as its window allows, and an eof follows once all of it is sent.
   defp drain(chan, ch, state) do
     room = max(@window - (chan.sent - chan.acked), 0)
     size = min(room, byte_size(chan.queue))

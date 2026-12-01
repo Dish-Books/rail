@@ -256,7 +256,6 @@ defmodule RailWeb.Settings.IntercomWorkspacesLive do
         %IntercomWorkspace{} = workspace ->
           Support.update_intercom_workspace(scope, workspace, params)
 
-        # The project comes from the ones this page loaded for the admin, never from the form's own value.
         nil ->
           create(scope, Map.get(socket.assigns.projects_by_id, params["project_id"]), params)
       end
@@ -299,7 +298,6 @@ defmodule RailWeb.Settings.IntercomWorkspacesLive do
   defp create(scope, %Project{} = project, params), do: Support.create_intercom_workspace(scope, project, params)
   defp create(_scope, nil, _params), do: {:error, :not_found}
 
-  # Only once the form has been touched, so a fresh one is not all red.
   defp errors(%Ecto.Changeset{action: nil}, _field), do: []
   defp errors(changeset, field), do: changeset.errors |> Keyword.get_values(field) |> Enum.map(&elem(&1, 0))
 end

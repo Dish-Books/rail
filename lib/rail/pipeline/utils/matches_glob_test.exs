@@ -26,7 +26,6 @@ defmodule Rail.Pipeline.Utils.MatchesGlobTest do
     refute matches_glob?("v10.ex", "v?.ex")
   end
 
-  # A path is matched as text, so a dot or a plus in the glob is only itself.
   test "everything else in a glob is only itself" do
     refute matches_glob?("lib/axmd", "lib/a.md")
     assert matches_glob?("c++/a.md", "c++/*.md")

@@ -34,7 +34,6 @@ defmodule Rail.Pipeline.Utils.ReviewRunFinished do
     task = Repo.preload(run.task, :issue)
     passes = Pipeline.read_review(task)
     findings = Pipeline.list_findings(task)
-    # A plan approved for an earlier round is that round's, and says nothing of this one.
     plan = with %FixPlan{approved_at: %DateTime{}} <- Pipeline.read_fix_plan(task), do: nil
 
     cond do
@@ -61,7 +60,6 @@ defmodule Rail.Pipeline.Utils.ReviewRunFinished do
     end
   end
 
-  # Only a person's Send files a New issue finding, so one unfiled waits on them as an unruled one does.
   defp waiting_on_person?(findings, %Task{} = task),
     do: Enum.any?(findings, &(Finding.undecided?(&1) or Finding.awaiting_issue?(&1))) or unsent_comments?(task)
 
@@ -79,10 +77,8 @@ defmodule Rail.Pipeline.Utils.ReviewRunFinished do
       Repo.exists?(from c in ScreenComment, where: c.task_id == ^task_id and c.status == :unsent)
   end
 
-  # A pass with no commit, or a checkout git cannot read, is taken at its word.
   defp saved?([], %Task{}), do: false
 
-  # Past Review nobody rules a round, so a turn at Finalize or after the merge owes none.
   defp saved?(_passes, %Task{stage: stage}) when stage in [:finalize, :merged], do: true
 
   defp saved?(passes, %Task{} = task) do

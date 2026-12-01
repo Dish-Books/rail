@@ -66,7 +66,6 @@ defmodule Rail.Pipeline.Utils.StartSetup do
     )
   end
 
-  # The setup the engineer's sandbox runs is its platform's.
   defp setup_script(%Task{} = task),
     do: Project.platform_settings(Repo.get!(Project, task.project_id), Task.sandbox_platform(task)).setup_script
 

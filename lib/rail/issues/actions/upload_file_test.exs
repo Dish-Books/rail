@@ -45,7 +45,6 @@ defmodule Rail.Issues.Actions.UploadFileTest do
     url = RailWeb.Endpoint.url() <> "/issues/#{issue_id}/assets/" <> name
     assert {:ok, ^url} = result
 
-    # The name is one `get_asset/2` serves back.
     Req.Test.expect(ObjectStorage, fn conn ->
       conn |> Plug.Conn.put_resp_content_type("image/png", nil) |> Plug.Conn.send_resp(200, "PNG_BYTES")
     end)

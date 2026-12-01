@@ -13,7 +13,6 @@ import (
 	"strings"
 )
 
-// call runs one call and sends its reply on the session it came from.
 func (d *daemon) call(s *session, m inMsg) {
 	result, err := d.runCall(m.Method, m.Params)
 	r := replyMsg{T: "reply", ID: m.ID, OK: err == nil}
@@ -24,7 +23,7 @@ func (d *daemon) call(s *session, m inMsg) {
 	}
 	err = s.sendJSON(r)
 	if errors.Is(err, errControlTooLarge) {
-		// Never a frame Rail would drop the connection for: the call fails instead.
+
 		err = s.sendJSON(replyMsg{T: "reply", ID: m.ID, Error: "the reply is over the 1 MiB limit for a control message"})
 	}
 	if err != nil {
@@ -57,8 +56,6 @@ func (d *daemon) runCall(method string, raw json.RawMessage) (any, error) {
 	return nil, fmt.Errorf("unknown method %q", truncate(method, 100))
 }
 
-// git runs git in dir, on the command PATH (State/bin
-// first, so git finds git-remote-rail and rail-sign) and with no prompts.
 func (d *daemon) git(dir string, extraEnv map[string]string, args ...string) (string, error) {
 	out, code, stderr, err := d.runGit(dir, extraEnv, args...)
 	if err == nil && code != 0 {
@@ -67,9 +64,6 @@ func (d *daemon) git(dir string, extraEnv map[string]string, args ...string) (st
 	return out, err
 }
 
-// gitAnswer is git for the commands whose exit 1 is an answer rather than a
-// failure (merge-base --is-ancestor, merge-tree): it returns the code, 0 or
-// 1, and fails on any other.
 func (d *daemon) gitAnswer(dir string, args ...string) (string, int, error) {
 	out, code, stderr, err := d.runGit(dir, nil, args...)
 	if err == nil && code > 1 {
@@ -78,9 +72,6 @@ func (d *daemon) gitAnswer(dir string, args ...string) (string, int, error) {
 	return out, code, err
 }
 
-// runGit runs git in dir, on the command PATH (State/bin
-// first, so git finds git-remote-rail and rail-sign) and with no prompts. A
-// nonzero exit comes back as its code and stderr, not as err.
 func (d *daemon) runGit(dir string, extraEnv map[string]string, args ...string) (out string, code int, stderr string, err error) {
 	env := d.cmdEnv(nil)
 	env = envSet(env, "GIT_TERMINAL_PROMPT", "0")
@@ -113,16 +104,12 @@ type checkoutParams struct {
 	Branch string         `json:"branch"`
 	Config map[string]any `json:"config"`
 	Files  []fileSpec     `json:"files"`
-	// A sandbox other than the engineer's follows the branch and never takes
-	// the engineer's uncommitted work.
+
 	Follow bool `json:"follow"`
-	// Head is the commit Rail's branch is at. A checkout already on the disk
-	// whose branch is behind it moves up to it (advance).
+
 	Head string `json:"head"`
 }
 
-// followSpec is the commit a following sandbox's command runs against: Head,
-// or the branch as Rail has it when Head is empty.
 type followSpec struct {
 	Path   string `json:"path"`
 	Branch string `json:"branch"`
@@ -181,8 +168,7 @@ func (d *daemon) checkout(p checkoutParams) (any, error) {
 			return nil, err
 		}
 	}
-	// Files seed a new checkout only: on a disk that already has one they may
-	// have been changed since, as an agent adds to its .env.
+
 	if created {
 		if err := writeFiles(p.Path, p.Files); err != nil {
 			return nil, err
@@ -207,13 +193,6 @@ func (d *daemon) checkout(p checkoutParams) (any, error) {
 	return result, nil
 }
 
-// advance moves a checkout's branch up to head, the commit Rail's branch is
-// at, when the branch is behind it, as Rail brings a task's branch up to the
-// default branch. Uncommitted work comes along, merged as git would merge it,
-// and is left uncommitted. Nothing moves when the branch has commits head
-// lacks ("diverged") or the work conflicts with what head changed
-// ("conflicts", in paths): the checkout keeps its work, and its next sync
-// puts its branch back in Rail's repo.
 func (d *daemon) advance(path, branch, head string) (kept string, paths []string, err error) {
 	cur, err := d.git(path, nil, "rev-parse", "--verify", "HEAD")
 	if err != nil || cur == head {
@@ -225,7 +204,7 @@ func (d *daemon) advance(path, branch, head string) (kept string, paths []string
 	if _, err := d.git(path, nil, "rev-parse", "-q", "--verify", head+"^{commit}"); err != nil {
 		return "", nil, fmt.Errorf("%s is not in %s", head, railURL)
 	}
-	// A checkout ahead of Rail's branch has commits it has yet to sync.
+
 	if _, code, err := d.gitAnswer(path, "merge-base", "--is-ancestor", head, cur); err != nil || code == 0 {
 		return "", nil, err
 	}
@@ -260,16 +239,6 @@ func (d *daemon) advance(path, branch, head string) (kept string, paths []string
 	return "", nil, nil
 }
 
-// clone makes path a checkout of rail::task on branch, with any work in
-// progress Rail kept for it restored, uncommitted. It is git init and fetch
-// rather than git clone so that it works in a folder that isn't empty (a
-// fresh volume's mount point) and with Rail's refspec from the start.
-//
-// With a seed checkout it does what git clone's --reference-if-able <seed>
-// --dissociate would: the fetch borrows the seed's objects through
-// objects/info/alternates, so only what the seed lacks comes over the
-// socket; then a repack copies the borrowed objects in and the alternates go.
-// The seed's ignored paths (deps, _build, node_modules) come along too.
 func (d *daemon) clone(path, branch string, follow bool) error {
 	if err := os.MkdirAll(path, 0o755); err != nil {
 		return err
@@ -287,8 +256,7 @@ func (d *daemon) clone(path, branch string, follow bool) error {
 	seed, seedObjects := d.seedCheckout()
 	alternates := filepath.Join(path, ".git", "objects", "info", "alternates")
 	if seed != "" {
-		// Left in place if the clone fails part way, so the objects it
-		// fetched still find the ones they build on.
+
 		if err := os.WriteFile(alternates, []byte(seedObjects+"\n"), 0o644); err != nil {
 			return err
 		}
@@ -325,8 +293,7 @@ func (d *daemon) clone(path, branch string, follow bool) error {
 	if _, err := d.git(path, nil, "checkout", "-q", "-B", branch, head); err != nil {
 		return err
 	}
-	// Only a snapshot taken on the branch's head is its work; one from an
-	// earlier head would undo the commits since.
+
 	if hasWip {
 		parent, _ := d.git(path, nil, "rev-parse", "-q", "--verify", wip+"^")
 		hasWip = parent == head
@@ -340,8 +307,7 @@ func (d *daemon) clone(path, branch string, follow bool) error {
 		}
 	}
 	if seed != "" {
-		// Dissociate: copy in every object the branch and origin's refs reach,
-		// borrowed ones included, then stop borrowing.
+
 		if _, err := d.git(path, nil, "repack", "-a", "-d", "-q"); err != nil {
 			return err
 		}
@@ -353,8 +319,6 @@ func (d *daemon) clone(path, branch string, follow bool) error {
 	return nil
 }
 
-// seedCheckout is the seed checkout (RAIL_SEED_CHECKOUT) and its objects
-// folder, or empty when there is none or it isn't a git checkout.
 func (d *daemon) seedCheckout() (seed, objects string) {
 	seed = d.cfg.Seed
 	if seed == "" {
@@ -381,10 +345,6 @@ func (d *daemon) seedCheckout() (seed, objects string) {
 	return seed, objects
 }
 
-// copySeedIgnored copies, as cp -a would, each path the seed's git ignores
-// (its deps, _build, node_modules) that the new checkout at path lacks, so a
-// task starts with the image's built dependencies. A path that fails to copy
-// is logged and left out: the checkout works without it, only slower to build.
 func (d *daemon) copySeedIgnored(seed, path string) {
 	out, err := d.git(seed, nil, "-c", "safe.directory="+seed, "ls-files", "-z", "--others", "--ignored", "--exclude-standard", "--directory")
 	if err != nil {
@@ -398,13 +358,13 @@ func (d *daemon) copySeedIgnored(seed, path string) {
 		}
 		dst := filepath.Join(path, rel)
 		if _, err := os.Lstat(dst); err == nil {
-			continue // the checkout has its own
+			continue
 		}
-		// A folder the branch no longer has needs nothing of the seed's.
+
 		if st, err := os.Stat(filepath.Dir(dst)); err != nil || !st.IsDir() {
 			continue
 		}
-		// Copied beside it first, so a copy cut short never looks complete.
+
 		tmp := dst + ".rail-seed"
 		_ = os.RemoveAll(tmp)
 		if b, err := exec.Command("cp", "-a", filepath.Join(seed, rel), tmp).CombinedOutput(); err != nil {
@@ -426,9 +386,6 @@ type syncParams struct {
 
 const followRef = "refs/rail/follow"
 
-// follow resets a following sandbox's checkout to the commit its next command
-// is for. Ignored files, such as deps and builds, stay; everything else the
-// last command left goes.
 func (d *daemon) follow(f followSpec) error {
 	if !filepath.IsAbs(f.Path) {
 		return fmt.Errorf("path %q must be absolute", f.Path)
@@ -487,9 +444,6 @@ func (d *daemon) sync(p syncParams) (any, error) {
 	return map[string]string{"head": head, "wip": wip}, nil
 }
 
-// snapshot commits the checkout's working tree on HEAD: HEAD's tree with the
-// working tree added over it, untracked files in and ignored ones out, built
-// in an index of its own so the real one is untouched.
 func (d *daemon) snapshot(path string) (head, wip string, err error) {
 	head, err = d.git(path, nil, "rev-parse", "--verify", "HEAD")
 	if err != nil {

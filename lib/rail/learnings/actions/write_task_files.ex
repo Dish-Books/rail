@@ -107,9 +107,6 @@ defmodule Rail.Learnings.Actions.WriteTaskFiles do
     File.write!(Path.join([dir, "transcripts", "#{stage}-#{run.id}.md"]), Enum.join(logs, "\n"))
   end
 
-  # What changed between the code Review last read and the code that merged is
-  # what people did after Rail, which is the clearest correction there is.
-  # The commit Review last read is on the lead's run row, since the review file goes with the scratch folder.
   defp write_compare(%Task{pr_number: number, project: %Project{} = project}, runs, dir) when is_integer(number) do
     base =
       runs

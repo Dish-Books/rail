@@ -67,7 +67,6 @@ defmodule Rail.Tools.Boot do
       # coveralls-ignore-stop
   end
 
-  # Oban and the triage runner start passes before this runs, so only a pass older than this BEAM is orphaned.
   defp end_orphaned_passes do
     {up_ms, _since_last_call} = :erlang.statistics(:wall_clock)
     booted_at = DateTime.add(DateTime.utc_now(), -up_ms, :millisecond)
@@ -115,7 +114,6 @@ defmodule Rail.Tools.Boot do
     end
   end
 
-  # A process lives as long as its sandbox has a pod: the Follower adopting it waits for the runner, which holds it.
   defp sandbox_live?(%OsProcess{sandbox_id: sandbox_id}), do: Sandbox.live?(Repo.get!(Sandbox, sandbox_id))
 
   defp adopt_sandbox(os_process, true, _now, opts), do: handle_live_os_process(os_process, opts)
@@ -174,9 +172,7 @@ defmodule Rail.Tools.Boot do
 
   # coveralls-ignore-stop
 
-  # Its pod is gone, and what is known of it is what its Follower logged: whatever it wrote after that went with it.
   defp handle_dead_os_process(os_process, now) do
-    # A stream is parsed by the CLI that wrote it, and the row arrives preloaded down to the role that produced the run.
     %Run{role: %Role{cli: cli}} = run = os_process.run
 
     event_state =
@@ -197,7 +193,6 @@ defmodule Rail.Tools.Boot do
 
     conversation_id = event_state.conversation_id || run.conversation_id
 
-    # Usage is the outcome's to count, as for a process Rail watched exit.
     {:ok, updated_run} =
       Pipeline.update_run(run, %{
         status: :finished,
@@ -216,8 +211,6 @@ defmodule Rail.Tools.Boot do
       run: updated_run
     }
 
-    # A process adopted dead settles exactly as one Rail watched exit: the row
-    # says which task and run it belonged to and whether it was a chat turn.
     Pipeline.run_finished(updated_os_process, outcome)
     :ok = Tools.release_mac(updated_os_process)
     Phoenix.PubSub.broadcast(Rail.PubSub, "run:#{run.id}", {:os_process_finished, updated_os_process, outcome})
@@ -225,7 +218,6 @@ defmodule Rail.Tools.Boot do
     {:adopted_dead, updated_os_process}
   end
 
-  # A command that ended unwatched never said how it exited: it went with its pod.
   defp settle_dead_exit(%OsProcess{kind: kind}, _event_state) when kind != :agent do
     {-1, "Ended while Rail was not watching it, without recording how it exited."}
   end

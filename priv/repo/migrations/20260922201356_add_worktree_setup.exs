@@ -18,8 +18,6 @@ defmodule Rail.Repo.Migrations.AddWorktreeSetup do
       add :deadline_at, :utc_datetime_usec
     end
 
-    # A task that has run has a worktree someone already set up by hand, if at all;
-    # running a script over one mid-task could move its ports under a running server.
     execute "UPDATE tasks SET worktree_setup_at = now() WHERE EXISTS (SELECT 1 FROM runs WHERE runs.task_id = tasks.id)"
   end
 

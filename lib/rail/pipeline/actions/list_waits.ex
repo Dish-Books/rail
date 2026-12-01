@@ -28,11 +28,9 @@ defmodule Rail.Pipeline.Actions.ListWaits do
       |> Enum.max_by(&{DateTime.to_unix(&1.inserted_at, :microsecond), &1.id}, fn -> nil end)
 
     cond do
-      # A turn that fails after asking reads failed until its round is registered, so its questions name it either way.
       state in [:blocked, :failed] and is_struct(newest_unsent, Question) ->
         [%{run: run, kind: :questions, id: "#{run.id}:#{newest_unsent.id}", since: newest_unsent.inserted_at}]
 
-      # Its answers are sent and the agent is about to take them.
       state == :blocked ->
         []
 
@@ -50,7 +48,6 @@ defmodule Rail.Pipeline.Actions.ListWaits do
     end
   end
 
-  # A run the old code settled during a deploy, after the backfill, takes the backfill's value until it is stamped.
   defp stamped(%Run{} = run, kind) do
     at = run.wait_started_at || run.completed_at || run.updated_at
     %{run: run, kind: kind, id: "#{run.id}:#{DateTime.to_unix(at, :microsecond)}", since: at}

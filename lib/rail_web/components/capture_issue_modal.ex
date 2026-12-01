@@ -46,12 +46,10 @@ defmodule RailWeb.Components.CaptureIssueModal do
       assigns
       |> assign(:active_projects, Enum.filter(assigns.projects, & &1.active))
       |> assign(:can_submit, String.trim(assigns.title) != "")
-      # Files go up before the issue exists, under the id it will be created with.
       |> assign(:draft_issue, %Issue{id: assigns.issue_id, project_id: project && project.id})
 
     ~H"""
     <div id={id()} class="contents">
-      <%!-- The whole overlay takes a drop, so a file dropped on the dialog never reaches the description behind it. --%>
       <div
         :if={@open}
         id="capture-idea-dialog"
@@ -227,7 +225,6 @@ defmodule RailWeb.Components.CaptureIssueModal do
             current_scope={@current_scope}
           />
 
-          <%!-- Outside the form, which cannot hold the upload's own; each field and button joins it by its id. --%>
           <div :if={!@created} class="space-y-4">
             <div>
               <label
@@ -306,7 +303,6 @@ defmodule RailWeb.Components.CaptureIssueModal do
     """
   end
 
-  # ⌘N reaches the top bar's button while the dialog is open, and must not wipe what it shows.
   def handle_event("open", _params, %{assigns: %{open: true}} = socket), do: {:noreply, socket}
 
   def handle_event("open", _params, socket) do
@@ -332,7 +328,6 @@ defmodule RailWeb.Components.CaptureIssueModal do
     {:noreply, assign_form(socket, params)}
   end
 
-  # A submit already in flight when the first one created its issue must not create a second.
   def handle_event("submit", _params, %{assigns: %{created: %Issue{}}} = socket), do: {:noreply, socket}
 
   def handle_event("submit", params, socket) do
@@ -364,7 +359,6 @@ defmodule RailWeb.Components.CaptureIssueModal do
     |> assign(:priority, Enum.find(Issue.priorities(), :medium, &(to_string(&1) == params["priority"])))
   end
 
-  # A fresh id each time, so files pasted into one new issue are never stored under another's.
   defp reset_form(socket, project_id) do
     socket
     |> assign(:issue_id, UXID.generate!(prefix: "iss"))

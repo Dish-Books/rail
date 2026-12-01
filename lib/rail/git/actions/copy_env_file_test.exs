@@ -7,7 +7,6 @@ defmodule Rail.Git.Actions.CopyEnvFileTest do
   setup do
     %{checkout: checkout} = context = create_task_checkout(project: [setup_script: "bin/setup"])
 
-    # The checkout stands in for the sandbox's, its files crossing as the runner's get and put channels carry them.
     stub(Tools, :get_sandbox_file, fn %{checkout_path: ^checkout}, path ->
       case File.read(path) do
         {:error, :enoent} -> {:error, :missing}

@@ -22,9 +22,6 @@ defmodule Rail.Mcp.Utils.RunToolDemoStartTest do
     %{task: task, frames: Path.join([scratch, "demo", "frames.jsonl"])}
   end
 
-  # A page nobody is touching paints nothing, so without the frame already on
-  # screen the clock would wait for the first change and every caption before it
-  # would pile up at 0:00.
   test "a take opens on what the browser is already showing", %{task: task, frames: frames} do
     expect(Tools, :start_browser_session, fn ^task, "demo", [existing: true, stage: :demo] -> {:ok, self()} end)
     stub(Tools, :get_browser_frame, fn ^task, "demo" -> Base.encode64("still page") end)
@@ -42,7 +39,6 @@ defmodule Rail.Mcp.Utils.RunToolDemoStartTest do
     assert BrowserRecorder.elapsed_ms(Tools.get_browser_recording(task)) >= 0
   end
 
-  # A lead that drives a second browser films that one when it names it.
   test "a take films the browser it names", %{task: task} do
     expect(Tools, :start_browser_session, fn ^task, "signup", [existing: true, stage: :demo] -> {:ok, self()} end)
     stub(Tools, :get_browser_frame, fn ^task, "signup" -> Base.encode64("sign-up page") end)
@@ -54,7 +50,6 @@ defmodule Rail.Mcp.Utils.RunToolDemoStartTest do
     end)
   end
 
-  # Each agent that drives the app has a browser of its own, named for its part.
   test "a take that names no browser films the recorder's own", %{task: task} do
     expect(Tools, :start_browser_session, fn ^task, "demo", [existing: false, stage: :demo] -> {:ok, self()} end)
     stub(Tools, :get_browser_frame, fn ^task, "demo" -> Base.encode64("still page") end)
@@ -94,7 +89,6 @@ defmodule Rail.Mcp.Utils.RunToolDemoStartTest do
     refute File.exists?(frames)
   end
 
-  # On a device the take is the device's own recording, its clock and captions beside it in the platform's folder.
   test "a take on iOS records the simulator and starts its clock and captions again", %{task: task} do
     ios = %OsProcess{platform: :ios}
     folder = Path.join([task.scratch_path, "demo", "ios"])
@@ -111,7 +105,6 @@ defmodule Rail.Mcp.Utils.RunToolDemoStartTest do
     assert %{"started_ms" => started} = folder |> Path.join("take.json") |> File.read!() |> Jason.decode!()
     assert is_integer(started)
 
-    # A second take while the first records starts over.
     assert {:ok, _again} = run_tool_demo_start(task, %{}, stage: :demo, os_process: ios)
   end
 

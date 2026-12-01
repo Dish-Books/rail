@@ -77,7 +77,6 @@ defmodule RailWeb.Components.CyclePanelTest do
     assert ["50", "51", "57"] = Floki.attribute(doc, "rect[data-day]", "data-scope")
     assert ["+0%", "+2%", "+14%"] = Floki.attribute(doc, "rect[data-day]", "data-scope-change")
     assert ["pts", "pts", "pts"] = Floki.attribute(doc, "rect[data-day]", "data-scope-unit")
-    # The history has no started figure for day three, and the panel's 43 is what today reads.
     assert ["6", "43", "43"] = Floki.attribute(doc, "rect[data-day]", "data-started")
     assert ["12%", "84%", "75%"] = Floki.attribute(doc, "rect[data-day]", "data-started-share")
     assert ["2", "23", "23"] = Floki.attribute(doc, "rect[data-day]", "data-completed")

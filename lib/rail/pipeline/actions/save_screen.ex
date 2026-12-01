@@ -45,7 +45,6 @@ defmodule Rail.Pipeline.Actions.SaveScreen do
     {:ok, shot}
   end
 
-  # `lstat` so a link an agent left is removed as a link and never followed out of the folder.
   defp remove_earlier(folder, kept) do
     with {:ok, %File.Stat{type: :directory}} <- File.lstat(folder),
          {:ok, names} <- File.ls(folder) do

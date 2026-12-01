@@ -8,7 +8,6 @@ defmodule RailWeb.Components.FindingCode do
   attr :excerpt, :map, required: true
   attr :head, :string, default: nil, doc: "the commit the branch is on, which unchanged lines read as"
 
-  # Always wrapped, whatever the reader picked in the Diff item, so a card never scrolls sideways.
   def finding_code(assigns) do
     assigns =
       assigns

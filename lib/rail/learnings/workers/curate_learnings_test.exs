@@ -5,8 +5,6 @@ defmodule Rail.Learnings.Workers.CurateLearningsTest do
   alias Rail.GitHub.Client
   alias Rail.Learnings.Workers.CurateLearnings
 
-  # A pass reads its role's prompt from the default branch in the project's clone: this answers as git would, with
-  # no git run.
   setup do
     stub(Rail.Git, :read_default_branch_file, fn _project, path -> {:error, "fatal: path '#{path}' does not exist"} end)
 

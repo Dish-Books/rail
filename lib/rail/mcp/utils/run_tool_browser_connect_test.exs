@@ -11,19 +11,13 @@ defmodule Rail.Mcp.Utils.RunToolBrowserConnectTest do
   alias Rail.Tools.BrowserSession
   alias Rail.Tools.Schemas.OsProcess
 
-  # The Chrome a task's browsers live in is a container in its pod, which `BrowserSessionTest` drives. Here each
-  # browser is stubbed at the session: what is under test is which name opens which browser, and which account its
-  # tab is signed in as.
   setup %{project: project} do
-    # A role's prompt is read from the project's clone, which another test may have made, so reading it here
-    # would spawn git: these see no prompt file on the default branch, as when there is no clone.
     stub(Rail.Git, :read_default_branch_file, fn _project, path -> {:error, "fatal: path '#{path}' does not exist"} end)
 
     {:ok, issue} = Issues.create_issue(system_scope(), project, %{title: "Issue", description: "Sign in"})
     {:ok, task} = Pipeline.create_task(issue, :review)
     on_exit(fn -> File.rm_rf(task.scratch_path) end)
 
-    # The browsers open in the task's Chrome, by name: whether each is signed in, as whom, and where its tab is.
     browsers = start_supervised!({Agent, fn -> %{} end})
 
     stub(Tools, :start_browser_session, fn _task, name, opts ->
@@ -50,11 +44,8 @@ defmodule Rail.Mcp.Utils.RunToolBrowserConnectTest do
       )
     end)
 
-    # The driver lands in Rail's copy of the scratch folder; the pod's copy is the runner's to write.
     stub(Tools, :put_sandbox_files, fn _task, _files -> :ok end)
 
-    # Stand-ins for a project's seed, run in the agent's own sandbox: `bin/seed` makes the next account each run, logs
-    # a link of its own on the way, and prints the magic link last.
     seeded = :counters.new(1, [])
 
     stub(Tools, :run_in_sandbox, fn
@@ -106,7 +97,6 @@ defmodule Rail.Mcp.Utils.RunToolBrowserConnectTest do
     }
   end
 
-  # An iOS or Android agent's app runs on a device on the Mac rather than in Chrome.
   test "an iOS agent is sent to its device and opens no browser", %{task: task} do
     reject(Tools, :start_browser_session, 3)
 
@@ -137,8 +127,6 @@ defmodule Rail.Mcp.Utils.RunToolBrowserConnectTest do
     assert Tools.get_browser_url(task, "explorer 1") == link <> "?n=1"
     assert Tools.get_browser_url(task, "explorer 2") == link <> "?n=2"
 
-    # Connecting again keeps the account it already has rather than making another,
-    # and a reconnect asking for bare is told it is still signed in.
     assert {:ok, again} = run_tool_browser_connect(task, %{"browser" => "explorer 1"}, opts)
     assert again =~ "Signed in as: explorer-1@rail.test"
     assert again =~ "Now at: #{link}?n=1"
@@ -151,8 +139,6 @@ defmodule Rail.Mcp.Utils.RunToolBrowserConnectTest do
     assert :counters.get(seeded, 1) == 2
   end
 
-  # Two connects for one new name at once are one browser: the second waits for the
-  # first to open and sign it in, so the seed runs once.
   test "connects for one new name at once share one browser, one account and one seed run", %{
     task: task,
     project: project,
@@ -194,7 +180,6 @@ defmodule Rail.Mcp.Utils.RunToolBrowserConnectTest do
     assert text =~ "Now at: about:blank"
     assert %{"signup" => %{signed_in?: true, account: nil, url: nil}} = Agent.get(browsers, & &1)
 
-    # Asked for again without `bare`, it stays the bare browser it was opened as.
     assert {:ok, again} = run_tool_browser_connect(task, %{"browser" => "signup"}, opts)
     refute again =~ "Signed in as"
     assert :counters.get(seeded, 1) == 0
@@ -215,13 +200,10 @@ defmodule Rail.Mcp.Utils.RunToolBrowserConnectTest do
     assert text =~ "Account seed: none, so sign in as your prompt says."
     assert %{"explorer 1" => %{url: nil}} = Agent.get(browsers, & &1)
 
-    # Every connect says so, a reconnect included.
     assert {:ok, again} = run_tool_browser_connect(task, %{"browser" => "explorer 1"}, opts)
     assert again =~ "Account seed: none"
   end
 
-  # The seed is the project's, so what it said is what the agent needs to report it. A tab it never signed in is
-  # signed in by the next connect, whether its session is the same one or one found again after a restart.
   test "a seed that fails says so with the end of what it printed, and runs again next time", %{
     task: task,
     project: project,
@@ -243,8 +225,6 @@ defmodule Rail.Mcp.Utils.RunToolBrowserConnectTest do
     assert :counters.get(seeded, 1) == 1
   end
 
-  # A task's browsers share its pod's Chrome, so a task's explorers beyond its share wait their turn, and get it as
-  # soon as one that has finished is closed.
   test "a browser asked for beyond the task's share waits for one of its others to close", %{
     task: task,
     opts: opts,
@@ -254,7 +234,6 @@ defmodule Rail.Mcp.Utils.RunToolBrowserConnectTest do
 
     {:ok, task} = Pipeline.get_task(task.id)
     assert {:ok, _first} = run_tool_browser_connect(task, %{"browser" => "explorer 1"}, opts)
-    # The one already open is handed back whatever else is: only a new browser takes a place.
     assert {:ok, _again} = run_tool_browser_connect(task, %{"browser" => "explorer 1"}, opts)
 
     waiting = Task.async(fn -> run_tool_browser_connect(task, %{"browser" => "explorer 2"}, opts) end)
@@ -280,8 +259,6 @@ defmodule Rail.Mcp.Utils.RunToolBrowserConnectTest do
     assert ["explorer 1"] = Agent.get(browsers, &Map.keys/1)
   end
 
-  # Chrome restarted under a running pass. The explorer gets a browser again, and is told it is
-  # not the one it had, rather than left to work out why it is looking at a blank page.
   test "a browser Chrome lost is opened again and said to be a new one", %{task: task, opts: opts} do
     {:ok, task} = Pipeline.get_task(task.id)
     assert {:ok, first} = run_tool_browser_connect(task, %{"browser" => "explorer 1"}, opts)
@@ -308,7 +285,6 @@ defmodule Rail.Mcp.Utils.RunToolBrowserConnectTest do
     assert {:error, {:browser_unavailable, :enoent}} = run_tool_browser_connect(task, %{"browser" => "explorer 1"}, opts)
     assert {:error, {:browser_unavailable, :enoent}} = run_tool_browser_connect(task, %{"browser" => "explorer 2"}, opts)
 
-    # Plan cannot design without it, so there it fails the plan too.
     assert {:refused, "Plan's browser could not start ({:browser_unavailable, :enoent})." <> _rest} =
              run_tool_browser_connect(task, %{"browser" => "explorer 1"}, Keyword.put(opts, :stage, :plan))
   end
@@ -366,7 +342,6 @@ defmodule Rail.Mcp.Utils.RunToolBrowserConnectTest do
     assert {:refused, "`browser` is a name" <> _rest} = run_tool_browser_connect(task, %{"browser" => ""}, opts)
   end
 
-  # Plan starts while its checkout is set up beside it, and until then there is no app to sign in to.
   test "Plan is told to carry on without a browser while its checkout is still being set up", %{
     task: task,
     project: project,
@@ -401,7 +376,6 @@ defmodule Rail.Mcp.Utils.RunToolBrowserConnectTest do
              Repo.get!(Run, opts[:os_process].run_id)
   end
 
-  # Plan draws its options from the app, so a browser it cannot sign in is the plan failing, not a thing to work around.
   test "a browser that cannot start at Plan fails the plan, while elsewhere it is only said", %{
     task: task,
     project: project,

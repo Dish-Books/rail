@@ -18,7 +18,6 @@ defmodule Rail.Repo.Migrations.ProjectsShareLinearWorkspaces do
     end
   end
 
-  # A workspace shared by several projects goes back to one of them.
   def down do
     alter table(:linear_workspaces) do
       add :project_id, references(:projects, on_delete: :delete_all)

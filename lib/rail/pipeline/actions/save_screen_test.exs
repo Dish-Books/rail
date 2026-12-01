@@ -7,7 +7,6 @@ defmodule Rail.Pipeline.Actions.SaveScreenTest do
 
   setup %{project: project} do
     task = learnings_task(project, "SSC-1", :review)
-    # HEAD is asked of Rail.Git, so the worktree is a plain directory and the stub names its commit.
     worktree = Path.join(task.scratch_path, "worktree")
     Enum.each([worktree, worktree <> ".git"], &File.mkdir_p!/1)
     {:ok, task} = Pipeline.update_task(task, %{checkout_path: worktree})
@@ -19,7 +18,6 @@ defmodule Rail.Pipeline.Actions.SaveScreenTest do
     %{task: task, head: head}
   end
 
-  # When and on which commit are Rail's to say, written beside the picture it describes.
   test "records the shot against HEAD's commit beside its picture, and tells the open page", %{
     task: %{id: task_id, checkout_path: worktree} = task,
     head: head
@@ -40,7 +38,6 @@ defmodule Rail.Pipeline.Actions.SaveScreenTest do
     assert_received {:output_saved, ^task_id}
   end
 
-  # The round is what Screens shows a state by, so a shot is the round's the task is on.
   test "stamps the shot with the task's current round, or 0 before it has one", %{task: task} do
     file = "screens/toolbar/1.jpg"
     assert {:ok, %{round: 0}} = Pipeline.save_screen(task, %{key: "toolbar", label: "Toolbar", file: file})

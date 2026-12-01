@@ -36,7 +36,6 @@ defmodule Rail.Tools.RunnerSocket do
   defstruct [
     :sandbox_id,
     :task_id,
-    # A pass's sandbox: %{}.
     :pass,
     :runner,
     ready?: false,
@@ -179,7 +178,6 @@ defmodule Rail.Tools.RunnerSocket do
     end
   end
 
-  # A runner that reconnects before its last socket noticed it was gone takes the name over.
   @impl true
   def init(%__MODULE__{sandbox_id: sandbox_id} = state) do
     case Registry.register(RunnerRegistry, sandbox_id, nil) do
@@ -368,7 +366,6 @@ defmodule Rail.Tools.RunnerSocket do
     end
   end
 
-  # A request's process that died before answering ends its channel, so the runner's caller is not left waiting.
   def handle_info({:DOWN, _ref, :process, pid, reason}, state) when is_map_key(state.http_pids, pid) do
     {ch, http_pids} = Map.pop(state.http_pids, pid)
     state = %{state | http_pids: http_pids}
@@ -383,7 +380,6 @@ defmodule Rail.Tools.RunnerSocket do
     end
   end
 
-  # A Follower that goes lets its processes go; a devtools channel's handler that goes takes its channel with it.
   def handle_info({:DOWN, _ref, :process, pid, _reason}, state) do
     detached =
       for {id, %{pid: ^pid}} <- state.procs, reduce: state do
@@ -408,7 +404,6 @@ defmodule Rail.Tools.RunnerSocket do
     :ok
   end
 
-  # The checkout comes before anything else: no process starts, and nothing is resumed, in a tree that is not there.
   defp await(sandbox_id, request, timeout) do
     with pid when is_pid(pid) <- whereis(sandbox_id) || {:error, :not_running} do
       ref = Process.monitor(pid)
@@ -481,7 +476,6 @@ defmodule Rail.Tools.RunnerSocket do
         send(pid, {:runner_exit, id, info})
         {:ok, state}
 
-      # Its Follower is gone: settled already, or Rail restarted and Boot has yet to follow it again.
       _unfollowed ->
         if settled?(id), do: {:push, [json(%{t: "done", id: id})], forget(state, id)}, else: {:ok, state}
     end
@@ -519,7 +513,6 @@ defmodule Rail.Tools.RunnerSocket do
     {:ok, %{state | chans: Map.put(state.chans, ch, chan)}}
   end
 
-  # One SSH session to the Mac the task holds a grant for, carried to its sshd through the Mac's control socket.
   defp message(%{"t" => "open", "ch" => ch, "kind" => "mac"}, %__MODULE__{pass: %{}} = state) do
     {:push, [json(%{t: "close", ch: ch, error: "A pass is lent no Mac."})], state}
   end
@@ -543,7 +536,6 @@ defmodule Rail.Tools.RunnerSocket do
     end
   end
 
-  # An HTTP request's body is held until its eof, then answered by a process of its own.
   defp message(%{"t" => "open", "ch" => ch, "kind" => kind, "method" => method, "path" => path} = open, state)
        when kind in @http_kinds and is_binary(method) and is_binary(path) do
     chan = %{http: kind, open: open, body: [], size: 0, queue: "", sent: 0, acked: 0, exit: nil}
@@ -572,7 +564,6 @@ defmodule Rail.Tools.RunnerSocket do
     closed(close, ch, state)
   end
 
-  # An `eof` needs nothing: git's protocol says when a request is over, so a git channel's input never has to close.
   defp message(%{"t" => _other}, state), do: {:ok, state}
 
   defp got(eof, ch, state) do
@@ -603,7 +594,6 @@ defmodule Rail.Tools.RunnerSocket do
         sandbox_id = state.sandbox_id
         bytes = body |> Enum.reverse() |> IO.iodata_to_binary()
         open = chan.open
-        # As Task would, so whatever owns this socket's database connection and stubs owns the request's too.
         callers = [conn | Process.get(:"$callers", [])]
 
         {pid, _ref} =
@@ -619,7 +609,6 @@ defmodule Rail.Tools.RunnerSocket do
         state = %{state | http_pids: Map.put(state.http_pids, pid, ch)}
         {:ok, put_chan(state, ch, %{chan | body: nil, open: nil})}
 
-      # The browser closed its side: nothing more comes, and the handler hears it is over.
       %{^ch => %{devtools: handler}} ->
         send(handler, {:devtools_closed, ch})
         {:push, [json(%{t: "close", ch: ch})], %{state | chans: Map.delete(state.chans, ch)}}
@@ -663,14 +652,12 @@ defmodule Rail.Tools.RunnerSocket do
     end
   end
 
-  # A channel and its process are let go together, so a process channel always has its Follower.
   defp data({:proc, id}, _ch, stream, offset, payload, state) do
     %{pid: pid} = Map.fetch!(state.procs, id)
     send(pid, {:runner_data, id, stream, offset, payload})
     {:ok, state}
   end
 
-  # receive-pack is shown a push only once Rail has read which refs it updates and allowed them.
   defp data(%{port: port, commands: buffer} = chan, ch, 0, offset, payload, state) when is_binary(buffer) do
     ack = json(%{t: "ack", ch: ch, stream: 0, offset: offset + byte_size(payload)})
 
@@ -713,7 +700,6 @@ defmodule Rail.Tools.RunnerSocket do
   end
 
   defp data(%{get: get}, ch, 0, offset, payload, state) do
-    # A frame sent again after a reconnect is never written twice.
     new = max(offset + byte_size(payload) - get.size, 0)
 
     get =
@@ -736,7 +722,6 @@ defmodule Rail.Tools.RunnerSocket do
 
   defp data(_unknown, _ch, _stream, _offset, _payload, state), do: {:ok, state}
 
-  # A task checks its own branch out of its repository; a pass works on the checkout its image carries.
   defp checkout_params(%__MODULE__{pass: %{}}, %Sandbox{}), do: :none
 
   defp checkout_params(%__MODULE__{task_id: task_id}, %Sandbox{}) do
@@ -744,7 +729,6 @@ defmodule Rail.Tools.RunnerSocket do
     Git.checkout_params(task.project, task)
   end
 
-  # The environment is the whole of it: whatever of Rail's own it leaves out is unset, not inherited.
   defp git_chan(executable, args, env, cd, task, service) do
     unset = for {key, _value} <- System.get_env(), not Map.has_key?(env, key), do: {String.to_charlist(key), false}
 
@@ -803,7 +787,6 @@ defmodule Rail.Tools.RunnerSocket do
   end
 
   defp replied({:checkout, held}, {:ok, result}, state) do
-    # Its branch stays behind Rail's, so its next sync puts it back: the checkout's work wins over Rail's move.
     with %{"kept" => kept} <- result,
          do:
            Logger.warning(
@@ -821,7 +804,6 @@ defmodule Rail.Tools.RunnerSocket do
           select: p.id
       )
 
-    # What the runner holds that Rail settled is stopped and let go; every process Rail still follows hears it is back.
     settled = held |> Map.keys() |> Enum.reject(&(&1 in live))
 
     frames =
@@ -878,14 +860,11 @@ defmodule Rail.Tools.RunnerSocket do
     not Repo.exists?(from p in OsProcess, where: p.id == ^id and p.status in [:starting, :running])
   end
 
-  # A process killed by a signal says so as the shell would: 128 and the signal's number.
   defp exit_code(%{"code" => code, "signal" => signal}) when code == -1 and is_binary(signal),
     do: Map.get(@signals, signal, -1)
 
   defp exit_code(%{"code" => code}), do: code
 
-  # Sends what a git service or an HTTP answer wrote as far as the runner's window allows, and closes the channel once
-  # the service has exited, or the answer ended, and everything it wrote is sent.
   defp drain(chan, ch, state) do
     room = max(@window - (chan.sent - chan.acked), 0)
     size = min(room, byte_size(chan.queue))
@@ -894,7 +873,6 @@ defmodule Rail.Tools.RunnerSocket do
     chan = %{chan | queue: rest, sent: chan.sent + size}
 
     cond do
-      # A file's channel stays open after its eof, until the runner says it has the file in place.
       chan.exit == :eof and rest == "" ->
         eof = json(%{t: "eof", ch: ch, stream: 0})
         {:push, Enum.concat(frames, [eof]), put_chan(state, ch, %{chan | exit: :sent})}
@@ -921,8 +899,6 @@ defmodule Rail.Tools.RunnerSocket do
 
   defp put_chan(state, ch, chan), do: %{state | chans: Map.put(state.chans, ch, chan)}
 
-  # A push's commands are pkt-lines up to a flush: `<old> <new> <ref>`, the first with capabilities after a NUL, after
-  # any `shallow` lines. Returns the updates and everything read so far, or `:more` until the flush has come.
   defp push_commands(bytes), do: push_commands(bytes, bytes, [])
 
   defp push_commands(<<"0000", _rest::binary>>, all, updates), do: {:ok, Enum.reverse(updates), all}
@@ -951,8 +927,6 @@ defmodule Rail.Tools.RunnerSocket do
     ArgumentError -> :ok
   end
 
-  # A command's files and stdin go in first, each on a channel of its own, and the command starts only once every one
-  # is in place: none of them rides in the `exec`.
   defp start_exec(state, follower, id, ch, exec) do
     files =
       for file <- exec["files"] || [], do: %{path: file["path"], data: Base.decode64!(file["data"]), mode: file["mode"]}
@@ -979,7 +953,6 @@ defmodule Rail.Tools.RunnerSocket do
     end
   end
 
-  # Each file is a `put` channel: its header, its bytes as far as the window allows, then its eof once all are sent.
   defp put(state, waiter, []) do
     settle_transfer(state, waiter, nil)
   end

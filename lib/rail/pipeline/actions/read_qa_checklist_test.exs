@@ -30,14 +30,10 @@ defmodule Rail.Pipeline.Actions.ReadQaChecklistTest do
     assert %{key: "totals", outcome: :pending, note: nil} = totals
   end
 
-  # Named rather than `nil`, because the caller that marks a row off has two ways
-  # to find nothing and they are different things to tell the agent.
   test "a pass that has not written one yet says which nothing that is", %{task: task} do
     assert {:error, :qa_checklist_not_found} = Pipeline.read_qa_checklist(task)
   end
 
-  # A pass killed mid-write leaves half a line. The panel shows what it showed
-  # before rather than an error about a file the human never asked about.
   test "a file that is not a checklist reads as none", %{task: task, path: path} do
     for content <- ["", "not json at all", ~s({"checks": "soon"}), ~s({"checks": [{"title": "no key"}]})] do
       File.write!(path, content)

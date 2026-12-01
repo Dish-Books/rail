@@ -1,6 +1,4 @@
 defmodule Rail.Tools.Actions.RunAgentTest do
-  # A pass runs in a pod of its own: the cluster's API is answered by `stub_pass_pod/1`, whose runner the test plays.
-  # Dispatch is switched off application-wide in one test, so nothing may run beside it.
   use Rail.DataCase, async: false
 
   alias Rail.Repo
@@ -15,7 +13,6 @@ defmodule Rail.Tools.Actions.RunAgentTest do
     File.mkdir_p!(dir)
     on_exit(fn -> File.rm_rf(dir) end)
 
-    # The CLI runs in the pass's pod, so nothing runs it here: it only has to be named.
     script = "/usr/local/bin/claude"
     File.write!(Path.join(dir, "thread.md"), "the thread")
     File.mkdir_p!(Path.join(dir, "images"))
@@ -29,7 +26,6 @@ defmodule Rail.Tools.Actions.RunAgentTest do
     {:ok, triage} = Rail.Roles.get_role(project_id: project.id, stage: :triage)
     role = %{triage | name: "Triage", cli: :claude, model: model}
 
-    # A signed-in account running the script, offering `offered`, its windows `{label, percent left, resets_at}`.
     account = fn offered, windows, attrs ->
       {:ok, backend} =
         Tools.create_backend(system_scope(), %{
@@ -66,7 +62,6 @@ defmodule Rail.Tools.Actions.RunAgentTest do
     stub_pass_pod(fn follower, id ->
       send(follower, {:runner_started, id, 42})
       send(follower, {:runner_data, id, 1, 0, "triaged\n"})
-      # Sent again after a reconnect, with more: only what lies past what was taken counts.
       send(follower, {:runner_data, id, 1, 0, "triaged\ndone"})
       send(follower, {:runner_data, id, 1, 8, "done"})
       send(follower, {:runner_exit, id, %{code: 0, oom: false, out: 12, err: 0}})
@@ -148,7 +143,6 @@ defmodule Rail.Tools.Actions.RunAgentTest do
 
     assert reason =~ "Claude refused this backend's sign-in."
 
-    # A pass that started before the refusal was recorded changes nothing when it is refused too.
     Backend |> Repo.get!(backend.id) |> Backend.usage_changeset(%{name: :claude, status: :ready}) |> Repo.update!()
     assert {:error, {:exit, 1, _output}} = Tools.run_agent(role, ["refused"], cd: dir, timeout: 5_000)
     assert %Backend{session_lost_at: ^lost_at} = Repo.get!(Backend, backend.id)

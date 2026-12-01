@@ -24,7 +24,6 @@ func randomBytes(t *testing.T, n int) []byte {
 	return b
 }
 
-// noTempFiles fails if a put left anything of its own in dir.
 func noTempFiles(t *testing.T, dir string) {
 	t.Helper()
 	entries, _ := os.ReadDir(dir)
@@ -35,7 +34,6 @@ func noTempFiles(t *testing.T, dir string) {
 	}
 }
 
-// A 20 MB file goes each way in 64 KiB frames, never in one message.
 func TestPutAndGetALargeFile(t *testing.T) {
 	r := newFakeRail(t)
 	startDaemon(t, r, "")
@@ -56,7 +54,6 @@ func TestPutAndGetALargeFile(t *testing.T) {
 	}
 	noTempFiles(t, dir)
 
-	// A put over an existing file replaces it.
 	if m := fc.putFile(t, 3, target, 0o600, []byte("short"), ""); m.str("error") != "" {
 		t.Fatalf("second put: %v", m)
 	}
@@ -78,7 +75,6 @@ func TestPutAndGetALargeFile(t *testing.T) {
 		t.Fatalf("eof %v", eof)
 	}
 
-	// An empty file goes both ways too.
 	empty := filepath.Join(dir, "empty")
 	if m := fc.putFile(t, 9, empty, 0, nil, ""); m.str("error") != "" {
 		t.Fatalf("empty put: %v", m)
@@ -130,7 +126,6 @@ func TestPutThatDoesNotCheckOut(t *testing.T) {
 	}
 	noTempFiles(t, dir)
 
-	// Fewer bytes than size, then more.
 	fc.send(msg{"t": "put", "ch": 3, "path": target, "size": 10, "sha256": sha256Hex([]byte("0123456789"))})
 	fc.sendFrame(3, 0, 0, []byte("01234"))
 	fc.send(msg{"t": "eof", "ch": 3, "stream": 0})
@@ -147,11 +142,11 @@ func TestPutThatDoesNotCheckOut(t *testing.T) {
 	if m := fc.chMsg(t, 5); !strings.Contains(m.str("error"), "more than") {
 		t.Fatalf("long put: %v", m)
 	}
-	// Rail giving up part way leaves nothing behind.
+
 	fc.send(msg{"t": "put", "ch": 7, "path": target, "size": 10, "sha256": sha256Hex([]byte("0123456789"))})
 	fc.sendFrame(7, 0, 0, []byte("01234"))
 	fc.send(msg{"t": "close", "ch": 7, "error": "gave up"})
-	// Bad requests are refused at once.
+
 	for ch, m := range map[uint32]msg{
 		9:  {"path": "relative", "size": 0, "sha256": sha256Hex(nil)},
 		11: {"path": target, "sha256": sha256Hex(nil)},
@@ -172,8 +167,6 @@ func TestPutThatDoesNotCheckOut(t *testing.T) {
 	}, "the abandoned put's temp file to go")
 }
 
-// The runner never sends a text frame over 1 MiB: an error is cut short, and
-// a reply that can't be cut fails instead (the fake checks every frame).
 func TestControlMessagesStayUnder1MiB(t *testing.T) {
 	r := newFakeRail(t)
 	startDaemon(t, r, "")
@@ -187,7 +180,7 @@ func TestControlMessagesStayUnder1MiB(t *testing.T) {
 	if m := fc.call(t, "checkout", map[string]any{"path": huge, "branch": "feature"}); m["ok"] != false || len(m.str("error")) > maxErrorText+10 {
 		t.Fatalf("checkout: ok %v, %d-byte error", m["ok"], len(m.str("error")))
 	}
-	// The connection is still up.
+
 	if m := fc.call(t, "nope", nil); m["ok"] != false {
 		t.Fatalf("after: %v", m)
 	}
@@ -226,8 +219,6 @@ func waitCmd(t *testing.T, cmd *exec.Cmd) error {
 	}
 }
 
-// ssh-proxy carries bytes both ways through a mac channel: the fake's Mac
-// echoes what it gets, keeping within the window.
 func TestSSHProxyBridgesToTheMac(t *testing.T) {
 	r := newFakeRail(t)
 	r.window = 128 << 10
@@ -292,7 +283,6 @@ func TestSSHProxyWithoutAMacGrant(t *testing.T) {
 	td := startDaemon(t, r, "")
 	fc := r.next(t)
 
-	// A stdin that stays open: ssh-proxy ends on Rail's word alone.
 	stdin, w, err := os.Pipe()
 	if err != nil {
 		t.Fatal(err)

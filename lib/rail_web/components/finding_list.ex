@@ -123,7 +123,6 @@ defmodule RailWeb.Components.FindingList do
     """
   end
 
-  # The list is already in group order, so a group is a run of findings sharing a heading.
   defp groups(findings) do
     findings
     |> Enum.chunk_by(&heading/1)
@@ -133,7 +132,6 @@ defmodule RailWeb.Components.FindingList do
   defp heading(%Finding{carried_round: round}) when is_integer(round), do: "Carried into round #{round}"
   defp heading(%Finding{round: round}), do: "Round #{round}"
 
-  # A pass still going is not one to rule on, so nothing asks for a call until it has finished.
   defp state_line(%Finding{} = finding, running) do
     case Finding.state(finding) do
       :undecided -> if not running, do: "Needs your call"
@@ -161,7 +159,6 @@ defmodule RailWeb.Components.FindingList do
   defp on(nil), do: ""
   defp on(commit), do: " on #{short(commit)}"
 
-  # The commit the last pass saw it still failing on.
   defp still_failing_on(%Finding{notes: notes}) do
     notes |> Enum.reverse() |> Enum.find_value(fn %FindingNote{} = note -> note.status == :not_fixed && note.commit end)
   end
@@ -177,7 +174,6 @@ defmodule RailWeb.Components.FindingList do
     end
   end
 
-  # A settled finding is not asking for attention, so it stops shouting whatever it was raised as.
   defp dot(%Finding{} = finding) do
     case {Finding.state(finding), finding.severity} do
       {:fixed, _severity} -> "bg-emerald-500"

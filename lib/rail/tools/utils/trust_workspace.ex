@@ -26,8 +26,6 @@ defmodule Rail.Tools.Utils.TrustWorkspace do
     :ok
   end
 
-  # A missing or unreadable config starts empty: the CLI fills in the rest on
-  # its first run.
   defp read_config(config_path) do
     with {:ok, content} <- File.read(config_path),
          {:ok, %{} = config} <- Jason.decode(content) do
@@ -37,9 +35,6 @@ defmodule Rail.Tools.Utils.TrustWorkspace do
     end
   end
 
-  # Written aside and renamed over, so a CLI reading the config at the same
-  # moment sees the old file or the new one, never half of either. The account
-  # it holds stays readable only by its owner.
   defp write_config(config_path, config) do
     File.mkdir_p!(Path.dirname(config_path))
     tmp_path = "#{config_path}.#{System.unique_integer([:positive])}.tmp"

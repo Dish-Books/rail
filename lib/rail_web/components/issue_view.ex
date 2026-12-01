@@ -28,23 +28,14 @@ defmodule RailWeb.Components.IssueView do
   attr :current_scope, :any, required: true
   attr :assignees, :list, default: []
   attr :assignee_query, :string, default: ""
-  # One counter per comment box, by the thread it replies to or "issue", which a post from that box moves on.
   attr :comment_nonce, :map, default: %{}
-  # The testing page, and the issue page for someone without GitHub, show the ticket with no status or owner menu, no
-  # comment box and no Start.
   attr :read_only, :boolean, default: false
   attr :show_task, :boolean, default: true
-  # While GitHub is asked for a pull request the issue's work was opened as, which it would start at Review on.
   attr :checking_pull_request, :boolean, default: false
-  # A child of a split is owned through its parent, so its owner is read here, not changed.
   attr :owner_editable, :boolean, default: true
-  # The workflow that opened the issue, named under its title and linked to Settings › Workflows.
   attr :workflow, :any, default: nil
-  # What blocks the issue and what it blocks, as `Rail.Issues.get_blockers/1` reads them; nil until they are read.
   attr :blockers, :any, default: nil
-  # An issue's project's cycles, as `Rail.Issues.get_cycles/1` reads them; nil shows no Cycle row.
   attr :cycles, :list, default: nil
-  # An issue's project's initiatives, as `Rail.Initiatives.list_initiatives/2` reads them; nil shows no Initiative row.
   attr :initiatives, :list, default: nil
 
   def issue_view(assigns) do
@@ -52,7 +43,6 @@ defmodule RailWeb.Components.IssueView do
     {done, total} = Issue.calculate_sub_issue_count(issue)
     sub_issues = Enum.map(Issue.calculate_children(issue), &%{issue: &1, in_project: true})
 
-    # Each row says which way its relation points, so its x removes that one.
     blocked_by =
       for entry <- (assigns.blockers && assigns.blockers.blocked_by) || [],
           do: Map.put(entry, :remove, %{blocker_id: entry.issue.id, blocked_id: issue_id})
@@ -74,7 +64,6 @@ defmodule RailWeb.Components.IssueView do
       |> assign(:links, if(is_list(issue.links), do: issue.links, else: []))
       |> assign(:sub_issue_count, "#{done}/#{total}")
       |> assign(:cycle, Enum.find(assigns.cycles || [], &(&1.id == assigns.issue.cycle_id)))
-      # An ended cycle keeps what it held as it closed, so nothing more is put in one.
       |> assign(:cycle_options, Enum.reject(assigns.cycles || [], &(&1.status == :ended)))
       |> assign(:initiative, Enum.find(assigns.initiatives || [], &(&1.id == assigns.issue.initiative_id)))
       |> assign(:today, Date.utc_today())
@@ -114,7 +103,6 @@ defmodule RailWeb.Components.IssueView do
             >
               {@issue.title}
             </h1>
-            <%!-- LiveView leaves the heading alone; the saved title rides on data-saved, which the hook takes when it can. --%>
             <h1
               :if={@editable}
               id={"issue-title-#{@issue.id}"}
@@ -732,7 +720,6 @@ defmodule RailWeb.Components.IssueView do
               <span :if={!@cycle} class="text-slate-400 dark:text-slate-500">No cycle</span>
             </div>
 
-            <%!-- No link: the initiative page asks for GitHub. --%>
             <div
               :if={@initiatives && @read_only}
               id="issue-initiative"
@@ -807,7 +794,6 @@ defmodule RailWeb.Components.IssueView do
         </aside>
       </div>
 
-      <%!-- The description's hook shows this while files are dragged over the page; a drop outside a comment box goes into it. --%>
       <div
         :if={@editable}
         id={"issue-drop-overlay-#{@issue.id}"}
@@ -823,7 +809,6 @@ defmodule RailWeb.Components.IssueView do
 
   attr :issue, Issue, required: true
 
-  # A ticket's testing state shows while it is in Done, and links to the Testing page while it is in the queue.
   defp testing_property(%{issue: issue} = assigns) do
     assigns =
       assigns
@@ -853,7 +838,6 @@ defmodule RailWeb.Components.IssueView do
   slot :trigger, required: true
   slot :option, required: true
 
-  # A Properties line that opens a menu of values, each applied as it is picked.
   defp property_menu(assigns) do
     ~H"""
     <div
@@ -941,7 +925,6 @@ defmodule RailWeb.Components.IssueView do
   attr :placeholder, :string, required: true
   attr :drop_hint, :string, required: true
 
-  # The textarea's id changes with its own form's post, so only a sent comment clears; LiveView never rewrites its text.
   defp comment_form(assigns) do
     ~H"""
     <form
@@ -1000,7 +983,6 @@ defmodule RailWeb.Components.IssueView do
 
   defp user_name(user), do: user.name || user.login
 
-  # An estimate the menu does not offer is shown as it is, in its place.
   defp estimates(current) when is_integer(current) and current not in @estimates,
     do: [nil | Enum.sort([current | tl(@estimates)])]
 
@@ -1016,7 +998,6 @@ defmodule RailWeb.Components.IssueView do
 
   defp cycle_label(cycle), do: cycle.name || "Cycle #{cycle.number}"
 
-  # The menu names the date while there is time left, as the design does, and the words once it is due or late.
   defp menu_due(%Initiative{} = initiative, today) do
     case Initiative.calculate_due(initiative, today) do
       {:left, _days} -> " · " <> Calendar.strftime(initiative.expected_on, "%b %-d")
@@ -1029,12 +1010,10 @@ defmodule RailWeb.Components.IssueView do
   defp cycle_dates(cycle),
     do: "#{Calendar.strftime(cycle.starts_on, "%b %-d")} – #{Calendar.strftime(cycle.ends_on, "%b %-d")}"
 
-  # Threads are the comments that answer nothing; their replies hang off them.
   defp threads(comments), do: comments |> Enum.filter(&is_nil(&1.parent_id)) |> by_time()
 
   defp by_time(comments), do: Enum.sort_by(comments, & &1.inserted_at, DateTime)
 
-  # Someone who never joined Rail is shown as the tracker names them.
   defp comment_author(%{author_user: %{} = user}), do: user
 
   defp comment_author(comment) do

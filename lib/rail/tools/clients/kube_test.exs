@@ -1,5 +1,4 @@
 defmodule Rail.Tools.Clients.KubeTest do
-  # One test points the client at a proxy through the app's env, so none of this runs beside another test.
   use Rail.DataCase, async: false
 
   alias Rail.Tools.Clients.Kube
@@ -102,7 +101,6 @@ defmodule Rail.Tools.Clients.KubeTest do
     on_exit(fn -> Application.put_env(:rail, :kube, config) end)
     assert {:ok, %{"metadata" => %{"name" => "p"}}} = Kube.get_pod("rail", "p")
 
-    # Anywhere but this machine would carry the API in the clear.
     Application.put_env(:rail, :kube, Keyword.put(config, :proxy, "http://10.0.0.9:8001"))
     assert {:error, {:proxy_not_loopback, "http://10.0.0.9:8001"}} = Kube.get_pod("rail", "p")
   end
@@ -118,7 +116,6 @@ defmodule Rail.Tools.Clients.KubeTest do
 
     assert {:error, :enoent} = Kube.cluster(service_host: "10.0.0.1", service_account_dir: Path.join(@fixtures, "none"))
 
-    # The suite runs in no cluster, so the environment names none.
     assert {:error, :not_in_cluster} = Kube.cluster([])
     assert {:error, :not_in_cluster} = Kube.cluster(service_host: nil)
   end

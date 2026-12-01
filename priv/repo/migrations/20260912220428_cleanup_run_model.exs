@@ -4,8 +4,6 @@ defmodule Rail.Repo.Migrations.CleanupRunModel do
   def up do
     rename table(:plans), to: table(:implementation_plans)
 
-    # The constraint keeps the old table's name through a rename, and Ecto derives
-    # the new one from the schema, so they have to be brought back together.
     execute "ALTER TABLE implementation_plans RENAME CONSTRAINT plans_task_id_fkey TO implementation_plans_task_id_fkey"
     execute "ALTER TABLE implementation_plans RENAME CONSTRAINT plans_pkey TO implementation_plans_pkey"
 

@@ -40,7 +40,6 @@ defmodule Rail.Mcp.Utils.RunToolSaveDesignOptionTest do
     assert Pipeline.read_design(task) == nil
   end
 
-  # Plan draws from the running app, never from the code alone; the review agent revises what Plan drew.
   test "at Plan an option is refused until a browser of the task's has opened on the app", %{task: task} do
     option = %{"key" => "round-bar", "title" => "Round bar", "summary" => "A bar."}
 

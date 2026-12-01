@@ -21,7 +21,6 @@ defmodule Rail.Git.Actions.CheckPushRefs do
     end)
   end
 
-  # An all-zero new side is a delete.
   defp allowed?(branch, new, branch), do: not (new =~ ~r/\A0+\z/)
   defp allowed?("refs/rail/wip", _new, _branch), do: true
   defp allowed?("refs/ci-receipts/" <> tree, _new, _branch), do: tree =~ ~r/\A[0-9a-f]+\z/

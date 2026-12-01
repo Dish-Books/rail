@@ -31,13 +31,11 @@ defmodule Rail.Pipeline.Actions.CreatePlanComment do
   def create_plan_comment(%Scope{user: %{id: user_id}}, %Run{} = run, attrs, images \\ []) do
     changeset = %PlanComment{user_id: user_id} |> with_comment_images(images) |> PlanComment.changeset(attrs)
 
-    # Read again, so a page drawn before the chat closed cannot write after it.
     with %Run{} = run <- Repo.get(Run, run.id),
          true <- Run.can_chat?(run) || {:error, :chat_unavailable},
          %Task{} = task <- Task |> Repo.get!(run.task_id) |> Repo.preload(:issue),
          :ok <- validate_target(task, changeset),
          :ok <- validate_run(run, changeset),
-         # An output comment names the stage whose file it is on, so the Comments item opens it there later.
          stage = if(Ecto.Changeset.get_field(changeset, :target) == :output, do: task.custom_stage),
          {:ok, changeset} <- put_comment_images(changeset, task, images),
          {:ok, comment} <-
@@ -61,7 +59,6 @@ defmodule Rail.Pipeline.Actions.CreatePlanComment do
       :plan ->
         if match?(%Round{plan: plan} when is_binary(plan), Pipeline.read_plan(task)), do: :ok, else: {:error, :no_plan}
 
-      # The next round's plan takes comments only while it is saved and waits on approval.
       :fix_plan ->
         if match?(%FixPlan{plan: plan, approved_at: nil} when is_binary(plan), Pipeline.read_fix_plan(task)),
           do: :ok,
@@ -76,7 +73,6 @@ defmodule Rail.Pipeline.Actions.CreatePlanComment do
 
   defp validate_target(_task, changeset), do: {:error, changeset}
 
-  # An output comment goes to the stage's own agent, so it is taken only through that stage's run.
   defp validate_run(%Run{} = run, changeset) do
     with :output <- Ecto.Changeset.get_field(changeset, :target),
          %Run{role: %Role{} = role, task: %Task{} = task} <- Repo.preload(run, [:role, :task]),

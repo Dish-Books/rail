@@ -15,7 +15,6 @@ defmodule RailWeb.Settings.RolesLive do
   def mount(_params, _session, socket) do
     projects = Projects.list_projects(socket.assigns.current_scope)
 
-    # The page always edits one project, so with none selected it takes the first.
     roles_project =
       Enum.find(projects, &(&1.id == socket.assigns.current_project_id)) ||
         Enum.find(projects, & &1.active) || List.first(projects)
@@ -78,7 +77,6 @@ defmodule RailWeb.Settings.RolesLive do
 
         <.settings_nav current_scope={@current_scope} active_tab={:roles} />
 
-        <!-- Project Selector & Actions Bar -->
         <div
           class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4"
           id="roles-project-bar"
@@ -144,7 +142,6 @@ defmodule RailWeb.Settings.RolesLive do
           No projects registered yet. Register a project in the Projects tab first.
         </div>
 
-        <!-- Pipeline Stage List Section -->
         <section
           :if={@roles_project_id}
           class="bg-slate-50 dark:bg-slate-800 shadow rounded-lg border border-slate-200 dark:border-slate-700 overflow-hidden"
@@ -310,9 +307,6 @@ defmodule RailWeb.Settings.RolesLive do
           </ul>
         </section>
 
-        <!-- ================= MODALS ================= -->
-
-        <!-- Create / Edit Role Modal -->
         <div
           :if={@active_modal in [:create_role, :edit_role]}
           class="fixed inset-0 z-50 flex items-center justify-center bg-zinc-900/60 p-4"
@@ -405,7 +399,6 @@ defmodule RailWeb.Settings.RolesLive do
               </aside>
 
               <div class="min-h-0 flex-1 overflow-y-auto px-8 py-6">
-                <!-- Configuration -->
                 <div
                   id="role-panel-configuration"
                   class={["space-y-8", @role_tab != :configuration && "hidden"]}
@@ -623,7 +616,6 @@ defmodule RailWeb.Settings.RolesLive do
                   </section>
                 </div>
 
-                <!-- System prompt -->
                 <div
                   id="role-panel-prompt"
                   class={["flex h-full flex-col gap-4", @role_tab != :prompt && "hidden"]}
@@ -694,7 +686,6 @@ defmodule RailWeb.Settings.RolesLive do
                   </span>
                 </div>
 
-                <!-- MCP tools -->
                 <div
                   id="role-panel-mcp_tools"
                   class={["space-y-4", @role_tab != :mcp_tools && "hidden"]}
@@ -820,7 +811,6 @@ defmodule RailWeb.Settings.RolesLive do
           </form>
         </div>
 
-        <!-- Delete Role Modal -->
         <div
           :if={@active_modal == :delete_role}
           class="fixed inset-0 z-50 flex items-center justify-center bg-zinc-900/50 p-4"
@@ -848,7 +838,6 @@ defmodule RailWeb.Settings.RolesLive do
           </div>
         </div>
 
-        <!-- Copy from Project Modal -->
         <div
           :if={@active_modal == :copy_roles}
           class="fixed inset-0 z-50 flex items-center justify-center bg-zinc-900/50 p-4"
@@ -919,8 +908,6 @@ defmodule RailWeb.Settings.RolesLive do
   end
 
   def handle_event("open_create_modal", params, socket) do
-    # Every role is stage-bound, so a create opened from the toolbar (no stage
-    # param) starts on the first stage that has no role yet.
     stage =
       params["stage"] ||
         List.first(unbound_stages(socket.assigns.canonical_stages, socket.assigns.roles))
@@ -1139,13 +1126,10 @@ defmodule RailWeb.Settings.RolesLive do
     {:noreply, socket}
   end
 
-  # The navigation hook subscribes this view to pipeline events it does not use.
   def handle_info(_message, socket) do
     {:noreply, socket}
   end
 
-  # A role can hold a model no account offers any more (renamed model, hand-seeded
-  # role). Keep it selectable so opening the edit modal never silently rewrites it.
   defp model_options(models, %{"cli" => cli, "model" => current}) when is_binary(cli) and current not in [nil, ""] do
     if Enum.any?(models, &(to_string(&1.cli) == cli and &1.id == current)),
       do: models,
@@ -1157,7 +1141,6 @@ defmodule RailWeb.Settings.RolesLive do
 
   defp model_options(models, _form), do: models
 
-  # A choice names its CLI and its model, since two CLIs can offer one model id.
   defp model_choice("" <> choice, form) do
     case String.split(choice, ":", parts: 2) do
       [cli, model] -> %{"cli" => cli, "model" => model}
@@ -1167,8 +1150,6 @@ defmodule RailWeb.Settings.RolesLive do
 
   defp model_choice(nil, form), do: Map.take(form, ["cli", "model"])
 
-  # Which accounts offer a model: the signed-in ones, then the rest dimmed, or in
-  # red when not one of them is signed in.
   defp model_reach(%{cli: cli, backends: backends}) do
     {ready, off} = Enum.split_with(backends, &(&1.status == :ready))
     names = ready |> Enum.map(&Backend.short_name/1) |> Enum.reject(&is_nil/1)
@@ -1195,13 +1176,11 @@ defmodule RailWeb.Settings.RolesLive do
     end
   end
 
-  # Model ids carry dots, which a DOM id read as a selector cannot.
   defp model_dom_id(%{cli: cli, id: id}), do: "role-model-#{cli}-#{String.replace(id, ~r/[^A-Za-z0-9_-]/, "-")}"
 
   defp off_word(%Backend{status: :unavailable}), do: "unavailable"
   defp off_word(%Backend{}), do: "signed out"
 
-  # Read from the models already loaded for the page, so the list costs no query per role.
   defp ready_accounts(models, %Role{cli: cli, model: model}) do
     case Enum.find(models, &(&1.cli == cli and &1.id == model)) do
       %{backends: backends} -> Enum.count(backends, &(&1.status == :ready))
@@ -1302,12 +1281,9 @@ defmodule RailWeb.Settings.RolesLive do
       position: if(existing_role, do: existing_role.position, else: roles_count)
     }
 
-    # A prompt read from the repo has no textarea to post, and its stored fallback must not change underneath.
     if existing_role && existing_role.prompt_path, do: Map.delete(attrs, :system_prompt), else: attrs
   end
 
-  # A server's "all tools" entry already covers each of its tools, so any it
-  # makes redundant are dropped rather than stored alongside it.
   defp parse_mcp_tools(values) do
     tools = values |> List.wrap() |> Enum.reject(&(&1 == ""))
     all_tools_servers = for tool <- tools, String.ends_with?(tool, "__*"), do: String.trim_trailing(tool, "__*")
@@ -1380,8 +1356,6 @@ defmodule RailWeb.Settings.RolesLive do
     end
   end
 
-  # `:all` for a server whose tools are all allowed (even before any are cached),
-  # otherwise how many of its cached tools are allowed one by one.
   defp server_tool_counts(server, mcp_tools) do
     mcp_tools = mcp_tools || []
     total = length(server.tools)

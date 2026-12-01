@@ -36,7 +36,6 @@ defmodule RailWeb.SignInController do
     end
   end
 
-  # The denied page stays put, where sending them home would bring them straight back here.
   defp deny(conn, message) do
     conn
     |> put_flash(:error, message)

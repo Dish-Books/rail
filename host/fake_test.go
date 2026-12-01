@@ -20,7 +20,6 @@ import (
 	"time"
 )
 
-// fakeSys stands in for macOS: its users, pf, and the commands rail-host runs.
 type fakeSys struct {
 	mu      sync.Mutex
 	calls   [][]string
@@ -28,11 +27,11 @@ type fakeSys struct {
 	admins  map[string]bool
 	fails   map[string]error
 	outputs map[string]string
-	// pgrep finds processes this many more times.
+
 	linger int
-	// Who is in sandboxGroup.
+
 	group map[string]bool
-	// Called first for every Run; ok says it handled it.
+
 	hook func(c Cmd, inner []string, dir string) (out []byte, err error, ok bool)
 }
 
@@ -66,7 +65,6 @@ func (f *fakeSys) setHook(hook func(c Cmd, inner []string, dir string) ([]byte, 
 	f.hook = hook
 }
 
-// ran reports the commands run whose joined argv contains substr.
 func (f *fakeSys) ran(substr string) [][]string {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -79,7 +77,6 @@ func (f *fakeSys) ran(substr string) [][]string {
 	return out
 }
 
-// split takes a command apart into what asUser runs and from where.
 func split(argv []string) (inner []string, dir string) {
 	for i, a := range argv {
 		if a == `cd "$0" && exec "$@"` {
@@ -188,8 +185,6 @@ func (f *fakeSys) Run(ctx context.Context, c Cmd) ([]byte, error) {
 	return nil, nil
 }
 
-// copyTree copies as cp -R does: src's contents into dst when src ends in a
-// slash, src as dst otherwise.
 func copyTree(src, dst string) error {
 	if !strings.HasSuffix(src, "/") {
 		if err := os.Mkdir(dst, 0o755); err != nil {
@@ -220,7 +215,6 @@ func copyTree(src, dst string) error {
 	})
 }
 
-// syncBuffer is a log both the test and rail-host's goroutines use.
 type syncBuffer struct {
 	mu sync.Mutex
 	b  bytes.Buffer
@@ -238,8 +232,6 @@ func (s *syncBuffer) String() string {
 	return s.b.String()
 }
 
-// shortDir is a temporary folder short enough for unix sockets, which macOS
-// caps at 104 bytes.
 func shortDir(t *testing.T) string {
 	t.Helper()
 	dir, err := os.MkdirTemp("/tmp", "rh")
@@ -269,7 +261,6 @@ type testEnv struct {
 	owns []string
 }
 
-// writeConfig writes c as a test's config file.
 func writeConfig(t *testing.T, path string, c any) {
 	t.Helper()
 	data, _ := json.Marshal(c)
@@ -278,8 +269,6 @@ func writeConfig(t *testing.T, path string, c any) {
 	}
 }
 
-// newTestHost is a Host on a fake Mac, its state in a temporary folder, pf
-// loaded, and files the test makes counted as the first sandbox user's.
 func newTestHost(t *testing.T, edit func(*Config)) *testEnv {
 	t.Helper()
 	dir := shortDir(t)
@@ -328,7 +317,7 @@ func newTestHost(t *testing.T, edit func(*Config)) *testEnv {
 	env.uid = loaded.UIDMin
 	env.h = newHost(loaded, path, env.sys, log.New(env.log, "", 0))
 	env.h.isolated = true
-	// Last in, first run: before the variables above go back.
+
 	t.Cleanup(env.h.bg.Wait)
 	if err := env.h.setup(); err != nil {
 		t.Fatal(err)
@@ -343,7 +332,6 @@ func setVar[T any](t *testing.T, v *T, to T) {
 	t.Cleanup(func() { *v = was })
 }
 
-// eventually waits for cond, failing the test after a few seconds.
 func eventually(t *testing.T, what string, cond func() bool) {
 	t.Helper()
 	deadline := time.Now().Add(5 * time.Second)

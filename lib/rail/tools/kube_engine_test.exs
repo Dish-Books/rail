@@ -1,5 +1,4 @@
 defmodule Rail.Tools.KubeEngineTest do
-  # Every call reaches the cluster's API, which each test answers with `Req.Test.expect/2`, one call at a time.
   use Rail.DataCase, async: true
 
   import ExUnit.CaptureLog
@@ -93,7 +92,6 @@ defmodule Rail.Tools.KubeEngineTest do
                    %{"name" => "RAIL_RUNNER_STATE", "value" => "/var/lib/rail-runner"},
                    %{"name" => "RAIL_SEED_CHECKOUT", "value" => "/workspace"}
                  ],
-                 # The role's CPUs and memory, and no limit, so it takes what its node leaves idle.
                  "resources" => %{"requests" => %{"cpu" => "2000m", "memory" => "6Gi"}} = resources,
                  "securityContext" => %{"allowPrivilegeEscalation" => false, "capabilities" => %{"drop" => ["ALL"]}},
                  "volumeMounts" => [
@@ -197,7 +195,6 @@ defmodule Rail.Tools.KubeEngineTest do
                        }
                      }}
 
-    # A declared container's data is a folder of its own on the task's disk, made before it mounts.
     assert prepare["command"] == ["mkdir", "-p", "/disk/checkout", "/disk/scratch", "/disk/data/postgres"]
 
     assert [

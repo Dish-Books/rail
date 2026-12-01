@@ -72,8 +72,6 @@ const Hooks = {
 
 const csrfToken = document.querySelector("meta[name='csrf-token']")?.getAttribute("content");
 const drops = recordDrops(window);
-// One object, which LiveView adds each join's _mounts and _track_static to, so the server's CONNECTED line carries
-// them beside the last drop.
 const socketParams = { _csrf_token: csrfToken };
 const liveSocket = new LiveSocket("/live", Socket, {
   params: () => Object.assign(socketParams, drops.params()),
@@ -86,7 +84,6 @@ blockRepeatClicks(document);
 
 topbar.config({ barColors: { 0: "#6366f1" }, shadowColor: "rgba(0, 0, 0, 0)" });
 window.addEventListener("phx:page-loading-start", (info) => {
-  // An "error" load is a lost connection, which this bar does not report.
   if (info.detail.kind !== "error") topbar.show(250);
 });
 window.addEventListener("phx:page-loading-stop", () => topbar.hide());

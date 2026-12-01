@@ -89,7 +89,6 @@ defmodule RailWeb.Settings.HostsLive do
                 <.icon name="pi-plus" class="h-3.5 w-3.5" /> Add host
               </.button>
             </div>
-            <%!-- Seven columns need more than an iPad in portrait gives them, so the table scrolls inside its frame. --%>
             <div class="rounded-xl border border-slate-200 dark:border-slate-700/70 overflow-x-auto bg-slate-50 dark:bg-slate-800/40">
               <table class="w-full min-w-[36rem] table-fixed" id="hosts-list">
                 <colgroup>
@@ -334,7 +333,6 @@ defmodule RailWeb.Settings.HostsLive do
     {:noreply, socket}
   end
 
-  # Escape reaches the sheet too, so with a modal open it only closes the modal.
   def handle_event("close_sheet", _params, %{assigns: %{modal: modal}} = socket) when modal != nil do
     {:noreply, assign(socket, :modal, nil)}
   end
@@ -429,7 +427,6 @@ defmodule RailWeb.Settings.HostsLive do
     end
   end
 
-  # A confirm that lands after its modal or sheet closed, from a second click or another tab.
   def handle_event(event, _params, socket) when event in ["remove", "token", "save"], do: {:noreply, socket}
 
   def handle_event("close_modal", _params, socket), do: {:noreply, assign(socket, :modal, nil)}
@@ -659,7 +656,6 @@ defmodule RailWeb.Settings.HostsLive do
   defp modal_body(:token, host),
     do: "#{host.name}'s current token stops working at once and its connection drops, until rail-host has the new one."
 
-  # The page's own writes show at once; everyone else's arrive with the broadcast.
   defp reload_statuses(socket) do
     socket
     |> assign(:error_message, nil)
@@ -667,7 +663,6 @@ defmodule RailWeb.Settings.HostsLive do
     |> assign_sheet_status()
   end
 
-  # The sheet reads its host from the statuses, so each reload refreshes it too.
   defp assign_sheet_status(socket) do
     %{statuses: statuses, sheet_host_id: id} = socket.assigns
     assign(socket, :sheet_status, Enum.find(statuses || [], &(&1.host.id == id)))

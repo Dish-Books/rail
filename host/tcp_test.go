@@ -18,17 +18,12 @@ import (
 	"github.com/coder/websocket"
 )
 
-// sshd is a TCP server standing in for sshd: it echoes what it reads until
-// its peer's eof, then closes, or closes at once while hangUp is set, and says
-// when each connection is over.
 type sshd struct {
 	addr   string
 	over   chan struct{}
 	hangUp atomic.Bool
 }
 
-// newSSHD starts the test's sshd, before any host, which dials it from then
-// on.
 func newSSHD(t *testing.T) *sshd {
 	t.Helper()
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
@@ -65,14 +60,12 @@ func (s *sshd) waitOver(t *testing.T) {
 	}
 }
 
-// setDial stands in for the host's dial to sshd.
 func (e *testEnv) setDial(dial func(context.Context) (net.Conn, error)) {
 	e.h.mu.Lock()
 	defer e.h.mu.Unlock()
 	e.h.dial = dial
 }
 
-// tcpHost is a host connected to Rail and welcomed, with sandbox sbx_1.
 func tcpHost(t *testing.T) (*testEnv, *railConn) {
 	t.Helper()
 	rail := newFakeRail(t, false)
@@ -106,7 +99,6 @@ func (c *railConn) open(t *testing.T, ch uint32) {
 	c.send(t, map[string]any{"t": "open", "ch": ch, "kind": "tcp", "sandbox": "sbx_1"})
 }
 
-// readChannel reads frames until one about ch: its bytes, or a text message.
 func (c *railConn) readChannel(t *testing.T, ch uint32) (data []byte, msg map[string]any) {
 	t.Helper()
 	for {
@@ -138,7 +130,7 @@ func (e *testEnv) channels() int {
 func TestTCPChannel(t *testing.T) {
 	sshd := newSSHD(t)
 	env, c := tcpHost(t)
-	// A grant that ended; a connection lends the Mac to it again.
+
 	env.h.stop(context.Background(), stopParams{Sandbox: "sbx_1"})
 	c.open(t, 1)
 	c.sendFrame(t, 1, 0, 0, []byte("SSH-2.0-OpenSSH"))
@@ -152,8 +144,7 @@ func TestTCPChannel(t *testing.T) {
 	if !active {
 		t.Fatal("the sandbox isn't active")
 	}
-	// Rail's eof reaches sshd, which closes; its eof comes back, then the
-	// close, with no error.
+
 	c.send(t, map[string]any{"t": "eof", "ch": 1, "stream": 0})
 	if _, m := c.readChannel(t, 1); m["t"] != "eof" || m["stream"] != 0.0 {
 		t.Fatal(m)
@@ -164,7 +155,6 @@ func TestTCPChannel(t *testing.T) {
 	sshd.waitOver(t)
 	eventually(t, "the channel to go", func() bool { return env.channels() == 0 })
 
-	// sshd ends first, then Rail.
 	sshd.hangUp.Store(true)
 	c.open(t, 3)
 	if _, m := c.readChannel(t, 3); m["t"] != "eof" {
@@ -176,7 +166,7 @@ func TestTCPChannel(t *testing.T) {
 	}
 
 	sshd.waitOver(t)
-	// Rail closes one: its connection to sshd closes.
+
 	sshd.hangUp.Store(false)
 	c.open(t, 5)
 	c.sendFrame(t, 5, 0, 0, []byte("x"))
@@ -185,7 +175,6 @@ func TestTCPChannel(t *testing.T) {
 	sshd.waitOver(t)
 	eventually(t, "the channel to go", func() bool { return env.channels() == 0 })
 
-	// A stop ends the sandbox's channels, and says why.
 	c.open(t, 7)
 	c.sendFrame(t, 7, 0, 0, []byte("x"))
 	c.readChannel(t, 7)
@@ -198,7 +187,6 @@ func TestTCPChannel(t *testing.T) {
 		t.Fatal(r)
 	}
 
-	// A delete does too.
 	c.open(t, 11)
 	c.sendFrame(t, 11, 0, 0, []byte("x"))
 	c.readChannel(t, 11)
@@ -212,7 +200,6 @@ func TestTCPChannel(t *testing.T) {
 	}
 	env.create(t, "sbx_1")
 
-	// The control socket dropping ends them all.
 	c.open(t, 9)
 	c.sendFrame(t, 9, 0, 0, []byte("x"))
 	c.readChannel(t, 9)
@@ -229,7 +216,6 @@ func TestTCPChannelFlowControl(t *testing.T) {
 	sent := make([]byte, total)
 	rand.Read(sent)
 
-	// Rail sends 2 MiB, never more than the window past rail-host's ack.
 	var hostAck atomic.Uint64
 	done := make(chan struct{})
 	go func() {
@@ -270,7 +256,7 @@ func TestTCPChannelFlowControl(t *testing.T) {
 			}
 		}
 	}
-	// Unacked, rail-host stops at the window.
+
 	read(func() bool { return got.Len() >= window }, false)
 	ch := env.h.channel(1)
 	time.Sleep(20 * time.Millisecond)
@@ -280,7 +266,7 @@ func TestTCPChannelFlowControl(t *testing.T) {
 	if got.Len() != window || held != window {
 		t.Fatalf("sent %d, read %d, past a window of %d", held, got.Len(), window)
 	}
-	// Acked, the rest comes.
+
 	c.send(t, map[string]any{"t": "ack", "ch": 1, "stream": 0, "offset": window})
 	read(func() bool { return got.Len() == total && hostAck.Load() == total }, true)
 	<-done
@@ -296,7 +282,6 @@ func TestTCPChannelFlowControl(t *testing.T) {
 	sshd.waitOver(t)
 }
 
-// blockDial holds tcp channels' dials until release, then dials sshd.
 func blockDial(t *testing.T, env *testEnv) (release func()) {
 	gate := make(chan struct{})
 	env.setDial(func(ctx context.Context) (net.Conn, error) {
@@ -328,7 +313,6 @@ func TestTCPChannelRefused(t *testing.T) {
 	c.send(t, map[string]any{"t": "close", "ch": 1})
 	eventually(t, "the channel to go", func() bool { return env.channels() == 0 })
 
-	// sshd isn't there.
 	ln, _ := net.Listen("tcp", "127.0.0.1:0")
 	ln.Close()
 	env.setDial(func(ctx context.Context) (net.Conn, error) {
@@ -379,17 +363,16 @@ func TestTCPChannelWhileDialing(t *testing.T) {
 	sshd := newSSHD(t)
 	env, c := tcpHost(t)
 	release := blockDial(t, env)
-	// What comes before the connection waits for it, and what came already is
-	// dropped.
+
 	c.open(t, 1)
 	c.sendFrame(t, 1, 0, 0, []byte("abc"))
 	c.sendFrame(t, 1, 0, 0, []byte("abcdef"))
 	c.sendFrame(t, 1, 0, 2, []byte("cd"))
 	c.send(t, map[string]any{"t": "ack", "ch": 1, "stream": 0, "offset": 99})
-	// Closed while it dials: the connection closes once made.
+
 	c.open(t, 3)
 	c.send(t, map[string]any{"t": "close", "ch": 3})
-	// Its reply says rail-host read everything before it.
+
 	if r := c.call(t, "c1", "stop", map[string]any{"sandbox": "nope"}); r["ok"] != true || env.h.channel(3) != nil {
 		t.Fatal(r)
 	}
@@ -406,7 +389,7 @@ func TestTCPChannelWhileDialing(t *testing.T) {
 	if string(got) != "abcdef" {
 		t.Fatalf("%q", got)
 	}
-	// An ack past what was sent counts for what was.
+
 	ch := env.h.channel(1)
 	ch.mu.Lock()
 	acked, sent := ch.acked, ch.sent
@@ -416,7 +399,6 @@ func TestTCPChannelWhileDialing(t *testing.T) {
 	}
 }
 
-// fakeConn is a connection to sshd that fails as asked.
 type fakeConn struct {
 	net.Conn
 	readErr, writeErr, closeWriteErr error
@@ -479,7 +461,6 @@ func (failWriter) Write(context.Context, websocket.MessageType, []byte) error {
 	return errors.New("the control socket is gone")
 }
 
-// dataConn is a connection to sshd that has bytes to send.
 type dataConn struct{ fakeConn }
 
 func (d *dataConn) Read(p []byte) (int, error) { return copy(p, "data"), nil }
@@ -500,7 +481,7 @@ func TestTCPChannelOver(t *testing.T) {
 	env := newTestHost(t, nil)
 	ch := &tcpChan{h: env.h, id: 1, conn: &dataConn{fakeConn{closed: make(chan struct{})}}, over: true}
 	ch.cond = sync.NewCond(&ch.mu)
-	// What comes for a channel that is ending is dropped, and its reader stops.
+
 	ch.push(0, 0, []byte("x"))
 	ch.read()
 	if ch.got != 0 || ch.sent != 0 {

@@ -19,7 +19,6 @@ defmodule Rail.Git.Actions.EnsureCloneTest do
 
     assert {:ok, ^dest_path} = Git.ensure_clone(origin_repo, dest_path)
 
-    # Calling again runs fetch
     assert {:ok, ^dest_path} = Git.ensure_clone(origin_repo, dest_path)
   end
 
@@ -36,7 +35,6 @@ defmodule Rail.Git.Actions.EnsureCloneTest do
     File.mkdir_p!(Path.join(dest_path, ".git"))
     on_exit(fn -> File.rm_rf(dest_path) end)
 
-    # Empty .git folder without remotes will fail on fetch
     assert {:error, reason} = Git.ensure_clone("dummy_url", dest_path)
     assert byte_size(reason) > 0
   end

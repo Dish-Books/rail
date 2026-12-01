@@ -171,7 +171,6 @@ defmodule Rail.Tools.SandboxProxyTest do
     SandboxProxy.claude(self(), 9, sandbox.id, claude_open(turn.id, "/v1/messages", %{}), "{}")
     assert [{:http_head, 9, 200, _headers}, {:http_body, 9, "ok"}, {:http_end, 9}] = proxy_answer(9)
 
-    # Refused again, the second refusal is the CLI's to see.
     expect(Claude, :refresh_access_token, fn ^backend, "account-token" -> {:ok, "account-token"} end)
     Req.Test.stub(SandboxProxy, fn conn -> Plug.Conn.send_resp(conn, 401, "no") end)
     SandboxProxy.claude(self(), 11, sandbox.id, claude_open(turn.id, "/v1/messages", %{}), "{}")

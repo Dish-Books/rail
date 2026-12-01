@@ -14,7 +14,6 @@ defmodule Rail.Tools.Actions.ListOsProcesses do
   belongs to, and `order: :queue` sorts the way the line is walked, oldest first.
   """
   def list_os_processes(opts \\ []) do
-    # Ids are time-ordered, so they settle two rows written in the same microsecond.
     query = from(r in OsProcess, order_by: [desc: r.inserted_at, desc: r.id])
 
     query =

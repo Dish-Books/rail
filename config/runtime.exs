@@ -2,10 +2,6 @@ import Config
 
 if config_env() == :dev and File.exists?(".env"), do: Dotenv.load!()
 
-# Tests read no environment of their own. A developer whose shell (or whose
-# parent checkout's .env, which mise loads) carries a real GITHUB_APP_ID would
-# otherwise be running a different suite from CI's, and find a test failing that
-# has nothing to do with their change.
 get_env = fn name, default ->
   if config_env() == :test, do: default, else: System.get_env(name, default)
 end
@@ -22,9 +18,6 @@ config :rail, Rail.Vault,
     aes_gcm: {Cloak.Ciphers.AES.GCM, tag: "AES.GCM.V1", key: Base.decode64!(cloak_key), iv_length: 12}
   ]
 
-# Access signs people in when both are set: the team's bare host, such as `team.cloudflareaccess.com`,
-# and the application's audience tag. `sandbox_aud` is the tag of the app on /sandbox/socket, which a runner
-# reaching Rail through Cloudflare must carry a token of; it is not a secret.
 config :rail, :cloudflare_access,
   team_domain: get_env.("CF_ACCESS_TEAM_DOMAIN", nil),
   aud: get_env.("CF_ACCESS_AUD", nil),
@@ -39,16 +32,9 @@ config :rail, :github,
   private_key: get_env.("GITHUB_APP_PRIVATE_KEY", "test/support/fixtures/github_app.pem"),
   webhook_secret: get_env.("GITHUB_WEBHOOK_SECRET", "github_webhook_secret")
 
-# Goth reads GOOGLE_APPLICATION_CREDENTIALS(_JSON), or the metadata server when neither is set.
 config :rail, :goth_enabled, config_env() == :prod or get_env.("ENABLE_GOTH", nil) == "true"
-
-# The one gate on invoking an agent CLI. Read here so app code never touches the
-# environment directly.
 config :rail, :no_dispatch, get_env.("RAIL_NO_DISPATCH", nil) == "1"
 
-# The private bucket a Rail-tracked issue's screenshots and demo videos are kept in, over the S3 API: R2's endpoint
-# (https://<account>.r2.cloudflarestorage.com), GCS's (https://storage.googleapis.com) or S3's. R2 and S3 need both
-# keys. On GCS leave them unset, and Rail signs in as its own Google identity through Goth. Tests sign with SigV4.
 config :rail, :object_storage,
   endpoint: get_env.("STORAGE_ENDPOINT", "https://storage.test"),
   region: get_env.("STORAGE_REGION", "auto"),
@@ -65,10 +51,8 @@ config :ueberauth, Ueberauth.Strategy.Github.OAuth,
   client_secret: get_env.("GITHUB_CLIENT_SECRET", "github_client_secret")
 
 if config_env() == :prod do
-  # JSON lines, so the cluster's log agent keeps level and metadata as fields.
   config :logger, :default_handler, formatter: LoggerJSON.Formatters.Basic.new(metadata: :all)
 
-  # Shares dishbooks' PostHog project; `service` tells rail's errors apart there.
   if posthog_api_key = System.get_env("POSTHOG_API_KEY") do
     config :posthog,
       enable: true,
@@ -82,10 +66,6 @@ if config_env() == :prod do
     pool_size: String.to_integer(System.get_env("POOL_SIZE", "10")),
     socket_options: if(System.get_env("ECTO_IPV6") in ~w(true 1), do: [:inet6], else: [])
 
-  # Rail reaches Cloud SQL at its private IP, encrypted. DATABASE_CA_CERT is the instance's server CA, as the PEM itself
-  # or a path to it; with it set Rail insists on TLS and checks the server's certificate against it. Cloud SQL's
-  # certificate names no IP, so the chain is checked and the hostname is not, as libpq's verify-ca does. Unset, as for
-  # a Postgres on localhost, Rail connects without TLS.
   case System.get_env("DATABASE_CA_CERT", "") do
     "" ->
       :ok
@@ -104,15 +84,12 @@ if config_env() == :prod do
     secret_key_base: System.fetch_env!("SECRET_KEY_BASE"),
     server: System.get_env("PHX_SERVER") != nil
 
-  # The release bakes these roots in at build time; a host that keeps state elsewhere points them here.
   if scratch_root = System.get_env("RAIL_SCRATCH_ROOT"), do: config(:rail, scratch_root: scratch_root)
   if tasks_root = System.get_env("RAIL_TASKS_ROOT"), do: config(:rail, tasks_root: tasks_root)
   if backends_root = System.get_env("RAIL_BACKENDS_ROOT"), do: config(:rail, backends_root: backends_root)
 end
 
-# Where sandboxes run, in prod and on a developer's laptop alike; the suite sets its own.
 if config_env() != :test do
-  # `key=value` pairs, comma separated; a toleration is `key=value:Effect`.
   pairs = fn name -> name |> System.get_env("") |> String.split(",", trim: true) |> Enum.map(&String.trim/1) end
 
   config :rail, :browser, max_per_task: String.to_integer(System.get_env("RAIL_BROWSER_MAX_PER_TASK", "6"))
@@ -131,12 +108,8 @@ if config_env() != :test do
     browser_image: System.get_env("RAIL_K8S_BROWSER_IMAGE", "chromedp/headless-shell:latest"),
     seed_checkout: System.get_env("RAIL_K8S_SEED_CHECKOUT", "/workspace")
 
-  # A laptop's Rail reaches its cluster through `kubectl proxy` on loopback; in a cluster, leave it unset.
   if proxy = System.get_env("RAIL_K8S_PROXY"), do: config(:rail, :kube, proxy: proxy)
 
-  # Every agent, setup and CI command runs in its task's pod in this cluster, whose runner dials the socket's own
-  # listener through its Service. Rail reaches the cluster's API as its Google identity (Workload Identity). On a
-  # laptop with Docker Desktop's cluster, pods reach Rail as host.docker.internal, which Docker brings to loopback.
   config :rail, :sandbox,
     url:
       if(config_env() == :prod,
@@ -150,6 +123,5 @@ if config_env() != :test do
       |> String.split([",", " "], trim: true),
     k8s_ready_ms: String.to_integer(System.get_env("RAIL_K8S_READY_MS", "180000")),
     idle_minutes: String.to_integer(System.get_env("RAIL_SANDBOX_IDLE_MINUTES", "2")),
-    # CIDRs a host or runner may dial Rail from directly, without Cloudflare (the pods'); loopback always may.
     private_networks: "RAIL_PRIVATE_NETWORKS" |> System.get_env("") |> String.split([",", " "], trim: true)
 end

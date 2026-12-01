@@ -9,8 +9,6 @@ defmodule Rail.Tools.Actions.RunInSandboxTest do
   alias Rail.Tools.Schemas.OsProcess
 
   setup %{project: project} do
-    # A role's prompt is read from the project's clone, which another test may have made, so reading it here
-    # would spawn git: these see no prompt file on the default branch, as when there is no clone.
     stub(Rail.Git, :read_default_branch_file, fn _project, path -> {:error, "fatal: path '#{path}' does not exist"} end)
 
     {:ok, issue} = Issues.create_issue(system_scope(), project, %{title: "Issue", description: "Seed"})
@@ -115,7 +113,6 @@ defmodule Rail.Tools.Actions.RunInSandboxTest do
       end
     end
 
-    # A seed is a script the branch wrote, so what it prints is not to be trusted to be text.
     test "output that is not UTF-8 comes back readable", %{os_process: os_process, sandbox: sandbox} do
       test_pid = self()
 

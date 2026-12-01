@@ -9,15 +9,11 @@ defmodule Rail.Tools.FollowerSupervisorTest do
   alias Rail.Tools.FollowerSupervisor
   alias Rail.Tools.Schemas.OsProcess
 
-  # The supervisor itself is under test, not the stand-in every other test gets.
   @moduletag :real_spawn
 
   setup do
     tmp_dir = Path.join(System.tmp_dir!(), "supervisor_test_#{System.unique_integer([:positive])}")
     File.mkdir_p!(tmp_dir)
-
-    # The Follower reads the stream in its backend's format, and the backend comes
-    # off the run's role.
 
     project =
       %Project{}
@@ -73,13 +69,11 @@ defmodule Rail.Tools.FollowerSupervisorTest do
   end
 
   test "starts and stops follower children under supervision", %{run: run, os_process: os_process} do
-    # Nothing here is about what the Follower reads, so its first tick, which reads the row, is put past the test.
     {:ok, follower_pid} = FollowerSupervisor.start_follower(%{os_process | run: run}, tail_interval_ms: 60_000)
 
     assert Process.alive?(follower_pid)
     assert get_follower_pid(os_process.id) == follower_pid
 
-    # Asking again for a process already followed hands back the same Follower.
     assert {:ok, ^follower_pid} = FollowerSupervisor.start_follower(%{os_process | run: run})
 
     ref = Process.monitor(follower_pid)

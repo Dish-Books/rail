@@ -1,7 +1,6 @@
 defmodule Rail.Pipeline.Actions.SplitMessageImages do
   @moduledoc false
 
-  # The line `Rail.Pipeline.send_message/4` points the agent at each picture with.
   @attached_image ~r/^\[Attached image, open it with Read: ([^\]\n]+)\]$/m
 
   @doc """

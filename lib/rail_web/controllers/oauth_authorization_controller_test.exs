@@ -74,7 +74,6 @@ defmodule RailWeb.OAuthAuthorizationControllerTest do
       |> post(~p"/mcp", Jason.encode!(message))
     end
 
-    # Anubis answers a request on the event stream: the message is the `data:` line.
     read = fn conn ->
       [data] = for "data: " <> data <- conn |> response(200) |> String.split("\n"), do: data
       Jason.decode!(data)

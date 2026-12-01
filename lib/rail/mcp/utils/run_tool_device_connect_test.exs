@@ -21,8 +21,6 @@ defmodule Rail.Mcp.Utils.RunToolDeviceConnectTest do
     ios = %OsProcess{id: "proc_ios", platform: :ios, task_id: task.id}
     stub(Pipeline, :ensure_platform_setup, fn ^task, ^ios -> :ok end)
 
-    # The device is on the Mac the task borrows first, whose key goes in the pod and whose shell gets the platform's
-    # environment over SSH.
     key = [%{path: "/tmp/rail-mac/config", data: "Host mac\n", mode: 0o600}]
     stub(Tools, :grant_mac, fn ^ios, [platform: :ios] -> {:ok, %MacGrant{}, key} end)
     stub(Tools, :put_sandbox_files, fn _task, ^key -> :ok end)
@@ -54,7 +52,6 @@ defmodule Rail.Mcp.Utils.RunToolDeviceConnectTest do
     assert said =~ "maestro test"
   end
 
-  # The setup's stub runs only the Mac's environment, so a seed run would fail the test.
   test "with no app the device boots with nobody signed in", %{task: task, ios: ios} do
     expect(Tools, :run_device, fn ^ios, "connect", [app: nil, link: nil, port: nil] -> {:ok, "device: ABC\n"} end)
 

@@ -1,14 +1,8 @@
-// A Rail-tracked issue's title, typed into in place. LiveView leaves the heading alone, so a title saved elsewhere
-// arrives on data-saved and replaces the text only while nobody is typing in it.
-
-// What to send for the typed title: nothing when it is empty or unchanged, else the title on one line, trimmed.
 export function calculateTitleChange(typed, saved) {
   const title = typed.replace(/[\r\n]+/g, " ").trim();
   return title === "" || title === saved ? null : title;
 }
 
-// state: { saved, pending }, the title Rail confirmed and a typed one whose push has not resolved. Returns
-// { state, push, text }: a title to send, and a text for the heading.
 export function calculateTitleState(state, event) {
   const shown = state.pending ?? state.saved;
   switch (event.type) {
@@ -37,7 +31,6 @@ export const IssueTitle = {
     this.typed = false;
 
     this.onKeyDown = (event) => {
-      // Mid-composition Enter is the IME accepting a candidate, not a save.
       if (event.isComposing || event.keyCode === 229) return;
       if (event.key === "Enter") {
         event.preventDefault();
@@ -50,10 +43,8 @@ export const IssueTitle = {
     };
     this.onInput = () => {
       this.typed = true;
-      // A browser leaves a <br> behind in an emptied heading, which would hide the placeholder.
       if (this.el.textContent === "") this.el.replaceChildren();
     };
-    // Plain text only, so a pasted title brings no formatting with it.
     this.onPaste = (event) => {
       event.preventDefault();
       const text = event.clipboardData.getData("text/plain").replace(/[\r\n]+/g, " ");
@@ -69,7 +60,6 @@ export const IssueTitle = {
     this.el.addEventListener("blur", this.onBlur);
   },
 
-  // Only data-saved reaches an ignored heading.
   updated() {
     const saved = this.el.dataset.saved;
     if (saved === this.state.saved) return;
@@ -106,7 +96,6 @@ export const IssueTitle = {
       () => {
         if (!this.gone) this.apply({ type: "pushed", title });
       },
-      // Still pending, so reconnected() sends it again.
       () => {}
     );
   }

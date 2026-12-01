@@ -7,7 +7,6 @@ defmodule Rail.Tools.Schemas.SshAuthority do
 
   @primary_key {:id, UXID, autogenerate: true, prefix: "sca"}
   schema "ssh_authorities" do
-    # The OpenSSH private key, encrypted at rest.
     field :private_key, Rail.Types.EncryptedBinary, redact: true
     field :public_key, :string
 

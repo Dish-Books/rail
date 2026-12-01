@@ -7,7 +7,6 @@ defmodule Rail.Issues.Clients.ObjectStorage do
 
   @doc "Stores `body` under `key` as `content_type`."
   def put_object(key, content_type, body) when is_binary(key) and is_binary(body) do
-    # A store answers a large file's upload only once it has all of it, which takes longer than Req's 15 seconds.
     case request(
            method: :put,
            url: key,
@@ -59,7 +58,6 @@ defmodule Rail.Issues.Clients.ObjectStorage do
     end
   end
 
-  # Goth exits when its server is slow or gone and raises when no credentials resolve; either fails the one request.
   defp token do
     case Goth.fetch(Rail.Goth) do
       {:ok, %{token: token}} -> {:ok, token}

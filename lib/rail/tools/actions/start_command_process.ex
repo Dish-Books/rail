@@ -54,14 +54,10 @@ defmodule Rail.Tools.Actions.StartCommandProcess do
     end
   end
 
-  # The status goes to a file as well as the port, because the port dies with the
-  # BEAM and a command outlives it. A subshell, so a command that exits still gets it written.
   defp script(command) do
     "(\n#{command}\n)\nstatus=$?\necho $status > \"$#{@exit_var}\"\nexit $status\n"
   end
 
-  # The pod has the checkout; the Mac has Xcode and the simulators. The copy leaves what git ignores on both sides,
-  # so the Mac keeps what it built before and gets none of the pod's Linux builds.
   defp on_mac(command, %OsProcess{platform: platform}, %Task{project: %Project{} = project} = task)
        when platform in [:ios, :android] do
     exports =

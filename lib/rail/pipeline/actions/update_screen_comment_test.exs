@@ -54,7 +54,6 @@ defmodule Rail.Pipeline.Actions.UpdateScreenCommentTest do
     assert [%ScreenComment{body: ^text}] = Pipeline.list_screen_comments(ada, task)
   end
 
-  # A send that got there first, or another tab, leaves the row as it is.
   test "a comment sent or removed meanwhile keeps the text it had", %{comment: %{id: id, body: text} = comment, ada: ada} do
     {1, nil} = Repo.update_all(from(c in ScreenComment, where: c.id == ^id), set: [status: :sent])
 

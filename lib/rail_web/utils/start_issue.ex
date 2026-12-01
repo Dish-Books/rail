@@ -12,8 +12,6 @@ defmodule RailWeb.Utils.StartIssue do
   alias Rail.Users
   alias Rail.Users.Schemas.User
 
-  # Read again rather than trusted from the page: the id comes from the browser, and a start from a stale page finds
-  # the task another tab made.
   def start_issue(%Scope{} = scope, issue_id) do
     with {:ok, %User{github_id: github_id}} when is_binary(github_id) <- Users.get_user(id: scope.user.id),
          {:ok, %Issue{} = issue} <- Issues.get_issue(issue_id, preload: [:project, :task]),
@@ -48,6 +46,5 @@ defmodule RailWeb.Utils.StartIssue do
   defp adopt_error(reason) when is_binary(reason), do: "Could not check out the pull request: #{reason}"
   defp adopt_error(reason), do: "Could not start: #{inspect(reason)}"
 
-  # Another tab's start committed first: the create found its task, or the unique index refused the insert.
   defp someone_else, do: "Someone else just started this issue."
 end

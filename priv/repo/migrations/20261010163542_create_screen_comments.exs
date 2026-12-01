@@ -1,7 +1,6 @@
 defmodule Rail.Repo.Migrations.CreateScreenComments do
   use Ecto.Migration
 
-  # One person's comment on one screen state Review shot, kept by the state's key since a retake replaces its picture.
   def change do
     create table(:screen_comments) do
       add :task_id, references(:tasks, on_delete: :delete_all), null: false

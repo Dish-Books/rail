@@ -15,7 +15,6 @@ defmodule Rail.Tools.Actions.RunAgent do
   alias Rail.Tools.Schemas.Backend
   alias Rail.Tools.Schemas.Sandbox
 
-  # How the CLI's last stream-json line reports a token Claude would not take.
   @authentication_failed ~r/"error":\s*"authentication_failed"/
   @ready_poll_ms 200
 
@@ -65,7 +64,6 @@ defmodule Rail.Tools.Actions.RunAgent do
     end
   end
 
-  # A pass that hands its result in keeps the token its run carries, or gets one, good while this process waits on it.
   defp pass_env(%Role{} = role, env, result_path) when is_binary(result_path) do
     token = env["RAIL_MCP_TOKEN"] || elem(Mcp.issue_run_token(), 0)
     :ok = Mcp.register_pass(token, role, result_path)
@@ -74,8 +72,6 @@ defmodule Rail.Tools.Actions.RunAgent do
 
   defp pass_env(%Role{}, env, nil), do: env
 
-  # The pod's own PID namespace and no token of the cluster's keep Rail's processes and the cluster out of reach, and
-  # the runner keeps everything else of Rail's: what the pass reads comes in over its socket, and its result goes out.
   defp execute(%Role{} = role, %Backend{} = backend, argv, env, opts) do
     cd = Keyword.fetch!(opts, :cd)
     timeout = Keyword.get(opts, :timeout, :infinity)
@@ -125,7 +121,6 @@ defmodule Rail.Tools.Actions.RunAgent do
   end
 
   defp exec(%Backend{} = backend, argv, env, cd, checkout, writable, timeout) do
-    # A container whose caller is gone stops on its own at the same limit.
     argv =
       if is_integer(timeout),
         do: ["timeout", "-k", "5", "#{div(timeout, 1000)}", backend.executable_path | argv],
@@ -165,7 +160,6 @@ defmodule Rail.Tools.Actions.RunAgent do
     }
   end
 
-  # The runner says hello before anything runs; the cluster may take a while to find its pod room.
   defp ready(sandbox_id, deadline) do
     case {Repo.get!(Sandbox, sandbox_id), RunnerSocket.whereis(sandbox_id)} do
       {%Sandbox{status: :running}, conn} when is_pid(conn) ->
@@ -182,10 +176,8 @@ defmodule Rail.Tools.Actions.RunAgent do
   end
 
   defp deadline(:infinity), do: :infinity
-  # The container's own `timeout` acts first; Rail stops waiting a little later, should it not.
   defp deadline(timeout), do: System.monotonic_time(:millisecond) + timeout + min(timeout, to_timeout(second: 10))
 
-  # Everything the command wrote, both streams as one, once; a frame sent again after a reconnect counts once.
   defp collect(conn, id, output, deadline) do
     wait = if deadline == :infinity, do: :infinity, else: max(deadline - System.monotonic_time(:millisecond), 0)
 
@@ -220,7 +212,6 @@ defmodule Rail.Tools.Actions.RunAgent do
     end
   end
 
-  # A pass's sandbox lasts its one run.
   defp finish(sandbox_id) do
     sandbox = Repo.get!(Sandbox, sandbox_id)
     _deleted = KubeEngine.stop(sandbox)

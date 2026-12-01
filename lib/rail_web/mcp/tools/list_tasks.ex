@@ -17,7 +17,6 @@ defmodule RailWeb.Mcp.Tools.ListTasks do
   alias Rail.Scope
   alias RailWeb.Mcp.TaskJSON
 
-  # Merged tasks are cleaned up straight after, so there is no merged stage to list.
   @stages %{"plan" => :plan, "implement" => :engineer, "review" => :review, "finalize" => :finalize}
 
   schema do
@@ -36,7 +35,6 @@ defmodule RailWeb.Mcp.Tools.ListTasks do
   def execute(params, %{assigns: %{current_scope: scope}} = frame) do
     with {:ok, project} <- if(params[:project], do: Projects.find_project(scope, params[:project]), else: {:ok, nil}),
          {:ok, owner_user_id} <- find_mcp_assignee(scope, params[:assignee]) do
-      # Left out, only the projects the person can open: every project only for an admin.
       project_id = if(project, do: project.id, else: Scope.project_ids(scope))
 
       waits =

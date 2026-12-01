@@ -66,7 +66,6 @@ defmodule Rail.Pipeline.Utils.OpenPullRequest do
     end
   end
 
-  # `Closes` closes the issue when the pull request merges into the default branch, as Rail's do.
   defp body(%Issue{url: url} = issue) do
     ready = "Opened by Rail as a draft. It is marked ready for review once the change is ready to merge."
     Enum.join(Enum.filter(["Closes #{closing_ref(issue)}", url, ready], &is_binary/1), "\n\n")

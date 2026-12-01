@@ -27,14 +27,12 @@ defmodule Rail.Pipeline.Actions.FileFindingIssues do
         {:error, reason, filed} -> {:error, reason, Enum.reverse(filed)}
       end)
 
-    # Every open tab shows the issues filed, whether or not the tracker refused a later one.
     if match?({:ok, [_filed | _rest]}, result) or match?({:error, _reason, [_filed | _rest]}, result),
       do: Pipeline.broadcast_output_saved(task)
 
     result
   end
 
-  # The tracker call sits inside the lock: a claim column would leave a finding locked by a crash before it.
   defp file(%Scope{} = scope, %Task{} = task, %Finding{id: id}, {:ok, filed}) do
     fn ->
       finding = Repo.one!(from f in Finding, where: f.id == ^id and f.task_id == ^task.id, lock: "FOR UPDATE")

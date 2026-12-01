@@ -21,7 +21,6 @@ defmodule RailWeb.SandboxSocketControllerTest do
       token_hash: :crypto.hash(:sha256, token)
     })
 
-    # Plug keeps the host out of its headers, and the upgrade looks for it there, as a server would have it.
     conn =
       %{conn | req_headers: [{"host", "localhost"} | conn.req_headers]}
       |> put_req_header("connection", "upgrade")
@@ -97,7 +96,6 @@ defmodule RailWeb.SandboxSocketControllerTest do
     assert %Plug.Conn{status: 404} = RailWeb.SandboxSocketPlug.call(%{pod | method: "GET", path_info: ["issues"]}, [])
     assert RailWeb.SandboxSocketPlug.init(:none) == :none
 
-    # A pod has no control socket to open: no host's token names it.
     assert pod |> put_req_header("x-rail-host-token", "") |> get(~p"/sandbox/socket/host") |> response(403)
   end
 

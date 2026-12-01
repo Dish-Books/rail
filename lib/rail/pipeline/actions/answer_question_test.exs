@@ -30,8 +30,6 @@ defmodule Rail.Pipeline.Actions.AnswerQuestionTest do
 
     test_pid = self()
 
-    # A sent round resumes the run in the background, which each test that sends one waits for, so it never outlives
-    # the test's stubs.
     stub(Tools, :start_os_process, fn spawned, _argv ->
       send(test_pid, {:resumed, spawned.id})
       {:ok, %OsProcess{run: spawned}}

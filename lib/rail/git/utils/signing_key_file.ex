@@ -11,7 +11,6 @@ defmodule Rail.Git.Utils.SigningKeyFile do
   def signing_key_file(%Task{} = task, key, public) when is_binary(key) and is_binary(public) do
     path = Path.join([Task.repo_path(task), "rail", "signing", "key"])
     File.mkdir_p!(Path.dirname(path))
-    # Made unreadable before the key goes in, and moved over the last, so two at once never meet half a file.
     building = "#{path}.#{System.unique_integer([:positive])}"
     File.write!(building, "", [:exclusive])
     File.chmod!(building, 0o600)

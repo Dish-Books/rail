@@ -24,7 +24,6 @@ defmodule Rail.Pipeline.Schemas.FindingEvidence do
     field :end_line, :integer
     field :path, :string
     field :text, :string
-    # Rail's own record of when and where, never taken from the agent; `browser` is the lead's word.
     field :commit, :string
     field :browser, :string
     field :taken_at, :utc_datetime_usec
@@ -67,7 +66,6 @@ defmodule Rail.Pipeline.Schemas.FindingEvidence do
 
   defp plain(field, value), do: if(Finding.markup?(value), do: [{field, "holds tool-call markup"}], else: [])
 
-  # A code range is read off the checkout; anything else is a filed file or a value small enough to carry.
   defp validate_shown(changeset) do
     case get_field(changeset, :kind) do
       :code ->

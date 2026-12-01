@@ -16,8 +16,6 @@ defmodule RailWeb.Components.UpNextTest do
   alias RailWeb.Components.UpNext
 
   setup do
-    # A role's prompt is read from the project's clone, which another test may have made, so reading it here
-    # would spawn git: these see no prompt file on the default branch, as when there is no clone.
     stub(Rail.Git, :read_default_branch_file, fn _project, path -> {:error, "fatal: path '#{path}' does not exist"} end)
 
     scratch = Path.join(System.tmp_dir!(), "up_next_#{System.unique_integer([:positive])}")
@@ -43,7 +41,6 @@ defmodule RailWeb.Components.UpNextTest do
     assert render_component(&UpNext.up_next/1, runs: []) =~ "Nothing is waiting on you."
   end
 
-  # The card's action is the row's verb, so the errand is named in one word wherever it shows.
   test "every card's action is its verb", %{waiting: waiting, scratch: scratch} do
     action = fn run ->
       (&UpNext.up_next/1)
@@ -103,7 +100,6 @@ defmodule RailWeb.Components.UpNextTest do
     assert html =~ "plan ready for review"
   end
 
-  # Marking ready is one click on Finalize, so the run never leads, and the rest of its row opens the task unmarked.
   test "a task at Finalize nobody marked ready is a row whose Finalize button marks it", %{waiting: waiting} do
     finalize = %{waiting.(:finalize) | id: "run_finalize", task_id: "tsk_finalize"}
     plan = waiting.(:plan)
@@ -201,7 +197,6 @@ defmodule RailWeb.Components.UpNextTest do
     assert html =~ "Needs a fix"
     assert html =~ "stopped before finishing. Send it a message to pick up where it left off."
 
-    # A run with no conversation, such as one moved into Plan when it shipped, starts again from its brief.
     html = render_component(&UpNext.up_next/1, runs: [%{stopped | conversation_id: nil}])
     assert html =~ "stopped before finishing. Retry it to start again from its brief."
   end
@@ -226,7 +221,6 @@ defmodule RailWeb.Components.UpNextTest do
     assert render_component(&UpNext.up_next/1, runs: [blocked]) =~ "Which vendor field?"
   end
 
-  # The task's conversation opens on the agent taking messages, so any other agent's question names its agent.
   test "a blocked run opens its own agent's conversation, beside the plan", %{waiting: waiting} do
     href = fn stage ->
       run = %{
@@ -249,7 +243,6 @@ defmodule RailWeb.Components.UpNextTest do
     asked = %{waiting.(:engineer) | status: :blocked_on_input, stage_outcome: :in_progress}
     assert waiting_path(asked) == "/tasks/tsk_engineer?item=plan&agent=engineer"
 
-    # A task at a custom stage opens on that stage's own item, its conversation beside it.
     custom = %{
       waiting.(:custom)
       | status: :blocked_on_input,
@@ -527,12 +520,10 @@ defmodule RailWeb.Components.UpNextTest do
       assert Floki.text(row) =~ "fix plan to approve"
       assert Floki.text(row) =~ "Review"
       assert [^href] = Floki.attribute(row, "href")
-      # A flagged row in the cycle view reads the same place off the run alone.
       assert waiting_path(run) == href
     end
   end
 
-  # Only Finalize acts on the spot; every other row, and a Finalize row whose fix plan is not approved, only opens the task.
   test "no other row has a button", %{waiting: waiting, scratch: scratch} do
     asked = %{
       waiting.(:review)
@@ -561,7 +552,6 @@ defmodule RailWeb.Components.UpNextTest do
     assert ["/tasks/tsk_finalize?item=fix_plan"] =
              html |> Floki.find("#up-next-row-run_finalize") |> Floki.attribute("href")
 
-    # A fix plan still being written, or saved before a newer comment, holds the mark too: the row only opens the task.
     writing = %{round: 1, findings: [], comments: []}
 
     revising = %{

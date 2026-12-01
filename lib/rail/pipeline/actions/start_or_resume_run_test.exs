@@ -5,7 +5,6 @@ defmodule Rail.Pipeline.Actions.StartOrResumeRunTest do
   alias Rail.Pipeline
   alias Rail.Pipeline.Schemas.Run
 
-  # Git is only ever asked through Rail.Git, so the worktree is only a path its fingerprint is asked of.
   setup do
     %{
       task: %{id: UXID.generate!(prefix: "tsk")},
@@ -38,8 +37,6 @@ defmodule Rail.Pipeline.Actions.StartOrResumeRunTest do
     assert Repo.aggregate(Run, :count) == 1
   end
 
-  # CI stops sending its failures back after three in a row. A Retry is a person stepping in, so a run started again
-  # has its next failure sent back rather than stopping it on the spot.
   test "a run started again counts its CI failures from none", %{task: task, role: role, worktree: worktree} do
     stub(Git, :branch_fingerprint, fn %{checkout_path: ^worktree} -> nil end)
     {:ok, run} = Pipeline.start_or_resume_run(task, role, worktree)

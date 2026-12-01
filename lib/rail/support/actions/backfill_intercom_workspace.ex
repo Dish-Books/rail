@@ -23,7 +23,6 @@ defmodule Rail.Support.Actions.BackfillIntercomWorkspace do
         )
         |> Oban.insert_all()
 
-      # Oban's batch insert skips the uniqueness check, so the next page goes in on its own.
       if next,
         do:
           {:ok, _page} =

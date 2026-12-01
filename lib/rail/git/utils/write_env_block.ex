@@ -12,7 +12,6 @@ defmodule Rail.Git.Utils.WriteEnvBlock do
   of the checkout's own lines that sets no variable the clone's does, and has git ignore it. Returns `:ok`,
   `{:error, :not_running}` when the sandbox is not there to write in, or `{:error, "<path>: <reason>"}`.
   """
-  # Takes no lock: callers hold the clone's.
   def write_env_block(%Project{clone_path: clone}, %Task{} = task) do
     source = Path.join(clone, ".env")
 

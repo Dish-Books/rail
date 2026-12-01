@@ -389,7 +389,6 @@ defmodule Rail.Mcp.Utils.McpTools do
     "end_line" => %{"type" => "integer", "description" => "The last line, when it spans more than one."}
   }
 
-  # Plan's, and the review agent's once a person asks for the picked design to change.
   @design_tools [
     %{
       "name" => "save_design_option",

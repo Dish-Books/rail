@@ -24,7 +24,6 @@ defmodule Rail.Git.Actions.CheckoutParamsTest do
             %{
               "path" => ^path,
               "branch" => ^branch,
-              # The task has no repository yet, so no branch for a checkout to catch up to.
               "head" => nil,
               "config" => %{"user.name" => "Rail", "user.email" => "rail[bot]@railai.dev", "commit.gpgsign" => "false"},
               "files" => [%{"path" => ".git/info/exclude", "data" => exclude, "mode" => 0o644}]

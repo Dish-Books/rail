@@ -14,19 +14,6 @@ import (
 	"sync"
 )
 
-// Files go between Rail and the sandbox on channels, as binary frames on
-// stream 0, never inline in a control message: Rail's WebSocket server drops
-// the whole connection on a frame over its limit.
-//
-// put: Rail sends {"t":"put","ch","path","mode","size","sha256"}, the bytes,
-// then eof. The runner writes them to a temp file beside path, acking as it
-// writes, and on eof checks size and SHA-256, fsyncs, sets mode and renames
-// it into place, then closes the channel (with an error if anything failed).
-//
-// get: Rail sends {"t":"get","ch","path"}. The runner sends the file's bytes,
-// then eof with their size and SHA-256, and Rail closes the channel. A file
-// that isn't there is a close with "missing" and code 404.
-
 const missingCode = 404
 
 func (s *session) pendingPuts() []chan struct{} {
@@ -39,7 +26,6 @@ func (s *session) pendingPuts() []chan struct{} {
 	return out
 }
 
-// putChan writes one file Rail sends.
 type putChan struct {
 	s      *session
 	ch     uint32
@@ -55,7 +41,7 @@ type putChan struct {
 	recv   uint64
 	q      [][]byte
 	eof    bool
-	failed string // why the bytes Rail sent can't make the file
+	failed string
 	notify chan struct{}
 }
 
@@ -85,7 +71,7 @@ func (d *daemon) put(s *session, m inMsg) {
 		s: s, ch: m.Ch, path: filepath.Clean(m.Path), mode: mode, size: uint64(*m.Size), sum: sum,
 		ctx: ctx, cancel: cancel, done: make(chan struct{}), notify: make(chan struct{}, 1),
 	}
-	// Registered here, on the reader, so the frames behind it find it.
+
 	s.register(m.Ch, p)
 	s.mu.Lock()
 	s.puts[m.Ch] = p.done
@@ -112,7 +98,7 @@ func (p *putChan) onData(stream uint8, off uint64, b []byte) {
 	end := off + uint64(len(b))
 	switch {
 	case end <= p.recv:
-		return // a frame sent again
+		return
 	case off > p.recv:
 		p.failed = "missing bytes"
 	case end > p.size:
@@ -136,7 +122,6 @@ func (p *putChan) onEOF(stream uint8) {
 	p.wake()
 }
 
-// onClose is Rail giving up on the put: the temp file goes.
 func (p *putChan) onClose(inMsg) { p.cancel() }
 func (p *putChan) stop()         { p.cancel() }
 
@@ -150,7 +135,7 @@ func (p *putChan) run() {
 	err := p.write()
 	p.s.unregister(p.ch, p)
 	if p.ctx.Err() != nil {
-		return // Rail closed it, or the connection is gone
+		return
 	}
 	p.cancel()
 	if err != nil {
@@ -161,8 +146,6 @@ func (p *putChan) run() {
 	_ = p.s.sendJSON(closeMsg{T: "close", Ch: p.ch})
 }
 
-// write takes the bytes into a temp file beside the path and, once they are
-// all there and check out, renames it into place.
 func (p *putChan) write() (err error) {
 	dir := filepath.Dir(p.path)
 	if err := os.MkdirAll(dir, 0o755); err != nil {
@@ -244,7 +227,7 @@ func (p *putChan) write() (err error) {
 	if err := os.Rename(tmp, p.path); err != nil {
 		return err
 	}
-	// The rename itself survives a crash once the folder is synced.
+
 	if d, err := os.Open(dir); err == nil {
 		_ = d.Sync()
 		d.Close()
@@ -252,7 +235,6 @@ func (p *putChan) write() (err error) {
 	return nil
 }
 
-// getChan sends one file to Rail.
 type getChan struct {
 	s      *session
 	ch     uint32
@@ -269,7 +251,7 @@ func (d *daemon) get(s *session, m inMsg) {
 	}
 	ctx, cancel := context.WithCancel(s.ctx)
 	g := &getChan{s: s, ch: m.Ch, path: m.Path, ctx: ctx, cancel: cancel, out: newFlow(0)}
-	// Registered here, on the reader, so Rail's acks find it.
+
 	s.register(m.Ch, g)
 	go g.run()
 }
@@ -284,7 +266,6 @@ func (g *getChan) onAck(stream uint8, off uint64) {
 	}
 }
 
-// fail closes the channel with why, and code when there is one.
 func (g *getChan) fail(why string, code *int) {
 	g.s.unregister(g.ch, g)
 	g.cancel()
@@ -311,8 +292,6 @@ func (g *getChan) run() {
 		return
 	}
 
-	// What is sent is what is hashed, so a file still growing (a transcript)
-	// arrives as whatever it was while it was read, and checks out.
 	h := sha256.New()
 	var sent uint64
 	buf := make([]byte, maxFramePayload)
@@ -338,6 +317,6 @@ func (g *getChan) run() {
 		}
 	}
 	size := int64(sent)
-	// The channel stays open until Rail closes it.
+
 	_ = g.s.sendJSON(eofMsg{T: "eof", Ch: g.ch, Stream: 0, Size: &size, SHA256: hex.EncodeToString(h.Sum(nil))})
 }

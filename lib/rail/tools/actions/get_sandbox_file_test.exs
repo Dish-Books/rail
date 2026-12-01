@@ -16,7 +16,6 @@ defmodule Rail.Tools.Actions.GetSandboxFileTest do
     sandbox = running_sandbox(task.id)
     test_pid = self()
 
-    # The runner's connection brings the file to where it is asked to.
     spawn(fn ->
       Registry.register(RunnerRegistry, sandbox.id, nil)
       send(test_pid, :registered)

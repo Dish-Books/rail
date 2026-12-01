@@ -14,7 +14,6 @@ defmodule RailWeb.Components.CycleChart do
   attr :label, :string, required: true
   attr :today, :any, required: true
   attr :id_prefix, :string, default: "cycle"
-  # One map of `data-*` figures per day the lines reach, oldest first; `CyclePanel` builds them.
   attr :days, :list, default: []
 
   def cycle_chart(assigns) do
@@ -247,7 +246,6 @@ defmodule RailWeb.Components.CycleChart do
 
   defp today_x(_cycle, _today, _days, _x), do: nil
 
-  # While it runs, scope carries on flat from today to the last day, faded, so the chart spans the whole cycle.
   defp projection(values, last, days, x, y) when last >= 0 and last < days - 1 do
     value_y = coord(y.(List.last(values)))
     "M#{coord(x.(last))},#{value_y} L#{coord(x.(days - 1))},#{value_y}"
@@ -261,7 +259,6 @@ defmodule RailWeb.Components.CycleChart do
     end
   end
 
-  # Each gap leaving a weekday earns the same share of the scope, so the line rests from Saturday to Monday.
   defp target_values(dates, full) do
     weights = for date <- Enum.drop(dates, -1), do: if(Date.day_of_week(date) <= 5, do: 1, else: 0)
     total = Enum.sum(weights)
@@ -271,7 +268,6 @@ defmodule RailWeb.Components.CycleChart do
       else: []
   end
 
-  # From each Saturday, or a Sunday the cycle opens on, to where Monday's hover column starts, cut off at the last day.
   defp weekends(dates, x, step) do
     last = length(dates) - 1
 
@@ -297,7 +293,6 @@ defmodule RailWeb.Components.CycleChart do
     end
   end
 
-  # One day wide around its point, so no two overlap and the pointer always reads the nearest day.
   defp day_rects(days, x, step) do
     days
     |> Enum.with_index()

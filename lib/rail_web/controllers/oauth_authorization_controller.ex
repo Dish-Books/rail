@@ -32,7 +32,6 @@ defmodule RailWeb.OAuthAuthorizationController do
     end
   end
 
-  # RFC 7591 registration, open to any MCP client; a Cloudflare rule limits how often.
   def register(conn, params) do
     case Mcp.register_dynamic_client(params) do
       {:ok, client, secret} ->
@@ -51,7 +50,6 @@ defmodule RailWeb.OAuthAuthorizationController do
               response_types: ["code"],
               scope: "mcp"
             },
-            # A confidential client sees its secret here and nowhere else; it never expires (RFC 7591 §3.2.1).
             if(secret, do: %{client_secret: secret, client_secret_expires_at: 0}, else: %{})
           )
         )
@@ -64,7 +62,6 @@ defmodule RailWeb.OAuthAuthorizationController do
     end
   end
 
-  # RFC 6749 §2.3.1: HTTP Basic first, then a secret in the body, then a public client's bare client_id.
   defp client_credential(conn, params) do
     case {Plug.BasicAuth.parse_basic_auth(conn), params} do
       {{client_id, secret}, _params} ->

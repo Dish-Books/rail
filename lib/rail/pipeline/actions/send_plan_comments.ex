@@ -25,8 +25,6 @@ defmodule Rail.Pipeline.Actions.SendPlanComments do
   def send_plan_comments(%Scope{user: %{id: user_id}} = scope, %Run{task_id: task_id} = run) do
     mine = from comment in PlanComment, where: comment.task_id == ^task_id and comment.user_id == ^user_id
 
-    # Claimed before sending, so a second tab's Send finds nothing left to send. Committed rather than held in a
-    # transaction: the dispatch reads the run from another process, which would not see an uncommitted message.
     {_claimed, comments} =
       Repo.update_all(from(comment in mine, where: comment.status == :unsent, select: comment),
         set: [status: :queued, updated_at: DateTime.utc_now()]
@@ -37,10 +35,8 @@ defmodule Rail.Pipeline.Actions.SendPlanComments do
 
     with [_first | _rest] <- comments,
          message = PlanComment.calculate_message(comments, Pipeline.read_design(task, pages: false)),
-         # The round's pictures, already kept in the task's attachments folder, in the order the message names them.
          pictures = Enum.flat_map(comments, & &1.images),
          {:ok, delivery, _run} = sent <- Pipeline.send_message(scope, run, message, attachments: pictures) do
-      # One that went out told the author's tabs as it was delivered; a queued one has only left the tray.
       if delivery == :queued, do: broadcast_plan_comments(task_id, user_id)
       sent
     else

@@ -95,7 +95,6 @@ defmodule RailWeb.Components.DiscardDialogTest do
     assert "Discard again" = doc |> Floki.find("#confirm-discard") |> Floki.text() |> String.trim()
   end
 
-  # A refusal that came before any stop, such as a merge in progress, stopped nothing.
   test "an error with nothing stopped says no runs are in progress", %{task: task} do
     stopped = %{task | runs: Enum.map(task.runs, &%{&1 | status: :finished})}
     html = render_component(&DiscardDialog.discard_dialog/1, task: stopped, error: "A merge is in progress.")

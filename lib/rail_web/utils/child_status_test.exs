@@ -231,7 +231,6 @@ defmodule RailWeb.Utils.ChildStatusTest do
              child_status(running, [running])
   end
 
-  # The review agent's conversation is the one a task opens on, so its questions need no agent named.
   test "a child's review agent asking opens the plan's conversation as it is", %{child: child, run: run} do
     asked = [%Question{status: :pending}]
     blocked = child.(1, stage: :review, runs: [run.(:review_lead, status: :blocked_on_input, questions: asked)])

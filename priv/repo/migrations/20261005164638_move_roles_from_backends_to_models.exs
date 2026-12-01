@@ -10,10 +10,8 @@ defmodule Rail.Repo.Migrations.MoveRolesFromBackendsToModels do
       add :backend_id, references(:backends)
     end
 
-    # Every role keeps its model and the CLI it ran on.
     execute "UPDATE roles SET cli = backends.name FROM backends WHERE backends.id = roles.backend_id"
 
-    # A conversation already open lives on the account its role was pinned to, so it stays there.
     execute """
     UPDATE os_processes SET backend_id = roles.backend_id
     FROM runs JOIN roles ON roles.id = runs.role_id

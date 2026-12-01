@@ -57,7 +57,6 @@ defmodule Rail.Issues.Actions.ListIssues do
       |> offset_by(opts[:offset])
       |> select_live(opts[:cycle_id])
       |> Repo.all()
-      # Not a query preload, which would apply to the cycle's reading that `select_live/2` no longer selects.
       |> Repo.preload(Keyword.get(opts, :preload, []))
 
     %{issues: issues, total: total(priority_counts, opts[:priority]), priority_counts: priority_counts}

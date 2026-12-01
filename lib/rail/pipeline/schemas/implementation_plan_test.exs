@@ -5,7 +5,6 @@ defmodule Rail.Pipeline.Schemas.ImplementationPlanTest do
 
   alias Rail.Pipeline.Schemas.ImplementationPlan
 
-  # A plan in the sections from before cards, which a saved plan may still be.
   @old_plan """
   ## Implementation plan
 
@@ -160,7 +159,6 @@ defmodule Rail.Pipeline.Schemas.ImplementationPlanTest do
                errors_on(check.(plan))
     end
 
-    # A reader approves a file's change by its sketch, so every card shows one but a deleted file's or an image's.
     test "refuses a card with no sketch, a document's included, and asks none of a deleted file or an image", %{
       check: check
     } do
@@ -173,7 +171,6 @@ defmodule Rail.Pipeline.Schemas.ImplementationPlanTest do
 
       assert %{plan: [^expected]} = errors_on(check.(plan))
 
-      # Signatures alone are not the change.
       plan = String.replace(sheet_plan(), ~r/```elixir sketch\ndefdelegate.*?```\n/s, "")
       assert %{plan: ["has no `sketch` block under `#### `lib/rail/pipeline.ex``" <> _rest]} = errors_on(check.(plan))
 
@@ -188,7 +185,6 @@ defmodule Rail.Pipeline.Schemas.ImplementationPlanTest do
       assert check.(String.replace(sheet_plan(), "### Acceptance criteria", image <> "### Acceptance criteria")).valid?
     end
 
-    # A reader is told why each file changes, so no card goes without a Why, a deleted file's or an image's included.
     test "refuses a card with no Why or an empty one, naming its file", %{check: check} do
       plan = String.replace(sheet_plan(), "Why: the button is on the Review screen.\n\n", "")
 

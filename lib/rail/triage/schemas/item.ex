@@ -12,7 +12,6 @@ defmodule Rail.Triage.Schemas.Item do
   @kinds [:bug, :feature_request]
   @verdicts %{bug: [:confirmed, :not_reproduced, :already_fixed], feature_request: [:built, :partly_built, :not_built]}
   @all_verdicts [:confirmed, :not_reproduced, :already_fixed, :built, :partly_built, :not_built]
-  # Product's scale, so the agent and the person see the same points.
   @estimates [1, 2, 3, 5, 8]
 
   @primary_key {:id, UXID, autogenerate: true, prefix: "tit"}
@@ -30,7 +29,6 @@ defmodule Rail.Triage.Schemas.Item do
     field :issue_estimate, :integer
     field :ignored, :boolean, default: false
     field :sent_at, :utc_datetime_usec
-    # The comment for the existing ticket that covers the item, and when Send claimed it for posting.
     field :followup_text, :string
     field :followup_posted_at, :utc_datetime_usec
 
@@ -38,7 +36,6 @@ defmodule Rail.Triage.Schemas.Item do
       field :file, :string
       field :lines, :string
       field :excerpt, :string
-      # Whether the code bears the claim out.
       field :holds, :boolean, default: true
     end
 

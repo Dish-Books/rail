@@ -30,8 +30,6 @@ defmodule Rail.Pipeline.Actions.StartPlanRunTest do
 
   @moduletag :real_update_plan_branch
 
-  # Its own project, because starting a run adds a worktree to its clone.
-  # The smallest plan the structure allows: one decision, one card and one criterion, and no data changes.
   @plan """
   ## Implementation plan
 
@@ -103,8 +101,6 @@ defmodule Rail.Pipeline.Actions.StartPlanRunTest do
         description: "Attachments follow their source document"
       })
 
-    # Git is only ever asked through Rail.Git, so a worktree is a plain directory where the task says it goes, on the
-    # commit whose sha is all a's, and the repo has no prompts of its own.
     stub(Git, :get_or_create_checkout, fn %Project{clone_path: ^clone_path}, %Task{checkout_path: path} ->
       File.mkdir_p!(path)
       {:ok, path}
@@ -121,7 +117,6 @@ defmodule Rail.Pipeline.Actions.StartPlanRunTest do
     %{project: project, roles: roles, issue: issue}
   end
 
-  # A pod reaches nothing of Rail's, so the page always loads the kit's copy its turn brings.
   test "the page loads Rail's kit from the copy in the task's scratch folder", %{issue: issue} do
     test_pid = self()
 
@@ -190,7 +185,6 @@ defmodule Rail.Pipeline.Actions.StartPlanRunTest do
     assert_received {:pipeline_changed, ^task_id}
   end
 
-  # Plan draws its options from the running app at the app's own fidelity, never from the code alone.
   test "the brief has Plan look at the running app first and draw each option as the real screen", %{issue: issue} do
     expect(Tools, :start_os_process, fn %Run{} = run, ["-p", prompt | _rest] ->
       %Task{scratch_path: scratch} = Repo.get!(Task, run.task_id)
@@ -242,8 +236,6 @@ defmodule Rail.Pipeline.Actions.StartPlanRunTest do
         email: "plan-starter@example.com"
       })
 
-    # The checkout is made before the task is recorded, so its id is only known from the attempt. No transaction is
-    # open while git fetches, so nothing is recorded or claimed yet in here.
     expect(Git, :get_or_create_checkout, fn _project, task ->
       send(test_pid, {:checkout_for, task.id})
       refute Repo.in_transaction?()
@@ -266,7 +258,6 @@ defmodule Rail.Pipeline.Actions.StartPlanRunTest do
     refute_enqueued(worker: SyncIssue)
   end
 
-  # Plan reads and writes before it needs the app, so it starts at once and the setup joins the line behind it.
   test "a project with a setup script starts the Plan agent at once, with the setup beside it", %{
     project: project,
     roles: %{plan: %Role{id: role_id}},
@@ -373,8 +364,6 @@ defmodule Rail.Pipeline.Actions.StartPlanRunTest do
 
     {:ok, %Run{id: run_id} = run} = Pipeline.start_or_resume_run(task, role, checkout_path)
     test_pid = self()
-
-    # A retry, or a task back at Plan, starts on the default branch as it is now.
 
     expect(Git, :fast_forward_branch, fn %Project{}, %Task{id: ^task_id} ->
       send(test_pid, :fast_forwarded)

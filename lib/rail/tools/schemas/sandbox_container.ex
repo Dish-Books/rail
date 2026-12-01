@@ -51,7 +51,6 @@ defmodule Rail.Tools.Schemas.SandboxContainer do
     end
   end
 
-  # An empty or comment-only file parses as nil or an empty map, and asks for nothing.
   defp containers(doc) when doc in [nil, %{}], do: {:ok, []}
   defp containers(%{"containers" => nil} = doc) when map_size(doc) == 1, do: {:ok, []}
   defp containers(%{"containers" => list} = doc) when is_list(list) and map_size(doc) == 1, do: {:ok, list}

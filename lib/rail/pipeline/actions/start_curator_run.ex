@@ -19,7 +19,6 @@ defmodule Rail.Pipeline.Actions.StartCuratorRun do
   def start_curator_run(%Run{task: %Task{} = task, role: %Role{stage: :curator} = role} = run, opts \\ []) do
     task = Repo.preload(task, [:project, :issue], force: true)
     dir = Path.join(task.scratch_path, "learnings")
-    # A Retry resumes a pass that never finished, so it is not told the task came back.
     again? = Keyword.get(opts, :new_pass, false) and Run.resumable?(run)
 
     prompt =

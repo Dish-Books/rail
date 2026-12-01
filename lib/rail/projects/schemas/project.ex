@@ -15,26 +15,18 @@ defmodule Rail.Projects.Schemas.Project do
     field :name, :string
     field :github_repo, :string
     field :github_installation_id, :integer
-    # What its issues are named by, as `<key>-<number>`. Once issues exist it stays as it is.
     field :key, :string
     field :default_branch, :string
     field :clone_path, :string
     field :active, :boolean, default: true
-    # Run once in each new task's checkout, from its root, before any agent works there.
     field :setup_script, :string
-    # The image its sandboxes run, built by the project's own CI with its toolchain, `rail-runner`, `claude`, and a
-    # checkout of the default branch with its dependencies built; no sandbox starts without one.
     field :sandbox_image, :string
-    # Run on every commit the engineer finishes, before it is pushed or reviewed.
     field :ci_command, :string
     field :ci_timeout_minutes, :integer, default: 30
-    # What each CI run's sandbox holds, whatever the role whose run started it reserves.
     field :ci_reserved_cpus, :integer, default: 1
-    # Web's memory reservation, for CI and every command in a web sandbox; nil reserves none.
     field :ci_reserved_memory_gb, :integer
-    # Run from the checkout root in each agent's sandbox that opens a browser; prints a magic link and an email.
     field :account_seed_command, :string
-    # Files nobody sees in the app: a later round that changed only these gets no QA or demo. Globs, from the root.
+
     field :qa_skip_paths, {:array, :string},
       default: [
         "**/*_test.exs",
@@ -45,19 +37,13 @@ defmodule Rail.Projects.Schemas.Project do
         "**/*.md"
       ]
 
-    # Which platform each path belongs to, first match winning; a path none matches is web's.
     embeds_many :platform_paths, PlatformPath, on_replace: :delete
-    # iOS's and Android's own setup, toolchain, CI, reservations and sandbox env; web's are the fields above.
     embeds_many :platform_settings, PlatformSettings, on_replace: :delete
 
-    # Whose MCP connections a triage pass uses; a pass whose role names any it cannot reach fails.
     belongs_to :triage_user, User
-    # Where Rail tells the team a backend lost its sign-in. It is not a `slack_channels` row, so triage never reads it.
     belongs_to :learnings_slack_workspace, SlackWorkspace
     field :learnings_channel_external_id, :string
 
-    # Its threads hang off each one, so a channel sent back with its `id` is updated, never recreated,
-    # and only one left out is deleted. Params without `slack_channels` leave them alone.
     has_many :slack_channels, SlackChannel, on_replace: :delete
 
     timestamps()
@@ -116,7 +102,6 @@ defmodule Rail.Projects.Schemas.Project do
     |> cast_embed(:platform_paths)
     |> cast_embed(:platform_settings)
     |> validate_change(:platform_settings, fn :platform_settings, settings ->
-      # What the form replaced is in the list too, marked as going.
       platforms = for %{action: action} = setting <- settings, action != :replace, do: get_field(setting, :platform)
       if platforms == Enum.uniq(platforms), do: [], else: [platform_settings: "has a platform twice"]
     end)
@@ -169,7 +154,6 @@ defmodule Rail.Projects.Schemas.Project do
     end
   end
 
-  # The form edits the skip globs one to a line, and the platform rules one `glob platform` to a line.
   defp lines(attrs) do
     attrs
     |> Map.update("qa_skip_paths", nil, &if(is_binary(&1), do: split_lines(&1), else: &1))
@@ -188,7 +172,6 @@ defmodule Rail.Projects.Schemas.Project do
     end
   end
 
-  # Issues keep the identifiers they were made with, so the key may not move under them.
   defp lock_key_once_issues_exist(%Ecto.Changeset{data: %{id: id}} = changeset) when is_binary(id) do
     if changed?(changeset, :key) do
       prepare_changes(changeset, fn prepared ->
@@ -207,19 +190,16 @@ defmodule Rail.Projects.Schemas.Project do
 
   defp lock_key_once_issues_exist(changeset), do: changeset
 
-  # A channel id means nothing without the workspace whose bot posts there.
   defp validate_learnings_channel(changeset) do
     if get_field(changeset, :learnings_channel_external_id),
       do: validate_required(changeset, [:learnings_slack_workspace_id]),
       else: changeset
   end
 
-  # Every task's repository is made from this clone, so it has to be the root of a git checkout.
   defp validate_clone_path(:clone_path, path) do
     if Git.git_repo?(path), do: [], else: [clone_path: "is not a git repository"]
   end
 
-  # It is run from inside the task's checkout, so it has to name a file in there.
   defp validate_setup_script(:setup_script, path) do
     if Path.type(path) == :relative and ".." not in Path.split(path),
       do: [],

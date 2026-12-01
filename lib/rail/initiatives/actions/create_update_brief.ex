@@ -19,7 +19,6 @@ defmodule Rail.Initiatives.Actions.CreateUpdateBrief do
   def create_update_brief(%Scope{user: user} = scope, %Initiative{id: id}) do
     fn ->
       {initiative, project_ids} = lock_initiative(scope, id)
-      # Taken before the tickets are read, so one finishing meanwhile falls in the next brief rather than in neither.
       now = DateTime.utc_now()
       last_at = Repo.one(from(c in InitiativeComment, where: c.initiative_id == ^id, select: max(c.inserted_at)))
 

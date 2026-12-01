@@ -40,7 +40,6 @@ defmodule Rail.Tools.Actions.GrantMac do
         lend(task, grant)
 
       nil ->
-        # A Mac this call took and could not lend goes back at once, rather than staying with the task until it expires.
         with {:ok, grant} <- take(task, os_process, platform, expires_at),
              {:error, _reason} = refused <- lend(task, grant) do
           {:ok, _released} = grant |> Ecto.Changeset.change(released_at: DateTime.utc_now()) |> Repo.update()
@@ -68,7 +67,6 @@ defmodule Rail.Tools.Actions.GrantMac do
     end
   end
 
-  # A certificate past its time lets no one in, so its grant gives its Mac up.
   defp release_expired(now) do
     Repo.update_all(from(g in MacGrant, where: is_nil(g.released_at) and g.expires_at <= ^now), set: [released_at: now])
   end
@@ -100,14 +98,12 @@ defmodule Rail.Tools.Actions.GrantMac do
       |> Repo.insert()
       |> case do
         {:ok, grant} -> {:halt, {:ok, grant}}
-        # Another task took it between the read and the insert, which no test can time.
         # coveralls-ignore-next-line
         {:error, %Ecto.Changeset{}} -> {:cont, busy}
       end
     end)
   end
 
-  # The Mac's host key is pinned, so nothing but that Mac's sshd can answer for it.
   defp files(%SandboxHost{} = host, user, %{private_key: key, certificate: certificate}) do
     config = """
     Host mac

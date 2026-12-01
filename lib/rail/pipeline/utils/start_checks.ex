@@ -27,7 +27,6 @@ defmodule Rail.Pipeline.Utils.StartChecks do
   alias Rail.Roles
   alias Rail.Roles.Schemas.Role
 
-  # Enough to show what the round was, short enough to stay one line.
   @named 10
 
   @doc """
@@ -38,7 +37,6 @@ defmodule Rail.Pipeline.Utils.StartChecks do
     for role <- [:qa, :"qa-ios", :"qa-android", :review, :coderabbit],
         do: File.rm(Path.join([task.scratch_path, "reports", "#{role}.md"]))
 
-    # A run done in the last round reads as not done in this one, so nothing waiting on it starts early.
     Repo.update_all(
       from(r in Run,
         join: role in assoc(r, :role),
@@ -57,14 +55,12 @@ defmodule Rail.Pipeline.Utils.StartChecks do
           [:qa, :review | asked(Repo.preload(task, :issue).issue, Pipeline.read_plan(task))]
       end
 
-    # QA and the demo check each platform the task spans, each in that platform's sandbox; web's is named by none.
     runs =
       for stage <- stages,
           {:ok, %Role{} = role} <- [Roles.get_role(project_id: task.project_id, stage: stage)],
           platform <- if(stage in [:qa, :demo], do: check_platforms(task), else: [nil]),
           do: {role, platform}
 
-    # A checkout not set up yet holds every check back: the first sets it up, and the setup's finish starts them all.
     for {role, platform} <- if(set_up?(task), do: runs, else: Enum.take(runs, 1)) do
       {:ok, %Run{}} = start_role_run(task, role, fresh: true, platform: platform)
     end
@@ -79,11 +75,9 @@ defmodule Rail.Pipeline.Utils.StartChecks do
   defp set_up?(%Task{project_id: project_id} = task),
     do: Project.platform_settings(Repo.get!(Project, project_id), Task.sandbox_platform(task)).setup_script in [nil, ""]
 
-  # A demo is recorded only when the round's plan asks.
   defp asked(%Issue{skipped_steps: skipped}, %Round{record_demo: true}), do: if(:demo in skipped, do: [], else: [:demo])
   defp asked(%Issue{}, _round), do: []
 
-  # Round 1 is always walked whole, and a round git cannot tell apart, or one with no QA run to mark, is QA's.
   defp unseen(%Task{} = task) do
     with %{number: number} = change <- round_change(task),
          %Project{qa_skip_paths: [_glob | _rest] = globs} <- Repo.get(Project, task.project_id),

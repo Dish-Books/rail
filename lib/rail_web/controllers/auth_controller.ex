@@ -12,7 +12,6 @@ defmodule RailWeb.AuthController do
     conn
   end
 
-  # Someone already signed in is connecting GitHub from Connected accounts, not signing in.
   def callback(%{assigns: %{current_scope: %Scope{user: %User{}} = scope}} = conn, _params) do
     case conn.assigns do
       %{ueberauth_auth: auth} -> link_github(conn, scope, auth)
@@ -87,9 +86,6 @@ defmodule RailWeb.AuthController do
     |> redirect(to: ~p"/settings/connected-accounts")
   end
 
-  # Every authenticated route bounces an anonymous visitor back to /auth/github, so a
-  # rejected sign-in cannot be sent home: GitHub would re-authorize silently and the
-  # two would trade redirects forever. /auth/denied is the one page that stays put.
   defp deny(conn, message) do
     conn
     |> put_flash(:error, message)

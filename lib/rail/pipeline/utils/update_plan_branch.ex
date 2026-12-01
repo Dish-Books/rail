@@ -26,7 +26,6 @@ defmodule Rail.Pipeline.Utils.UpdatePlanBranch do
       not Task.checkout_present?(task) ->
         :ok
 
-      # Files moving under a running setup could break it halfway; the turn after it finishes moves them.
       setup_live?(task) ->
         say(run, "The setup is still running, so the branch stays where it is until the next turn.")
 
@@ -56,7 +55,6 @@ defmodule Rail.Pipeline.Utils.UpdatePlanBranch do
     end
   end
 
-  # One line, since a log line that wraps reads its tail as the agent's words.
   defp say(%Run{id: run_id}, text) do
     _logged = Pipeline.append_run_events(run_id, nil, ["[rail] " <> (text |> String.split() |> Enum.join(" "))])
     :ok

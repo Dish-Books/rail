@@ -1,7 +1,6 @@
 defmodule Rail.Tools.Actions.PlainText do
   @moduledoc false
 
-  # CSI sequences (colors, cursor moves) and OSC sequences (titles, links).
   @escape ~r/\e\[[0-?]*[ -\/]*[@-~]|\e\][^\a\e]*(?:\a|\e\\)|\e[@-Z\\-_]/
 
   @doc """

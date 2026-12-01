@@ -28,7 +28,6 @@ defmodule Rail.Pipeline.Actions.DecideFinding do
     transaction =
       Repo.transaction(fn ->
         finding = Repo.one!(from f in Finding, where: f.id == ^finding.id, lock: "FOR UPDATE")
-        # Read after the lock, so a round saved before this ruling is the one it is checked against.
         passes = length(Pipeline.read_review(task))
 
         with :ok <- decidable(task),
@@ -43,11 +42,9 @@ defmodule Rail.Pipeline.Actions.DecideFinding do
         end
       end)
 
-    # Said only once the ruling is committed, so a page reloading on it reads the ruling.
     case transaction do
       {:ok, {:changed, decided}} ->
         Pipeline.broadcast_output_saved(task)
-        # The tab badges and the board count what is left to rule, and they reload on this.
         broadcast_pipeline_changed(task)
         {:ok, decided}
 
@@ -87,7 +84,6 @@ defmodule Rail.Pipeline.Actions.DecideFinding do
   defp open(%Finding{status: :fixed}), do: {:error, :finding_fixed}
   defp open(%Finding{}), do: :ok
 
-  # Its rule already leaves a suppressed finding alone, so Fix is the only call the page offers on it.
   defp offered(%Finding{} = finding, decision) do
     if Finding.suppressed?(finding) and decision != :fix, do: {:error, :suppressed}, else: :ok
   end

@@ -365,7 +365,6 @@ defmodule RailWeb.Components.LearningsQueue do
 
   defp filtered?(assigns), do: assigns.kind != nil or assigns.role != nil or assigns.auto or assigns.week
 
-  # An override is read on the rule it flags, so its card opens the rule.
   defp proposal_path(%LearningProposal{action: :override, learning_id: id}, params), do: ~p"/learnings/#{id}?#{params}"
   defp proposal_path(%LearningProposal{id: id}, params), do: ~p"/learnings/proposals/#{id}?#{params}"
 
@@ -405,7 +404,6 @@ defmodule RailWeb.Components.LearningsQueue do
   defp calculate_plural(1, one, _many), do: "1 #{one}"
   defp calculate_plural(count, _one, many), do: "#{calculate_count(count)} #{many}"
 
-  # Thousands are grouped, as the segments read in the design: 1,284.
   defp calculate_count(count) do
     count
     |> Integer.to_string()

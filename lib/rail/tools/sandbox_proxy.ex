@@ -98,7 +98,6 @@ defmodule Rail.Tools.SandboxProxy do
         where: p.id == ^proc and p.sandbox_id == ^sandbox_id and p.kind == :agent and p.status in [:starting, :running],
         preload: :backend
 
-    # A pass's one run is named by its sandbox, which carries the account it runs on.
     pass =
       from s in Sandbox,
         where: s.id == ^sandbox_id and s.id == ^proc and s.kind == :pass and s.status in [:starting, :running],
@@ -120,7 +119,6 @@ defmodule Rail.Tools.SandboxProxy do
     end
   end
 
-  # A 401 before anything was sent is answered by refreshing the login once and asking again.
   defp forward(reply, ch, backend, token, open, body, retry?) do
     config = Application.get_env(:rail, :claude_proxy, [])
 
@@ -175,7 +173,6 @@ defmodule Rail.Tools.SandboxProxy do
   defp request_headers(headers, token) when is_map(headers) do
     kept = for {name, values} <- headers, name in @request_headers, value <- List.wrap(values), do: {name, value}
     betas = for {"anthropic-beta", value} <- kept, beta <- String.split(value, ","), do: String.trim(beta)
-    # The CLI sends the OAuth beta itself, signed in as a subscriber; a request that left it out still needs it.
     betas = if @oauth_beta in betas, do: betas, else: Enum.reverse([@oauth_beta | Enum.reverse(betas)])
 
     [
@@ -191,7 +188,6 @@ defmodule Rail.Tools.SandboxProxy do
     for {name, values} <- headers, name not in @dropped_response_headers, do: {name, values}
   end
 
-  # A turn's token is good only from its own sandbox, and a pass's only from the sandbox started with it.
   defp mcp_context(sandbox_id, headers) do
     with %{"authorization" => ["Bearer " <> token | _rest]} <- headers,
          {:ok, %RunContext{} = context} <- Mcp.authenticate_run_token(token),

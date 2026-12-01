@@ -78,7 +78,6 @@ func TestLoadConfigRootOnly(t *testing.T) {
 	path := filepath.Join(dir, "config.json")
 	writeConfig(t, path, map[string]any{"url": "wss://rail.test/sandbox/socket", "host_token": "secret-token"})
 
-	// As root, a file the test owns is someone else's.
 	if _, err := loadConfig(path, 0); err == nil || !strings.Contains(err.Error(), "must belong to root") {
 		t.Fatal(err)
 	}
@@ -89,7 +88,7 @@ func TestLoadConfigRootOnly(t *testing.T) {
 	if _, err := loadConfig(filepath.Join(dir, "missing.json"), 0); err == nil {
 		t.Fatal("a missing file loaded")
 	}
-	// A file that can be stat'ed but not read.
+
 	os.Chmod(path, 0o000)
 	defer os.Chmod(path, 0o600)
 	if os.Getuid() != 0 {

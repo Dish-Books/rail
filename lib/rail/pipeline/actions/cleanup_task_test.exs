@@ -13,7 +13,6 @@ defmodule Rail.Pipeline.Actions.CleanupTaskTest do
   alias Rail.Roles
   alias Rail.Users
 
-  # Git is faked at its boundary: removing a clone, or a worktree and its branch, for real is for `Rail.Git`'s own tests.
   setup %{project: project} do
     stub(Git, :read_default_branch_file, fn _project, path -> {:error, "fatal: path '#{path}' does not exist"} end)
     stub(Git, :remove_task_checkout, fn _project, _task -> :ok end)
@@ -44,7 +43,6 @@ defmodule Rail.Pipeline.Actions.CleanupTaskTest do
     assert {:error, :task_busy} = Pipeline.cleanup_task(task)
   end
 
-  # The curator reads the worktree and the scratch folder this deletes, so a merged task's cleanup waits for its turn.
   test "refuses to clean up while the curator is mid-turn", %{project: project, task: task} do
     {:ok, curator} = Roles.get_role(project_id: project.id, stage: :curator)
     {:ok, task} = Pipeline.update_task(task, %{stage: :merged, merged_at: DateTime.utc_now()})
@@ -89,7 +87,6 @@ defmodule Rail.Pipeline.Actions.CleanupTaskTest do
       end
     end
 
-    # Nothing can send them once the worktree is gone, and what was sent stays as history.
     test "deletes its own and its children's unsent diff, screen and finding comments, and keeps the sent ones", %{
       parent: parent,
       children: [first, _second]
@@ -226,8 +223,6 @@ defmodule Rail.Pipeline.Actions.CleanupTaskTest do
     assert {:ok, %Task{}} = Pipeline.cleanup_task(task)
   end
 
-  # Cleaning up twice is ordinary: two cleanups can race, and the second
-  # must not rewrite when the first one happened.
   test "a task already cleaned up keeps the time it was", %{project: project} do
     {:ok, issue} = Issues.create_issue(system_scope(), project, %{title: "Issue", description: "Task cleaned twice"})
     {:ok, task} = Pipeline.create_task(issue, :plan)

@@ -12,13 +12,11 @@ defmodule RailWeb.InitiativesLive do
   on_mount {RailWeb.UserAuth, :require_github}
 
   def mount(_params, _session, socket) do
-    # "issues" too: a ticket joining an initiative or changing status moves its progress.
     if connected?(socket) do
       Phoenix.PubSub.subscribe(Rail.PubSub, "initiatives")
       Phoenix.PubSub.subscribe(Rail.PubSub, "issues")
     end
 
-    # The navigation only selects a project it lists, so the selection is always one of these.
     project = Enum.find(socket.assigns.projects, &(&1.id == socket.assigns.current_project_id))
 
     socket =
@@ -33,7 +31,6 @@ defmodule RailWeb.InitiativesLive do
     {:ok, socket}
   end
 
-  # The order is in the URL, so it survives a reload and can be linked to.
   def handle_params(params, _uri, socket) do
     socket = socket |> assign(:sort, Map.get(@sorts, params["sort"], :expected)) |> load_initiatives()
     {:noreply, socket}
@@ -225,8 +222,6 @@ defmodule RailWeb.InitiativesLive do
 
   def handle_event("cancel_new", _params, socket), do: {:noreply, assign(socket, :form, nil)}
 
-  # With All projects, the form's select names one of the scope's projects; anything else is refused. More projects are
-  # added on the initiative's page.
   def handle_event("create", %{"initiative" => params}, socket) do
     project =
       socket.assigns.current_project || Enum.find(socket.assigns.projects, &(&1.id == params["project_id"]))
@@ -249,7 +244,6 @@ defmodule RailWeb.InitiativesLive do
   attr :by, :atom, required: true
   attr :label, :string, required: true
 
-  # Progress lists the most done first, the others ascend.
   defp sort_header(assigns) do
     assigns =
       assigns
@@ -282,7 +276,6 @@ defmodule RailWeb.InitiativesLive do
     |> assign(:initiatives, Initiatives.list_initiatives(scope, project_id: filter, sort: sort))
   end
 
-  # A changeset the form opened with shows no errors until it is submitted.
   defp form_errors(%Ecto.Changeset{action: nil}), do: %{}
 
   defp form_errors(%Ecto.Changeset{errors: errors}),

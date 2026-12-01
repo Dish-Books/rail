@@ -17,7 +17,6 @@ defmodule Rail.Pipeline.Utils.PrepareTurnTest do
     {:ok, issue} = Issues.create_issue(system_scope(), project, %{title: "Issue", description: "Prepare Turn"})
     {:ok, task} = Pipeline.create_task(issue, :engineer)
     on_exit(fn -> File.rm_rf(task.scratch_path) end)
-    # Git is only ever asked through Rail.Git, so the checkout and its repository are plain directories.
     checkout_path = Path.join(task.scratch_path, "worktree")
     Enum.each([checkout_path, checkout_path <> ".git"], &File.mkdir_p!/1)
     {:ok, task} = Pipeline.update_task(task, %{checkout_path: checkout_path})
@@ -26,14 +25,11 @@ defmodule Rail.Pipeline.Utils.PrepareTurnTest do
     {:ok, run} =
       Pipeline.create_run(%{task_id: task.id, role_id: role.id, status: :running, started_at: DateTime.utc_now()})
 
-    # Checking the task's own branch fetches it with a token; Git.check_push has its own tests.
     stub(Git, :check_push, fn _task -> :ok end)
 
     %{run: %{run | task: task}, task: task}
   end
 
-  # Update is how a branch is brought up to date, as a round of its own, so a turn is never told to merge first, and
-  # whether the branch is behind the default branch is never asked.
   test "fetches the default branch into the task's repository, saying nothing of a branch behind it",
        %{run: run, task: %Task{checkout_path: checkout_path}} do
     expect(Git, :fetch_default_branch, fn %Project{default_branch: "main"}, %{checkout_path: ^checkout_path} -> :ok end)
@@ -43,7 +39,6 @@ defmodule Rail.Pipeline.Utils.PrepareTurnTest do
     assert [] = Pipeline.list_run_events(run)
   end
 
-  # The agent can still work on the copy it fetched last, so a failure is said rather than stopping the turn.
   test "says in the conversation what it could not do, on one line, and lets the turn go on", %{run: run} do
     expect(Git, :fetch_default_branch, fn _project, _path -> {:error, "fatal: unable to access\n  origin"} end)
 
@@ -65,7 +60,6 @@ defmodule Rail.Pipeline.Utils.PrepareTurnTest do
     assert said =~ "{:github_api_error, 404, %{}}"
   end
 
-  # Rail never pushes over the remote branch, so the turn merges what it lacks first rather than at hand-over.
   test "opens a turn whose branch lacks what was pushed to it by saying so", %{
     run: run,
     task: %Task{id: task_id, branch_name: branch}

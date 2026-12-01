@@ -14,9 +14,6 @@ defmodule RailWeb.Hooks.NavHookTest do
   alias Rail.Users
 
   setup %{conn: conn, project: project} do
-    # Roles are read with their prompts from the default branch, and a task page reads its branch, all through
-    # Rail.Git. No project here has a clone, so these answer as git would for none: no .rail/prompts, and a branch it
-    # cannot read.
     stub(Git, :read_default_branch_file, fn _project, path -> {:error, "fatal: path '#{path}' does not exist"} end)
     stub(Git, :list_default_branch_paths, fn _project, paths -> if paths == [], do: MapSet.new() end)
 
@@ -184,7 +181,6 @@ defmodule RailWeb.Hooks.NavHookTest do
     } do
       {:ok, user} = Users.update_user(system_scope(), user, %{project_ids: [project.id]})
 
-      # The attention badge counts what waits on the user looking, so both issues are theirs.
       for issue_id <- [issue.id, other_task.issue_id] do
         Issue |> Repo.get!(issue_id) |> Ecto.Changeset.change(owner_user_id: user.id) |> Repo.update!()
       end

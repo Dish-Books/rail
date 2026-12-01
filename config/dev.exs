@@ -1,6 +1,5 @@
 import Config
 
-# Anchors live reload patterns to this checkout so edits in .claude/worktrees don't reload.
 root = Regex.escape(Path.expand("..", __DIR__))
 
 config :logger, :default_formatter, format: "[$level] $message\n"

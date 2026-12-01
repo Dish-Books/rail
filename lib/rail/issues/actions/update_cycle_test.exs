@@ -18,7 +18,6 @@ defmodule Rail.Issues.Actions.UpdateCycleTest do
         clone_path: "/tmp/#{local_key}"
       })
 
-    # Cycles 1 to 3 run Nov 10 to 23, Nov 24 to Dec 7 and Dec 8 to 21, with Cycle 1 running.
     :ok = Issues.close_cycle_day(~D[2026-11-10])
     stub(Date, :utc_today, fn -> ~D[2026-11-12] end)
     Phoenix.PubSub.subscribe(Rail.PubSub, "cycles")

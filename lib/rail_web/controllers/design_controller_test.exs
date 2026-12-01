@@ -77,7 +77,6 @@ defmodule RailWeb.DesignControllerTest do
       refute html =~ "localhost"
     end
 
-    # A sandbox's page loads the kit from the copy in its scratch folder.
     File.write!(
       Path.join(dir, "cards.html"),
       ~s(<script src="file:///srv/rail/scratch/t1/design-kit/tailwind.js"></script>)

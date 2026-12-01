@@ -17,7 +17,6 @@ defmodule Rail.Pipeline.Actions.DeleteFindingComment do
         %Scope{user: %{id: user_id}},
         %FindingComment{id: id, user_id: user_id, task_id: task_id, status: :unsent} = comment
       ) do
-    # Another of the author's tabs may have removed or sent it already, and a sent one stays.
     Repo.delete_all(from c in FindingComment, where: c.id == ^id and c.user_id == ^user_id and c.status == :unsent)
     broadcast_finding_comments(task_id, user_id)
 

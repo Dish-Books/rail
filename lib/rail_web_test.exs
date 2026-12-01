@@ -6,7 +6,6 @@ defmodule RailWebTest do
     assert "assets" in paths
   end
 
-  # These run as a module compiles, which is before a test run starts counting.
   test "each kind of module uses what Phoenix offers for it" do
     assert Macro.to_string(RailWeb.router()) =~ "use Phoenix.Router"
     assert Macro.to_string(RailWeb.channel()) =~ "use Phoenix.Channel"

@@ -156,7 +156,6 @@ defmodule Rail.Pipeline.Schemas.TaskTest do
     refute Task.checkout_present?(task)
     refute Task.checkout_present?(%{task | checkout_path: nil})
 
-    # Not under the seeded project's clone path, which once on disk is where every later test's real git runs.
     task = %{task | checkout_path: Path.join(System.tmp_dir!(), "rail_wtp_#{System.unique_integer([:positive])}")}
     refute Task.checkout_present?(task)
 
@@ -230,7 +229,6 @@ defmodule Rail.Pipeline.Schemas.TaskTest do
     assert is_nil(Task.stage_label(:nonsense))
   end
 
-  # Review is one run of the Review lead, whose subagents are the review, QA, engineer and demo roles.
   test "role_stage/1 names the Review lead for Review and Finalize and every other stage's own role" do
     assert Enum.map(Task.stages(), &Task.role_stage/1) == [
              :plan,
@@ -275,7 +273,7 @@ defmodule Rail.Pipeline.Schemas.TaskTest do
 
     {:ok, checking} = Pipeline.create_run(%{task_id: task.id, role_id: qa.id, status: :running, started_at: now})
     {:ok, recording} = Pipeline.create_run(%{task_id: task.id, role_id: demo.id, status: :running, started_at: now})
-    # Reopened when its round started, and not retaken since.
+
     {:ok, earlier_review} =
       Pipeline.create_run(%{
         task_id: task.id,
@@ -298,12 +296,10 @@ defmodule Rail.Pipeline.Schemas.TaskTest do
 
     assert Task.stage_run(%{task | runs: []}) == nil
     assert Task.stage_run(%{task | runs: runs}).id == plan_run.id
-    # The demo recorder does not hold the review agent back, so it does not stand in for it.
     assert Task.stage_run(%{task | stage: :review, runs: runs}).id == retried.id
     assert Task.stage_run(%{task | stage: :review, runs: [checking | runs]}).id == checking.id
     assert Task.stage_run(%{task | stage: :review, runs: [failed | runs]}).id == failed.id
     assert Task.stage_run(%{task | stage: :review, runs: [failed, checking | runs]}).id == checking.id
-    # A first round has no lead run yet for its checks to be newer than.
     assert Task.stage_run(%{task | stage: :review, runs: [failed]}).id == failed.id
     done = %{checking | status: :finished, stage_outcome: :done}
     assert Task.stage_run(%{task | stage: :review, runs: [done | runs]}).id == retried.id
@@ -355,7 +351,6 @@ defmodule Rail.Pipeline.Schemas.TaskTest do
     assert Task.finalize_state(%Task{stage: :merged, marked_ready_at: now, merged_at: now}) == :merged
   end
 
-  # A merge whose caller died never answers, so after a minute it no longer holds the task.
   test "finalize_state/1 reads a merge started over a minute ago as abandoned" do
     stale = DateTime.shift(DateTime.utc_now(), second: -61)
 

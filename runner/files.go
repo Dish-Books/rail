@@ -10,8 +10,6 @@ import (
 	"strings"
 )
 
-// writeFiles writes each of a checkout's files, making its folders. A
-// relative path is taken from base; with no base it must be absolute.
 func writeFiles(base string, files []fileSpec) error {
 	for _, f := range files {
 		p := f.Path
@@ -38,7 +36,7 @@ func writeFiles(base string, files []fileSpec) error {
 		if err := os.WriteFile(p, data, mode); err != nil {
 			return err
 		}
-		// WriteFile keeps an existing file's mode and is subject to umask.
+
 		if err := os.Chmod(p, mode); err != nil {
 			return err
 		}
@@ -55,8 +53,6 @@ func firstNonEmpty(s ...string) string {
 	return ""
 }
 
-// lookPath finds name on the given PATH, the way a shell would, so a command
-// is looked up on its own PATH rather than the daemon's.
 func lookPath(name, path string) (string, error) {
 	if strings.Contains(name, "/") {
 		return name, nil

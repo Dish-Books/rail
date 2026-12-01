@@ -6,10 +6,8 @@ defmodule RailWeb.SandboxSocketController do
   alias Rail.Tools.RunnerSocket
   alias Rail.Users
 
-  # Rail closes a socket it has heard nothing on for this long; the runner and rail-host ping well inside it.
   @timeout_ms 60_000
 
-  # A sandbox's runner dials from its pod, on the cluster's private network.
   def connect(conn, _params) do
     with {:ok, via} <- via(conn, Rail.private_networks()),
          {:ok, state} <- RunnerSocket.connect(conn.req_headers, via) do
@@ -32,7 +30,6 @@ defmodule RailWeb.SandboxSocketController do
     end
   end
 
-  # A project's default branch, as a tar, at the commit a Mac host was told to build its cache at.
   def archive(conn, %{"project" => project_id, "commit" => commit}) when is_binary(project_id) and is_binary(commit) do
     with {:ok, _host} <- authorized(conn),
          {:ok, clone_path} <- Tools.host_archive_clone(project_id, commit) || :not_found do
@@ -51,7 +48,6 @@ defmodule RailWeb.SandboxSocketController do
 
   def archive(conn, _params), do: send_resp(conn, 404, "")
 
-  # The certificate authority whose keys a Mac's sshd trusts for the users it lends to tasks.
   def ssh_ca(conn, _params) do
     case authorized(conn) do
       {:ok, _host} ->
@@ -66,9 +62,6 @@ defmodule RailWeb.SandboxSocketController do
     with {:ok, via} <- via(conn, Rail.private_networks()), do: HostSocket.authorize(conn.req_headers, via)
   end
 
-  # A request from loopback or a private network is let in on its own token. Any other must come through Cloudflare
-  # and carry the sandbox socket app's token: a direct connection could leave `Cf-Ray` off, so the socket's own peer
-  # decides, not anything a proxy header says.
   defp via(conn, networks) do
     case {get_req_header(conn, "cf-ray"), get_req_header(conn, "cf-access-jwt-assertion")} do
       {[], _assertion} ->

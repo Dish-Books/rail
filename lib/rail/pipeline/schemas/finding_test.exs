@@ -203,7 +203,6 @@ defmodule Rail.Pipeline.Schemas.FindingTest do
     refute Finding.awaiting_issue?(%Finding{})
   end
 
-  # A filing cannot be undone, so the lead's advice alone neither goes to a round nor files.
   test "a finding recommended New issue goes to no round, files nothing and still waits on a ruling" do
     recommended = %Finding{recommendation: :new_issue}
 

@@ -20,7 +20,6 @@ defmodule Rail.Git.Actions.CopyDefaultBranchTest do
     assert :ok = Git.copy_default_branch(project, task)
     assert git!(repo, ["rev-parse", "refs/remotes/origin/main"]) == latest
     assert git!(checkout, ["rev-parse", "origin/main"]) == before
-    # The repository holds no branch but the task's, so the default is only origin's there.
     assert {_none, 128} = Rail.Tools.run("git", ["rev-parse", "--verify", "refs/heads/main"], cd: repo)
   end
 
@@ -32,7 +31,6 @@ defmodule Rail.Git.Actions.CopyDefaultBranchTest do
     assert {:error, output} = Git.copy_default_branch(%{project | default_branch: "develop"}, task)
     assert output =~ "couldn't find remote ref refs/remotes/origin/develop"
 
-    # A ref git cannot lock in the repository fails the copy.
     File.mkdir_p!(Path.join(repo, "refs/remotes/origin"))
     File.write!(Path.join(repo, "refs/remotes/origin/main.lock"), "")
     assert {:error, output} = Git.copy_default_branch(project, task)

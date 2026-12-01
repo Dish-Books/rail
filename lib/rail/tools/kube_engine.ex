@@ -175,9 +175,6 @@ defmodule Rail.Tools.KubeEngine do
     end
   end
 
-  # The folders on the disk are made as the runner's user before anything mounts them: a subPath the kubelet makes is
-  # root's. The task's Chrome and declared containers start next, as native sidecars, and the runner only once each
-  # says it is up, so a command never finds the database still starting.
   defp task_pod(%Sandbox{} = sandbox, %Task{} = task, token, requests, containers, k8s) do
     disk = fn sub_path, path -> %{"name" => "disk", "mountPath" => path, "subPath" => sub_path} end
     data = for %SandboxContainer{data: path, name: name} <- containers, path, do: "data/#{name}"
@@ -254,7 +251,6 @@ defmodule Rail.Tools.KubeEngine do
     }
   end
 
-  # It runs as the image's user 1000, never root, with no service account token and nothing to escalate to.
   defp runner(%Sandbox{} = sandbox, token, requests, mounts) do
     %{
       "name" => "runner",
@@ -297,7 +293,6 @@ defmodule Rail.Tools.KubeEngine do
     |> put_if("startupProbe", probe)
   end
 
-  # Chrome listens on the pod's loopback only: the agent's scripts and Rail's bridge both reach it there.
   defp browser_args do
     [
       "--remote-debugging-address=127.0.0.1",
@@ -310,7 +305,6 @@ defmodule Rail.Tools.KubeEngine do
       "--disable-renderer-backgrounding",
       "--disable-backgrounding-occluded-windows",
       "--disable-gpu",
-      # A pod has no user namespaces for Chrome's sandbox, and it only opens the task's own app.
       "--no-sandbox",
       "about:blank"
     ]

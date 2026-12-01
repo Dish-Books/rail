@@ -21,7 +21,6 @@ defmodule Rail.Pipeline.Actions.StartReviewRun do
   alias Rail.Scope
   alias Rail.Tools
 
-  # Enough of a large change to find the rules it touches without embedding all of it.
   @files 40
   @file_chars 6_000
 
@@ -112,7 +111,6 @@ defmodule Rail.Pipeline.Actions.StartReviewRun do
         "Pass `record_demo: true` when it would leave the saved demo wrong, or when the change has something on screen and no demo is saved."
   end
 
-  # One query per changed file, its changed lines, so each finds the rules about that kind of code.
   defp file_queries(%Task{} = task) do
     case Git.load_diff(Scope.for_system(), task, :branch) do
       {:ok, files} ->

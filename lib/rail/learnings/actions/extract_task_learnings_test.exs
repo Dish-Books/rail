@@ -17,8 +17,6 @@ defmodule Rail.Learnings.Actions.ExtractTaskLearningsTest do
   alias Rail.Users
 
   setup %{project: project} do
-    # A role's prompt is read from the project's clone, which another test may have made, so reading it here
-    # would spawn git: these see no prompt file on the default branch, as when there is no clone.
     stub(Rail.Git, :read_default_branch_file, fn _project, path -> {:error, "fatal: path '#{path}' does not exist"} end)
 
     id = System.unique_integer([:positive])
@@ -199,7 +197,6 @@ defmodule Rail.Learnings.Actions.ExtractTaskLearningsTest do
              )
   end
 
-  # Cleanup takes the review file with the scratch folder, so the commit Review last read comes off its run.
   test "with the scratch folder gone, what changed after Review is still compared", %{task: task} do
     File.rm_rf!(task.scratch_path)
     test = self()

@@ -8,9 +8,7 @@ defmodule Rail.Pipeline.Utils.TaskAttachments do
 
   alias Rail.Pipeline.Schemas.Task
 
-  # What Claude Code's Read tool shows as a picture, by the name's own extension.
   @image_extensions [".png", ".jpg", ".jpeg", ".gif", ".webp"]
-  # The only names a picture is stored under, so a name handed back never reaches outside the folder.
   @attachment_name ~r/\A[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.(png|jpg|jpeg|gif|webp)\z/
 
   @doc """

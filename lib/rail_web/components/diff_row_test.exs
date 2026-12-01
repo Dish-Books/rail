@@ -15,7 +15,6 @@ defmodule RailWeb.Components.DiffRowTest do
     assert html =~ "def filter(list), do: list"
   end
 
-  # The Diff pane draws its rows with no gutter, so they gain no column.
   test "a line drawn without the gutter has no gutter cell and no bracket" do
     row = %{kind: :line, line_kind: :added, old_line: nil, new_line: 2, text: "x = 1", named?: true}
 
@@ -94,8 +93,6 @@ defmodule RailWeb.Components.DiffRowTest do
     refute render_component(&DiffRow.diff_row/1, row: row) =~ "diff_comment_add"
   end
 
-  # An opened gap is fetched on demand and gone after a reload, so a comment on
-  # it would never find its line again.
   test "offers no comment on a line of an opened gap" do
     gap = %{kind: :gap, path: "lib/filter.ex", gap_index: 0, start_line: 4, end_line: 4, old_start_line: 3, count: 1}
 
@@ -107,8 +104,6 @@ defmodule RailWeb.Components.DiffRowTest do
              "diff_comment_add"
   end
 
-  # Wrapped rows hang four columns past the indent, tabs being four wide, and by whole
-  # tab stops on a line with a tab; a hang of four is the stylesheet's default.
   test "a line carries how far its wrapped rows hang, in columns" do
     for {text, hang} <- [
           {"    x = 1", ["--hang: 8ch"]},
@@ -133,8 +128,6 @@ defmodule RailWeb.Components.DiffRowTest do
     assert render_component(&DiffRow.diff_row/1, row: row) =~ "--hang: 6ch"
   end
 
-  # Wrapping is drawn by the browser, so a copied line is the line and its
-  # numbers and glyph are drawn once.
   test "a long line is drawn whole, with one pair of numbers and one glyph" do
     text = "  " <> String.duplicate("a long line of prose ", 40)
     row = %{kind: :line, line_kind: :context, old_line: 7, new_line: 9, text: text}

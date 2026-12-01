@@ -16,13 +16,8 @@ defmodule Rail.Tools.Actions.StartOsProcessTest do
   alias Rail.Tools.Schemas.OsProcess
   alias Rail.Tools.Workers.StartAfterUsageReset
 
-  # A signed-in account offering `models`, with its usage windows as a probe stores them,
-  # each `{label, percent left, resets_at}`; `attrs` may label it, repoint it or sign it out.
   setup do
-    # A role's prompt is read from the project's clone, which another test may have made, so reading it here
-    # would spawn git: these see no prompt file on the default branch, as when there is no clone.
     stub(Rail.Git, :read_default_branch_file, fn _project, path -> {:error, "fatal: path '#{path}' does not exist"} end)
-    # An engineer turn that ends asks git whether it left uncommitted work; the checkout here is a plain directory.
     stub(Rail.Git, :checkout_dirty?, fn _checkout_path -> false end)
 
     ready_backend = fn models, windows, attrs ->
@@ -63,8 +58,6 @@ defmodule Rail.Tools.Actions.StartOsProcessTest do
     File.mkdir_p!(scratch_path)
     on_exit(fn -> File.rm_rf(tmp_dir) end)
 
-    # The executable is whatever the account the turn is placed on points at, and only this one offers the role's
-    # model. It runs in the task's pod, which here is the suite's pretend one, so nothing runs it.
     model = "claude-start-#{unique}"
     backend = ready_backend.(model, [], %{executable_path: "/bin/sleep"})
 
@@ -144,10 +137,6 @@ defmodule Rail.Tools.Actions.StartOsProcessTest do
     assert {:ok, %OsProcess{platform: :web}} = Tools.start_os_process(run, ["2"])
   end
 
-  # Every turn is pointed at Rail and given a token for it, whatever its role is
-  # allowed: what it may actually call is decided on Rail's side, per call.
-  # Deciding it twice is how a QA turn ended up told to connect with no token and
-  # got a 401 on its first call.
   test "gives every turn a run token in its environment, and records only its hash", %{run: run} do
     assert {:ok, %OsProcess{id: os_process_id}} = Tools.start_os_process(run, ["2"])
     %OsProcess{launch: launch, mcp_token_hash: hash} = Repo.get!(OsProcess, os_process_id)
@@ -155,8 +144,6 @@ defmodule Rail.Tools.Actions.StartOsProcessTest do
     assert hash == :crypto.hash(:sha256, token)
   end
 
-  # A token is good only while its turn is, so the next turn cannot be driven
-  # with the last one's.
   test "a second turn gets a token of its own", %{run: run} do
     {:ok, again} =
       Pipeline.create_run(%{
@@ -210,8 +197,6 @@ defmodule Rail.Tools.Actions.StartOsProcessTest do
     assert %{"hasTrustDialogAccepted" => true} = projects[checkout_path]
   end
 
-  # Linux refuses to exec with any one argument over 128KB, so a brief that inlines
-  # an approved design's page used to die with E2BIG before the CLI ever ran.
   test "hands Claude its prompt on stdin, whatever its size", %{run: run} do
     prompt = String.duplicate("design ", 40_000)
 
@@ -222,8 +207,6 @@ defmodule Rail.Tools.Actions.StartOsProcessTest do
     assert File.read!("#{os_process.stream_path}.prompt") == prompt
   end
 
-  # In argv the role prompt is in the agent's own command line, so a `pgrep -f`
-  # for anything it mentions finds the agent, which then kills itself.
   test "hands Claude its role prompt in a file, out of its command line", %{run: run} do
     {:ok, os_process} =
       Tools.start_os_process(run, [
@@ -285,7 +268,6 @@ defmodule Rail.Tools.Actions.StartOsProcessTest do
 
     {:ok, os_process} = Tools.start_os_process(run, ["2"])
 
-    # Everything the Follower needs rides on the row it is handed.
     assert_receive {:followed, followed}
     assert followed.id == os_process.id
     assert followed.stream_path == os_process.stream_path
@@ -317,11 +299,9 @@ defmodule Rail.Tools.Actions.StartOsProcessTest do
   end
 
   describe "across accounts" do
-    # Each test sets up the accounts it ranks, so the one from the file's setup is gone.
     setup %{backend: backend} do
       Repo.delete!(backend)
 
-      # `hours` from now, so a window's reset reads the way a probe stores it.
       %{
         at: fn hours ->
           DateTime.utc_now() |> DateTime.shift(second: round(hours * 3600)) |> DateTime.truncate(:second)
@@ -481,7 +461,6 @@ defmodule Rail.Tools.Actions.StartOsProcessTest do
       OsProcess |> Repo.get!(first_id) |> OsProcess.changeset(%{status: :finished}) |> Repo.update!()
       {:ok, run} = Pipeline.update_run(Repo.get!(Run, run.id), %{conversation_id: "sess-home", status: :finished})
 
-      # The other account now stands far higher, and the conversation still goes home.
       _higher = ready_backend.(model, [], %{label: "fresh"})
       reset = at.(5)
 
@@ -570,7 +549,6 @@ defmodule Rail.Tools.Actions.StartOsProcessTest do
       role: role,
       run: run
     } do
-      # One that cannot run is no more use than none.
       _unconfigured = ready_backend.(model, [], %{status: :not_configured})
 
       error =

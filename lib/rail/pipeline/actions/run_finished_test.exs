@@ -34,9 +34,6 @@ defmodule Rail.Pipeline.Actions.RunFinishedTest do
     {:ok, task} = Pipeline.create_task(issue, :plan)
     on_exit(fn -> File.rm_rf(task.scratch_path) end)
 
-    # Git is only ever asked through Rail.Git, so a test's worktree is this plain directory and the stubs answer
-    # for a branch on one commit, pushed, clean and level with main, with no prompts merged to main. A test about
-    # what a turn committed or left says so with its own.
     worktree = Path.join(task.scratch_path, "worktree")
     Enum.each([worktree, worktree <> ".git"], &File.mkdir_p!/1)
     head = String.duplicate("a", 40)
@@ -50,8 +47,6 @@ defmodule Rail.Pipeline.Actions.RunFinishedTest do
       {:error, "fatal: path '#{path}' does not exist in 'refs/remotes/origin/main'"}
     end)
 
-    # Plan checks that its agent left a ticket and a plan behind, so a run meant to
-    # read as clean needs both there.
     Repo.insert!(%Round{
       task_id: task.id,
       number: 1,
@@ -88,7 +83,6 @@ defmodule Rail.Pipeline.Actions.RunFinishedTest do
       {run, os_process}
     end
 
-    # Every push opens the task's pull request if it has none.
     Req.Test.stub(Client, fn conn ->
       case {conn.method, conn.request_path} do
         {"POST", "/app/installations/" <> _id} ->
@@ -220,7 +214,6 @@ defmodule Rail.Pipeline.Actions.RunFinishedTest do
 
     assert {:ok, %Run{}} = Pipeline.run_finished(os_process, %{exit_code: 0}, async: false)
 
-    # The queued text is taken off the row as it goes out, and carried in the prompt.
     assert %Run{pending_chat: nil} = Repo.reload!(run)
     assert_received {:dispatched, argv}
     assert Enum.any?(argv, &(&1 =~ "Please also add a test"))
@@ -246,7 +239,6 @@ defmodule Rail.Pipeline.Actions.RunFinishedTest do
 
     assert {:ok, %Run{stage_outcome: :done}} = Pipeline.run_finished(os_process, %{exit_code: 0})
 
-    # Plan hands on only when a human approves; the exit itself moves nothing.
     assert %Task{stage: :plan} = Repo.reload!(task)
 
     assert [%Oban.Job{args: %{"run_id" => ^run_id, "os_process_id" => ^os_process_id}}] =
@@ -314,7 +306,6 @@ defmodule Rail.Pipeline.Actions.RunFinishedTest do
     assert [%{key: "unhandled-nil", decision: nil}] = Pipeline.list_findings(task)
   end
 
-  # A turn that is over drives no browser, and every tab kept is memory the shared Chrome's other tabs need.
   test "a QA turn that ends closes its own browser and leaves the others open", %{task: task, exited: exited} do
     {:ok, task} = Pipeline.update_task(task, %{stage: :review})
 
@@ -366,7 +357,6 @@ defmodule Rail.Pipeline.Actions.RunFinishedTest do
              Repo.all(from s in BrowserSession, where: s.task_id == ^task.id)
   end
 
-  # The code reviewer started beside QA, so QA's finish starts nothing while it works.
   test "a QA turn that saved its report latches done and starts nothing while the other checks work", %{
     task: task,
     worktree: worktree,
@@ -421,9 +411,6 @@ defmodule Rail.Pipeline.Actions.RunFinishedTest do
     assert {:ok, %Run{stage_outcome: :done}} = Pipeline.run_finished(os_process, %{exit_code: 0})
   end
 
-  # The process is settled before the stage's finish runs, so a finish that raises
-  # would otherwise unwind leaving a run that looks finished, moved nothing and
-  # said nothing about why.
   test "a finish that blows up says so on the run", %{task: task, worktree: worktree, exited: exited} do
     {:ok, task} = Pipeline.update_task(task, %{stage: :review, checkout_path: worktree})
     {:ok, _pass} = Pipeline.save_review(task)
@@ -485,7 +472,6 @@ defmodule Rail.Pipeline.Actions.RunFinishedTest do
     assert {:ok, %Run{stage_outcome: :done, error: nil}} = Pipeline.run_finished(os_process, %{exit_code: 0})
   end
 
-  # CI's own finish settles it, once CI has run.
   test "an engineer turn whose hand-over started CI is not done while CI runs", %{
     task: task,
     worktree: worktree,
@@ -501,7 +487,6 @@ defmodule Rail.Pipeline.Actions.RunFinishedTest do
              Pipeline.run_finished(os_process, %{exit_code: 0})
   end
 
-  # What the turn left uncommitted is not sent on, so it is said rather than lost.
   test "an engineer turn says what it left uncommitted", %{task: task, worktree: worktree, exited: exited} do
     {:ok, _task} = Pipeline.update_task(task, %{stage: :engineer, checkout_path: worktree})
     {run, os_process} = exited.(:engineer, %{})
@@ -514,8 +499,6 @@ defmodule Rail.Pipeline.Actions.RunFinishedTest do
              Pipeline.list_run_events(run)
   end
 
-  # One hand-over per round, not one per turn: a latched run says nothing more, so the
-  # chat turns a human has with it after it finished never send anything on again.
   test "an engineer run that already had its say does not hand over a second time", %{
     task: task,
     worktree: worktree,
@@ -531,7 +514,6 @@ defmodule Rail.Pipeline.Actions.RunFinishedTest do
     assert %Task{stage: :engineer} = Repo.reload!(task)
   end
 
-  # Past Engineer the round is the checking agents', so an engineer turn there leaves the task where it is.
   test "an engineer turn after the task left Engineer moves nothing, whatever it changed", %{
     task: task,
     worktree: worktree,
@@ -647,7 +629,6 @@ defmodule Rail.Pipeline.Actions.RunFinishedTest do
     assert {:ok, %Run{exit_code: 1, error: "Recorded earlier"}} = Pipeline.run_finished(os_process)
   end
 
-  # It has been waiting on the human since it stopped to ask, not since a later exit.
   test "a run parked on a question stays parked when its process exits, and keeps the time it stopped to ask", %{
     exited: exited
   } do
@@ -791,8 +772,6 @@ defmodule Rail.Pipeline.Actions.RunFinishedTest do
   end
 
   describe "a worktree setup on a project with a .env" do
-    # A clone of its own, since a .env in the shared project's would reach other tests' checkouts. The .env is read
-    # as a plain file, so the clone is a plain directory; the checkout's is written in its sandbox, which has none yet.
     setup %{task: task, worktree: worktree} do
       stub(Tools, :get_sandbox_file, fn %Task{}, _path -> {:error, :missing} end)
 
@@ -895,7 +874,6 @@ defmodule Rail.Pipeline.Actions.RunFinishedTest do
     end
   end
 
-  # The browser's failure is what the person has to fix first, so the turn it stopped short keeps saying so.
   test "a Plan turn that failed for want of its browser keeps that error over what it left unsaved", %{
     task: task,
     exited: exited
@@ -908,7 +886,6 @@ defmodule Rail.Pipeline.Actions.RunFinishedTest do
              Pipeline.run_finished(os_process, %{exit_code: 0})
   end
 
-  # Plan plans while its worktree is set up, so the setup beside it says nothing about the run, which is the agent's.
   describe "a worktree setup beside Plan's agent" do
     setup %{task: task, worktree: worktree, exited: exited} do
       {:ok, task} = Pipeline.update_task(task, %{stage: :plan, checkout_path: worktree})
@@ -944,7 +921,6 @@ defmodule Rail.Pipeline.Actions.RunFinishedTest do
       assert Enum.any?(Pipeline.list_run_events(run), &(&1.line =~ "The checkout is set up"))
     end
 
-    # Plan never designs from the code alone, so a worktree with no app fails the plan, whose turn keeps working.
     test "that failed fails the plan and is not set up", %{task: task, run: run, setup_process: setup_process} do
       assert {:ok, %Run{status: :running, error: "The setup script failed (Exited with code 1)" <> rest}} =
                Pipeline.run_finished(setup_process, %{exit_code: 1, error: "Exited with code 1"}, async: false)
@@ -966,7 +942,6 @@ defmodule Rail.Pipeline.Actions.RunFinishedTest do
       assert Enum.any?(Pipeline.list_run_events(run), &(&1.line =~ "The setup was stopped"))
     end
 
-    # A project of its own, as the .env cases above have, so no other test's worktree sees its clone's .env.
     test "whose .env cannot be written is not set up, and fails the plan", %{
       task: task,
       run: run,
@@ -1017,7 +992,6 @@ defmodule Rail.Pipeline.Actions.RunFinishedTest do
     {_run, os_process} = exited.(:engineer, %{ci_failure_streak: 2})
     %OsProcess{id: os_process_id} = os_process = os_process |> OsProcess.changeset(%{kind: :ci}) |> Repo.update!()
 
-    # The CI run itself goes with the push, so what goes up is the commit it ran on, with its receipt.
     expect(Git, :push_branch, fn _scope, _task, %OsProcess{id: ^os_process_id} -> :ok end)
 
     assert {:ok, %Run{stage_outcome: :done, ci_failure_streak: 0, error: nil}} =
@@ -1091,7 +1065,6 @@ defmodule Rail.Pipeline.Actions.RunFinishedTest do
     {:ok, _task} = Pipeline.update_task(task, %{stage: :engineer, checkout_path: worktree})
     {run, os_process} = exited.(:engineer, %{review_on_ci_pass: true})
     os_process = os_process |> OsProcess.changeset(%{kind: :ci, command: "mise run ci"}) |> Repo.update!()
-    # What CI wrote is in the run's log, beside the engineer's own turn's lines.
     _logged = Pipeline.append_run_events(run.id, nil, ["the engineer's turn"])
     _logged = Pipeline.append_run_events(run.id, os_process.id, Enum.map(1..200, &"line #{&1}"))
     _logged = Pipeline.append_run_events(run.id, os_process.id, ["\e[31m1 test, 1 failure\e[0m"])
@@ -1126,7 +1099,6 @@ defmodule Rail.Pipeline.Actions.RunFinishedTest do
     worktree: worktree,
     exited: exited
   } do
-    # The prompt is read off the default branch as fetched, which Rail.Git answers.
     stub(Git, :read_default_branch_file, fn _project, path ->
       if path == ".rail/prompts/engineer.md",
         do: {:ok, "From the repo.\n"},
@@ -1232,8 +1204,6 @@ defmodule Rail.Pipeline.Actions.RunFinishedTest do
   end
 
   describe "CI that passed on a commit" do
-    # Review only takes a branch the remote has, on a commit CI passed, so CI's pass pushes HEAD, after which
-    # the branch reads as pushed, and CI ran on the commit the worktree is on.
     setup %{project: project, task: task, worktree: worktree, head: head} do
       {:ok, _project} = Projects.update_project(system_scope(), project, %{ci_command: "mise run ci"})
       {:ok, task} = Pipeline.update_task(task, %{stage: :engineer, checkout_path: worktree})
@@ -1247,7 +1217,6 @@ defmodule Rail.Pipeline.Actions.RunFinishedTest do
       os_process = os_process |> OsProcess.changeset(ci) |> Repo.update!()
       test_pid = self()
 
-      # Review opens on QA and the code reviewer together.
       expect(Tools, :start_os_process, 2, fn spawned, _argv ->
         send(test_pid, {:spawned, Repo.preload(spawned, :role, force: true).role.stage})
         {:ok, %OsProcess{run: spawned}}
@@ -1261,7 +1230,6 @@ defmodule Rail.Pipeline.Actions.RunFinishedTest do
       assert_received {:spawned, :review}
     end
 
-    # CI a person ran from the diff asked for no review, so the work waits for them to send it.
     test "nobody asked to review stays in engineer", %{task: task, exited: exited, ci: ci} do
       {_run, os_process} = exited.(:engineer, %{})
       os_process = os_process |> OsProcess.changeset(ci) |> Repo.update!()
@@ -1292,7 +1260,6 @@ defmodule Rail.Pipeline.Actions.RunFinishedTest do
                Pipeline.list_run_events(run)
     end
 
-    # A message queued while CI ran is the engineer about to work again.
     test "a human asked for, with a message queued meanwhile, sends the engineer that instead", %{
       task: task,
       exited: exited,
@@ -1347,10 +1314,8 @@ defmodule Rail.Pipeline.Actions.RunFinishedTest do
         })
 
       test_pid = self()
-      # Review takes a branch the engineer's hand-over pushed, so these turns have nothing to send on.
       stub(Git, :branch_unpushed?, fn _path -> false end)
 
-      # The turn the message starts is a real process, so its exit can be settled.
       stub(Tools, :start_os_process, fn %Run{id: ^run_id} = spawned, _argv ->
         os_process =
           %OsProcess{}

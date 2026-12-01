@@ -1,6 +1,4 @@
 [env]
-# Load the gitignored .env, which Rail writes into a task's checkout, into the
-# environment. A missing file is fine: the defaults are a checkout's own.
 _.file = ".env"
 
 [tools]
@@ -12,7 +10,6 @@ pnpm = "12.23.0"
 prek = "0.5.12"
 
 [hooks]
-# Installs .git/hooks/pre-push, shared by every worktree. docs/local-ci.md.
 postinstall = "prek install -t pre-push --allow-missing-config || echo 'prek: pre-push shim not installed — run: prek install -t pre-push'"
 
 [tasks.ci]

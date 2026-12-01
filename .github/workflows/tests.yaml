@@ -1,7 +1,5 @@
 name: Tests
 
-# The real suite, through the same scripts/ci.sh `mise run ci` runs. PRs are
-# covered by pr.yaml, which verifies that it already ran locally. docs/local-ci.md.
 on:
   push:
     branches:
@@ -10,8 +8,6 @@ on:
 permissions:
   contents: read
 
-# Never cancel a main run — it is the only place the suite executes on GitHub, so
-# every commit on main needs its own verdict.
 concurrency:
   group: ${{ github.workflow }}-${{ github.sha }}
   cancel-in-progress: false
@@ -53,7 +49,6 @@ jobs:
           restore-keys: |
             ${{ runner.os }}-mix-
 
-      # --fast: a fresh checkout has nothing stale to clean, and main needs no receipt.
       - run: scripts/ci.sh --fast
 
   notify:

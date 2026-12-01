@@ -15,7 +15,6 @@ defmodule Rail.Pipeline.Utils.PassingCi do
   def passing_ci(%Task{} = task) do
     head = Git.branch_fingerprint(task)[:head_sha]
 
-    # A commit git cannot name is one nothing vouches for.
     with "" <> head <- head,
          [_first | _rest] = platforms <- platform_ci(task, head),
          true <- Enum.all?(platforms, &(&1.state == :passed)) do

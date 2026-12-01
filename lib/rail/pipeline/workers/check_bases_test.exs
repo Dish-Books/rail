@@ -11,7 +11,6 @@ defmodule Rail.Pipeline.Workers.CheckBasesTest do
     tasks =
       Map.new([review: "CBS-1", finalize: "CBS-2", engineer: "CBS-3", merged: "CBS-4"], fn {stage, identifier} ->
         task = learnings_task(project, identifier, stage)
-        # Git is stubbed, so each worktree is only looked for: a plain directory stands in for it.
         checkout_path = Path.join(System.tmp_dir!(), "rail_cbs_wt_#{System.unique_integer([:positive])}")
         Enum.each([checkout_path, checkout_path <> ".git"], &File.mkdir_p!/1)
         on_exit(fn -> File.rm_rf(checkout_path) end)

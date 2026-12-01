@@ -40,9 +40,6 @@ defmodule Rail.Git.Actions.FetchDefaultBranch do
     end
   end
 
-  # Agents read the local branch as the default as readily as origin's, and
-  # nothing else moves it. The clone is detached so it holds no branch that
-  # cannot be moved; one a person checked out elsewhere is left where it is.
   defp follow_origin(%Project{clone_path: clone_path, default_branch: branch}) do
     Tools.run("git", ["checkout", "--quiet", "--detach"], cd: clone_path, stderr_to_stdout: true)
     Tools.run("git", ["branch", "--force", branch, "origin/#{branch}"], cd: clone_path, stderr_to_stdout: true)

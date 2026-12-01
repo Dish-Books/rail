@@ -36,7 +36,6 @@ defmodule Rail.Learnings.Utils.SearchLearnings do
   defp filter({:statuses, statuses}, query) when is_list(statuses), do: where(query, [learning: l], l.status in ^statuses)
   defp filter({:kind, kind}, query) when kind in @kinds, do: where(query, [learning: l], l.kind == ^kind)
 
-  # The Review lead leads the four roles it hands work to, so their rules are its own too.
   defp filter({:role, :review_lead}, query) do
     roles = ["review_lead", "review", "qa", "engineer", "demo"]
     where(query, [learning: l], fragment("cardinality(?) = 0 OR ? && ?::text[]", l.roles, l.roles, ^roles))
@@ -51,7 +50,6 @@ defmodule Rail.Learnings.Utils.SearchLearnings do
 
   defp filter({:activated_since, %DateTime{} = since}, query), do: where(query, [learning: l], l.activated_at >= ^since)
 
-  # Escapes LIKE's own wildcards first, so only the glob's become them; chr(63) is `?`.
   defp filter({:path, path}, query) when is_binary(path) do
     where(
       query,

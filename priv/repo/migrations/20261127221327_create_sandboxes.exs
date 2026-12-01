@@ -22,7 +22,6 @@ defmodule Rail.Repo.Migrations.CreateSandboxes do
       timestamps()
     end
 
-    # A task has one sandbox at a time; an ended one stays for the record.
     create unique_index(:sandboxes, [:task_id], where: "status != 'ended'")
     create index(:sandboxes, [:host, :status])
     create unique_index(:sandboxes, [:token_hash])

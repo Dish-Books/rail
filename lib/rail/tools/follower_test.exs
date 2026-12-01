@@ -1,9 +1,4 @@
 defmodule Rail.Tools.FollowerTest do
-  # Serial, for the sandbox: a Follower is started by its supervisor rather than
-  # by the test, and a restarted one is a pid nobody here has seen, so there is
-  # no moment at which every process that will touch the database can be lent a
-  # connection. Shared mode is the only way to hand one to a process this test
-  # does not own, and shared mode cannot run beside other tests.
   use Rail.DataCase, async: false
 
   import Rail.Pipeline.Utils.QuestionQueue
@@ -25,25 +20,19 @@ defmodule Rail.Tools.FollowerTest do
   alias Rail.Tools.Schemas.OsProcess
   alias Rail.Tools.Schemas.Sandbox
 
-  # Global, so the Follower's own process, and whatever a settled run starts, see the stubs every test has: nothing
-  # reaches the cluster.
   setup :set_mimic_global
 
   setup %{project: project} do
     test_pid = self()
 
-    # Only the Followers a test starts are real; one a settled run would start next is the usual stand-in.
     stub(FollowerSupervisor, :start_follower, fn os_process, opts ->
       if self() == test_pid,
         do: call_original(FollowerSupervisor, :start_follower, [os_process, opts]),
         else: {:ok, self()}
     end)
 
-    # A role's prompt is read from the project's clone, which another test may have made, so reading it here
-    # would spawn git: these see no prompt file on the default branch, as when there is no clone.
     stub(Rail.Git, :read_default_branch_file, fn _project, path -> {:error, "fatal: path '#{path}' does not exist"} end)
 
-    # The Follower reads the stream in its CLI's format, which comes off the run's role.
     {:ok, role} = Roles.get_role(project_id: project.id, stage: :engineer)
 
     tmp_dir = Path.join(System.tmp_dir!(), "follower_test_#{System.unique_integer([:positive])}")
@@ -59,7 +48,6 @@ defmodule Rail.Tools.FollowerTest do
       })
       |> Repo.insert!()
 
-    # A run always belongs to a real task: settling one reads the task off it.
     task =
       %PipelineTask{}
       |> PipelineTask.changeset(
@@ -98,7 +86,6 @@ defmodule Rail.Tools.FollowerTest do
       })
       |> Repo.insert!()
 
-    # This test is the runner's connection: what the Follower sends it arrives here.
     {:ok, _owner} = Registry.register(RunnerRegistry, sandbox.id, nil)
     Phoenix.PubSub.subscribe(Rail.PubSub, "run:#{run.id}")
     on_exit(fn -> File.rm_rf(tmp_dir) end)
@@ -126,7 +113,6 @@ defmodule Rail.Tools.FollowerTest do
 
     first = ~s({"type":"system","subtype":"init","session_id":"sess-sock"})
     send(follower, {:runner_data, id, 1, 0, first <> "\nhalf"})
-    # Sent again after a reconnect: only what lies past what was taken counts.
     send(follower, {:runner_data, id, 1, 0, first <> "\n"})
     send(follower, {:runner_data, id, 1, byte_size(first) + 5, " line\n"})
     send(follower, {:runner_data, id, 1, 0, "old"})
@@ -164,7 +150,6 @@ defmodule Rail.Tools.FollowerTest do
 
     Process.exit(follower, :kill)
 
-    # The one that comes back asks for all of it again, and replays what was logged rather than logging it twice.
     assert_receive {:follow, restarted, ^id, 0, 0, _exec}, 5_000
     assert restarted != follower
     line2 = ~s({"type":"assistant","message":{"content":[{"type":"text","text":"after the crash"}]}})
@@ -176,8 +161,6 @@ defmodule Rail.Tools.FollowerTest do
     FollowerSupervisor.stop_follower(restarted)
   end
 
-  # A Follower that comes back replays what the last one saw. An explorer that answered before then
-  # had its browser closed then, and the name may be a later explorer's by now.
   test "a Follower that comes back closes nothing for a subagent that answered before it", %{
     os_process: %OsProcess{id: id} = os_process,
     run: run,
@@ -252,7 +235,6 @@ defmodule Rail.Tools.FollowerTest do
     os_process: %OsProcess{id: id} = os_process,
     run: run
   } do
-    # The turn was placed on the seeded account, whose token is the one refused.
     backend = Repo.get!(Backend, "bkd_test_seed")
     os_process = os_process |> Ecto.Changeset.change(backend_id: backend.id) |> Repo.update!()
     {:ok, follower} = FollowerSupervisor.start_follower(%{os_process | run: run}, tail_interval_ms: 20)
@@ -292,8 +274,6 @@ defmodule Rail.Tools.FollowerTest do
     send(follower, {:EXIT, spawn(fn -> :ok end), :normal})
     send(follower, :unknown_message)
 
-    # A reply means both messages were handled and the process is still standing,
-    # with the state it had before they arrived.
     assert %Follower{partial_line: "", event_state: %{conversation_id: nil}} = :sys.get_state(follower)
     assert Process.alive?(follower)
     FollowerSupervisor.stop_follower(follower)
@@ -337,12 +317,9 @@ defmodule Rail.Tools.FollowerTest do
     {:ok, stopped} = Follower.stop_os_process(os_process)
     assert stopped.status == :finished
 
-    # The Follower is gone now, so this second call takes the fallback path.
     assert {:ok, %OsProcess{status: :finished}} = Follower.stop_os_process(stopped)
   end
 
-  # A turn stopped to hand its work over is recorded as handed over rather
-  # than stopped, whether its follower settles it or the fallback does.
   test "a stop that hands the turn over says so on the row", %{os_process: os_process, run: run} do
     {:ok, _follower} = FollowerSupervisor.start_follower(%{os_process | run: run}, tail_interval_ms: 30)
 
@@ -392,8 +369,6 @@ defmodule Rail.Tools.FollowerTest do
       assert_receive {:os_process_finished, %OsProcess{status: :finished}, %{exit_code: 0, error: nil}}, 5_000
     end
 
-    # A CLI that fails before it has anything to say says it with its exit code
-    # alone, and a run recording nothing would look like one that worked.
     test "with nothing said is its exit code alone", %{follower: follower, id: id} do
       send(follower, {:runner_exit, id, %{code: 3, oom: false}})
       assert_receive {:os_process_finished, _finished, %{exit_code: 3, error: "Exited with code 3"}}, 5_000
@@ -495,7 +470,6 @@ defmodule Rail.Tools.FollowerTest do
     sandbox: sandbox,
     stream_path: stream_path
   } do
-    # Its own project, since the shared one already has an engineer role.
     {:ok, project} =
       Projects.create_project(system_scope(), %{
         name: "Follower Project 12502",
@@ -536,7 +510,6 @@ defmodule Rail.Tools.FollowerTest do
         sandbox_id: sandbox.id
       })
 
-    # The agent asks mid-turn, and the round is filed only when its process exits.
     {:ok, _asked} =
       Pipeline.ask_questions(run, [
         %{"prompt" => "Which db to choose?", "options" => ["PG", "MySQL"]},
@@ -550,7 +523,6 @@ defmodule Rail.Tools.FollowerTest do
     send(follower, {:runner_exit, id, %{code: 0, oom: false}})
     assert_receive {:os_process_finished, _os_process, _outcome}, 5_000
 
-    # Both are filed, in the order asked, and the task parks on the first.
     assert Enum.map(pending_questions(task.id), & &1.prompt) == ["Which db to choose?", "Ship behind a flag?"]
     assert Repo.reload!(run).status == :blocked_on_input
   end
@@ -589,7 +561,6 @@ defmodule Rail.Tools.FollowerTest do
     end
   end
 
-  # A CLI that outlives its result is stuck on something the agent left behind, such as an app server.
   test "an agent whose CLI outlives its result is ended after a short grace and settles as finished", %{
     os_process: %OsProcess{id: id} = os_process,
     run: run
@@ -725,7 +696,6 @@ defmodule Rail.Tools.FollowerTest do
     {:ok, follower} = FollowerSupervisor.start_follower(%{os_process | run: run}, tail_interval_ms: 20)
     assert_receive {:follow, ^follower, ^id, 0, 0, _exec}
 
-    # The same connection saying it is back again changes nothing.
     send(follower, {:runner_up, self()})
     refute_receive {:follow, _follower, _id, _out, _err, _exec}, 100
 
@@ -743,7 +713,6 @@ defmodule Rail.Tools.FollowerTest do
     send(follower, {:runner_up, conn})
     assert_receive {:new_conn, {:follow, ^follower, ^id, 0, 0, _exec}}
 
-    # A connection that dies is let go, and the sandbox's row is taken at its word until another comes.
     eventually(fn -> assert :sys.get_state(follower).conn == nil end)
     assert Process.alive?(follower)
     FollowerSupervisor.stop_follower(follower)
@@ -783,7 +752,6 @@ defmodule Rail.Tools.FollowerTest do
         assert is_integer(checked_at)
       end)
 
-      # The row is asked again only after a second.
       Repo.update!(Sandbox.changeset(sandbox, %{status: :stopped, note: "The node it was on went away."}))
 
       assert_receive {:os_process_finished, %OsProcess{exit_code: -1, ended_reason: :finished},

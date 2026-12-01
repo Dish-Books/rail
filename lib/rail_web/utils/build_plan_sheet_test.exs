@@ -233,7 +233,6 @@ defmodule RailWeb.Utils.BuildPlanSheetTest do
     assert before |> Map.values() |> Enum.uniq() |> length() == map_size(before)
   end
 
-  # A mark made before cards had a Why holds the digest the card had then, so it must still match.
   test "a card with no Why keeps the digest it had before Whys, and a card's Why is part of its digest" do
     review_card = fn plan ->
       plan |> build_plan_sheet() |> Map.fetch!(:cards) |> Enum.find(&(&1.path == "lib/rail_web/live/review_stage.ex"))

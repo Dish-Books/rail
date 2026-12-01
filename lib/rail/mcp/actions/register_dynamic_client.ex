@@ -35,7 +35,6 @@ defmodule Rail.Mcp.Actions.RegisterDynamicClient do
       |> Repo.insert()
       |> case do
         {:ok, client} -> {:ok, client, secret}
-        # Every other field is checked or generated above, so only the redirect URIs can fail here.
         {:error, _changeset} -> {:error, :invalid_redirect_uri}
       end
     end

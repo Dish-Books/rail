@@ -23,8 +23,6 @@ defmodule Rail.Pipeline.Actions.ReturnToPlanTest do
 
   @plan "## Implementation plan\n\nFilter by vendor."
 
-  # Git is faked at its boundary: deleting a branch or a checkout, or making one, for real is for `Rail.Git`'s own
-  # tests. The Planner's checkout is where it belongs, with nothing on disk to fingerprint.
   setup %{project: %{github_repo: repo, github_installation_id: installation_id} = project} do
     stub(Git, :read_default_branch_file, fn _project, path -> {:error, "fatal: path '#{path}' does not exist"} end)
     stub(Git, :delete_remote_branch, fn _project, _branch -> :ok end)
@@ -32,7 +30,6 @@ defmodule Rail.Pipeline.Actions.ReturnToPlanTest do
     stub(Git, :get_or_create_checkout, fn _project, task -> {:ok, task.checkout_path} end)
     stub(Git, :branch_fingerprint, fn _checkout_path -> nil end)
 
-    # Named per test, since a login two open sandboxes both insert waits on the other's.
     n = System.unique_integer([:positive])
     pull_path = "/repos/#{repo}/pulls/212"
     token_path = "/app/installations/#{installation_id}/access_tokens"
@@ -129,7 +126,6 @@ defmodule Rail.Pipeline.Actions.ReturnToPlanTest do
     expect(Git, :delete_remote_branch, fn %{id: ^project_id}, ^branch -> :ok end)
     expect(Git, :remove_task_checkout, fn %{id: ^project_id}, %Task{checkout_path: ^checkout_path} -> :ok end)
 
-    # A fresh branch from the default, as GitHub's was deleted and the pull request let go.
     expect(Git, :get_or_create_checkout, fn %{id: ^project_id},
                                             %Task{id: ^task_id, checkout_path: ^checkout_path, pr_number: nil} ->
       {:ok, checkout_path}
@@ -293,7 +289,6 @@ defmodule Rail.Pipeline.Actions.ReturnToPlanTest do
     pull_path = "/repos/#{issue.project.github_repo}/pulls/212"
     test_pid = self()
 
-    # Runs in the test process, so the subscription is the test's.
     Req.Test.stub(Client, fn
       %{method: "POST", request_path: ^token_path} = conn ->
         Req.Test.json(conn, %{"token" => "ghs_return"})

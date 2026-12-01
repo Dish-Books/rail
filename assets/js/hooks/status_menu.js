@@ -1,11 +1,8 @@
-// Shows a status picker's menu as a popover, placed against its trigger in viewport
-// coordinates. The page keeps the placement through patches with JS.ignore_attributes.
 import { calculateNextItem } from "./menu_keys.js";
 
 const GAP = 4;
 const MARGIN = 8;
 
-// Below the trigger, or above it when it would run off the bottom and there is more room there.
 export function calculateMenuPosition(trigger, menu, viewport) {
   const below = trigger.bottom + GAP;
   const above = trigger.top - GAP - menu.height;
@@ -21,14 +18,12 @@ export function calculateMenuPosition(trigger, menu, viewport) {
   };
 }
 
-// What a click does to an open menu. A pick in flight keeps the menu and the page, since a refusal shows there.
 export function calculateAwayAction({ inMenu, onTrigger, picking }) {
   if (inMenu) return "none";
   if (picking) return "stop";
   return onTrigger ? "none" : "close";
 }
 
-// A pick moves its row in a later patch, and LiveView restores focus only to inputs. Any press ends the watch.
 export function returnFocus(doc, trigger) {
   const focusTrigger = () => trigger?.focus({ preventScroll: true });
   const watching = new AbortController();
@@ -50,10 +45,8 @@ export function returnFocus(doc, trigger) {
 
 export const StatusMenu = {
   mounted() {
-    // Morphdom keeps this node through a row move, and a detached one takes no focus after a navigation.
     this.triggerEl = this.trigger();
     this.place = () => this.position();
-    // A row moved by a patch can come back out of the top layer, in a browser with no moveBefore.
     this.keepOpen = () => {
       if (this.shown) this.show();
     };
@@ -63,13 +56,10 @@ export const StatusMenu = {
 
     this.reveal();
 
-    // Capture, since the page's scrollers are inner elements and scroll does not bubble.
     window.addEventListener("scroll", this.place, true);
     window.addEventListener("resize", this.place);
     document.addEventListener("phx:update", this.keepOpen);
-    // Here rather than phx-click-away, which skips a row scrolled out of view. Capture, since a row's links stop theirs.
     document.addEventListener("click", this.onAway, true);
-    // Capture on document runs ahead of LiveView's listeners on the window.
     document.addEventListener("keydown", this.onEscape, true);
     this.el.addEventListener("keydown", this.onKey);
   },
@@ -78,7 +68,6 @@ export const StatusMenu = {
     this.reveal();
     if (!this.shown) return;
     this.show();
-    // Only a change of size moves it: a row that moved under an open menu leaves the menu where it is.
     if (this.el.offsetHeight !== this.height) this.position();
     if (document.activeElement === document.body) this.focusCurrent();
   },
@@ -96,7 +85,6 @@ export const StatusMenu = {
     return document.getElementById(this.el.dataset.trigger);
   },
 
-  // The menu mounts with the click, empty until the read answers, so a click away reaches it during the read.
   reveal() {
     if (this.shown || !this.el.querySelector("button")) return;
     const active = document.activeElement;

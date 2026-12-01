@@ -75,8 +75,6 @@ defmodule Rail.Git.Utils.ParseDiff do
 
     old_path = header_info.old_path
     new_path = header_info.new_path
-    # git prints a text file's bytes as they are, and bytes that are not UTF-8 are
-    # not lines a browser can be sent, so such a file is named rather than drawn.
     is_binary = header_info.is_binary or not String.valid?(block)
     hunk_start_index = header_info.hunk_start_index
 
@@ -116,8 +114,6 @@ defmodule Rail.Git.Utils.ParseDiff do
     })
   end
 
-  # Every file reads the same way whether it parsed or not, so the caller never
-  # has to ask which it was.
   defp file(attrs) do
     Map.merge(
       %{
@@ -136,8 +132,6 @@ defmodule Rail.Git.Utils.ParseDiff do
     )
   end
 
-  # The rows, in the order they are drawn. A gap carries what it would take to
-  # fill it in; whether it has been is the reader's business, not the diff's.
   defp rows(_path, _hunks, true), do: [%{kind: :binary}]
 
   defp rows(path, hunks, _text) do
@@ -499,8 +493,6 @@ defmodule Rail.Git.Utils.ParseDiff do
     path |> String.replace("\\\"", "\"") |> String.replace("\\\\", "\\")
   end
 
-  # Trimmed with a regex rather than by slicing: CRLF is a single grapheme, so
-  # slicing a fixed number of positions off the end eats the character before it.
   defp split_lines(text) do
     text
     |> String.replace(~r/\r?\n\z/, "")

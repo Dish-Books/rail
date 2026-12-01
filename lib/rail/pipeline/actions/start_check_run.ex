@@ -110,7 +110,6 @@ defmodule Rail.Pipeline.Actions.StartCheckRun do
     """
   end
 
-  # A platform's run drives its app on a device; web's, the browser.
   defp drive(%Run{platform: platform}, _name, scratch_path) when platform in [:ios, :android] do
     {device, app} =
       if platform == :ios, do: {"iOS simulator", "the `.app` bundle"}, else: {"Android emulator", "the `.apk`"}
@@ -133,7 +132,6 @@ defmodule Rail.Pipeline.Actions.StartCheckRun do
     "You never change it: no edits, no tests written, and no commit, push, merge or rebase. Nobody relays for you and you hand work to nobody. The checkout is #{checkout_path} and every path you touch is under it. Nothing under #{scratch_path} is part of the change."
   end
 
-  # Bash has no background tasks here, and a server run in the foreground holds the command until its timeout.
   defp browser(name, scratch_path) do
     "Call `browser_connect` for it: yours is named `#{name}`, signed in as its own fresh account, and is the one every browser tool uses when you name none. Other agents drive the same app from browsers of their own at the same time: check whether it already answers at its address before you start a server, and leave the server running when you finish. Start a server detached from your shell, in a foreground command such as `nohup pnpm dev > #{Path.join(scratch_path, "server.log")} 2>&1 &`, so the command returns while it keeps running."
   end
@@ -146,7 +144,6 @@ defmodule Rail.Pipeline.Actions.StartCheckRun do
     """)
   end
 
-  # A later round re-walks only what it can have changed: a full pass every round re-tests a merge's untouched flows.
   defp checklist(%Task{} = task) do
     case round_change(task) do
       %{number: number, merged: merged} ->
@@ -162,13 +159,10 @@ defmodule Rail.Pipeline.Actions.StartCheckRun do
     end
   end
 
-  # A state is shot again only when a commit since its picture can have changed it, and one nothing touched is
-  # carried forward instead, so a round that leaves the screens alone reshoots nothing.
   defp screens(%Task{} = task, platform) do
     "Keep the screen states current, so the human sees each one as the latest commit leaves it, and only this round's. A state is one screen as a person meets it, the primary one or an empty, error or edge state the acceptance criteria name, with a lowercase hyphenated `key` and a `label` saying what it shows, such as `file-list-after-send`, \"File list just after Send\". #{known_screens(task, platform)} Take `save_screen` of each state you shoot once you have reached it: one state, whole, at the width a person would meet it, with realistic content. Each shot replaces the state's last picture. A change with nothing on screen has no states: take none and say so."
   end
 
-  # The states an earlier round shot keep their keys, so each one's pictures line up across commits.
   defp known_screens(%Task{} = task, platform) do
     case Pipeline.list_screens(task, platform: platform) do
       [] ->
@@ -181,7 +175,6 @@ defmodule Rail.Pipeline.Actions.StartCheckRun do
     end
   end
 
-  # Only the states of the newest round before this one can still be carried forward, so older ones are deleted.
   defp prune_screens(%Task{} = task, platform) do
     current =
       case Pipeline.read_plan(task) do

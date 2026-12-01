@@ -62,8 +62,6 @@ defmodule Rail.Git.Actions.LoadDiff do
     Enum.map(files, &Map.put(&1, :viewed?, Map.get(viewed, &1.path) == &1.digest))
   end
 
-  # Kept rows are put back here rather than in the tasks, so they stay the terms
-  # the caller already holds instead of copies made on the way out and back.
   defp draw(file, highlighted, drawn) do
     case Map.fetch(drawn, {file.path, file.digest}) do
       {:ok, rows} -> {%{file | rows: rows}, highlighted}
@@ -71,8 +69,6 @@ defmodule Rail.Git.Actions.LoadDiff do
     end
   end
 
-  # A line's color depends on where it sits in its file, so each side is highlighted
-  # whole: the old one as it was at the diff's base, and only when a deleted row needs it.
   defp highlight(%{rows: rows, path: path} = file, repo, {base, revision}) do
     old =
       if Enum.any?(rows, &(&1[:line_kind] == :deleted)),
@@ -84,8 +80,6 @@ defmodule Rail.Git.Actions.LoadDiff do
     %{file | rows: Enum.map(rows, &stamp(&1, old, new))}
   end
 
-  # A side whose file has moved on since the diff, or is not text, is highlighted
-  # from the lines the diff shows instead, which colors all but multi-line constructs.
   defp colors(rows, changed, number, path, read) do
     case Enum.filter(rows, &side?(&1, changed)) do
       [] ->
@@ -122,7 +116,6 @@ defmodule Rail.Git.Actions.LoadDiff do
   defp stamp(%{kind: :line, new_line: line} = row, _old, new), do: Map.put(row, :html, new[line])
   defp stamp(row, _old, _new), do: row
 
-  # The sha comes from a page, so only a commit name, never an option, reaches git.
   defp raw_diff(repo, {base, revision}) do
     if revision =~ @sha do
       case Tools.run("git", ["diff", base, revision], cd: repo, stderr_to_stdout: true) do

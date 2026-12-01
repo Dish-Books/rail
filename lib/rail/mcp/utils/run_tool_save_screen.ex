@@ -15,7 +15,6 @@ defmodule Rail.Mcp.Utils.RunToolSaveScreen do
 
   @key ~r/\A[a-z0-9][a-z0-9-]{0,59}\z/
 
-  # Rail clears its width after the picture, which also ends a width QA's script set.
   @unsized " The tab is back at its own width now, so a script holding a resize has to set it again."
 
   @doc """
@@ -58,7 +57,6 @@ defmodule Rail.Mcp.Utils.RunToolSaveScreen do
   defp save(%Task{} = task, key, label, width, arguments, opts) do
     platform = opts[:os_process] && opts[:os_process].platform
 
-    # A device's states are keyed by their platform too, so iOS's and web's of the same name stay apart.
     key =
       if platform in [:ios, :android] and not String.starts_with?(key, "#{platform}-"),
         do: "#{platform}-#{key}",
@@ -89,7 +87,6 @@ defmodule Rail.Mcp.Utils.RunToolSaveScreen do
     end
   end
 
-  # On iOS and Android the state is the device's screen.
   defp capture(%Task{} = task, key, label, width, arguments, opts) do
     case opts[:os_process] do
       %OsProcess{platform: platform} = os_process when platform in [:ios, :android] ->

@@ -18,7 +18,6 @@ defmodule Rail.Tools.Utils.ReconcileSandboxes do
   changes nothing. Returns `:ok`.
   """
   def reconcile_sandboxes(now \\ DateTime.utc_now()) do
-    # A pass's sandbox lasts the one run its pass waits on, and ends with it.
     live = Repo.all(from s in Sandbox, where: s.status in [:starting, :running])
 
     with {:ok, pods} <- KubeEngine.pods() do

@@ -38,8 +38,6 @@ defmodule Rail.Pipeline.Actions.SaveDemo do
       write_scratch_file(Path.join(folder, "#{identifier}.json"), Jason.encode!(body, pretty: true))
       directory = if platform, do: stop_device(task, os_process, folder), else: Tools.stop_browser_recording(task)
 
-      # The encode publishes to the issue, so a take already encoded gets a new write-up and nothing else; with
-      # no video yet the encode still runs, to say why there is none.
       if is_binary(directory) or not Task.demo_recorded?(task, platform),
         do: {:ok, _job} = %{task_id: task.id, platform: platform} |> EncodeDemo.new() |> Oban.insert()
 
@@ -49,7 +47,6 @@ defmodule Rail.Pipeline.Actions.SaveDemo do
     end
   end
 
-  # What the device recorded comes in as frames beside its captions; a take never started, or lost, leaves none.
   defp stop_device(%Task{} = task, %OsProcess{} = os_process, folder) do
     video = Path.join(folder, "take.mp4")
 

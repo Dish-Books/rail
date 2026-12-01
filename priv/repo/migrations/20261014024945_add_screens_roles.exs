@@ -1,8 +1,6 @@
 defmodule Rail.Repo.Migrations.AddScreensRoles do
   use Ecto.Migration
 
-  # The screenshots agent is a role of its own now, set up as each project's QA role is, since it drives the
-  # app the same way. Its prompt is `.rail/prompts/screens.md`; this copy is only the fallback.
   def up do
     execute """
     INSERT INTO roles (id, project_id, cli, stage, name, description, icon_name, model, reasoning_effort,

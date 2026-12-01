@@ -19,7 +19,6 @@ defmodule Rail.Issues.Workers.EmbedIssues do
 
   @impl Oban.Worker
   def perform(%Oban.Job{}) do
-    # With Goth off every ticket's call would fail before a request, so there is nothing to try.
     if Rail.goth_enabled?() do
       from(i in Issue,
         where: is_nil(i.embedding_digest) or i.embedding_digest != fragment("md5(?)", text(i)),
@@ -34,7 +33,6 @@ defmodule Rail.Issues.Workers.EmbedIssues do
     :ok
   end
 
-  # The digest is checked again at the write, so an edit that landed mid-call waits for the next run.
   defp embed(%{id: id, text: text, digest: digest}) do
     with {:ok, values} <- Learnings.embed_document(text) do
       Repo.update_all(

@@ -1,8 +1,6 @@
 defmodule Rail.Repo.Migrations.RenameWorktreeColumns do
   use Ecto.Migration
 
-  # A task works in a checkout of its own in its sandbox, so nothing is a git worktree, and a task's sandbox has
-  # localhost to itself, so no task needs a slot of ports.
   def change do
     rename table(:tasks), :worktree_path, to: :checkout_path
     rename table(:tasks), :worktree_name, to: :branch_name

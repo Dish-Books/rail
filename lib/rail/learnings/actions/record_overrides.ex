@@ -48,7 +48,6 @@ defmodule Rail.Learnings.Actions.RecordOverrides do
     {:ok, observations}
   end
 
-  # The pending-override index allows one per rule, so a second lands on the first as evidence.
   defp flag(project_id, identifier, %Observation{id: id, learning_id: rule_id}) do
     now = DateTime.utc_now()
 

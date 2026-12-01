@@ -17,8 +17,6 @@ config :rail, Rail.Repo,
   database: "rail_test#{System.get_env("MIX_TEST_PARTITION")}",
   pool: Ecto.Adapters.SQL.Sandbox,
   pool_size: System.schedulers_online() * 2,
-  # A test shares its one connection with its LiveViews, which reload on broadcasts from every other
-  # test; under load the default target dropped a reload that was only waiting its turn.
   queue_target: 5_000,
   queue_interval: 10_000
 
@@ -34,7 +32,7 @@ config :rail, :cloudflare_access, req_options: [plug: {Req.Test, Rail.Users.Clie
 config :rail, :devtools, req_options: [plug: {Req.Test, Rail.Tools.DevtoolsBridge}, retry: false]
 config :rail, :github, req_options: [plug: {Req.Test, Rail.GitHub.Client}]
 config :rail, :intercom, req_options: [plug: {Req.Test, Rail.Intercom}, retry: false]
-# A cluster for Rail to run in, whose API each test answers with `Req.Test.expect/3`.
+
 config :rail, :kube,
   service_host: "kube.test",
   service_port: "443",
@@ -43,8 +41,6 @@ config :rail, :kube,
 
 config :rail, :mcp, req_options: [plug: {Req.Test, Rail.Mcp}, retry: false]
 config :rail, :object_storage, req_options: [plug: {Req.Test, Rail.Issues.Clients.ObjectStorage}, retry: false]
-
-# Every test shares the seeded project, so a broadcast about it stays among the processes of the test that sent it.
 config :rail, :pubsub_dispatcher, RailTest.OwnBroadcasts
 config :rail, :slack, req_options: [plug: {Req.Test, Rail.Slack}, retry: false]
 config :rail, :slack_oauth, req_options: [plug: {Req.Test, Rail.Slack}, retry: false]
@@ -52,8 +48,6 @@ config :rail, :slack_socket, false
 config :rail, :speech, req_options: [plug: {Req.Test, Rail.Tools.Clients.Speech}, retry: false]
 config :rail, :triage_runner, false
 config :rail, :vertex, req_options: [plug: {Req.Test, Rail.Learnings.Clients.Vertex}, retry: false]
-
-# Each test's rows are its own, so admission passes need not wait on one another (Rail.Tools.Utils.AdmitSandboxes).
 config :rail, admission_lock: :caller
 config :rail, dev_routes: true
 config :rail, scratch_root: Path.join(System.tmp_dir!(), "rail")

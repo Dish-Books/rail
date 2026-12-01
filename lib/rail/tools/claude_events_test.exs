@@ -115,8 +115,6 @@ defmodule Rail.Tools.ClaudeEventsTest do
     assert state.logs == ["[tool error] File not found: /repo/missing.dart"]
   end
 
-  # A refusal comes back answering the call only by its id, so the name the call
-  # was made under is what files it, whether the text came as a string or blocks.
   test "a failed result is logged under the name of the tool that failed" do
     call = %{
       "type" => "assistant",
@@ -151,8 +149,6 @@ defmodule Rail.Tools.ClaudeEventsTest do
            ]
   end
 
-  # A turn stopped part way never writes its result event, so what it spent is
-  # counted from each message as it streams, one message arriving in several events.
   test "usage is counted per message as it streams, and the result's own total wins when it comes" do
     said = fn id, input, output ->
       %{
@@ -288,7 +284,6 @@ defmodule Rail.Tools.ClaudeEventsTest do
            ]
   end
 
-  # The CLI reports a prompt the model refused as too long as a success, with only its terminal reason to tell.
   test "a result whose turn ended on a prompt too long fails the run, saying so" do
     event = %{
       "type" => "result",
@@ -455,7 +450,6 @@ defmodule Rail.Tools.ClaudeEventsTest do
              "[subagent end toolu_pm]"
            ]
 
-    # The run's final word is its own, never a subagent's.
     assert state.assistant_text == ""
   end
 
@@ -505,8 +499,6 @@ defmodule Rail.Tools.ClaudeEventsTest do
            ]
   end
 
-  # Whoever follows the stream closes the browser a subagent drove once it has answered. One sent
-  # to the background answers as it starts, while it is still in its browser.
   test "a subagent that answered is kept to be taken, unless it was sent to the background" do
     call = fn id, input ->
       %{

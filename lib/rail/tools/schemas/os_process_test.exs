@@ -102,8 +102,6 @@ defmodule Rail.Tools.Schemas.OsProcessTest do
     assert os_process.status == :starting
   end
 
-  # A process nobody recorded a start for has run for no time anybody can
-  # account for, which reads better than a negative number or a crash.
   test "a process with no start has no duration" do
     assert OsProcess.duration_seconds(%OsProcess{}, DateTime.utc_now()) == 0
   end
@@ -119,7 +117,6 @@ defmodule Rail.Tools.Schemas.OsProcessTest do
     assert OsProcess.total_duration_seconds([running, ended], now) == 780
   end
 
-  # A turn waiting in line has not started, so none of its wait counts as work.
   test "a process waiting for resources has no duration yet" do
     started = DateTime.shift(DateTime.utc_now(), minute: -10)
     assert OsProcess.duration_seconds(%OsProcess{status: :waiting_for_resources, started_at: started}) == 0

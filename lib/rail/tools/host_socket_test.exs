@@ -1,5 +1,4 @@
 defmodule Rail.Tools.HostSocketTest do
-  # The socket's callbacks are called in this process, which stands for the connection.
   use Rail.DataCase, async: true
   use Oban.Testing, repo: Rail.Repo
 
@@ -189,14 +188,12 @@ defmodule Rail.Tools.HostSocketTest do
 
       assert {:push, [_welcome | calls], state} = HostSocket.handle_in({Jason.encode!(hello), opcode: :text}, state)
 
-      # The lent task's user is let be; one running without a grant is stopped; a cleaned-up or unknown task's goes.
       assert [
                %{"method" => "delete", "params" => %{"sandbox" => ^idle_id}},
                %{"method" => "delete", "params" => %{"sandbox" => "tsk_unknown"}},
                %{"method" => "stop", "params" => %{"sandbox" => ^running_id, "grace_ms" => 10_000}}
              ] = calls |> runner_frames() |> Enum.sort_by(&{&1["method"], &1["params"]["sandbox"] == "tsk_unknown"})
 
-      # Nobody waits on those calls' replies.
       assert {:ok, %HostSocket{calls: calls}} =
                HostSocket.handle_in({Jason.encode!(%{"t" => "reply", "id" => "c1", "ok" => true}), opcode: :text}, state)
 
@@ -424,7 +421,6 @@ defmodule Rail.Tools.HostSocketTest do
       assert [%{"t" => "ack", "ch" => 1, "stream" => 0, "offset" => 12}] = runner_frames([ack])
       assert_received {:mac_data, 6, "SSH-2.0-sshd"}
 
-      # What comes again after a reconnect reaches the owner once.
       assert {:push, [_ack], state} = HostSocket.handle_in({<<1::32, 0::8, 8::64, "sshd\r\n">>, opcode: :binary}, state)
       assert_received {:mac_data, 6, "\r\n"}
       assert {:push, [_ack], state} = HostSocket.handle_in({<<1::32, 0::8, 0::64, "SSH">>, opcode: :binary}, state)
@@ -435,7 +431,6 @@ defmodule Rail.Tools.HostSocketTest do
       assert length(frames) == 16
       assert {:binary, <<1::32, 0::8, 0::64, _payload::binary-size(65_536)>>} = hd(frames)
 
-      # An eof waits for what is queued before it.
       assert {:push, [], state} = HostSocket.handle_info({:tcp_eof, 1}, state)
       ack = Jason.encode!(%{"t" => "ack", "ch" => 1, "stream" => 0, "offset" => 1_048_576})
 
@@ -444,7 +439,6 @@ defmodule Rail.Tools.HostSocketTest do
 
       assert [%{"t" => "eof", "ch" => 1, "stream" => 0}] = runner_frames([eof])
 
-      # An ack after the eof sends nothing more.
       ack = Jason.encode!(%{"t" => "ack", "ch" => 1, "stream" => 0, "offset" => 1_048_586})
       assert {:push, [], _state} = HostSocket.handle_in({ack, opcode: :text}, state)
     end
@@ -465,7 +459,6 @@ defmodule Rail.Tools.HostSocketTest do
       assert {:push, [frame], state} = HostSocket.handle_info({:tcp_close, 2}, state)
       assert [%{"t" => "close", "ch" => 2}] = runner_frames([frame])
 
-      # Nothing more goes either way on a channel that is closed.
       for message <- [
             %{"t" => "eof", "ch" => 1},
             %{"t" => "close", "ch" => 1},

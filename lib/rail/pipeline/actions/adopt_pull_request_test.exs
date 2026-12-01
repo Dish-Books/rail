@@ -22,8 +22,6 @@ defmodule Rail.Pipeline.Actions.AdoptPullRequestTest do
   setup do
     scope = system_scope()
 
-    # Git is only ever asked through Rail.Git, so the clone is a plain directory, and a worktree made from it one
-    # under it.
     clone_path = Path.join(System.tmp_dir!(), "rail_adopt_#{System.unique_integer([:positive])}")
     on_exit(fn -> File.rm_rf(clone_path) end)
 
@@ -76,12 +74,9 @@ defmodule Rail.Pipeline.Actions.AdoptPullRequestTest do
       end
     end)
 
-    # Every task's scratch directory and clone are under its project's, and this project is the test's own.
     on_exit(fn -> File.rm_rf(Path.join(Application.fetch_env!(:rail, :scratch_root), project.id)) end)
     on_exit(fn -> File.rm_rf(Path.join(Rail.tasks_root(), project.id)) end)
 
-    # The pull request's branch is on the remote alone, as one pushed from someone's own checkout is, so the task's
-    # clone is made on it as the remote has it.
     stub(Git, :get_or_create_checkout, fn %Project{id: ^project_id},
                                           %Task{
                                             branch_name: "outside/vendor-filter",
@@ -94,7 +89,6 @@ defmodule Rail.Pipeline.Actions.AdoptPullRequestTest do
 
     stub(Git, :base_status, fn _path, "main" -> %{behind: false, conflicts: []} end)
 
-    # The repo merged no prompts of its own, so each role keeps its stored one.
     stub(Git, :read_default_branch_file, fn %Project{id: ^project_id}, path ->
       {:error, "fatal: path '#{path}' does not exist in 'refs/remotes/origin/main'"}
     end)
@@ -133,7 +127,6 @@ defmodule Rail.Pipeline.Actions.AdoptPullRequestTest do
 
     assert File.dir?(checkout_path)
 
-    # Nothing was planned, so the issue is the ticket and the round counts as approved.
     assert [
              %Round{
                number: 1,
@@ -213,7 +206,6 @@ defmodule Rail.Pipeline.Actions.AdoptPullRequestTest do
     Phoenix.PubSub.subscribe(Rail.PubSub, "issues")
     scope = Scope.for_user(starter)
 
-    # No transaction waits on a git fetch, so neither the task nor its claim on the issue exists yet in here.
     expect(Git, :get_or_create_checkout, fn _project, %Task{issue_id: ^issue_id} ->
       refute Repo.get_by(Task, issue_id: issue_id)
       assert %Issue{owner_user_id: nil} = Repo.get!(Issue, issue_id)
@@ -285,7 +277,6 @@ defmodule Rail.Pipeline.Actions.AdoptPullRequestTest do
       })
       |> Repo.insert!()
 
-    # Two agents in all, both once the setup is done.
     expect(Tools, :start_os_process, 2, fn %Run{} = run, _argv -> {:ok, %OsProcess{run: run}} end)
 
     assert {:ok, %Run{status: :running}} = Pipeline.run_finished(setup, %{exit_code: 0})

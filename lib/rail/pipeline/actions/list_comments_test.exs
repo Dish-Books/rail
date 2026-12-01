@@ -66,8 +66,6 @@ defmodule Rail.Pipeline.Actions.ListCommentsTest do
     {:ok, _pass} = Pipeline.save_review(task)
     test_pid = self()
 
-    # A message to an idle run resumes it in the background, which each test that sends one waits for, so it never
-    # outlives the test's stubs; what is sent after it waits on the run.
     stub(Tools, :start_os_process, fn spawned, _argv ->
       send(test_pid, {:resumed, spawned.id})
       {:ok, %OsProcess{run: spawned}}

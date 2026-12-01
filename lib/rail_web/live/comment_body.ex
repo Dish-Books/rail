@@ -16,7 +16,6 @@ defmodule RailWeb.Live.CommentBody do
     {:ok, socket}
   end
 
-  # A save that took closes the box on the new text, which the page reads again as the comment's tabs are told.
   @impl true
   def update(%{saved: {:ok, comment}}, socket) do
     socket = socket |> assign(:comment, comment) |> assign(:editing, false)
@@ -25,7 +24,6 @@ defmodule RailWeb.Live.CommentBody do
 
   def update(%{saved: {:error, %Ecto.Changeset{}}}, socket), do: {:ok, socket}
 
-  # Sent or removed in another tab since, so the page drops it as it reads them again.
   def update(%{saved: {:error, _reason}}, socket), do: {:ok, assign(socket, :editing, false)}
 
   def update(assigns, socket), do: {:ok, assign(socket, assigns)}
@@ -50,7 +48,6 @@ defmodule RailWeb.Live.CommentBody do
         narrow={@narrow}
       />
       <p :if={not @editing and @comment.body not in [nil, ""]} phx-no-format class={@class}>{@comment.body}</p>
-      <%!-- Edit changes the words only, so the pictures stay below the box as they were. --%>
       <.comment_images
         id={"#{@id}-images"}
         task_id={@comment.task_id}

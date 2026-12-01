@@ -57,7 +57,6 @@ defmodule Rail.Git.Actions.GetOrCreateCheckoutTest do
              []
 
     refute File.exists?(task_repo <> ".new")
-    # The checkout is the sandbox's, which clones it from here.
     refute File.exists?(wt_path)
   end
 
@@ -72,7 +71,6 @@ defmodule Rail.Git.Actions.GetOrCreateCheckoutTest do
 
     assert {:ok, ^wt_path} = Git.get_or_create_checkout(project, task)
 
-    # Rail runs none of a project's hooks, so the clone's are left behind.
     refute File.exists?(Path.join(Task.repo_path(task), "hooks"))
     refute git!(repo, ["branch", "--list"]) =~ "feature-own"
     refute git!(repo, ["worktree", "list"]) =~ "feature-own"

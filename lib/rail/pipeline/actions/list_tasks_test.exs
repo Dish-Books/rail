@@ -172,7 +172,6 @@ defmodule Rail.Pipeline.Actions.ListTasksTest do
     assert [%Task{id: ^second_id}, %Task{id: ^first_id}] = Pipeline.list_tasks(parent_task_id: parent.id)
   end
 
-  # The review queue: what a teammate marked ready at Finalize and nobody has merged, the oldest mark first.
   test "ready: true keeps tasks at Finalize marked ready and unmerged, Merging and refused included, oldest first",
        %{project: project, task: unmarked} do
     now = DateTime.utc_now()
@@ -195,7 +194,6 @@ defmodule Rail.Pipeline.Actions.ListTasksTest do
              Pipeline.list_tasks(project_id: project.id, ready: true)
   end
 
-  # Merged on GitHub, the issue moves to Done and Overview drops it, so the queue does too.
   test "ready: true leaves out tasks whose issue is done, canceled or marked duplicate", %{
     project: project,
     issue: open_issue,
@@ -236,7 +234,6 @@ defmodule Rail.Pipeline.Actions.ListTasksTest do
     test_pid = self()
     handler = "list-tasks-plan-ready-#{inspect(test_pid)}"
 
-    # Saving the plan again clears ready_at just after the filter's query, from this test's process only.
     :ok =
       :telemetry.attach(
         handler,
@@ -263,7 +260,6 @@ defmodule Rail.Pipeline.Actions.ListTasksTest do
     assert [] = Pipeline.list_tasks(project_id: project.id, plan_ready: true)
   end
 
-  # What a tech lead would approve is still changing while Plan works, so it waits until Plan stops.
   test "plan_ready: true leaves out a task while its Plan agent is in flight", %{
     project: project,
     task: %Task{id: task_id}
@@ -285,7 +281,6 @@ defmodule Rail.Pipeline.Actions.ListTasksTest do
     assert [%Task{id: ^task_id}] = Pipeline.list_tasks(project_id: project.id, plan_ready: true)
   end
 
-  # Approve and Merge wait while any agent works, the curator too, so the task waits until it stops.
   test "ready: true leaves out a task while any agent is in flight on it", %{
     project: project,
     task: %Task{id: task_id} = task

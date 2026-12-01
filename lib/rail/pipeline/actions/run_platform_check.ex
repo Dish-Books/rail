@@ -17,7 +17,6 @@ defmodule Rail.Pipeline.Actions.RunPlatformCheck do
   alias Rail.Tools
   alias Rail.Tools.Schemas.OsProcess
 
-  # Time waiting for a Mac, beyond the platform's own CI timeout.
   @queue_ms to_timeout(minute: 15)
   @poll_ms 1_000
 
@@ -31,7 +30,6 @@ defmodule Rail.Pipeline.Actions.RunPlatformCheck do
     %Project{} = project = Repo.get!(Project, task.project_id)
     settings = Project.platform_settings(project, platform)
     run = Repo.get!(Run, run_id)
-    # Rail's copy of the branch has the engineer's last commit, which the platform's sandbox checks out.
     _synced = Git.sync_checkout(task, fresh: true)
     timeout_ms = to_timeout(minute: settings.ci_timeout_minutes)
 

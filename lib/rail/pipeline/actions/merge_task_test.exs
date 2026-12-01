@@ -48,7 +48,6 @@ defmodule Rail.Pipeline.Actions.MergeTaskTest do
     %{task: task, lead: priya, scope: Scope.for_user(priya)}
   end
 
-  # No GitHub mock is queued, so a merge request would raise.
   test "work started without approval does not merge until a lead approves its plan", %{task: task, scope: scope} do
     Repo.insert!(%Round{task_id: task.id, number: 1, plan: "## Implementation plan", ready_at: DateTime.utc_now()})
 
@@ -56,7 +55,6 @@ defmodule Rail.Pipeline.Actions.MergeTaskTest do
     assert %Task{stage: :finalize, merge_started_at: nil} = Repo.reload!(task)
   end
 
-  # No GitHub mock is queued until the proposal is decided, so a merge request before it would raise.
   test "a proposal of the task's still pending holds the merge unclaimed, and it merges once that is rejected", %{
     task: task,
     scope: scope
@@ -103,7 +101,6 @@ defmodule Rail.Pipeline.Actions.MergeTaskTest do
     test_pid = self()
 
     Req.Test.expect(Client, fn conn ->
-      # GitHub is asked only once the claim is committed and every page heard it.
       send(test_pid, {:merging, Repo.reload!(task).merge_started_at})
       assert {"PUT", "/repos/example/test-seed/pulls/151/merge"} = {conn.method, conn.request_path}
       assert ["Bearer gho_priya"] = Plug.Conn.get_req_header(conn, "authorization")
@@ -234,12 +231,10 @@ defmodule Rail.Pipeline.Actions.MergeTaskTest do
     assert_received {:pipeline_changed, ^task_id}
     refute_enqueued(worker: CleanupMergedTask)
 
-    # Merge stays there to try again, and a merge that goes clears the reason.
     Req.Test.expect(Client, &Req.Test.json(&1, %{"merged" => true, "sha" => "4b7d0e2"}))
     assert {:ok, %Task{stage: :merged, merge_error: nil}} = Pipeline.merge_task(scope, refused)
   end
 
-  # Someone merged it on GitHub, so the merge GitHub turns away is the one already done, by them and when they did.
   test "a refusal on a pull request GitHub already merged records that merge and enters Merged", %{
     project: project,
     task: task,
@@ -287,7 +282,6 @@ defmodule Rail.Pipeline.Actions.MergeTaskTest do
     assert_enqueued(worker: CleanupMergedTask, args: %{task_id: task.id})
     assert_enqueued(worker: NotifyOwner, args: %{task_id: task.id})
 
-    # Merged by someone Rail does not know, it names nobody rather than whoever clicked.
     for merged_by <- [%{"login" => "stranger"}, nil] do
       {:ok, unmerged} =
         task |> Repo.reload!() |> Pipeline.update_task(%{stage: :finalize, merged_at: nil, merged_by_id: nil})
@@ -319,7 +313,6 @@ defmodule Rail.Pipeline.Actions.MergeTaskTest do
 
     assert {:error, {:merge_refused, "Not mergeable"}} = Pipeline.merge_task(scope, task)
     assert %Task{stage: :finalize, merged_at: nil, merge_error: "Not mergeable"} = Repo.reload!(task)
-    # The default branch may have moved under it unfetched, so the branch is checked again to offer Update.
     assert_enqueued(worker: RecheckBase, args: %{task_id: task.id})
 
     Req.Test.stub(Client, fn conn ->
@@ -333,7 +326,6 @@ defmodule Rail.Pipeline.Actions.MergeTaskTest do
     assert {:error, {:merge_refused, "Not mergeable"}} = Pipeline.merge_task(scope, task)
     assert %Task{stage: :finalize, merged_at: nil} = Repo.reload!(task)
 
-    # Merged, GitHub says, but with no commit or time to record, so the refusal is kept rather than a merge guessed.
     Req.Test.stub(Client, fn conn ->
       case {conn.method, conn.request_path} do
         {"PUT", _merge} -> conn |> Plug.Conn.put_status(405) |> Req.Test.json(%{"message" => "Not mergeable"})
@@ -418,7 +410,6 @@ defmodule Rail.Pipeline.Actions.MergeTaskTest do
     assert {:error, {:merge_refused, ^message}} = Pipeline.merge_task(scope, task)
     assert %Task{stage: :finalize, merge_error: ^message, merge_started_at: nil} = Repo.reload!(task)
 
-    # GraphQL itself down says so the way any other refusal does.
     Req.Test.stub(Client, fn conn ->
       case {conn.method, conn.request_path} do
         {"PUT", _merge} ->
@@ -440,7 +431,6 @@ defmodule Rail.Pipeline.Actions.MergeTaskTest do
              "The pull request is a draft, and GitHub would not take it out of draft: GitHub answered 502."}} =
              Pipeline.merge_task(scope, Repo.reload!(task))
 
-    # Taken out of draft but refused again, it is asked once more only, and GitHub's second refusal is kept.
     {:ok, merges} = Agent.start_link(fn -> 0 end)
 
     Req.Test.stub(Client, fn conn ->
@@ -479,7 +469,6 @@ defmodule Rail.Pipeline.Actions.MergeTaskTest do
 
     assert {:error, {:merge_refused, "GitHub answered 409."}} = Pipeline.merge_task(scope, task)
 
-    # Reading the pull request fails the same way, so the merge's own failure is the one kept.
     Req.Test.expect(Client, 2, &Req.Test.transport_error(&1, :econnrefused))
     assert {:error, {:merge_refused, "connection refused"}} = Pipeline.merge_task(scope, task)
 
@@ -529,7 +518,6 @@ defmodule Rail.Pipeline.Actions.MergeTaskTest do
     assert {:error, :no_pull_request} = Pipeline.merge_task(scope, no_pr)
   end
 
-  # A merge whose caller died mid-call would otherwise hold the task for good.
   test "a claim older than a minute can be taken again", %{task: task, scope: scope} do
     {:ok, abandoned} = Pipeline.update_task(task, %{merge_started_at: DateTime.shift(DateTime.utc_now(), second: -61)})
     Req.Test.expect(Client, &Req.Test.json(&1, %{"merged" => true, "sha" => "9f3e2d1"}))

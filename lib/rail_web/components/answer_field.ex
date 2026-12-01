@@ -87,7 +87,6 @@ defmodule RailWeb.Components.AnswerField do
       >
         Dismiss
       </button>
-      <!-- Nothing reaches the agent until the human says the round is done. -->
       <button
         :if={@show_send?}
         type="button"
@@ -99,7 +98,6 @@ defmodule RailWeb.Components.AnswerField do
       >
         <.icon name="pi-paper-plane-tilt" class="h-4 w-4 shrink-0" />Send answers
       </button>
-      <!-- With nothing answered there is nothing to send, so the round closes without a message. -->
       <button
         :if={@show_dismiss_round?}
         type="button"
@@ -208,7 +206,6 @@ defmodule RailWeb.Components.AnswerField do
             phx-target={@target}
           />
         </div>
-        <%!-- Kept on one line: a textarea renders the template's own indentation. --%>
         <textarea
           id="answer-textarea"
           name="answer"
@@ -276,7 +273,6 @@ defmodule RailWeb.Components.AnswerField do
     }
   end
 
-  # The one line under the prompt says whose answer the box starts from; a person's own needs no line.
   defp calculate_meta(question, :answered, source) do
     if get_field(question, :answered_by_rail) == true do
       Map.merge(
@@ -294,7 +290,6 @@ defmodule RailWeb.Components.AnswerField do
 
   defp calculate_meta(_question, :pending, nil), do: nil
 
-  # Split around the issue it names, which links to the task it was answered on.
   defp calculate_said(lead, nil), do: %{before: "#{lead} a past answer", identifier: nil, task_id: nil, after: nil}
 
   defp calculate_said(lead, %{identifier: nil} = source),
@@ -311,12 +306,10 @@ defmodule RailWeb.Components.AnswerField do
 
   defp date(%{date: date}), do: Calendar.strftime(date, "%b %-d")
 
-  # Only a saved answer holds pictures; an open or dismissed question's box starts without any.
   defp held_of(question) do
     if status_of(question) == :answered, do: get_field(question, :images) || [], else: []
   end
 
-  # A question built before it is saved, or a bare map, has no status yet and is still open.
   defp status_of(question), do: get_field(question, :status) || :pending
 
   defp get_field(%_struct{} = struct, field), do: Map.get(struct, field)

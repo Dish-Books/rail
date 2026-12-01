@@ -285,7 +285,6 @@ defmodule Rail.Pipeline.Actions.StartTaskTest do
     Phoenix.PubSub.subscribe(Rail.PubSub, "issues")
     scope = Scope.for_user(starter)
 
-    # No transaction is open while git fetches, so nothing is recorded or claimed yet in here.
     stub(Git, :get_or_create_checkout, fn _project, %Task{issue_id: issue_id} ->
       refute Repo.in_transaction?()
       refute Repo.exists?(from t in Task, where: t.issue_id == ^issue_id)

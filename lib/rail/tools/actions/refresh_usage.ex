@@ -8,7 +8,6 @@ defmodule Rail.Tools.Actions.RefreshUsage do
   alias Rail.Tools.Claude
   alias Rail.Tools.Schemas.Backend
 
-  # Every configured backend is probed, one per account.
   def refresh_usage do
     tasks =
       for %Backend{} = backend <- Tools.list_backends() do
@@ -18,8 +17,6 @@ defmodule Rail.Tools.Actions.RefreshUsage do
     {:ok, Enum.map(tasks, &await_usage/1)}
   end
 
-  # The probes run in tasks, but the write stays here: the caller owns the
-  # database connection. `usage_changeset/2` leaves the user's config alone.
   defp await_usage({backend, task}) do
     attrs = task |> Task.await(35_000) |> track_session(backend)
     refreshed = backend |> Backend.usage_changeset(attrs) |> Repo.update!()
@@ -27,9 +24,6 @@ defmodule Rail.Tools.Actions.RefreshUsage do
     refreshed
   end
 
-  # Signing out on purpose writes the row itself, so a probe that finds a ready
-  # backend signed out is one nobody signed out. One found signed in again has
-  # been signed in again, so its runs go on.
   defp track_session(%{status: :signed_out} = attrs, %Backend{status: :ready}),
     do: Map.put(attrs, :session_lost_at, DateTime.utc_now())
 

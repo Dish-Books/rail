@@ -15,7 +15,7 @@ defmodule Rail.Pipeline.Actions.SaveFixPlanTest do
   setup do
     scratch = Path.join(System.tmp_dir!(), "save_fix_plan_#{System.unique_integer([:positive])}")
     on_exit(fn -> File.rm_rf(scratch) end)
-    # No worktree is on disk, so the branch is not checked against the default branch.
+
     task = %Task{
       id: "tsk_save_fix_plan",
       stage: :review,
@@ -26,7 +26,6 @@ defmodule Rail.Pipeline.Actions.SaveFixPlanTest do
 
     path = Path.join([scratch, "fix_plans", "SFP-1.json"])
 
-    # As a Send leaves it: what it sent, and no plan yet.
     File.mkdir_p!(Path.dirname(path))
 
     File.write!(
@@ -61,7 +60,6 @@ defmodule Rail.Pipeline.Actions.SaveFixPlanTest do
     path: path
   } do
     {:ok, _saved} = Pipeline.save_fix_plan(task, %{"plan" => @plan})
-    # The Send dropped nil-crash and added a-nit.
     fix_plan = path |> File.read!() |> Jason.decode!()
 
     File.write!(path, Jason.encode!(%{fix_plan | "findings" => [%{key: "a-nit", title: "A nit"}]}))
@@ -98,7 +96,6 @@ defmodule Rail.Pipeline.Actions.SaveFixPlanTest do
     assert {:error, :no_fix_plan} = Pipeline.save_fix_plan(task, %{"plan" => @plan})
   end
 
-  # A person can ask for a change at Finalize, once nothing is left to fix.
   test "once a review is saved a plan is due unasked, even with nothing to fix", %{task: task, path: path} do
     File.rm!(path)
     reviews = Path.join([task.scratch_path, "reviews", "SFP-1.json"])
@@ -113,7 +110,6 @@ defmodule Rail.Pipeline.Actions.SaveFixPlanTest do
              Pipeline.save_fix_plan(%{task | stage: :finalize}, %{"plan" => plan, "description" => "A dot."})
   end
 
-  # Approving it would start an engineer on nothing, and while it waited Finish review was hidden.
   test "an unasked plan with nothing to fix and no change to the ticket or design is refused", %{task: task, path: path} do
     File.rm!(path)
     reviews = Path.join([task.scratch_path, "reviews", "SFP-1.json"])
@@ -145,7 +141,6 @@ defmodule Rail.Pipeline.Actions.SaveFixPlanTest do
     assert {:ok, %FixPlan{record_demo: false}} = Pipeline.save_fix_plan(task, %{"plan" => @plan})
   end
 
-  # A changed ticket is said where the person approving reads it, before anything is approved on it.
   test "a plan that changes the ticket says so under Changes to the plan, or is refused", %{task: task} do
     assert {:error, changeset} = Pipeline.save_fix_plan(task, %{"plan" => @plan, "description" => "Filter by tag."})
 
@@ -200,7 +195,6 @@ defmodule Rail.Pipeline.Actions.SaveFixPlanTest do
     test "a person's message to the Review lead since the review makes a plan due", %{task: task, run: run} do
       assert {:error, :nothing_to_fix} = Pipeline.save_fix_plan(task, %{"plan" => @asked})
 
-      # Rail's own line on a person's behalf asks for nothing.
       Pipeline.append_run_events(run.id, nil, ["[human] Finish review: nothing was ruled Fix."])
       assert {:error, :nothing_to_fix} = Pipeline.save_fix_plan(task, %{"plan" => @asked})
 

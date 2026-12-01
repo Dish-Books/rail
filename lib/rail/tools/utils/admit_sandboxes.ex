@@ -28,8 +28,6 @@ defmodule Rail.Tools.Utils.AdmitSandboxes do
     results
   end
 
-  # One lock for the whole machine. The suite scopes it to the caller: each test sees only its own rows, and a test
-  # that waits for another's pass while holding a row lock that pass needs would hold both up.
   defp lock do
     case Application.get_env(:rail, :admission_lock, :machine) do
       # coveralls-ignore-next-line (production's; the suite runs with :caller)
@@ -62,7 +60,6 @@ defmodule Rail.Tools.Utils.AdmitSandboxes do
   defp held?(%OsProcess{kind: :agent, backend: %Backend{status: :signed_out}}), do: true
   defp held?(_os_process), do: false
 
-  # A command for iOS or Android needs the Mac's simulators for as long as it runs: until a Mac is free, it waits.
   defp admit_one(%OsProcess{kind: kind, platform: platform} = os_process, own)
        when kind != :agent and platform in [:ios, :android] do
     minutes = div(Map.get(OsProcess.launch_spec(os_process), "timeout_ms", to_timeout(hour: 1)), 60_000) + 10
@@ -92,7 +89,6 @@ defmodule Rail.Tools.Utils.AdmitSandboxes do
     {:error, error}
   end
 
-  # A setup beside Plan's agent waits on its own: the run is the agent's, working or not.
   defp mark_waiting(%OsProcess{id: id, status: :waiting_for_resources, run: %Run{} = run} = os_process, results)
        when not is_map_key(results, id) do
     if OsProcess.beside_agent?(os_process),

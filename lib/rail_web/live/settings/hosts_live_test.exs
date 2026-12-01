@@ -118,7 +118,6 @@ defmodule RailWeb.Settings.HostsLiveTest do
 
     assert Repo.get!(SandboxHost, id).token_hash == :crypto.hash(:sha256, token)
 
-    # Opening the host again does not show it.
     view |> element("#host-sheet-close") |> render_click()
     view |> element("#host-row-#{id}") |> render_click()
     refute has_element?(view, "#host-sheet-token")
@@ -142,7 +141,6 @@ defmodule RailWeb.Settings.HostsLiveTest do
     assert %SandboxHost{platforms: [:android]} = Repo.reload!(host)
     assert has_element?(view, "#host-platforms-#{host.id}", "Android")
 
-    # Escape with a modal open closes only the modal.
     view |> element("#new-token-button") |> render_click()
     assert has_element?(view, "#host-modal-title", "New token for dishbooks-mac-mini")
     render_keydown(view, "close_sheet", %{"key" => "Escape"})
@@ -166,7 +164,6 @@ defmodule RailWeb.Settings.HostsLiveTest do
     refute has_element?(view, "#host-row-#{host.id}")
     assert %SandboxHost{removed_at: %DateTime{}} = Repo.reload!(host)
 
-    # A confirm that lands after its modal closed does nothing.
     assert render_click(view, "remove", %{}) =~ "Hosts"
     assert render_click(view, "open_host", %{"host_id" => "hst_gone"}) =~ "Hosts"
   end

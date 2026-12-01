@@ -3,11 +3,8 @@ defmodule Rail.Tools.Utils.ScratchFiles do
 
   alias Rail.Pipeline.Schemas.Task
 
-  # What Rail writes into a task's scratch folder for its agents to read. Everything else there is the agent's own,
-  # on the sandbox's disk, or Rail's alone.
   @folders ["attachments", "fix_plans", "learnings", "qa", "reports", "reviews", "stages"]
   @design ["design/manifest.json", "design/picked"]
-  # A file this big is no input an agent reads, and would only weigh down every turn.
   @max_bytes 10 * 1_048_576
 
   @doc """

@@ -30,10 +30,6 @@ defmodule Rail.Mcp.Utils.RunToolQaPlan do
 
   def run_tool_qa_plan(%Task{}, _arguments, _opts), do: {:refused, "qa_plan needs a `checks` list. Nothing was written."}
 
-  # A row an earlier pass answered is answered. Saying so here is what stops the
-  # whole list being driven a second time: the pass reads this receipt, not the
-  # file, and a receipt that says "mark each one as you run it" is an instruction
-  # to run all of them.
   defp written(%QaChecklist{checks: checks}) do
     case Enum.split_with(checks, & &1.carried) do
       {[], _run_these} ->

@@ -70,10 +70,6 @@ defmodule Rail.Tools.Actions.StartOsProcess do
     {:ok, %{os_process | run: run, task: task}}
   end
 
-  # A turn that never started, refused by the line or failed at launch, settles its
-  # run as failed, as one admitted later from the line does: a run left running with
-  # no process behind it is one nothing recovers. The run then keeps those words, as
-  # it keeps the missing binary check's, which settled it before returning here.
   defp fail(run, reason, %OsProcess{status: :failed, ended_reason: :failed_to_start} = os_process) do
     error = if is_binary(reason), do: reason, else: "Could not start its sandbox: #{inspect(reason)}"
     {:ok, _settled} = Pipeline.run_finished(os_process, %{exit_code: -1, error: error})
@@ -94,8 +90,6 @@ defmodule Rail.Tools.Actions.StartOsProcess do
     {:error, {:spawn_failed, reason, run}}
   end
 
-  # A platform's QA and demo run in that platform's sandbox, web's when it names none; every other agent in the
-  # engineer's.
   defp insert_os_process(%Run{task: %Task{project: %Project{} = project} = task} = run, stream_path, token_hash) do
     platform =
       if match?(%Run{role: %Role{stage: stage}} when stage in [:qa, :demo], run),
@@ -118,8 +112,6 @@ defmodule Rail.Tools.Actions.StartOsProcess do
     |> Repo.insert!()
   end
 
-  # One stream per run, under the task's scratch directory, so concurrent runs
-  # on a task cannot truncate each other's logs.
   defp prepare_stream_files(%Task{scratch_path: scratch_path}, %Run{id: id}) do
     stream_path = Path.join([scratch_path, "streams", "#{id}.ndjson"])
     stream_path |> Path.dirname() |> File.mkdir_p!()

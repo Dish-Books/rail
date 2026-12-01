@@ -18,7 +18,6 @@ defmodule Rail.Pipeline.Actions.HandleCoderabbitCheck do
   @app "coderabbitai"
   @bot "coderabbitai[bot]"
   @failed ["failure", "cancelled", "timed_out", "action_required", "startup_failure", "stale"]
-  # Enough for a large review's comments without filling the lead's context with one.
   @comment_chars 4_000
   @report_chars 60_000
 
@@ -117,7 +116,6 @@ defmodule Rail.Pipeline.Actions.HandleCoderabbitCheck do
 
   defp since?(_never, %DateTime{}), do: false
 
-  # The check names its pull request; one from a fork names none, and is matched on the commit Rail asked about.
   defp waiting_review(%Project{} = project, %{} = check) do
     numbers = for %{"number" => number} when is_integer(number) <- check["pull_requests"] || [], do: number
     head = check["head_sha"] || ""

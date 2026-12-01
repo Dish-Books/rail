@@ -48,25 +48,16 @@ defmodule RailWeb.TaskLive do
   on_mount {RailWeb.UserAuth, {:require_tab, :issues}}
   on_mount {RailWeb.UserAuth, :require_github}
 
-  # The engineer writes files as it works and the pane reads them off disk, so a
-  # reader watching a run wants the diff to keep up. Re-reading on every batch of
-  # log lines would shell out to git several times a second, so it is throttled to
-  # this; the turn finishing re-reads regardless of when the last one was.
   @diff_refresh_ms 5_000
 
-  # A full-size frame is a few hundred KB, so four a second is still a live
-  # picture but a load any viewer's connection can keep up with.
   @frame_interval_ms 250
 
-  # The items the URL can name, and `stage-<position>` for a custom stage; any other opens what the task waits on.
   @items ["issue", "plan", "children", "comments", "findings", "fix_plan", "diff", "screens", "demo", "browser"]
   @plan_closed "Only Plan, and then the review agent, take messages. This is a record of what this agent did."
   @learnings_closed "This task is merged, so this conversation is closed."
 
-  # The agents whose runs the conversation reads, in the order a task meets them.
   @agents [:plan, :engineer, :qa, :review, :demo, :review_lead]
 
-  # What the Issue tab's owner menu and comments raise, handled as the issue page handles them.
   @issue_events ["assign", "filter_assignees", "draft_comment", "comment", "edit_issue", "remove_relation"]
 
   def mount(_params, _session, socket) do
@@ -142,12 +133,9 @@ defmodule RailWeb.TaskLive do
       |> assign(:viewer_owns, false)
       |> assign(:plan_tab, nil)
 
-    # A stage moved from another page or by a run finishing is what keeps this one current.
     if connected?(socket) do
       Phoenix.PubSub.subscribe(Rail.PubSub, "pipeline")
-      # The header names the workflow, which its file renames.
       Phoenix.PubSub.subscribe(Rail.PubSub, "workflows")
-      # The Learnings item and the header's Approve and Merge read the task's proposals.
       Phoenix.PubSub.subscribe(Rail.PubSub, "learnings")
     end
 
@@ -159,9 +147,6 @@ defmodule RailWeb.TaskLive do
     opened = %{item: params["item"], agent: params["agent"], round: params["round"]}
     same_task? = socket.assigns.task != nil and Map.take(socket.assigns, Map.keys(url)) == url
 
-    # The stage naming its finding draws nothing: the stage named it. The stage naming its item, or the
-    # conversation its agent, reads nothing again. A stale item is safe: the stage reads it only on mount or a new
-    # task.
     socket =
       cond do
         same_task? and Map.take(socket.assigns, Map.keys(opened)) == opened ->
@@ -197,8 +182,6 @@ defmodule RailWeb.TaskLive do
 
   def render(assigns) do
     ~H"""
-    <%!-- Named rather than spread: a spread redraws the whole page for any assign,
-    such as each diff refresh's timestamp. --%>
     <Layouts.app
       flash={@flash}
       current_section={@current_section}
@@ -351,7 +334,6 @@ defmodule RailWeb.TaskLive do
     {:noreply, handle_issue_event(event, params, socket, &refresh_task/1)}
   end
 
-  # The Plan item's conversation reads any agent's run; only the one taking messages has a composer.
   def handle_event("pick_agent", %{"stage" => stage}, socket) do
     {:noreply, push_patch(socket, to: task_path(socket, item: "plan", agent: stage))}
   end
@@ -367,7 +349,6 @@ defmodule RailWeb.TaskLive do
     {:noreply, socket}
   end
 
-  # Read as it opens, so a review someone else asked for meanwhile holds Ask CodeRabbit.
   def handle_event("open_coderabbit", _params, socket) do
     socket =
       socket
@@ -412,7 +393,6 @@ defmodule RailWeb.TaskLive do
 
   def handle_event("pick_discard", _params, socket), do: {:noreply, pick(socket, :discard)}
 
-  # The dialog stays until the action under way has its answer, which opens the issue or the plan, or says what failed.
   def handle_event("close_discard", _params, %{assigns: %{discarding: true}} = socket), do: {:noreply, socket}
 
   def handle_event("close_discard", _params, socket) do
@@ -429,14 +409,12 @@ defmodule RailWeb.TaskLive do
   def handle_event("discard", _params, socket) do
     %{current_scope: scope, task: task, discard_choice: choice} = socket.assigns
 
-    # What the dialog listed as in progress is what "Runs stopped" stands for after a failure past the stops.
     socket =
       socket
       |> assign(:discarding, true)
       |> assign(:discard_error, nil)
       |> assign(:discard_had_runs, Enum.any?(task.runs, &(Run.running?(&1) or Run.state(&1) == :blocked)))
       |> start_async(:discard, fn ->
-        # Unlinked, so leaving the page does not cut Back to Plan off between its commit and the Planner's start.
         action = Elixir.Task.Supervisor.async_nolink(Rail.TaskSupervisor, fn -> act(choice, scope, task) end)
         {choice, Elixir.Task.await(action, :infinity)}
       end)
@@ -466,7 +444,6 @@ defmodule RailWeb.TaskLive do
       send_update(RunConversation, id: "run-conversation", run_id: run_id, appended_events: Enum.concat(batches))
     end
 
-    # A message someone typed is a comment the open Comments item lists.
     typed? = Enum.any?(queued, fn {_run_id, batch} -> Enum.any?(batch, &String.starts_with?(&1.line, "[human:")) end)
     if typed?, do: reload_comments(socket)
 
@@ -475,24 +452,12 @@ defmodule RailWeb.TaskLive do
     {:noreply, socket}
   end
 
-  # A frame goes to the client rather than through the component. It is a picture
-  # arriving several times a second and nothing on the page depends on it, so
-  # re-rendering the panel around it would be paying for a diff of everything
-  # else to move one image.
-  #
-  # Chrome paints as often as the page moves, which on an animated page is dozens
-  # of full-size frames a second - more than the socket to a viewer can carry, and
-  # every click waits behind the pictures queued ahead of it. So a viewer gets at
-  # most one per window: the newest frame that arrives during a window goes out when
-  # it closes, and the rest are dropped, since each one only replaces the last. A frame from a browser the
-  # page has stopped watching, still in its mailbox, is dropped too.
   def handle_info({:browser_frame, task_id, name, data}, socket) do
     if socket.assigns.watched_browser == "browser:#{task_id}:#{name}",
       do: {:noreply, show_frame(socket, data)},
       else: {:noreply, socket}
   end
 
-  # The demo recording is what reads the page's actions, and the page has no use for them.
   def handle_info({:browser_action, _task_id, _name, _kind}, socket), do: {:noreply, socket}
 
   def handle_info(:frame_window_closed, socket) do
@@ -502,8 +467,6 @@ defmodule RailWeb.TaskLive do
     end
   end
 
-  # Comments the reader sees moved, in another tab or this one. Only the comments
-  # are read again: the diff under them has not moved, and is drawn only while its item is open.
   def handle_info({:diff_comments_changed, task_id}, socket) do
     with %{open_item: :diff, task_id: ^task_id} <- socket.assigns do
       send_update(DiffView, id: "diff-view", reload_comments: true)
@@ -512,34 +475,26 @@ defmodule RailWeb.TaskLive do
     {:noreply, reload_review_comments(socket, task_id)}
   end
 
-  # The reader's unsent screen comments moved: the Review stage marks its screens with them and the tray lists them.
   def handle_info({:screen_comments_changed, task_id}, socket) do
     {:noreply, reload_review_comments(socket, task_id)}
   end
 
-  # The reader's unsent finding comments moved: the Review stage draws them under their pieces and the tray lists them.
   def handle_info({:finding_comments_changed, task_id}, socket) do
     {:noreply, reload_review_comments(socket, task_id)}
   end
 
-  # What Review's Send would send of the findings, and whether it can, for the conversation's tray.
   def handle_info({:review_tray, tray}, socket) do
     send_update(RunConversation, id: "run-conversation", review_tray: tray)
     {:noreply, socket}
   end
 
-  # The tray, which only the review agent's conversation draws, opens a finding or a screen state.
   def handle_info({event, key}, socket) when event in [:open_review_finding, :open_review_screen] do
     opened = if event == :open_review_finding, do: [open_finding: key], else: [open_screen: key]
     send_update(TaskDetail, [id: "task-detail"] ++ opened)
     {:noreply, socket}
   end
 
-  # The reader's unsent plan comments moved, in another tab or this one: the Plan stage, or the next round's plan,
-  # draws their markers, the conversation their tray and the header whether Approve waits on them, and each
-  # reads its own.
   def handle_info({:plan_comments_changed, task_id}, socket) do
-    # The conversation is drawn under every item, as its trays at least, so it always reads them.
     with %{task_id: ^task_id, open_item: item} <- socket.assigns do
       if item == :plan, do: send_update(PlanStage, id: "plan-stage", reload_comments: true)
       if is_binary(item), do: send_update(CustomStage, id: "custom-#{item}", reload_comments: true)
@@ -554,8 +509,6 @@ defmodule RailWeb.TaskLive do
     {:noreply, socket}
   end
 
-  # An edited comment is saved here, where the reader's scope is, and its box hears how it went. One that took tells
-  # the author's tabs, which read their comments again.
   def handle_info({:update_comment, comment, body, id}, socket) do
     %{current_scope: scope} = socket.assigns
     attrs = %{"body" => body}
@@ -572,14 +525,11 @@ defmodule RailWeb.TaskLive do
     {:noreply, socket}
   end
 
-  # The Plan stage found which of the reader's ticket and plan comments no longer have their line; the tray marks them.
   def handle_info({:plan_comments_lifted, ids}, socket) do
     send_update(RunConversation, id: "run-conversation", lifted_plan_comments: ids)
     {:noreply, socket}
   end
 
-  # A comment opens the Plan item on its tab, which the Plan stage takes as it mounts, or beside its agent's
-  # conversation.
   def handle_info({:open_plan, opts}, socket) do
     socket = assign(socket, :plan_tab, opts[:tab])
 
@@ -592,16 +542,12 @@ defmodule RailWeb.TaskLive do
     {:noreply, socket}
   end
 
-  # The Plan item opened another round, which the URL names in place for a reload, beside the same agent's run.
-  # The Plan stage has taken any tab it was handed by now.
   def handle_info({:plan_round, round}, socket) do
     path = task_path(socket, item: "plan", round: round, agent: socket.assigns.agent)
     socket = socket |> assign(:plan_tab, nil) |> push_patch(to: path, replace: true)
     {:noreply, socket}
   end
 
-  # The stage opened another item, which the URL names in place for a reload; the Plan item keeps the agent its
-  # conversation reads.
   def handle_info({:review_item, item}, socket) do
     agent = if item in [:plan, :fix_plan], do: socket.assigns.agent
     path = task_path(socket, item: to_string(item), agent: agent)
@@ -609,8 +555,6 @@ defmodule RailWeb.TaskLive do
     {:noreply, socket}
   end
 
-  # Findings opened another finding, or a comment box on one of its pieces, which the URL names in place, so a
-  # reconnect or a reload opens them again.
   def handle_info({:review_finding, key, comment}, %{assigns: assigns} = socket)
       when {key, comment} != {assigns.finding, assigns.comment} do
     %{item: item, agent: agent, round: round} = assigns
@@ -620,28 +564,22 @@ defmodule RailWeb.TaskLive do
 
   def handle_info({:review_finding, _key, _comment}, socket), do: {:noreply, socket}
 
-  # Sent by the stage as it drew, so it can land after the task was discarded underneath the page.
   def handle_info({:watch_browser, _name}, %{assigns: %{task: nil}} = socket), do: {:noreply, socket}
 
-  # The Browser item is open on this browser, or on none; only the subscription moves.
   def handle_info({:watch_browser, name}, socket) do
     socket = assign(socket, :review_browser, name)
     {:noreply, watch_browser(socket, socket.assigns.task, socket.assigns.open_item)}
   end
 
-  # The browser the page shows closed, so the Review stage reads its browsers again and stops offering it.
   def handle_info({:browser_closed, task_id, name}, socket) do
     if socket.assigns.watched_browser == "browser:#{task_id}:#{name}", do: reload_stage(socket)
     {:noreply, socket}
   end
 
-  # A queued message went out, or came back, on its own time.
   def handle_info({:run_changed, _run_id}, socket) do
     {:noreply, refresh_task(socket)}
   end
 
-  # A finished turn may have left the stage in a state its panel reads differently,
-  # so the stage is told to read again rather than left to notice.
   def handle_info({:os_process_finished, _run, _outcome}, socket) do
     socket = refresh_task(socket)
     reload_stage(socket)
@@ -649,9 +587,6 @@ defmodule RailWeb.TaskLive do
     {:noreply, socket}
   end
 
-  # A task read again can equal the one the stage holds, which then is not updated, so the open Comments item is
-  # told to read its comments again: another person's Review Send arrives only as this. So is a CodeRabbit review
-  # asked for or answered, which changes no task field, so the header reads its reviews again.
   def handle_info({:pipeline_changed, task_id}, %{assigns: %{task_id: task_id}} = socket) do
     socket = refresh_task(socket)
     reload_comments(socket)
@@ -659,14 +594,12 @@ defmodule RailWeb.TaskLive do
     {:noreply, socket}
   end
 
-  # A split's parent and children are one page, so a move in any of them redraws it.
   def handle_info({:pipeline_changed, task_id}, socket) do
     if MapSet.member?(socket.assigns.family_ids, task_id),
       do: {:noreply, refresh_task(socket)},
       else: {:noreply, socket}
   end
 
-  # Only a task a workflow opened names one, so no other page reads its task again on a sync.
   def handle_info(
         {:workflows_changed, project_id},
         %{assigns: %{task: %Task{project_id: project_id, issue: %Issue{workflow_id: workflow_id}}}} = socket
@@ -677,8 +610,6 @@ defmodule RailWeb.TaskLive do
 
   def handle_info({:workflows_changed, _project_id}, socket), do: {:noreply, socket}
 
-  # A proposal was saved or decided, or a rule changed, here or anywhere; the Learnings item, the header and the Plan
-  # tab's cited rules read it again.
   def handle_info({:learnings_changed, project_id}, %{assigns: %{task: %Task{project_id: project_id} = task}} = socket) do
     send_update(TaskDetail, id: "task-detail", reload_learnings: true)
     send_update(TaskActions, id: "task-actions", task: task)
@@ -688,8 +619,6 @@ defmodule RailWeb.TaskLive do
 
   def handle_info({:learnings_changed, _another_project}, socket), do: {:noreply, socket}
 
-  # A child's issue completing is what merges it. The open Issue tab follows its parent, sub-issues and
-  # blockers, and reads blockers again when its issue or one of them changes.
   def handle_info({event, issue_id}, socket) when event in [:issue_changed, :issue_created] do
     %{family_issue_ids: family, issue: issue, blockers: blockers} = socket.assigns
 
@@ -723,15 +652,12 @@ defmodule RailWeb.TaskLive do
     {:noreply, socket}
   end
 
-  # An agent saved a ticket, an option, a plan, a finding or a picture, in this
-  # task, while its run is still going.
   def handle_info({:output_saved, task_id}, socket) do
     if socket.assigns.task_id == task_id, do: reload_stage(socket)
 
     {:noreply, socket}
   end
 
-  # A tech lead approved the task's pull request, in this tab or another; the header says whose approval is in.
   def handle_info({:approvals_changed, task_id}, socket) do
     with %{task_id: ^task_id, task: %Task{}} <- socket.assigns do
       send_update(TaskActions, id: "task-actions", reload_approvals: true)
@@ -740,13 +666,10 @@ defmodule RailWeb.TaskLive do
     {:noreply, socket}
   end
 
-  # A stage sends this once the human picks or approves something on it.
   def handle_info(:task_changed, socket) do
     {:noreply, refresh_task(socket)}
   end
 
-  # A round sent from another tab or by another person can land between opening a
-  # change and saving it. The card's own flash would not reach the layout.
   def handle_info(:round_already_sent, socket) do
     socket =
       socket
@@ -756,12 +679,10 @@ defmodule RailWeb.TaskLive do
     {:noreply, socket}
   end
 
-  # A discarded task is gone, so the issue is where it can be started again.
   def handle_async(:discard, {:ok, {:discard, {:ok, %Task{issue_id: issue_id}}}}, socket) do
     {:noreply, push_navigate(socket, to: ~p"/issues/#{issue_id}")}
   end
 
-  # Navigated rather than patched, so every pane mounts again on the task as it now stands.
   def handle_async(:discard, {:ok, {:plan, {:ok, %Task{id: id}}}}, socket) do
     {:noreply, push_navigate(socket, to: ~p"/tasks/#{id}?item=plan")}
   end
@@ -790,13 +711,11 @@ defmodule RailWeb.TaskLive do
     {:noreply, socket}
   end
 
-  # A live frame that arrived first is newer than the one asked for, which is then dropped.
   def handle_async({:held_frame, topic}, {:ok, "" <> data}, %{assigns: %{awaited_frame: topic}} = socket),
     do: {:noreply, show_frame(socket, data)}
 
   def handle_async({:held_frame, _topic}, _none_or_stale, socket), do: {:noreply, socket}
 
-  # An answer read for an issue the tab no longer shows is dropped.
   def handle_async(:blockers, {:ok, {issue_id, blockers}}, %{assigns: %{issue: %Issue{id: issue_id}}} = socket),
     do: {:noreply, assign(socket, :blockers, blockers)}
 
@@ -804,7 +723,6 @@ defmodule RailWeb.TaskLive do
 
   attr :task, :any, required: true
 
-  # Nobody owns an issue until somebody claims it, and a child of a split is owned through its parent.
   defp claim_button(assigns) do
     ~H"""
     <button
@@ -841,7 +759,6 @@ defmodule RailWeb.TaskLive do
   attr :picked, :any, required: true
   attr :chat_run, :any, required: true
 
-  # Every agent's run is read here; the one taking messages is marked.
   defp agent_picker(assigns) do
     ~H"""
     <nav
@@ -885,17 +802,11 @@ defmodule RailWeb.TaskLive do
   attr :suggestions, :map, required: true
   attr :conversation_run, :any, required: true
   attr :current_scope, Scope, required: true
-  # Plan's conversation is read but closed once its plan is approved, so nothing can change what was approved,
-  # and the engineer's once the task has left Engineer.
   attr :closed, :boolean, default: false
   attr :closed_reason, :string, default: "The plan is approved, so this conversation is closed."
-  # Only the review agent's conversation draws the Review tray.
   attr :review_pane, :boolean, default: false
-  # Under any other item, only the trays of comments waiting to be sent show.
   attr :compact, :boolean, default: false
 
-  # An open round takes the composer's place in the conversation it came out of. Answering only records:
-  # the round reaches the agent when the human says it is done.
   defp conversation_sidebar(assigns) do
     ~H"""
     <.live_component
@@ -918,7 +829,6 @@ defmodule RailWeb.TaskLive do
   end
 
   defp reload_review_comments(socket, task_id) do
-    # The stage reads the task it already holds: one handed over here could be older than the page's next render.
     with %{task_id: ^task_id, task: %Task{}} <- socket.assigns do
       send_update(TaskDetail, id: "task-detail", reload: true)
       send_update(RunConversation, id: "run-conversation", reload_review_comments: true)
@@ -932,8 +842,6 @@ defmodule RailWeb.TaskLive do
       do: send_update(TaskDetail, id: "task-detail", reload: true)
   end
 
-  # Whatever the open item shows is read off disk or the rows again.
-  # A task cleaned up underneath the page has nothing on disk to read.
   defp reload_stage(socket) do
     with %{task: %Task{} = task, open_item: item} <- socket.assigns do
       send_update(TaskDetail, id: "task-detail", reload: true)
@@ -958,8 +866,6 @@ defmodule RailWeb.TaskLive do
 
   defp refresh_diff(socket), do: socket
 
-  # A run writing faster than the page reads has batches waiting behind this one.
-  # They are read with it, so a click is never queued behind a redraw per batch.
   defp queued_run_events(batches) do
     receive do
       {:run_events, run_id, events} -> queued_run_events([{run_id, events} | batches])
@@ -971,7 +877,6 @@ defmodule RailWeb.TaskLive do
   defp due?(nil, _now), do: true
   defp due?(last, now), do: now - last >= @diff_refresh_ms
 
-  # A task in a project the user cannot access reads the same as one that is gone.
   defp refresh_task(socket) do
     with {:ok, task} <- Pipeline.get_task(socket.assigns.url_id),
          true <- Scope.can_access_project?(socket.assigns.current_scope, task.project_id) do
@@ -984,10 +889,8 @@ defmodule RailWeb.TaskLive do
     end
   end
 
-  # The tab that sent the task back navigates from its own handle_async; leaving first would kill the action.
   defp follow_back_to_plan(%{assigns: %{discarding: true}} = socket, _was, _task), do: socket
 
-  # A custom stage before Plan reaches Plan by its Approve; only one after Plan comes back to it.
   defp follow_back_to_plan(socket, %Task{id: id, stage: :custom} = was, %Task{id: id, stage: :plan}) do
     after_plan = was.issue |> Issue.calculate_stages() |> Enum.drop_while(&(&1 != :plan))
     if Task.current_stage(was) in after_plan, do: push_navigate(socket, to: ~p"/tasks/#{id}?item=plan"), else: socket
@@ -998,7 +901,6 @@ defmodule RailWeb.TaskLive do
 
   defp follow_back_to_plan(socket, _was, _task), do: socket
 
-  # Every link to a child, its own included, lands on its parent's page with it selected.
   defp show_task(socket, %Task{parent_task_id: parent_id, issue: issue}) when is_binary(parent_id) do
     params = [
       child: issue.identifier,
@@ -1035,7 +937,6 @@ defmodule RailWeb.TaskLive do
     |> watch_outputs(shown)
   end
 
-  # A split's parent hears every child's stage and issue, and a child hears its siblings'.
   defp watch_family(socket, %Task{} = parent, children) do
     if connected?(socket) and children != [] and not socket.assigns.watching_issues do
       Phoenix.PubSub.subscribe(Rail.PubSub, "issues")
@@ -1047,7 +948,6 @@ defmodule RailWeb.TaskLive do
     |> assign(:watching_issues, socket.assigns.watching_issues or (connected?(socket) and children != []))
   end
 
-  # The owner menu offers only people who can open the task, read once per project rather than per refresh.
   defp load_assignees(%{assigns: %{task: %Task{project_id: project_id}}} = socket, %Task{project_id: project_id}),
     do: socket
 
@@ -1058,7 +958,6 @@ defmodule RailWeb.TaskLive do
     roles = if task.project_id, do: Rail.Roles.list_roles(task.project_id), else: []
     runs = role_runs(roles, task)
     rounds = Pipeline.list_rounds(task)
-    # The header reads whether the plan is sent off the task's own rounds.
     task = %{task | rounds: rounds}
     back_to_plan = discardable?(task) and task.stage != :plan and match?(%Round{plan: "" <> _plan}, List.first(rounds))
 
@@ -1080,8 +979,6 @@ defmodule RailWeb.TaskLive do
     |> load_issue(task)
   end
 
-  # The run the conversation takes messages for, the one it reads (the URL's agent, or else that one), and the
-  # run the header says the task is waiting on.
   defp assign_runs(socket, runs, %Task{} = task) do
     chat_run =
       case task.stage do
@@ -1090,7 +987,6 @@ defmodule RailWeb.TaskLive do
         _later -> runs[:review_lead]
       end
 
-    # A custom stage's conversation is beside its own item, so the URL's agent names only a built-in one.
     picked =
       Enum.find_value(runs, fn {stage, run} -> (is_atom(stage) and to_string(stage) == socket.assigns.agent) && run end)
 
@@ -1107,8 +1003,6 @@ defmodule RailWeb.TaskLive do
     |> assign(:approvable, task.stage == :review and not Run.running?(runs[:review_lead]))
   end
 
-  # What the conversation reads under the open item: the agent picked under Plan, a custom stage's own run beside
-  # its file, closed once the stage is approved, and the run taking messages under every other item.
   defp assign_sidebar(socket, runs, %Task{} = task) do
     %{open_item: item, conversation_run: picked, chat_run: chat_run} = socket.assigns
 
@@ -1150,7 +1044,6 @@ defmodule RailWeb.TaskLive do
     |> assign(:suggestions, suggestions(round_questions))
   end
 
-  # The past answer each of the round's questions was matched to, read in one query.
   defp suggestions(round_questions) do
     case for(%{suggested_learning_id: id} <- round_questions, is_binary(id), do: id) do
       [] ->
@@ -1160,7 +1053,6 @@ defmodule RailWeb.TaskLive do
         {:ok, rules} = Learnings.list_learnings(ids: Enum.uniq(ids), sources: true)
         rules = Map.new(rules, &{&1.id, &1})
 
-        # The answer is the gate's; who gave it, where and when are the rule's latest answer's.
         for %{suggested_learning_id: id} = question <- round_questions,
             rule = rules[id],
             source = Enum.find(rule.observations, &(&1.source_kind == :answer)),
@@ -1177,8 +1069,6 @@ defmodule RailWeb.TaskLive do
     end
   end
 
-  # The issue is an item of its own and costs a query of its own, so it is read
-  # only while it is the one being looked at.
   defp load_issue(socket, %Task{} = task) do
     preload = [
       :project,
@@ -1205,7 +1095,6 @@ defmodule RailWeb.TaskLive do
     end
   end
 
-  # One subscription serves the Issue tab and a split's family alike, so neither hears a message twice.
   defp watch_issues(%{assigns: %{watching_issues: false}} = socket) do
     if connected?(socket) do
       Phoenix.PubSub.subscribe(Rail.PubSub, "issues")
@@ -1217,8 +1106,6 @@ defmodule RailWeb.TaskLive do
 
   defp watch_issues(socket), do: socket
 
-  # `load_issue/2` runs on every run event, so blockers are read once per opening of the tab unless `force`; the
-  # last answer stays on screen until the next lands, unless it was for another issue.
   defp read_blockers(%{assigns: %{issue: %Issue{id: id}, blockers_for: id}} = socket, false), do: socket
 
   defp read_blockers(%{assigns: %{issue: %Issue{} = issue, blockers_for: read_for}} = socket, _force) do
@@ -1243,7 +1130,6 @@ defmodule RailWeb.TaskLive do
     end
   end
 
-  # The item the stage opens: the URL's, or else what the task is waiting on now, as the stage reads it.
   defp open_item(nil, %Task{id: id}, %Task{id: id}), do: :children
 
   defp open_item(nil, %Task{stage: :custom} = task, _parent),
@@ -1252,11 +1138,9 @@ defmodule RailWeb.TaskLive do
   defp open_item(nil, %Task{stage: :plan}, _parent), do: :plan
   defp open_item(nil, %Task{stage: :engineer}, _parent), do: :diff
   defp open_item(nil, %Task{}, _parent), do: :findings
-  # The conversation was an item of its own; it is the Plan item's sidebar now.
   defp open_item("conversation", %Task{}, _parent), do: :plan
   defp open_item(item, %Task{}, _parent) when item in @items, do: String.to_existing_atom(item)
 
-  # The Learnings item is there once the curator has a run.
   defp open_item("learnings", %Task{runs: runs} = task, parent) do
     if Enum.any?(runs, &match?(%Run{role: %Role{stage: :curator}}, &1)),
       do: :learnings,
@@ -1272,8 +1156,6 @@ defmodule RailWeb.TaskLive do
 
   defp open_item(_unknown, %Task{} = task, parent), do: open_item(nil, task, parent)
 
-  # Each role read through its latest run: an earlier one is the same conversation before the stage sent the work
-  # back.
   defp role_runs(roles, %Task{runs: runs}) do
     for %Role{} = role <- roles, %Run{} = run <- [role_run(runs, role)], into: %{}, do: {role_key(role), run}
   end
@@ -1281,7 +1163,6 @@ defmodule RailWeb.TaskLive do
   defp role_key(%Role{custom_stage: name}) when is_binary(name), do: {:custom, name}
   defp role_key(%Role{stage: stage}), do: stage
 
-  # The header says where the task is: at Review, whichever agent is checking the round, else the review agent.
   defp stage_run(runs, %Task{stage: :review}) do
     Enum.find_value([:qa, :review, :demo], &(Run.running?(runs[&1]) && runs[&1])) || runs[:review_lead]
   end
@@ -1289,7 +1170,6 @@ defmodule RailWeb.TaskLive do
   defp stage_run(runs, %Task{stage: :custom} = task), do: runs[Task.current_stage(task)]
   defp stage_run(runs, %Task{stage: stage}), do: runs[Task.role_stage(stage)]
 
-  # What the stage's run waits on: its account's usage, or an account that is signed out.
   defp line(%Run{status: :waiting_for_usage} = run) do
     case Tools.get_usage_wait(run) do
       {:ok, wait} -> wait
@@ -1308,15 +1188,12 @@ defmodule RailWeb.TaskLive do
 
   defp line(nil), do: nil
 
-  # A role is read through its latest run: an earlier one is the same conversation
-  # before the stage sent the work back.
   defp role_run(runs, %Role{id: role_id}) do
     runs
     |> Enum.filter(&(&1.role_id == role_id))
     |> Enum.max_by(&(&1.started_at || &1.inserted_at), DateTime, fn -> nil end)
   end
 
-  # Where a split parent or a child of one stands, said in the header in place of a stage.
   defp assign_family(%{assigns: %{parent: nil}} = socket, %Task{}) do
     socket
     |> assign(:show_switcher, false)
@@ -1379,13 +1256,10 @@ defmodule RailWeb.TaskLive do
     |> assign(:split_points, nil)
   end
 
-  # "You" is said only to the split's owner, which every child shares.
   defp viewer_owns?(socket, %Task{issue: issue}), do: issue.owner_user_id == socket.assigns.current_scope.user.id
 
-  # A split is as big as it was approved, so a child deleted since does not shrink it.
   defp split_total(statuses), do: statuses |> Enum.map(& &1.task.split_position) |> Enum.max()
 
-  # A child is shown on its parent's page, so the child goes in the URL with the item.
   defp task_path(socket, params) do
     {id, child} =
       case socket.assigns do
@@ -1400,8 +1274,6 @@ defmodule RailWeb.TaskLive do
     ~p"/tasks/#{id}?#{params}"
   end
 
-  # A run can ask several things at once, so its whole unsent round shows as tabs, in
-  # the order they were asked. A run resumed without an answer still shows them.
   defp round_questions(asked, %Run{id: run_id}) do
     Enum.filter(
       asked,
@@ -1414,10 +1286,6 @@ defmodule RailWeb.TaskLive do
   defp run_questions(asked, %Run{id: run_id}), do: Enum.filter(asked, &(&1.run_id == run_id))
   defp run_questions(_asked, nil), do: []
 
-  # `run:<id>` carries the run's log lines and the finish of its OS process. A
-  # LiveComponent cannot subscribe, so the page holds this and forwards. Every run
-  # on the task is followed, not just the one being read: the conversation can be
-  # reading any of them, so the lines are tagged with their run on the way in.
   defp sync_run_subscriptions(socket, runs) do
     previous = socket.assigns.subscribed_run_ids
     current = MapSet.new(runs || [], & &1.id)
@@ -1432,12 +1300,6 @@ defmodule RailWeb.TaskLive do
 
   defp assign_watched_browser(socket, %Task{} = task), do: watch_browser(socket, task, socket.assigns.open_item)
 
-  # One topic per task and browser name, carrying whatever that browser is painting,
-  # heard only while the panel can show it: the browser the Browser
-  # item is open on. A round leaves its tabs open until the task leaves Review, and
-  # a page that keeps repainting would otherwise send every viewer frames nobody
-  # sees, which every click on the page waits behind. Being heard is also what keeps
-  # Chrome painting them, so a tab nobody can see costs nothing.
   defp watch_browser(socket, %Task{id: task_id} = task, item) do
     watched = socket.assigns.watched_browser
     name = socket.assigns.review_browser
@@ -1453,8 +1315,6 @@ defmodule RailWeb.TaskLive do
     end
   end
 
-  # A browser on a still page paints nothing new for a new watcher, so the frame it holds is asked for, off
-  # the page's process since a busy session can be slow to answer.
   defp show_held_frame(socket, %Task{} = task, name) do
     topic = "browser:#{task.id}:#{name}"
 
@@ -1468,9 +1328,6 @@ defmodule RailWeb.TaskLive do
     if socket.assigns.frame_window_open?, do: assign(socket, :held_frame, data), else: push_frame(socket, data)
   end
 
-  # Sent and resolved comments are everyone's, so the task has a topic; unsent ones
-  # are the reader's alone, so every tab of theirs also hears their own topic. Plan, screen and finding comments
-  # have only the reader's topic: Comments hears another's sent ones as their log line or the pipeline's broadcast.
   defp watch_diff_comments(socket, %Task{id: task_id}) do
     watched = socket.assigns.watched_comments_task_id
     user_id = socket.assigns.current_scope.user.id
@@ -1491,8 +1348,6 @@ defmodule RailWeb.TaskLive do
     assign(socket, :watched_comments_task_id, if(connected?(socket), do: task_id, else: watched))
   end
 
-  # Every save an agent makes on the task, from any stage, so every tab open on
-  # it shows the save without a reload.
   defp watch_outputs(socket, %Task{id: task_id}) do
     watched = socket.assigns.watched_outputs_task_id
 
@@ -1512,7 +1367,6 @@ defmodule RailWeb.TaskLive do
     |> push_event("browser:frame", %{data: data})
   end
 
-  # Mirrors what Discard itself refuses; a merge in progress is offered, so the dialog can say why it waits.
   defp discardable?(%Task{cleaned_up_at: nil, merged_at: nil, parent_task_id: nil, stage: stage}),
     do: stage not in [:merged, :split]
 
@@ -1521,14 +1375,12 @@ defmodule RailWeb.TaskLive do
   defp act(:discard, scope, task), do: Pipeline.discard_task(scope, task)
   defp act(:plan, scope, task), do: Pipeline.return_to_plan(scope, task)
 
-  # Only a failure past the stops leaves runs stopped: GitHub's refusals, and a run still settling.
   defp after_stops?({step, _reason}) when step in [:branch_not_deleted, :pull_request_not_closed], do: true
   defp after_stops?(:task_busy), do: true
   defp after_stops?(_reason), do: false
 
   defp pick(%{assigns: %{discard_choice: choice}} = socket, choice), do: socket
 
-  # An error names the choice it came from, so it goes with that choice.
   defp pick(socket, choice) do
     socket
     |> assign(:discard_choice, choice)

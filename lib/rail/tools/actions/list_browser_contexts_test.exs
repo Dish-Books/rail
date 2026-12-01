@@ -1,6 +1,4 @@
 defmodule Rail.Tools.Actions.ListBrowserContextsTest do
-  # The task's Chrome is in its pod: what it says of itself over HTTP is answered with `Req.Test`, and what it holds
-  # by `Rail.Tools.Browser`'s stand-in.
   use Rail.DataCase, async: true
 
   alias Rail.Tools
@@ -43,8 +41,6 @@ defmodule Rail.Tools.Actions.ListBrowserContextsTest do
     refute Process.alive?(connection)
   end
 
-  # Not knowing is not the same as holding nothing: a row settled on a Chrome that
-  # was only busy would leave its tab open with nobody to close it.
   test "a Chrome that does not answer is unknown rather than empty", %{task: task} do
     expect(Browser, :start_link, fn _opts -> {:error, :econnrefused} end)
     assert Tools.list_browser_contexts(task) == :unknown

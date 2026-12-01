@@ -4,7 +4,6 @@ defmodule Rail.Git.Actions.CheckPushTest do
   alias Rail.Git
   alias Rail.GitHub.Client
 
-  # The project's clone fetches from origin, the task's repository from the clone, and its checkout from the repository.
   setup do
     %{checkout: checkout} = context = create_task_checkout()
     git!(checkout, ["commit", "--allow-empty", "-m", "the work"])
@@ -23,7 +22,6 @@ defmodule Rail.Git.Actions.CheckPushTest do
     assert :ok = Git.check_push(task)
   end
 
-  # A rebase, an amend or a reset of a pushed commit all leave the remote's tip out of the branch, a tip it once had.
   test "a branch that rewrote a commit it pushed is refused as rewritten", %{
     task: task,
     checkout: checkout,
@@ -35,7 +33,6 @@ defmodule Rail.Git.Actions.CheckPushTest do
     assert {:error, :history_rewritten} = Git.check_push(task)
   end
 
-  # The token's fetch is the clone's, so what the repository last had of origin's branch is never relied on.
   test "reads origin through the project's clone, whatever the repository last had of it", %{
     task: task,
     repo: repo,
@@ -67,7 +64,6 @@ defmodule Rail.Git.Actions.CheckPushTest do
 
     assert {:error, :pushed_outside_rail} = Git.check_push(task)
 
-    # The sandbox's checkout fetches it from the task's repository, where the check left it.
     git!(checkout, ["fetch", "--quiet", "origin"])
     git!(checkout, ["merge", "--no-edit", "origin/#{branch}"])
     assert :ok = Git.check_push(task)

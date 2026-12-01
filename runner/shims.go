@@ -32,9 +32,6 @@ func dialDaemon(req localReq) (*net.UnixConn, error) {
 	return c, nil
 }
 
-// remoteHelperMain is git-remote-rail, git's remote helper for rail:: URLs
-// (gitremote-helpers(7)). It offers only connect, and hands the connection to
-// the daemon, which carries it to Rail on a git channel.
 func remoteHelperMain(args []string) int {
 	in := bufio.NewReader(os.Stdin)
 	for {
@@ -66,7 +63,7 @@ func bridgeGit(in *bufio.Reader, service string) int {
 		return 1
 	}
 	defer c.Close()
-	// Connected: git now talks to the service through us.
+
 	if _, err := os.Stdout.WriteString("\n"); err != nil {
 		return 1
 	}
@@ -83,11 +80,6 @@ func bridgeGit(in *bufio.Reader, service string) int {
 
 const sshProxyCmd = "ssh-proxy"
 
-// sshProxyMain is "rail-runner ssh-proxy", an OpenSSH ProxyCommand: it asks
-// the daemon for a mac channel and carries stdin to it and what comes back to
-// stdout. Any arguments (ssh's %h %p, say) are ignored: a sandbox reaches one
-// Mac, the one Rail grants it. When Rail refuses or loses the channel, it says
-// why on stderr and exits 1.
 func sshProxyMain([]string) int {
 	fail := func(v ...any) int {
 		fmt.Fprintln(os.Stderr, append([]any{"rail-runner ssh-proxy:"}, v...)...)
@@ -131,10 +123,6 @@ func sshProxyMain([]string) int {
 	}
 }
 
-// signMain is rail-sign, git's gpg.ssh.program. Git signs with
-// "rail-sign -Y sign -n git -f <key> [-U] <file>"; Rail does the signing and
-// rail-sign writes <file>.sig. Every other use (verifying, finding
-// principals) goes to the real ssh-keygen.
 func signMain(args []string) int {
 	op := ""
 	for i := 0; i+1 < len(args); i++ {

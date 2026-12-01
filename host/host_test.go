@@ -43,8 +43,7 @@ func TestCreateStopDelete(t *testing.T) {
 	if !slices.Contains(env.owns, repo+" 700:20") {
 		t.Fatal(env.owns)
 	}
-	// A certificate Rail signs for rail700 lets it in, and it is in the group
-	// sshd matches.
+
 	if principals(t, "rail700") != "rail700\n" || !env.sys.group["rail700"] {
 		t.Fatal(principals(t, "rail700"), env.sys.group)
 	}
@@ -69,7 +68,6 @@ func TestCreateStopDelete(t *testing.T) {
 		t.Fatalf("no ready user: %+v", env.h.st.Ready)
 	}
 
-	// A grant ends: its processes go, its user and principals stay.
 	if _, err := env.h.stop(context.Background(), stopParams{Sandbox: "sbx_1", GraceMs: 100}); err != nil {
 		t.Fatal(err)
 	}
@@ -79,7 +77,7 @@ func TestCreateStopDelete(t *testing.T) {
 	if h := env.h.hello(context.Background()); h.Sandboxes[0].State != "stopped" {
 		t.Fatalf("%+v", h)
 	}
-	// The next grant: the same user, active again, its principals put back.
+
 	os.Remove(filepath.Join(principalsDir, "rail700"))
 	if again := env.create(t, "sbx_1"); again != res {
 		t.Fatal(again)
@@ -100,7 +98,7 @@ func TestCreateStopDelete(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(principalsDir, "rail700")); !os.IsNotExist(err) || env.sys.group["rail700"] {
 		t.Fatal("principals or group membership kept", err)
 	}
-	// Unknown sandboxes are done already.
+
 	if _, err := env.h.stop(context.Background(), stopParams{Sandbox: "sbx_1"}); err != nil {
 		t.Fatal(err)
 	}
@@ -112,8 +110,7 @@ func TestCreateStopDelete(t *testing.T) {
 func TestCreatePrincipalsFails(t *testing.T) {
 	env := newTestHost(t, nil)
 	env.create(t, "sbx_1")
-	// The principals folder is a file, so neither an old sandbox's principals
-	// nor a new one's can be written.
+
 	os.RemoveAll(principalsDir)
 	os.WriteFile(principalsDir, nil, 0o644)
 	if _, err := env.h.create(context.Background(), createParams{Sandbox: "sbx_1", Path: filepath.Join(env.srv, "a")}); err == nil ||
@@ -123,7 +120,7 @@ func TestCreatePrincipalsFails(t *testing.T) {
 	if _, err := env.h.create(context.Background(), createParams{Sandbox: "sbx_2", Path: filepath.Join(env.srv, "b")}); err == nil {
 		t.Fatal("made a sandbox without its principals")
 	}
-	// Its user goes all the same.
+
 	if env.h.st.Sandboxes["sbx_2"] != nil || len(env.sys.ran("dscl . -delete /Users/rail701")) != 1 {
 		t.Fatal("kept a sandbox it couldn't make")
 	}
@@ -142,7 +139,7 @@ func TestCreateWritesShellEnv(t *testing.T) {
 		return nil, nil, false
 	})
 	env.create(t, "sbx_1")
-	// Run as the user in its home: the config's env, quoted, then Rail's file for the platform.
+
 	if dir != filepath.Join(homesDir, "rail700") || !strings.Contains(got, "export PATH='") ||
 		strings.Contains(got, "export HOME=") ||
 		!strings.HasSuffix(got, "[ -r \"$HOME/.rail-env\" ] && . \"$HOME/.rail-env\"\n") {
@@ -160,7 +157,7 @@ func TestCreateShellEnvFails(t *testing.T) {
 		!strings.Contains(err.Error(), "rail700's .zshenv") {
 		t.Fatal(err)
 	}
-	// Its user goes all the same.
+
 	if env.h.st.Sandboxes["sbx_1"] != nil || len(env.sys.ran("dscl . -delete /Users/rail700")) != 1 {
 		t.Fatal("kept a sandbox it couldn't make")
 	}
@@ -168,7 +165,7 @@ func TestCreateShellEnvFails(t *testing.T) {
 
 func TestWriteRootFileFails(t *testing.T) {
 	newTestHost(t, nil)
-	// Its rename onto a folder fails, and what it wrote goes.
+
 	dir := filepath.Join(principalsDir, "x")
 	os.MkdirAll(filepath.Join(dir, "y"), 0o755)
 	if err := writeRootFile(dir, []byte("x")); err == nil {
@@ -207,7 +204,7 @@ func TestCreateRefuses(t *testing.T) {
 func TestCreateFolders(t *testing.T) {
 	env := newTestHost(t, nil)
 	ctx := context.Background()
-	// One left from before goes first.
+
 	stale := filepath.Join(env.srv, "x", "repo")
 	os.MkdirAll(filepath.Join(stale, "old"), 0o755)
 	if _, err := env.h.create(ctx, createParams{Sandbox: "sbx_1", Path: stale}); err != nil {
@@ -217,7 +214,6 @@ func TestCreateFolders(t *testing.T) {
 		t.Fatal("stale checkout kept")
 	}
 
-	// Its parent is a file.
 	os.WriteFile(filepath.Join(env.srv, "file"), nil, 0o644)
 	if _, err := env.h.create(ctx, createParams{Sandbox: "sbx_2", Path: filepath.Join(env.srv, "file", "repo")}); err == nil {
 		t.Fatal("made a folder under a file")
@@ -225,7 +221,7 @@ func TestCreateFolders(t *testing.T) {
 	if env.h.st.Sandboxes["sbx_2"] != nil {
 		t.Fatal("kept a sandbox it couldn't make")
 	}
-	// One it can't remove, and one it can't make.
+
 	locked := filepath.Join(env.srv, "locked")
 	os.MkdirAll(filepath.Join(locked, "repo", "x"), 0o755)
 	os.Chmod(locked, 0o500)
@@ -283,19 +279,18 @@ func TestRecover(t *testing.T) {
 	if env.h.st.Ready.UID != 703 {
 		t.Fatal(env.h.st.Ready)
 	}
-	// rail705 is in the range and held by nothing; "other" isn't ours.
+
 	if len(env.sys.ran("dscl . -delete /Users/rail705")) != 1 || len(env.sys.ran("-delete /Users/other")) != 0 ||
 		principals(t, "rail705") != "" {
 		t.Fatal(env.sys.calls)
 	}
 
-	// A ready user that went.
 	env.h.st.Ready = &User{Name: "rail710", UID: 710}
 	env.h.recover(context.Background())
 	if env.h.st.Ready != nil {
 		t.Fatal(env.h.st.Ready)
 	}
-	// A user it can't delete is logged.
+
 	env.sys.users[720] = "rail720"
 	env.sys.setOutput("dscl . -delete", "")
 	env.h.recover(context.Background())
@@ -328,7 +323,6 @@ func TestLoadAndSave(t *testing.T) {
 		t.Fatal("read a folder")
 	}
 
-	// state.json is a folder: the rename fails.
 	env.h.mu.Lock()
 	env.h.save()
 	env.h.mu.Unlock()
@@ -336,7 +330,7 @@ func TestLoadAndSave(t *testing.T) {
 	env.h.mu.Lock()
 	env.h.save()
 	env.h.mu.Unlock()
-	// The state folder can't be written.
+
 	os.Remove(env.h.dir("state.json.new"))
 	os.Chmod(env.h.dir(), 0o500)
 	env.h.mu.Lock()

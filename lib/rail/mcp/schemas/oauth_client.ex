@@ -40,7 +40,6 @@ defmodule Rail.Mcp.Schemas.OauthClient do
     |> unique_constraint(:client_id)
   end
 
-  # Exact URIs: https, or http on a loopback host (RFC 8252 §7.3).
   defp validate_redirect_uris(changeset) do
     validate_change(changeset, :redirect_uris, fn :redirect_uris, uris ->
       cond do

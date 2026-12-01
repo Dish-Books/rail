@@ -16,13 +16,11 @@ defmodule Rail.Pipeline.Utils.FinishReview do
   """
   def finish_review(%Task{} = task) do
     task = Repo.preload(task, :issue)
-    # Both callers finish only a review with a pass saved.
     [_first | _rest] = passes = Pipeline.read_review(task)
     last = List.last(passes)
     write_review(task, List.replace_at(passes, -1, %{last | finished_at: last.finished_at || DateTime.utc_now()}))
     task = mark_pull_request_ready(task)
 
-    # A comment resumes the lead at Finalize or after the merge too, and its turn must leave the stage alone.
     if task.stage == :review do
       {:ok, finalizing} = Pipeline.enter_stage(task, :finalize, start: false)
       finalizing

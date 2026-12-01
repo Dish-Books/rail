@@ -1,6 +1,4 @@
 defmodule Rail.Tools.Utils.AdmitSandboxesTest do
-  # The cluster schedules pods, so a command waits for nothing of Rail's own: only an iOS or Android command waits, for
-  # a Mac with that platform's simulator to be free.
   use Rail.DataCase, async: true
 
   alias Rail.Issues.Schemas.Issue
@@ -170,7 +168,6 @@ defmodule Rail.Tools.Utils.AdmitSandboxesTest do
     assert :ok = Tools.release_mac(first)
 
     assert %OsProcess{status: :finished, ended_reason: :failed_to_start} = Repo.reload!(second)
-    # CI's own settling says it was stopped before it finished.
     assert %Run{status: :finished, exit_code: -1} = Repo.reload!(two)
   end
 

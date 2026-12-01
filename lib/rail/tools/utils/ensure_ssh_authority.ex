@@ -5,7 +5,6 @@ defmodule Rail.Tools.Utils.EnsureSshAuthority do
   alias Rail.Tools
   alias Rail.Tools.Schemas.SshAuthority
 
-  # One authority, ever: two first grants at once make it once between them.
   @authority_id "sca_rail"
 
   @doc "Rail's certificate authority, made the first time it is asked for."

@@ -25,7 +25,6 @@ defmodule Rail.Pipeline.Utils.SendBackRefusedPush do
       |> Run.changeset(%{pending_answer: note(reason, branch), status: :running, error: nil})
       |> Repo.update()
 
-    # Each turn's system prompt is the one it is spawned with, so it is read as the repo has it now.
     {:ok, role} = Roles.get_role(id: run.role_id)
 
     case Pipeline.start_engineer_run(%{briefed | task: run.task, role: role}) do

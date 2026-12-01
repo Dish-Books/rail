@@ -26,8 +26,6 @@ defmodule Rail.Pipeline.Utils.DispatchMessageTest do
     {:ok, task} = Pipeline.create_task(issue, :plan)
     on_exit(fn -> File.rm_rf(task.scratch_path) end)
 
-    # Git is only ever asked through Rail.Git, so the worktree is a plain directory, on the commit whose sha is all a's
-    # with nothing changed against main, and the repo has no prompts of its own.
     worktree = Path.join(task.scratch_path, "worktree")
     Enum.each([worktree, worktree <> ".git"], &File.mkdir_p!/1)
     {:ok, task} = Pipeline.update_task(task, %{checkout_path: worktree})
@@ -52,8 +50,6 @@ defmodule Rail.Pipeline.Utils.DispatchMessageTest do
         started_at: DateTime.utc_now()
       })
 
-    # Says which task's turn was readied, so a test can tell a turn that commits from one that does not, and
-    # finds its branch behind, which the turn's prompt opens with.
     test_pid = self()
 
     stub(Rail.Pipeline.Utils.PrepareTurn, :prepare_turn, fn %Run{task_id: task_id} ->
@@ -61,7 +57,6 @@ defmodule Rail.Pipeline.Utils.DispatchMessageTest do
       "The branch is behind origin/main.\n\n"
     end)
 
-    # Says which task's branch a Plan turn brought up to the default branch; Git.fast_forward_branch has its own tests.
     stub(Git, :fast_forward_branch, fn _project, %Task{id: task_id} ->
       send(test_pid, {:fast_forwarded, task_id})
       {:ok, :up_to_date}
@@ -81,7 +76,6 @@ defmodule Rail.Pipeline.Utils.DispatchMessageTest do
   test "sends the queued message to the one Plan agent, with no subagents and the stored prompt the repo has no file for, and takes it off the run",
        %{run: %{task_id: task_id} = run, run_id: run_id} do
     expect(Tools, :start_os_process, fn spawned, argv ->
-      # A fix merged since the task started reaches the turn, and the setup that starts beside it.
       assert_received {:fast_forwarded, ^task_id}
       assert Enum.any?(argv, &(&1 =~ "Please also add a test"))
       refute Enum.any?(argv, &(&1 =~ "behind origin/main"))
@@ -95,7 +89,6 @@ defmodule Rail.Pipeline.Utils.DispatchMessageTest do
     assert {:ok, %OsProcess{}} = dispatch_message(run, async: false)
     assert %Run{pending_chat: nil, status: :running} = Repo.reload!(run)
     assert_received {:run_changed, ^run_id}
-    # Plan never commits, so its turn needs neither a fresh default branch nor the owner's key.
     refute_received {:prepared, _task_id}
   end
 
@@ -103,7 +96,6 @@ defmodule Rail.Pipeline.Utils.DispatchMessageTest do
     project: %{id: project_id},
     run: run
   } do
-    # Read for each role the turn looks up, so every read finds it.
     stub(Git, :read_default_branch_file, fn %{id: ^project_id}, ".rail/prompts/plan.md" -> {:ok, "From the repo.\n"} end)
 
     expect(Tools, :start_os_process, fn spawned, argv ->
@@ -167,8 +159,6 @@ defmodule Rail.Pipeline.Utils.DispatchMessageTest do
     end
   end
 
-  # How the last turn ended is not how this one has ended, and a run left wearing
-  # an error is a run nothing will ever latch as done.
   test "a person's message starts the count of CI failures sent back over, and the turn before takes its error with it",
        %{run: run} do
     {:ok, failed} =
@@ -180,7 +170,6 @@ defmodule Rail.Pipeline.Utils.DispatchMessageTest do
     assert %Run{ci_failure_streak: 0, error: nil, exit_code: nil} = Repo.reload!(failed)
   end
 
-  # The review agent commits nothing, so its turn readies no branch, and it leads nobody.
   test "a message to the review agent spawns it alone, with no subagents and no branch to bring up to date", %{
     project: project,
     task: %Task{id: task_id} = task
@@ -209,7 +198,6 @@ defmodule Rail.Pipeline.Utils.DispatchMessageTest do
     refute_received {:prepared, ^task_id}
   end
 
-  # The engineer's turn starts on a fresh default branch, committing as the ticket's owner.
   test "a message to the engineer spawns it with no subagents, on a branch brought up to date", %{
     project: project,
     task: task
@@ -229,7 +217,6 @@ defmodule Rail.Pipeline.Utils.DispatchMessageTest do
 
     expect(Tools, :start_os_process, fn spawned, argv ->
       assert_received {:prepared, ^task_id}
-      # The engineer's branch has its work on it, which Update merges the default branch into instead.
       refute_received {:fast_forwarded, ^task_id}
       assert "The branch is behind origin/main.\n\nRename the button" in argv
       refute "--agents" in argv
@@ -292,8 +279,6 @@ defmodule Rail.Pipeline.Utils.DispatchMessageTest do
     assert %Run{pending_chat: "Please also add a test"} = Repo.reload!(run)
   end
 
-  # A worktree that cannot be made is the message never leaving, and the run has
-  # to say so rather than look like it was delivered.
   test "a message with nowhere to run fails the run", %{run: run} do
     expect(Git, :get_or_create_checkout, fn _project, _task -> {:error, :no_such_branch} end)
 
@@ -308,7 +293,6 @@ defmodule Rail.Pipeline.Utils.DispatchMessageTest do
     assert {:error, :invalid_state} = dispatch_message(run, async: false)
   end
 
-  # Cleanup takes the worktree once the task merges, so the curator's conversation closes with the merge.
   test "a message to the curator after the task merged stays queued and spawns nothing", %{
     project: project,
     task: task
@@ -354,10 +338,6 @@ defmodule Rail.Pipeline.Utils.DispatchMessageTest do
     assert {:ok, %OsProcess{}} = dispatch_message(run, async: false)
   end
 
-  # Two dispatches can reach one queued message - the human sending it now and
-  # the exit of the turn they interrupted - and the one that arrives second finds
-  # the row empty. Spawning an agent with no prompt is an error the run then
-  # wears, so the second one sends nothing at all.
   test "a queue someone else already emptied spawns nothing", %{run: run} do
     {:ok, drained} = run |> Run.changeset(%{pending_chat: nil}) |> Repo.update()
 
@@ -402,7 +382,6 @@ defmodule Rail.Pipeline.Utils.DispatchMessageTest do
       assert %Run{pending_chat: "Please also add a test", status: :failed} = Repo.reload!(run)
     end
 
-    # Plan reads and writes before it needs the app, so its turn goes out at once and the setup joins the line after.
     test "sends Plan's message at once and starts the setup beside it", %{run: %Run{id: run_id} = run} do
       test_pid = self()
 

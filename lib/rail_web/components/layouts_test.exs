@@ -19,7 +19,6 @@ defmodule RailWeb.LayoutsTest do
     assert dark =~ "#1c398e" and dark =~ "#bedbff"
   end
 
-  # Chrome takes sizes="any" as the best match, and the ICO has no dark tile.
   test "the ICO fallback carries the tile at 16, 32 and 48 pixels and doesn't outrank the SVG", %{conn: conn} do
     html = conn |> get(~p"/sign-in") |> html_response(200)
 
@@ -40,7 +39,6 @@ defmodule RailWeb.LayoutsTest do
              conn |> get(href) |> response(200)
   end
 
-  # Safari's 100vh counts its own toolbar, so a frame sized to it runs under the toolbar.
   test "the app frame is as tall as the visible viewport", %{conn: conn} do
     {:ok, user} =
       Users.register_oauth_user(%{

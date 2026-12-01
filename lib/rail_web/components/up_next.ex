@@ -22,38 +22,30 @@ defmodule RailWeb.Components.UpNext do
   alias Rail.Pipeline.Schemas.Task
 
   attr :runs, :list, required: true
-  # Children of a split a canceled or deleted sibling keeps from starting: `%{status:, parent:}`, a
-  # `RailWeb.Utils.ChildStatus` map and the split's parent. They have no run, so they come apart.
   attr :blocked, :list, default: []
-  # Why the last Finalize marked nothing: `%{identifier:, reason:}`, a reason from `Rail.Pipeline.mark_ready/2`.
   attr :refusal, :map, default: nil
 
   def up_next(assigns) do
-    # Read once per render: whether a Plan run waits on a pick is a file on disk, not a field.
     picking =
       for %Run{task: %Task{stage: :plan} = task} = run <- assigns.runs,
           Run.state(run) == :done and waiting_on_pick?(task),
           into: MapSet.new(),
           do: run.id
 
-    # Read once per render too: a fix round's plan waiting on approval is a file on disk.
     fix_plans = for run <- assigns.runs, waiting_fix_plan?(run), into: MapSet.new(), do: run.id
 
-    # A custom stage's saved file is on disk too, and its agent stops once it is saved.
     approving =
       for %Run{task: %Task{stage: :custom} = task} = run <- assigns.runs,
           custom_stage_waiting?(task, run),
           into: MapSet.new(),
           do: run.id
 
-    # Only what `Rail.Pipeline.mark_ready/2` would take gets the button: any fix plan not yet approved holds the mark.
     markable =
       for run <- assigns.runs,
           finalizing?(run) and not match?(%FixPlan{approved_at: nil}, Pipeline.read_fix_plan(run.task)),
           into: MapSet.new(),
           do: run.id
 
-    # Marking ready is one click, not something to read, so it is never the card that leads.
     featured = Enum.find(assigns.runs, &(not finalizing?(&1) or MapSet.member?(fix_plans, &1.id)))
 
     assigns =
@@ -187,8 +179,6 @@ defmodule RailWeb.Components.UpNext do
     """
   end
 
-  # The rest of a Finalize row still opens the task, so it can be read without marking it: the link's ::after
-  # layer covers the whole row, and the button sits above it.
   defp row(%{finalize: true} = assigns) do
     ~H"""
     <div
@@ -261,11 +251,9 @@ defmodule RailWeb.Components.UpNext do
   defp why(:not_found), do: "It is not in a project you can open."
   defp why({:invalid_stage, stage}), do: "It is at #{Task.stage_label(stage)}."
 
-  # A child of a split is named with its parent, which is what the person planned.
   defp parent_identifier(%Run{task: %Task{parent_task: %Task{issue: %{identifier: identifier}}}}), do: identifier
   defp parent_identifier(%Run{}), do: nil
 
-  # A Review round or fix plan waiting on a person carries the Review screen's Findings icon; every other card is words alone.
   defp featured_icon(%Run{task: %Task{} = task} = run, fix_plans) do
     cond do
       review_waiting?(task, run) -> run_state_style(run, task).icon
@@ -276,10 +264,6 @@ defmodule RailWeb.Components.UpNext do
 
   defp featured_icon(nil, _fix_plans), do: nil
 
-  # Three things bring a run here, and they are not the same errand. A done run has
-  # produced the work of its stage and waits on that being read. A blocked run
-  # waits on its questions. A run that failed or stopped waits on someone picking
-  # it up, and says nothing about itself until they do.
   defp chip(run, approving) do
     case state(run, approving) do
       :done -> if ready_to_merge?(run), do: "Ready to merge", else: "Ready for review"
@@ -345,7 +329,6 @@ defmodule RailWeb.Components.UpNext do
     end
   end
 
-  # A round with nothing answered has nothing to send; the task page closes it instead.
   defp asked(run) do
     unsent = Enum.filter(run.questions, &(&1.delivered_at == nil))
 
@@ -360,18 +343,14 @@ defmodule RailWeb.Components.UpNext do
     end
   end
 
-  # What a failed run left behind is the error; a stopped one left nothing, and
-  # what it needs is the same either way.
   defp stalled(%Run{error: error}) when is_binary(error), do: error
 
-  # With no conversation to resume, Retry is the only way on.
   defp stalled(%Run{} = run) do
     if Run.resumable?(run),
       do: "#{run.role.name} stopped before finishing. Send it a message to pick up where it left off.",
       else: "#{run.role.name} stopped before finishing. Retry it to start again from its brief."
   end
 
-  # A stage that stalled is a problem rather than a queue, and reads as one.
   defp tone(run, approving) do
     if state(run, approving) in [:failed, :stopped] do
       %{chip: "bg-red-500 text-white", action: "bg-red-500 text-slate-950 group-hover:bg-red-400"}
@@ -380,7 +359,6 @@ defmodule RailWeb.Components.UpNext do
     end
   end
 
-  # A custom stage waiting on Approve has stopped with its file saved, which is its work done.
   defp state(run, approving), do: if(MapSet.member?(approving, run.id), do: :done, else: Run.state(run))
 
   defp work(%Run{task: %Task{stage: :plan}}), do: "plan"

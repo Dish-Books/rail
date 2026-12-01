@@ -1,6 +1,4 @@
 defmodule Rail.Tools.Utils.EnsureBrowserHostTest do
-  # A task's Chrome is a container in its pod, which Rail reaches through the bridge over the sandbox's socket; what it
-  # says of itself over HTTP is answered with `Req.Test`.
   use Rail.DataCase, async: true
 
   import Rail.Tools.Utils.EnsureBrowserHost

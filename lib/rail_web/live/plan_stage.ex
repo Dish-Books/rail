@@ -30,14 +30,12 @@ defmodule RailWeb.Live.PlanStage do
   alias Rail.Pipeline.Schemas.Task
   alias Rail.Users
 
-  # The framed phone's viewport, which plan_stage and the design kit's screens.js hold alike.
   @viewports %{"page" => {1920, 1080}, "ios" => {417, 876}, "android" => {432, 935}}
   @screen_labels %{
     "ios" => {"pi-apple-logo", "iOS", "393 × 852"},
     "android" => {"pi-android-logo", "Android", "412 × 915"}
   }
 
-  # The open comment box's pictures, pasted, dropped or attached; one box is open at a time, so they are its own.
   @impl true
   def mount(socket) do
     socket =
@@ -52,11 +50,9 @@ defmodule RailWeb.Live.PlanStage do
     {:ok, socket}
   end
 
-  # A rule of the task's project changed, so a cited one may read differently now.
   @impl true
   def update(%{reload_rules: true}, socket), do: {:ok, assign_rules(assign(socket, :rules_of, nil))}
 
-  # Another of the reader's tabs saved, removed or sent plan comments. Only the markers moved.
   def update(%{reload_comments: true}, socket) do
     {:ok, assign_comments(socket)}
   end
@@ -71,7 +67,6 @@ defmodule RailWeb.Live.PlanStage do
       |> assign_new(:line_draft, fn -> nil end)
       |> assign_new(:reported_changed, fn -> nil end)
       |> assign_new(:selected_key, fn -> nil end)
-      # Off the scope from the first mount, since a later update from the task page carries only the task.
       |> assign_new(:open_learnings, fn %{current_scope: scope} -> Users.can?(scope, :learnings, :view) end)
       |> assign_new(:screen_view, fn -> "mobile" end)
       |> assign_earlier()
@@ -302,7 +297,6 @@ defmodule RailWeb.Live.PlanStage do
     {:noreply, socket}
   end
 
-  # What a reload kept, taken only as a fresh toggle and click would be: on the pick, while Plan can take a message.
   def handle_event("restore_commenting", params, socket) do
     %{comment_reason: reason, design: design, option: option} = socket.assigns
     kept = reason == nil && draft(params["draft"], option)
@@ -328,7 +322,6 @@ defmodule RailWeb.Live.PlanStage do
     {:noreply, socket}
   end
 
-  # The element comes from the page in the frame, so only its expected shape is taken; the changeset checks the rest.
   def handle_event("select_element", params, socket) do
     %{commenting: commenting, comment_reason: reason, design: design, option: option} = socket.assigns
 
@@ -341,7 +334,6 @@ defmodule RailWeb.Live.PlanStage do
     {:noreply, socket}
   end
 
-  # The line is read off this tab's own copy of the document by its key, so only a line it shows can be commented on.
   def handle_event("open_document_comment", %{"doc" => doc, "key" => key}, socket) when doc in ["ticket", "plan"] do
     %{ticket_line_list: ticket_lines, plan_lines: plan_lines} = socket.assigns
 
@@ -372,7 +364,6 @@ defmodule RailWeb.Live.PlanStage do
     {:noreply, socket}
   end
 
-  # A picture the box cannot take comes straight back out, with why, so what is left is what saves.
   def handle_event("change_plan_comment", params, socket) do
     socket =
       if params["_target"] == ["comment_images"] do
@@ -395,7 +386,6 @@ defmodule RailWeb.Live.PlanStage do
     {:noreply, socket}
   end
 
-  # A blank comment with no pictures is refused and the box stays open on what was typed.
   def handle_event("save_plan_comment", %{"body" => body}, %{assigns: %{line_draft: %{} = draft}} = socket) do
     attrs = %{
       target: draft.doc,
@@ -431,16 +421,11 @@ defmodule RailWeb.Live.PlanStage do
         {:ok, _removed} = Pipeline.delete_plan_comment(socket.assigns.current_scope, comment)
         {:noreply, assign_comments(socket)}
 
-      # --- Panes ---
-
-      # Another tab removed or sent it already.
       nil ->
         {:noreply, assign_comments(socket)}
     end
   end
 
-  # Only a card this page drew is marked, as the path comes from the page. The digest is the one the reader saw, so a
-  # click from a page drawn before a revision marks the version read, which then reads revised.
   def handle_event("toggle_plan_file_reviewed", %{"path" => path, "digest" => digest, "reviewed" => reviewed}, socket) do
     %{current_scope: scope, task: task, sheet: sheet} = socket.assigns
 
@@ -959,7 +944,6 @@ defmodule RailWeb.Live.PlanStage do
           "ring-2 ring-blue-500 ring-offset-2 ring-offset-white dark:ring-offset-slate-900"
       ]}
     >
-      <%!-- A phone page declares no color scheme, and one unlike Rail's would paint the frame's corners opaque. --%>
       <iframe
         :if={@option.html != nil}
         id={@frame_id}
@@ -1109,7 +1093,6 @@ defmodule RailWeb.Live.PlanStage do
   attr :project, :any, required: true
   attr :target, :any, required: true
 
-  # A child never runs Plan: its plan is the part of its parent's it was approved with.
   defp child_plan_pane(assigns) do
     ~H"""
     <div id="child-plan" data-qa="child_plan" class="h-full overflow-y-auto px-6 py-6">
@@ -1164,9 +1147,6 @@ defmodule RailWeb.Live.PlanStage do
   attr :icon, :string, required: true
   attr :text, :string, required: true
 
-  # A part the task's workflow turned off, which nobody writes and approval does not wait on.
-  # --- What the page reads ---
-
   defp step_off(assigns) do
     ~H"""
     <div id={@id} data-qa={@id} class="flex flex-col items-center text-center max-w-md mx-auto py-14">
@@ -1190,7 +1170,6 @@ defmodule RailWeb.Live.PlanStage do
   attr :title, :string, required: true
   attr :text, :string, required: true
 
-  # Nothing to read yet. While Plan works this says what is coming; once it has stopped, the chat is where it resumes.
   defp pending(assigns) do
     ~H"""
     <div id={@id} data-qa={@id} class="flex flex-col items-center text-center max-w-md mx-auto py-14">
@@ -1211,7 +1190,6 @@ defmodule RailWeb.Live.PlanStage do
   attr :open, :string, required: true, doc: "the tab the page opened on"
   slot :inner_block, required: true
 
-  # Every part is on the page and only the open one shows, so a tab switches without asking the server.
   defp plan_section(assigns) do
     ~H"""
     <section
@@ -1258,7 +1236,6 @@ defmodule RailWeb.Live.PlanStage do
 
   defp load(socket) do
     %{task: task, run: run} = socket.assigns
-    # The combined plan is the first round's; a later round carries the ticket as its plan changed it.
     rounds = Pipeline.list_rounds(task)
     round = List.first(rounds)
     latest = List.last(rounds)
@@ -1268,7 +1245,6 @@ defmodule RailWeb.Live.PlanStage do
     approved = plan != nil and round.approved_at != nil
     running = Run.running?(run)
     can_chat = Run.can_chat?(run)
-    # Once the work started, a comment asks the review agent for a change to the plan, the design or the ticket.
     amending = approved and task.stage in [:review, :finalize] and Run.can_chat?(socket.assigns[:chat_run])
     picked = design && Enum.find(design.options, &(&1.key == design.picked))
     selected_key = selected_key(design, socket.assigns.selected_key)
@@ -1303,7 +1279,6 @@ defmodule RailWeb.Live.PlanStage do
     |> assign_comments()
   end
 
-  # The files custom stages saved before Plan ran, which Plan was given; one run after Plan is not Plan's to show.
   defp assign_earlier(%{assigns: %{task: %Task{issue: issue} = task}} = socket) do
     stages = Issue.calculate_stages(issue)
     before = if :plan in stages, do: Enum.take_while(stages, &(&1 != :plan)), else: []
@@ -1314,7 +1289,6 @@ defmodule RailWeb.Live.PlanStage do
     assign(socket, :tabs, Enum.map(earlier, &%{id: "stage-#{&1.position}", label: &1.name, mark: nil}) ++ tabs)
   end
 
-  # Git is asked once per set of paths the sheet shows, so a comment or an unrelated update does not ask again.
   defp assign_default_paths(socket) do
     %{task: task, sheet: sheet} = socket.assigns
     paths = Enum.sort(Enum.uniq(card_paths(sheet)))
@@ -1331,9 +1305,7 @@ defmodule RailWeb.Live.PlanStage do
   defp card_paths(%{cards: cards}), do: Enum.map(cards, & &1.path)
   defp card_paths(nil), do: []
 
-  # Learnings is asked once per set of cited ids, so a comment or an unrelated update does not ask again.
   defp assign_rules(%{assigns: %{sheet: sheet, task: task}} = socket) do
-    # A plan saved before this change may mention a placeholder such as `lrn_...`, which is no id to look up.
     ids = if sheet, do: Enum.filter(sheet.rules, &ImplementationPlan.rule_id?/1), else: []
 
     cond do
@@ -1349,7 +1321,6 @@ defmodule RailWeb.Live.PlanStage do
     end
   end
 
-  # Numbered in round order, so a card on a line carries the number the tray gives it.
   defp assign_comments(socket) do
     %{current_scope: scope, task: task, design: design} = socket.assigns
     comments = Pipeline.list_plan_comments(scope, task)
@@ -1373,7 +1344,6 @@ defmodule RailWeb.Live.PlanStage do
     |> report_changed(Enum.map(ticket.lifted ++ plan.lifted, &elem(&1, 0).id))
   end
 
-  # The conversation's tray marks the same comments changed, and hears of it only when they change.
   defp report_changed(%{assigns: %{reported_changed: ids}} = socket, ids), do: socket
 
   defp report_changed(socket, ids) do
@@ -1381,7 +1351,6 @@ defmodule RailWeb.Live.PlanStage do
     assign(socket, :reported_changed, ids)
   end
 
-  # A line takes a comment once its document is saved, while Plan can take a message and nobody has approved yet.
   defp assign_offered(socket, ticket, plan, open) do
     socket
     |> assign(:ticket_offered, ticket != nil and open)
@@ -1396,7 +1365,6 @@ defmodule RailWeb.Live.PlanStage do
 
   defp close_line_draft_unless_offered(socket), do: socket
 
-  # The title, the priority and the estimate are lines of the ticket as much as its description's are.
   defp assign_ticket_lines(socket, nil),
     do: socket |> assign(:ticket_lines, nil) |> assign(:ticket_line_list, []) |> assign(:criteria, [])
 
@@ -1431,13 +1399,11 @@ defmodule RailWeb.Live.PlanStage do
     %{key: "#{kind}-#{:erlang.phash2({text, 1})}", kind: kind, text: text, occurrence: 1, label: label, depth: 0}
   end
 
-  # A row for each of the ticket's criteria, so one the plan leaves out takes a comment too.
   defp sheet(nil, _ticket_lines), do: nil
 
   defp sheet(plan, ticket_lines),
     do: build_plan_sheet(plan.content, ticket_lines |> criteria_lines() |> Enum.map(& &1.number))
 
-  # Offered on the task's own plan alone, not on the part a child was approved with.
   defp assign_reviewed(%{assigns: %{sheet: nil}} = socket), do: assign(socket, :reviewed, nil)
   defp assign_reviewed(%{assigns: %{child_of: %{}}} = socket), do: assign(socket, :reviewed, nil)
 
@@ -1452,12 +1418,9 @@ defmodule RailWeb.Live.PlanStage do
   defp layout(%{kind: :table_row}), do: :table_row
   defp layout(_line), do: :text
 
-  # Comments go to Plan through its conversation, and once the work started to the review agent, which only a
-  # task under review has.
   defp comment_reason(_design, _run, true),
     do: "The plan is approved, so the design takes comments again once the round is under review."
 
-  # Before a pick there is nothing to comment on, and the pick comes first.
   defp comment_reason(%{picked: picked}, %Run{} = run, false) when is_binary(picked) do
     if Run.can_chat?(run), do: nil, else: "Cannot chat with #{run.role.name} yet"
   end
@@ -1467,18 +1430,14 @@ defmodule RailWeb.Live.PlanStage do
   defp stop_commenting_unless_allowed(%{assigns: %{comment_reason: nil}} = socket), do: socket
   defp stop_commenting_unless_allowed(socket), do: socket |> close_design_box() |> assign(:commenting, false)
 
-  # The pictures waiting in the box go with it, as only the design's box was open.
   defp close_design_box(%{assigns: %{draft: %{}}} = socket), do: socket |> cancel_comment_images() |> assign(:draft, nil)
   defp close_design_box(socket), do: socket
 
-  # Pictures waiting in the box were for the line or element it was open on. Not after a save, whose pictures it
-  # consumed: the save closes the box itself.
   defp cancel_comment_images(socket) do
     socket = assign(socket, :comment_image_error, nil)
     Enum.reduce(socket.assigns.uploads.comment_images.entries, socket, &cancel_upload(&2, :comment_images, &1.ref))
   end
 
-  # The line's box takes the pictures through the draft it is drawn with.
   defp line_draft(nil, _upload, _error), do: nil
   defp line_draft(draft, upload, error), do: Map.merge(draft, %{upload: upload, image_error: error})
 
@@ -1492,7 +1451,6 @@ defmodule RailWeb.Live.PlanStage do
 
   defp put_draft_body(socket, _no_body), do: socket
 
-  # The box's pictures go with its words; one still uploading leaves the box as it is until it is in.
   defp save_comment(socket, key, draft, body, attrs) do
     %{current_scope: scope, run: run} = socket.assigns
 
@@ -1515,7 +1473,6 @@ defmodule RailWeb.Live.PlanStage do
     end
   end
 
-  # The fragment is outside the sigil: `~p` takes only a query after the path.
   defp frame_src(task, option, picked, frame) do
     src =
       if picked,
@@ -1529,7 +1486,6 @@ defmodule RailWeb.Live.PlanStage do
   defp platform("ios-" <> _n), do: "ios"
   defp platform("android-" <> _n), do: "android"
 
-  # Every phone shares one scale, set by the platforms the option has anywhere in its rows.
   defp phone_widths(%{rows: rows}) do
     [ios: "ios", android: "android"]
     |> Enum.filter(fn {field, _name} -> Enum.any?(rows, &is_binary(Map.fetch!(&1, field))) end)
@@ -1538,8 +1494,6 @@ defmodule RailWeb.Live.PlanStage do
 
   defp phone_widths(nil), do: ""
 
-  # The frame comes from the page or a reload: one the option lacks moves to the page frame, or a phone-only
-  # option's first phone.
   defp draft(
          %{
            "option_key" => key,
@@ -1581,14 +1535,10 @@ defmodule RailWeb.Live.PlanStage do
   defp phone_frames(%{rows: rows}),
     do: Enum.flat_map(rows, &Enum.filter([&1.ios, &1.android], fn frame -> is_binary(frame) end))
 
-  # Named for its element, so a box on another element mounts afresh and takes the focus.
   defp draft_key(draft), do: :erlang.phash2({draft.selector, draft.x, draft.y})
 
-  # Under the element when there is room below it, above it when there is room above, and otherwise near the element's
-  # top; then moved just far enough to fit the frame, so in a short frame it may cover its element.
   defp box_style(%{frame: "page"} = draft) do
     left = "left: clamp(8px, #{percent(draft.x, 1920)}%, calc(100% - 448px)); width: min(440px, calc(100% - 16px));"
-    # 136px is the box's height plus a margin, so a capped box stops just inside the frame's edge.
     fit = fn offset -> "min(calc(#{offset}% + 10px), calc(100% - 136px))" end
 
     cond do
@@ -1598,7 +1548,6 @@ defmodule RailWeb.Live.PlanStage do
     end
   end
 
-  # Inside the phone it was opened on, so a box on the right-hand phone never widens the row.
   defp box_style(draft) do
     {width, height} = Map.fetch!(@viewports, platform(draft.frame))
 
@@ -1615,11 +1564,8 @@ defmodule RailWeb.Live.PlanStage do
     end
   end
 
-  # Clamped, so an element scrolled partly out of the frame cannot push the box out of it.
   defp percent(value, whole), do: (value / whole * 100) |> max(0.0) |> min(100.0) |> Float.round(3)
 
-  # A tab is its label, marked only where something waits: the pick on the reader, or a part Plan is writing. A
-  # part the workflow turned off is marked off.
   defp tabs(ticket, design, picked, plan, running, skipped) do
     revising = plan != nil and picked != nil and (plan.design == nil or plan.design.key != picked.key)
 
@@ -1649,8 +1595,6 @@ defmodule RailWeb.Live.PlanStage do
     end
   end
 
-  # Picked once for the task the page shows and never from the server again, so a save cannot move the reader.
-  # A rejoin picks again, but the browser keeps the tab it shows. The page names one when a comment opens it.
   defp assign_open_tab(%{assigns: %{open_tab: %{task_id: id}}} = socket, %Task{id: id}, _tabs, _plan), do: socket
 
   defp assign_open_tab(socket, task, tabs, plan) do
@@ -1668,7 +1612,6 @@ defmodule RailWeb.Live.PlanStage do
     assign(socket, :open_tab, %{task_id: task.id, tab: tab})
   end
 
-  # Done in the browser, which keeps it through every patch the server sends after.
   defp show_tab(task, id) do
     [to: "#plan-panels-#{task.id} > [role='tabpanel']:not(#plan-section-#{id})"]
     |> JS.hide()
@@ -1677,7 +1620,6 @@ defmodule RailWeb.Live.PlanStage do
     |> JS.set_attribute({"aria-selected", "true"}, to: "#plan-tab-#{id}")
   end
 
-  # The ticket's own acceptance criteria, as its lines name them, for the plan's criteria table to fill its rows from.
   defp criteria_lines(nil), do: []
   defp criteria_lines(%{description: lines}), do: criteria_lines(lines)
 
@@ -1703,14 +1645,12 @@ defmodule RailWeb.Live.PlanStage do
 
   defp pending_text(false, pick_up), do: "Plan stopped before saving a plan. " <> pick_up
 
-  # A run with no conversation, such as one moved here when Plan shipped, starts again from its brief.
   defp pick_up(run) do
     if Run.resumable?(run),
       do: "Send it a message in the conversation to pick up where it left off.",
       else: "Retry it from the conversation to start it again from its brief."
   end
 
-  # The pick, once there is one; otherwise the option being looked at, while it still exists.
   defp selected_key(nil, _selected), do: nil
   defp selected_key(%{picked: picked}, _selected) when is_binary(picked), do: picked
 
@@ -1721,7 +1661,6 @@ defmodule RailWeb.Live.PlanStage do
   defp shown_option(nil, _key), do: nil
   defp shown_option(%{options: options}, key), do: Enum.find(options, &(&1.key == key))
 
-  # The slots left of three: still being built while Plan works, not saved once it has stopped.
   defp slots(%{picked: nil, options: options}, running) when length(options) < 3 do
     for number <- (length(options) + 1)..3//1, do: %{number: number, state: if(running, do: :building, else: :missing)}
   end
@@ -1733,7 +1672,6 @@ defmodule RailWeb.Live.PlanStage do
     {:noreply, assign(socket, :error, nil)}
   end
 
-  # A refusal usually means the task moved under the page, so the page reads it again.
   defp respond({:error, reason}, socket) do
     send(self(), :task_changed)
     {:noreply, assign(socket, :error, message_for(reason))}

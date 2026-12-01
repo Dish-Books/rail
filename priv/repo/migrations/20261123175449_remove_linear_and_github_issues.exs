@@ -10,8 +10,6 @@ defmodule Rail.Repo.Migrations.RemoveLinearAndGithubIssues do
     "Rail.Issues.Workers.CopyLinearFile"
   ]
 
-  # Every project's issues are Rail's own, so the trigger names every issue that arrives unnamed, and no two issues of a
-  # project share a number. A job queued for a worker that is gone would find no module.
   def up do
     execute "DROP TRIGGER assign_issue_number ON issues"
 
@@ -50,7 +48,6 @@ defmodule Rail.Repo.Migrations.RemoveLinearAndGithubIssues do
     drop table(:linear_workspaces)
   end
 
-  # The columns and tables come back empty: what they held is gone.
   def down do
     create table(:linear_workspaces) do
       add :name, :text, null: false

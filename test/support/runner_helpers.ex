@@ -126,7 +126,6 @@ defmodule RailTest.RunnerHelpers do
     end)
   end
 
-  # The pass records its pod's name once the create call returns, which is after the stub answers.
   defp wait_for_pod(pod) do
     case Rail.Repo.get_by(Sandbox, container_id: pod) do
       %Sandbox{} = sandbox ->

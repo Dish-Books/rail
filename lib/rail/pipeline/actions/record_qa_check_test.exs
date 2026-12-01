@@ -28,8 +28,6 @@ defmodule Rail.Pipeline.Actions.RecordQaCheckTest do
              Pipeline.read_qa_checklist(task)
   end
 
-  # A pass that comes back to a row it already ran says so rather than being told
-  # it has had its turn.
   test "a row can be marked again", %{task: task} do
     {:ok, _first} = Pipeline.record_qa_check(task, "totals", "fail", "off by a cent")
 

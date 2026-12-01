@@ -44,8 +44,6 @@ defmodule Rail.Issues.Actions.ChangeIssue do
     end
   end
 
-  # Each step is the fields it writes and the write; resolving every one first is what keeps a bad field from leaving
-  # the ones before it saved.
   defp resolve(scope, issue, attrs) do
     with {:ok, edit} <- resolve_edit(scope, issue, Map.take(attrs, @edit_fields)),
          {:ok, status} <- resolve_status(scope, issue, attrs),

@@ -291,7 +291,6 @@ defmodule RailWeb.Components.CommentableLine do
 
   attr :line, :map, required: true
 
-  # What a line of a document draws when the page gives it nothing else to show.
   defp content(%{line: %{kind: :list_item}} = assigns) do
     ~H"""
     <div class="flex gap-2.5">

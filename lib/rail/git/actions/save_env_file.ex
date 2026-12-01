@@ -15,11 +15,9 @@ defmodule Rail.Git.Actions.SaveEnvFile do
   Returns `{:ok, %{written: count, refused: [{checkout_path, message}]}}`, or `{:error, reason}` when the
   clone's file could not be written, in which case no checkout is touched.
   """
-  # Checkouts are made and removed under the same lock, so none is missed or written into as it goes.
   def save_env_file(%Project{id: project_id, clone_path: clone} = project, content) when is_binary(content) do
     with_clone_lock(clone, fn ->
       with :ok <- File.write(Path.join(clone, ".env"), content) do
-        # A setup script takes an existing .env to mean a rerun, so a checkout waiting on one gets nothing yet.
         no_script? = project.setup_script in [nil, ""]
 
         tasks =
@@ -30,7 +28,6 @@ defmodule Rail.Git.Actions.SaveEnvFile do
           |> Repo.all()
           |> Enum.filter(&Task.checkout_present?/1)
 
-        # One checkout that cannot be written stops none of the others.
         results = for task <- tasks, do: {task.checkout_path, written(project, task, no_script?)}
         refused = for {path, {:error, message}} <- results, do: {path, message}
         {:ok, %{written: length(results) - length(refused), refused: refused}}
@@ -38,7 +35,6 @@ defmodule Rail.Git.Actions.SaveEnvFile do
     end)
   end
 
-  # A stopped sandbox of a project with no script gets the .env with its checkout when it starts again.
   defp written(%Project{} = project, %Task{} = task, no_script?) do
     case write_env_block(project, task) do
       {:error, :not_running} when no_script? -> :ok

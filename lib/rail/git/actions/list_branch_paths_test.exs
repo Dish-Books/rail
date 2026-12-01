@@ -12,7 +12,6 @@ defmodule Rail.Git.Actions.ListBranchPathsTest do
     git!(checkout, ["commit", "-m", "base"])
     git!(checkout, ["push", "--quiet", context.remote, "HEAD:main"])
     :ok = Git.fetch_default_branch(context.project, context.task)
-    # The sandbox's checkout fetches what its repository fetched, as `git fetch` there would.
     git!(context.checkout, ["fetch", "--quiet", "origin"])
 
     File.write!(Path.join(checkout, "shipped.ex"), "committed\n")

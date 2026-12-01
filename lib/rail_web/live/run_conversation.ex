@@ -55,8 +55,6 @@ defmodule RailWeb.Live.RunConversation do
     {:ok, socket}
   end
 
-  # A send reloads the log from the database, and the broadcast for the lines it
-  # just wrote can land after that, so lines already held are dropped.
   @impl true
   def update(%{appended_events: events, run_id: run_id}, socket) do
     case socket.assigns.selected_run do
@@ -70,18 +68,14 @@ defmodule RailWeb.Live.RunConversation do
     end
   end
 
-  # Another of the reader's tabs saved, removed or sent plan comments.
   def update(%{reload_plan_comments: true}, socket) do
     {:ok, assign_plan_comments(socket)}
   end
 
-  # Another of the reader's tabs saved, removed or sent finding, diff or screen comments, which the Review tray lists.
   def update(%{reload_review_comments: true}, socket) do
     {:ok, assign_review_comments(socket)}
   end
 
-  # What Send sends of the findings and whether it can, which the Review stage works out and the page hands on. A
-  # refused Send's reason is stale once the gate is read again, which says what holds Send now.
   def update(%{review_tray: tray}, socket) do
     socket = socket |> assign_defaults() |> assign(:review_tray, tray) |> assign(:tray_error, nil)
     {:ok, socket}
@@ -155,7 +149,6 @@ defmodule RailWeb.Live.RunConversation do
         />
       <% else %>
         <%= if not @has_runs do %>
-          <!-- 4.1 Empty State: the role on the tab has not run this task -->
           <div
             id="conversation-empty-state"
             data-qa="conversation_empty_state"
@@ -167,7 +160,6 @@ defmodule RailWeb.Live.RunConversation do
           </div>
         <% else %>
           <div class="flex flex-col flex-1 min-h-0">
-            <!-- 4.3 Role Row: who is being read, and for how long -->
             <div
               id="role-selector-row"
               data-qa="role-selector-row"
@@ -205,8 +197,6 @@ defmodule RailWeb.Live.RunConversation do
 
               <.account_chip account={@account} model={role.model} />
 
-              <!-- Every turn the agent has taken on this run, added up: the run's own
-            started_at is reset by each one and says nothing about the rest. -->
               <span
                 id={"elapsed-run-#{@selected_run.id}"}
                 phx-hook="Elapsed"
@@ -220,10 +210,8 @@ defmodule RailWeb.Live.RunConversation do
               </span>
             </div>
 
-            <!-- Transcript Area: Raw Log vs ChatPane -->
             <div class="flex flex-col flex-1 min-h-0">
               <%= if @show_raw_log do %>
-                <!-- 4.13 Raw Log View -->
                 <.raw_log_view
                   run={@selected_run}
                   log_lines={@log_lines}
@@ -232,7 +220,6 @@ defmodule RailWeb.Live.RunConversation do
                   target={@myself}
                 />
               <% else %>
-                <!-- 4.7 - 4.12 ChatPane Layout & Composer -->
                 <.chat_pane
                   task={@task}
                   run={@selected_run}
@@ -250,7 +237,6 @@ defmodule RailWeb.Live.RunConversation do
               <% end %>
             </div>
 
-            <!-- 4.4 Run Metadata Row -->
             <div
               id="run-metadata-row"
               data-qa="run-metadata-row"
@@ -320,7 +306,6 @@ defmodule RailWeb.Live.RunConversation do
               target={@myself}
             />
 
-            <!-- An open round takes the composer's place until it is sent or dismissed, and hides with it, keeping what was typed. -->
             <.live_component
               :if={@round_questions != []}
               module={QuestionCard}
@@ -354,8 +339,6 @@ defmodule RailWeb.Live.RunConversation do
     """
   end
 
-  # --- ChatPane Component ---
-
   attr :task, :any, required: true
   attr :run, :any, required: true
   attr :role, :any, required: true
@@ -378,7 +361,6 @@ defmodule RailWeb.Live.RunConversation do
 
     ~H"""
     <div id="chat-pane-root" data-qa="chat-pane" class="flex flex-col flex-1 min-h-0">
-      <!-- Messages List / Empty State with Autoscroll Hook -->
       <div
         id="chat-messages"
         data-qa="chat-messages"
@@ -387,7 +369,6 @@ defmodule RailWeb.Live.RunConversation do
         class="flex-1 overflow-y-auto overflow-x-hidden px-5 py-5 space-y-4"
       >
         <%= if not @has_messages do %>
-          <!-- Empty State -->
           <div
             id="chat-empty-state"
             data-qa="chat-empty-state"
@@ -420,8 +401,6 @@ defmodule RailWeb.Live.RunConversation do
     </div>
     """
   end
-
-  # --- Message Item Subcomponent ---
 
   attr :msg, :any, required: true
   attr :idx, :any, required: true
@@ -457,8 +436,6 @@ defmodule RailWeb.Live.RunConversation do
     ~H"""
     <%= case @author do %>
       <% :turn_start -> %>
-        <!-- The boundary between one spawn of the agent and the next: when it
-        started and what it cost. The log lines carry no time of their own. -->
         <div
           id={"msg-#{@idx}"}
           data-qa="turn-start"
@@ -471,7 +448,6 @@ defmodule RailWeb.Live.RunConversation do
             <span :if={@account} class="truncate" data-qa="turn-account">{Backend.display_name(
               @account
             )}</span>
-            <%!-- The hook owns this element's whole text, so the separator sits outside it. --%>
             <span :if={@msg.at}>·</span>
             <span :if={@waiting?} class="text-violet-500 dark:text-violet-400">
               waiting for resources since
@@ -501,7 +477,6 @@ defmodule RailWeb.Live.RunConversation do
         </div>
         <.usage_card :if={@show_usage_card} wait={@usage_wait} target={@target} />
       <% :human -> %>
-        <%!-- A round of plan comments reads back into the card it was sent from. --%>
         <.plan_comment_card
           :if={@round}
           id={"msg-#{@idx}"}
@@ -510,7 +485,6 @@ defmodule RailWeb.Live.RunConversation do
           identifier={@identifier}
           task_id={@task_id}
         />
-        <%!-- A Send from the Review tray reads back into what it sent. --%>
         <.review_send_card
           :if={@review_send}
           id={"msg-#{@idx}"}
@@ -518,7 +492,6 @@ defmodule RailWeb.Live.RunConversation do
           sent={@review_send}
           task_id={@task_id}
         />
-        <%!-- A sent round of answers reads back into each question beside its answer. --%>
         <.answers_card
           :if={@answers}
           id={"msg-#{@idx}"}
@@ -527,7 +500,6 @@ defmodule RailWeb.Live.RunConversation do
           items={@answers}
           task_id={@task_id}
         />
-        <!-- 4.8 _HumanBubble (right-aligned, plain selectable text, NOT markdown) -->
         <div
           :if={!@round and !@review_send and !@answers}
           id={"msg-#{@idx}"}
@@ -538,13 +510,11 @@ defmodule RailWeb.Live.RunConversation do
             <.icon name="pi-user" class="h-3 w-3 shrink-0" />
             <span data-qa="human-bubble-sender">{@sender}</span>
           </div>
-          <%!-- Kept on one line: pre-wrap would render the template's own indentation. --%>
           <div
             :if={String.trim(@text) != ""}
             phx-no-format
             class="text-[13px] whitespace-pre-wrap wrap-break-word select-text leading-relaxed"
           >{String.trim(@text)}</div>
-          <%!-- Below the words, as a send writes them, so pictures sent after them read after them. --%>
           <div
             :if={@msg.images != [] and @task_id}
             data-qa="human-bubble-images"
@@ -567,8 +537,6 @@ defmodule RailWeb.Live.RunConversation do
         </div>
       <% :reminder -> %>
         <.answers_card :if={@answers} id={"msg-#{@idx}"} sender="Rail" from={:rail} items={@answers} />
-        <!-- What Rail sent the agent on its own: the human bubble's shape, because
-        it is a message to the agent, but saying it was Rail and which reminder. -->
         <div
           :if={!@answers}
           id={"msg-#{@idx}"}
@@ -580,14 +548,12 @@ defmodule RailWeb.Live.RunConversation do
             <span>Rail, automatically</span>
             <span class="font-normal">· {@msg.label}</span>
           </div>
-          <%!-- Kept on one line: pre-wrap would render the template's own indentation. --%>
           <div
             phx-no-format
             class="text-[13px] whitespace-pre-wrap wrap-break-word select-text leading-relaxed"
           >{String.trim(@text)}</div>
         </div>
       <% :role -> %>
-        <!-- 4.8 _RoleBubble (unframed markdown: the sidebar already says who is talking) -->
         <div
           id={"msg-#{@idx}"}
           data-qa="role-bubble"
@@ -601,11 +567,9 @@ defmodule RailWeb.Live.RunConversation do
           </div>
         </div>
       <% :activity -> %>
-        <!-- 4.8 _ActivityTile (collapsible tool activity) -->
         <% expanded = MapSet.member?(@expanded_activities, to_string(@idx)) %>
         <% steps = tool_steps(@text, @checkout_path) %>
         <% error_count = Enum.count(steps, & &1.error?) %>
-        <%!-- A refused call is one call: its error line is flagged, not counted again. --%>
         <% calls = Enum.reject(steps, & &1.error?) %>
         <div
           id={"activity-tile-#{@idx}"}
@@ -658,7 +622,6 @@ defmodule RailWeb.Live.RunConversation do
                 <.icon name="pi-warning-circle" class="h-3.5 w-3.5 shrink-0 mt-px" />
                 <div class="min-w-0 flex-1 space-y-0.5">
                   <div :if={step.name} class="font-medium">{step.name}</div>
-                  <%!-- Kept on one line: pre-wrap would render the template's own indentation. --%>
                   <p
                     phx-no-format
                     title={step.detail}
@@ -684,14 +647,6 @@ defmodule RailWeb.Live.RunConversation do
           </ul>
         </div>
       <% :driving -> %>
-        <!-- One thing Rail did to the page, on its own: the instruction it was
-        given, or one step it took carrying it out. Separate blocks because they
-        are separate events, and a step that was refused or repeated should be as
-        countable as one that landed.
-
-        The word for what happened is lifted out of the line and set beside it, so
-        a column of these reads as a sequence of actions rather than as forty
-        sentences that happen to start differently. -->
         <div
           id={"msg-#{@idx}"}
           data-qa="driving-step"
@@ -718,7 +673,7 @@ defmodule RailWeb.Live.RunConversation do
             {driving_verb(@text)}
           </span>
 
-          <%!-- The line's own wrapping, without the template's indentation. --%><span
+          <span
             phx-no-format
             class="min-w-0 flex-1 whitespace-pre-wrap wrap-break-word text-slate-600 dark:text-slate-300"
           >{driving_rest(@text)}</span>
@@ -743,7 +698,6 @@ defmodule RailWeb.Live.RunConversation do
           target={@target}
         />
       <% :event -> %>
-        <!-- 4.8 _EventTile -->
         <%= cond do %>
           <% String.starts_with?(@text, "[error]") -> %>
             <div
@@ -752,7 +706,6 @@ defmodule RailWeb.Live.RunConversation do
               class="flex items-start gap-2 px-3 py-2 rounded-md bg-red-500/10 border border-red-500/30 text-red-700 dark:text-red-300 text-xs my-1"
             >
               <.icon name="pi-warning-circle" class="h-4 w-4 shrink-0 mt-px" />
-              <%!-- Kept on one line: pre-wrap would render the template's own indentation. --%>
               <span
                 phx-no-format
                 class="min-w-0 select-text font-mono whitespace-pre-wrap wrap-break-word"
@@ -780,8 +733,6 @@ defmodule RailWeb.Live.RunConversation do
     """
   end
 
-  # --- Subagent Block Subcomponent ---
-
   attr :msg, Turn, required: true
   attr :idx, :any, required: true
   attr :roles_map, :map, required: true
@@ -792,8 +743,6 @@ defmodule RailWeb.Live.RunConversation do
   attr :checkout_path, :string, required: true
   attr :target, :any, required: true
 
-  # A line naming who a lead handed work to, the work it was given and what their saves came to, opening
-  # onto their own transcript: open while they work, closed after, and a click flips that either way.
   def subagent_block(assigns) do
     %Turn{status: status, turns: turns, label: label, content: content} = assigns.msg
     key = "sub-#{assigns.idx}"
@@ -893,15 +842,11 @@ defmodule RailWeb.Live.RunConversation do
     """
   end
 
-  # --- Command Block Subcomponent ---
-
   attr :msg, Turn, required: true
   attr :idx, :any, required: true
   attr :expanded_activities, MapSet, required: true
   attr :target, :any, required: true
 
-  # Open by default while it runs or once it has failed, which is when its output
-  # is what someone came to read; a click flips that either way.
   def command_block(assigns) do
     %Turn{process: %OsProcess{} = process} = assigns.msg
     running? = process.status in [:starting, :running]
@@ -939,7 +884,6 @@ defmodule RailWeb.Live.RunConversation do
         <.icon name="pi-terminal-window" class="h-3.5 w-3.5 shrink-0" />
         <span class="font-medium text-slate-700 dark:text-slate-300 shrink-0">{@label}</span>
         <span class="font-mono truncate">{@msg.process.command}</span>
-        <%!-- A command still running counts up in the browser, as the header does. --%>
         <span
           id={"command-elapsed-#{@msg.process.id}"}
           phx-hook="Elapsed"
@@ -965,7 +909,6 @@ defmodule RailWeb.Live.RunConversation do
         </span>
         <.icon name={if @open?, do: "pi-caret-up", else: "pi-caret-down"} class="h-4 w-4 shrink-0" />
       </button>
-      <%!-- Kept on one line: pre-wrap would render the template's own indentation. --%>
       <pre
         :if={@open?}
         id={"command-output-#{@idx}"}
@@ -977,8 +920,6 @@ defmodule RailWeb.Live.RunConversation do
     </div>
     """
   end
-
-  # --- Composer Component ---
 
   attr :task, :any, required: true
   attr :run, :any, required: true
@@ -1005,7 +946,6 @@ defmodule RailWeb.Live.RunConversation do
     is_unavailable = run == nil or not Run.can_chat?(run)
     sends_when = if Run.state(run) == :failed, do: "runs again", else: "is done"
     queued_text = if is_queued, do: queued_label(run.pending_chat)
-    # A failed run says why beside its Retry, whether or not it has a conversation yet.
     failed = assigns.can_retry and Run.state(run) == :failed
 
     hint_text =
@@ -1034,7 +974,6 @@ defmodule RailWeb.Live.RunConversation do
       data-qa="composer chat-composer"
       class="p-4 border-t border-slate-200 dark:border-slate-700"
     >
-      <!-- Thinking and queued stack: a message typed mid-turn waits behind it. -->
       <div
         :if={@is_thinking}
         id="thinking-banner"
@@ -1062,7 +1001,6 @@ defmodule RailWeb.Live.RunConversation do
         </button>
       </div>
 
-      <!-- Held, as its log says why: nothing is thinking yet, and it starts on its own. -->
       <div
         :if={@line}
         id="waiting-banner"
@@ -1095,7 +1033,6 @@ defmodule RailWeb.Live.RunConversation do
         </button>
       </div>
 
-      <!-- Waiting for an account with usage left: it holds no sandbox, and starts on its own at the reset. -->
       <div
         :if={@usage_wait}
         id="usage-banner"
@@ -1186,7 +1123,6 @@ defmodule RailWeb.Live.RunConversation do
         </button>
       </div>
 
-      <!-- A failed run holds what waits on it, so it says why beside its Retry, with or without a conversation. -->
       <div
         :if={@failed}
         id="failed-banner"
@@ -1208,7 +1144,6 @@ defmodule RailWeb.Live.RunConversation do
         </button>
       </div>
 
-      <!-- Input Row: Enter sends, Shift+Enter writes a newline. Pictures pasted, dropped or attached sit in the box above the text. -->
       <form
         id="chat-composer-form"
         phx-submit="send_chat"
@@ -1248,7 +1183,6 @@ defmodule RailWeb.Live.RunConversation do
               phx-target={@target}
             />
           </div>
-          <%!-- Kept on one line: a textarea renders the template's own indentation. --%>
           <textarea
             id="chat-input"
             name="message"
@@ -1324,8 +1258,6 @@ defmodule RailWeb.Live.RunConversation do
     """
   end
 
-  # --- Raw Log View ---
-
   attr :run, :any, required: true
   attr :log_lines, :list, default: []
   attr :runs, :list, default: []
@@ -1354,7 +1286,6 @@ defmodule RailWeb.Live.RunConversation do
         </div>
       <% else %>
         <%= for {line, idx} <- Enum.with_index(@lines) do %>
-          <%!-- Kept on one line: pre-wrap would render the template's own indentation. --%>
           <div
             phx-no-format
             id={"raw-log-line-#{idx}"}
@@ -1381,7 +1312,6 @@ defmodule RailWeb.Live.RunConversation do
     {:noreply, assign(socket, :expanded_activities, expanded)}
   end
 
-  # A page drawn before the plan was approved can still send these, and a closed conversation takes none.
   def handle_event(event, _params, %{assigns: %{closed: true}} = socket)
       when event in ["send_chat", "send_plan_comments", "stop_and_send_message", "retry_run"] do
     {:noreply, socket}
@@ -1390,7 +1320,6 @@ defmodule RailWeb.Live.RunConversation do
   def handle_event("chat_input_change", params, socket) do
     socket = assign(socket, :chat_input, Map.get(params, "message") || "")
 
-    # A picture the box cannot take comes straight back out, with why, so what is left is what sends.
     socket =
       if params["_target"] == ["images"] do
         {socket, error} = refuse_images(socket, :images)
@@ -1417,11 +1346,8 @@ defmodule RailWeb.Live.RunConversation do
     {:noreply, send_chat(socket, socket.assigns.selected_run, message)}
   end
 
-  # Stopping hands back whatever had not been delivered, and the composer is where
-  # it belongs: still the human's to edit, re-send or throw away.
   def handle_event("stop_run", _params, socket) do
     {:ok, run, queued} = Pipeline.stop_run(socket.assigns.current_scope, socket.assigns.selected_run)
-    # Its pictures come back as pictures, already kept, to go again with whatever is sent next.
     {words, files} = if queued, do: Pipeline.split_message_images(queued), else: {"", []}
 
     socket =
@@ -1435,10 +1361,6 @@ defmodule RailWeb.Live.RunConversation do
     {:noreply, socket}
   end
 
-  # With no conversation there is nothing a message could resume, so the stage is
-  # entered again: the run goes back to running and its role starts on the brief.
-  # The curator works no stage, so entering it again would start the review agent; its Retry starts it instead.
-  # Read again, so a task Discard or Back to Plan erased since this page drew starts nothing.
   def handle_event("retry_run", _params, socket) do
     %{task: %{id: task_id}, selected_run: %Run{id: run_id}, roles_map: roles_map, current_scope: scope} =
       socket.assigns
@@ -1457,7 +1379,6 @@ defmodule RailWeb.Live.RunConversation do
     {:noreply, assign(socket, :tray_open, not socket.assigns.tray_open)}
   end
 
-  # Read back rather than dropped from the list, since another tab may have sent it.
   def handle_event("remove_plan_comment", %{"id" => id}, socket) do
     case Enum.find(socket.assigns.plan_comments, &(&1.id == id)) do
       %PlanComment{} = comment ->
@@ -1469,8 +1390,6 @@ defmodule RailWeb.Live.RunConversation do
     end
   end
 
-  # Nothing left to send is a second click or another tab having sent them, and a chat that closed says why in its
-  # own banner, so either way the tray is only read again.
   def handle_event("send_plan_comments", _params, socket) do
     case Pipeline.send_plan_comments(socket.assigns.current_scope, socket.assigns.selected_run) do
       {:ok, _delivery, run} ->
@@ -1487,7 +1406,6 @@ defmodule RailWeb.Live.RunConversation do
     {:noreply, assign(socket, :tray_open, not socket.assigns.tray_open)}
   end
 
-  # One Send is Start fix round and Finish review both; a refusal says why in the tray's hint.
   def handle_event("send_review_tray", _params, socket) do
     case Pipeline.start_fix_round(socket.assigns.current_scope, socket.assigns.selected_run) do
       {:ok, run} ->
@@ -1501,7 +1419,6 @@ defmodule RailWeb.Live.RunConversation do
     end
   end
 
-  # Read back rather than dropped from the list, since another tab may have sent it.
   def handle_event("remove_review_tray_comment", %{"kind" => kind, "id" => id}, socket) do
     %{
       current_scope: scope,
@@ -1527,7 +1444,6 @@ defmodule RailWeb.Live.RunConversation do
     {:noreply, assign_review_comments(socket)}
   end
 
-  # The finding and the state open in the Review stage, which the page tells.
   def handle_event("open_tray_finding", %{"key" => key}, socket) do
     send(self(), {:open_review_finding, key})
     {:noreply, socket}
@@ -1538,7 +1454,6 @@ defmodule RailWeb.Live.RunConversation do
     {:noreply, socket}
   end
 
-  # The frame reports which comments' elements it could not find on the page it loaded.
   def handle_event("plan_comment_anchors", %{"missing" => missing}, socket) when is_list(missing) do
     {:noreply, assign(socket, :missing_anchors, Enum.filter(missing, &is_binary/1))}
   end
@@ -1551,12 +1466,6 @@ defmodule RailWeb.Live.RunConversation do
     {:noreply, select(socket, run)}
   end
 
-  # --- Private Helpers ---
-
-  # Every line carries the same prefix, and forty of those down the left is a
-  # column of noise: what varies is what happened.
-  # Rail indents the steps it actually took under the instruction it was given,
-  # so the shape of the line is already the difference between the two.
   defp driving_kind(text) do
     if String.starts_with?(driving_line(text) || "", " "), do: "step", else: "instruction"
   end
@@ -1564,8 +1473,6 @@ defmodule RailWeb.Live.RunConversation do
   defp driving_verb(text), do: text |> driving_split() |> elem(0)
   defp driving_rest(text), do: text |> driving_split() |> elem(1)
 
-  # Every line starts with what happened - `do`, `goto`, `check`, `CLICK`,
-  # `REFUSED` - and the rest is what it happened to.
   defp driving_split(text) do
     case (driving_line(text) || text) |> String.trim() |> String.split(" ", parts: 2) do
       [verb, rest] -> {verb, rest}
@@ -1573,8 +1480,6 @@ defmodule RailWeb.Live.RunConversation do
     end
   end
 
-  # A refusal is the one of these a reader should stop at. What Rail asked for
-  # and what it managed to do read as themselves.
   defp driving_tone(text) do
     case driving_verb(text) do
       "REFUSED" -> "bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300"
@@ -1595,7 +1500,6 @@ defmodule RailWeb.Live.RunConversation do
     if (String.trim(message) == "" and uploaded == [] and held == []) or socket.assigns.chat_sending do
       socket
     else
-      # Consumed last-added first, so they are put back in the order they sat in the box.
       order = socket.assigns.uploads.images.entries |> Enum.with_index() |> Map.new(fn {entry, i} -> {entry.ref, i} end)
 
       images =
@@ -1660,11 +1564,9 @@ defmodule RailWeb.Live.RunConversation do
     |> assign_new(:closed_reason, fn -> "The plan is approved, so this conversation is closed." end)
   end
 
-  # The round is the conversation's own run's, so a page drawn for another run never shows its card here.
   defp round_of(round, %Run{id: run_id}), do: Enum.filter(round, &(&1.run_id == run_id))
   defp round_of(_round, nil), do: []
 
-  # A person's turn, or Rail's past-answers reminder, may be a round going back; a human turn holding a plan round is not.
   defp answers(%Turn{author: :human, content: content}, questions), do: Question.parse_answers_message(content, questions)
 
   defp answers(%Turn{author: :reminder, label: "answered from past answers", content: content}, questions),
@@ -1675,9 +1577,6 @@ defmodule RailWeb.Live.RunConversation do
   defp identifier(%{issue: %Issue{identifier: identifier}}), do: identifier
   defp identifier(_no_issue), do: nil
 
-  # Only the Plan run's conversation is where plan comments wait to be sent.
-  # Plan takes the reader's ticket, design and plan comments, a custom stage those on its file, and once the work
-  # started the review agent does.
   defp assign_plan_comments(%{assigns: %{current_scope: %{user: %{}} = scope, task: task}} = socket) do
     if plan_run?(socket.assigns) or review_run?(socket.assigns) or custom_stage_run?(socket.assigns),
       do: assign(socket, :plan_comments, Pipeline.list_plan_comments(scope, task)),
@@ -1686,7 +1585,6 @@ defmodule RailWeb.Live.RunConversation do
 
   defp assign_plan_comments(socket), do: assign(socket, :plan_comments, [])
 
-  # Only the Review lead's conversation is where finding, diff and screen comments wait to be sent.
   defp assign_review_comments(%{assigns: %{current_scope: %{user: %{}} = scope, task: task}} = socket) do
     if review_run?(socket.assigns) do
       socket
@@ -1717,7 +1615,6 @@ defmodule RailWeb.Live.RunConversation do
 
   defp custom_stage_run?(_assigns), do: false
 
-  # Who the tray's comments go to, as its Send hint names them.
   defp tray_agent(assigns) do
     cond do
       review_run?(assigns) -> "The review agent"
@@ -1743,14 +1640,6 @@ defmodule RailWeb.Live.RunConversation do
   defp tray_message({:issue_not_filed, title}), do: "Rail could not file the issue for “#{title}”. Nothing was sent."
   defp tray_message({:invalid_stage, stage}), do: "This task is at #{Task.stage_label(stage)}, not Review."
 
-  # The log the component holds; the rendered lines and the turns read out of it
-  # are both derived from it, so an appended batch only updates one list. The log
-  # is what the agent's CLI wrote, so its backend reads it into lines before they
-  # read as a conversation; lines Rail wrote itself pass through as they are.
-  #
-  # The log is parsed a turn at a time rather than all at once, because a turn is
-  # one process's stream and its own self-contained NDJSON, and because that is
-  # the only place the time of anything is known: the lines carry none.
   defp assign_run_events(socket, run_events) do
     socket = load_os_processes(socket, run_events)
     processes = socket.assigns.os_processes
@@ -1793,8 +1682,6 @@ defmodule RailWeb.Live.RunConversation do
 
   defp plan_run?(_assigns), do: false
 
-  # Only a Plan run that has stopped with no options saved had no screen; while it works the
-  # Designer may still be on its way, so order of hand-offs proves nothing.
   defp no_screen?(%{selected_run: %Run{} = run, task: task} = assigns) do
     plan_run?(assigns) and not Run.running?(run) and
       not match?(%{options: [_first | _rest]}, Pipeline.read_design(task, pages: false))
@@ -1802,7 +1689,6 @@ defmodule RailWeb.Live.RunConversation do
 
   defp no_screen?(_assigns), do: false
 
-  # The line sits before the Architect's, unless a Designer line already says what happened.
   defp mark_skipped_design(turns) do
     skipped = %Turn{author: :subagent, label: "designer", content: "no screen changes in this task", status: :skipped}
 
@@ -1818,11 +1704,9 @@ defmodule RailWeb.Live.RunConversation do
     end
   end
 
-  # A conversation from before Plan worked alone still names the subagents it led.
   defp plan_subagent_name(label),
     do: label |> String.split(~r/[-_\s]+/, trim: true) |> Enum.map_join(" ", &String.capitalize/1)
 
-  # What the subagent's saves came to, read off its own tool calls: a refused save saved nothing.
   defp subagent_saved(%Turn{status: :skipped}), do: "skipped"
 
   defp subagent_saved(%Turn{turns: turns, status: status}) do
@@ -1845,8 +1729,6 @@ defmodule RailWeb.Live.RunConversation do
     |> Enum.join(" · ")
   end
 
-  # Looked up once per person, so a batch of lines from someone already known reads
-  # nothing; one who has since gone is remembered as gone.
   defp assign_senders(socket, turns) do
     known = socket.assigns.senders
     missing = for %Turn{sender_id: id} when is_binary(id) <- turns, not Map.has_key?(known, id), uniq: true, do: id
@@ -1862,14 +1744,10 @@ defmodule RailWeb.Live.RunConversation do
   defp reader_id(%{user: %{id: id}}), do: id
   defp reader_id(_no_reader), do: nil
 
-  # A line with no sender predates them or was written by Rail for a human, and
-  # reads as it always has.
   defp sender_label(%Turn{sender_id: nil}, _reader_id, _senders), do: "You"
   defp sender_label(%Turn{sender_id: reader_id}, reader_id, _senders), do: "You"
   defp sender_label(%Turn{sender_id: sender_id}, _reader_id, senders), do: senders[sender_id] || "Someone"
 
-  # What a waiting run waits on, its place in the line or the accounts it waits
-  # for, read for the run being read rather than for every line appended to it.
   defp assign_line(socket, %Run{status: :waiting_for_usage} = run) do
     wait =
       case Tools.get_usage_wait(run) do
@@ -1900,7 +1778,6 @@ defmodule RailWeb.Live.RunConversation do
     |> assign(:usage_wait, nil)
   end
 
-  # The conversation is on the account its latest placed turn ran on.
   defp latest_account(processes) do
     processes
     |> Map.values()
@@ -1922,8 +1799,6 @@ defmodule RailWeb.Live.RunConversation do
     end
   end
 
-  # A command's output is read as it was written. Lines Rail wrote while it ran
-  # are not its output, so they follow it as themselves.
   defp command_turn(%OsProcess{} = os_process, events, socket) do
     {output, interjected} = Enum.split_with(events, &(turn_id(&1) == os_process.id))
 
@@ -1938,9 +1813,6 @@ defmodule RailWeb.Live.RunConversation do
     [turn | read_on(nil, interjected, socket.assigns).turns]
   end
 
-  # Consecutive events of one process are one turn. Rail writes lines of its own
-  # with no process behind them; they belong to the turn they interrupted rather
-  # than to one of their own.
   defp group_by_turn(run_events) do
     run_events
     |> Enum.chunk_while(
@@ -1964,8 +1836,6 @@ defmodule RailWeb.Live.RunConversation do
 
   defp finish_turn({id, events}), do: {id, Enum.reverse(events)}
 
-  # Plan's setup writes beside its agent, so one process's lines can come back after another's: they are
-  # still the one turn, read where it first appeared, so the agent's stream is parsed whole.
   defp merge_turns(turns) do
     {order, merged} =
       turns
@@ -1982,9 +1852,6 @@ defmodule RailWeb.Live.RunConversation do
     order |> Enum.reverse() |> Enum.map(&Map.fetch!(merged, &1))
   end
 
-  # Lines broadcast to an open conversation are whatever the writer sent, which
-  # is not always a full row, so the turn is read off the event rather than
-  # assumed onto it.
   defp turn_id(event), do: Map.get(event, :os_process_id)
 
   defp turn_start(%OsProcess{status: status} = os_process, number)
@@ -2002,8 +1869,6 @@ defmodule RailWeb.Live.RunConversation do
     }
   end
 
-  # The processes are the run's turns, and there are only ever a handful, so they
-  # are read once and again only when a turn nobody has seen shows up.
   defp load_os_processes(socket, run_events) do
     held = socket.assigns[:os_processes] || %{}
     seen = run_events |> Enum.map(&turn_id/1) |> Enum.reject(&is_nil/1) |> MapSet.new()
@@ -2015,8 +1880,6 @@ defmodule RailWeb.Live.RunConversation do
     end
   end
 
-  # A turn still going or waiting has no duration yet, so its row is re-read
-  # rather than trusted to still say what it said.
   defp stale?(processes) do
     Enum.any?(
       Map.values(processes),
@@ -2024,16 +1887,12 @@ defmodule RailWeb.Live.RunConversation do
     )
   end
 
-  # With their accounts, which every turn line names.
   defp read_os_processes(%Run{id: run_id}) do
     [run_id: run_id, preload: [:backend]] |> Tools.list_os_processes() |> Map.new(&{&1.id, &1})
   end
 
   defp read_os_processes(_no_run), do: %{}
 
-  # The run's own `started_at` is reset by every turn, so the total comes from the
-  # turns themselves. What is already settled is a number; what is still running
-  # has to keep counting in the browser, so it goes over as the time it began.
   defp assign_elapsed(socket, processes) do
     {running, settled} = Enum.split_with(processes, &(&1.status in [:starting, :running]))
     settled_seconds = OsProcess.total_duration_seconds(settled)
@@ -2054,10 +1913,6 @@ defmodule RailWeb.Live.RunConversation do
 
   defp cli(_no_run), do: nil
 
-  # A turn is kept as it was read, keyed by its first line and the CLI that reads it, and a turn that has
-  # grown is read on from where it was left: a run's log is appended to for as
-  # long as it runs, and reading all of it for each line added is what a long
-  # run cannot afford. One whose lines are not the ones kept is read afresh.
   defp read_on(%{count: count, last: last} = kept, events, assigns) do
     if match?(%{id: ^last}, Enum.at(events, count - 1)),
       do: read_more(kept, Enum.drop(events, count)),
@@ -2093,8 +1948,6 @@ defmodule RailWeb.Live.RunConversation do
   defp load_run_events(%Run{} = run), do: Pipeline.list_run_events(run)
   defp load_run_events(_no_run), do: []
 
-  # The page's tab says which run is being read, and a role with no run yet reads
-  # as nothing. Rendered without one, the most recent run is what to show.
   defp pick_run(runs, {:ok, %Run{id: id}}), do: Enum.find(runs, &(&1.id == id))
   defp pick_run(_runs, {:ok, nil}), do: nil
   defp pick_run(runs, :error), do: List.last(runs)
@@ -2105,8 +1958,6 @@ defmodule RailWeb.Live.RunConversation do
 
   defp selected_role(%Run{role_id: role_id}, roles_map), do: resolve_role(role_id, roles_map)
 
-  # Only the stage the task is in can be entered again without moving the task.
-  # The run belongs to the stage the task is at, Review's being the Review lead's.
   defp retryable?(%Run{role_id: role_id} = run, %Task{} = task, %{} = roles_map) do
     if curator?(run, roles_map),
       do: task.stage == :finalize and is_nil(task.merged_at) and Run.state(run) == :failed,
@@ -2123,7 +1974,6 @@ defmodule RailWeb.Live.RunConversation do
       else: Pipeline.enter_stage(task, Task.current_stage(task))
   end
 
-  # A queued picture reads as a count, not as the path the agent is told to open.
   defp queued_label(pending) do
     {words, files} = Pipeline.split_message_images(pending)
 
@@ -2166,9 +2016,6 @@ defmodule RailWeb.Live.RunConversation do
   defp format_started_at(%DateTime{} = dt), do: DateTime.to_iso8601(dt)
   defp format_started_at(_not_running), do: nil
 
-  # An activity turn is `[tool] Name summary` lines, as the backends write them,
-  # with `[tool error name] detail` where a call failed. Older logs name the tool
-  # in the bracket for a call too, `[tool read_file] summary`, or not at all.
   defp tool_steps(text, checkout_path) do
     text
     |> to_string()
@@ -2192,17 +2039,14 @@ defmodule RailWeb.Live.RunConversation do
     end
   end
 
-  # Rail's own tools read by their names, without the server they came through.
   defp step({name, detail}, error?, checkout_path) do
     %{name: String.replace_prefix(name, "mcp__rail__", ""), detail: relative_to(detail, checkout_path), error?: error?}
   end
 
-  # Paths inside the task's checkout read shorter from its root.
   defp relative_to(detail, checkout_path) do
     String.replace(detail, String.trim_trailing(checkout_path, "/") <> "/", "")
   end
 
-  # Which tools ran, in the order they first ran, with how many times each did.
   defp tool_names_summary(steps) do
     names = steps |> Enum.map(& &1.name) |> Enum.reject(&is_nil/1)
     counts = Enum.frequencies(names)
@@ -2277,8 +2121,6 @@ defmodule RailWeb.Live.RunConversation do
   defp command_status(%OsProcess{exit_code: code}, false) when is_integer(code) and code > 0, do: "Failed · exit #{code}"
   defp command_status(%OsProcess{}, false), do: "Stopped"
 
-  # --- Account Chip Subcomponent ---
-
   attr :account, :any, required: true, doc: "the account the conversation is on, or nil before it has one"
   attr :model, :string, default: nil
 
@@ -2317,17 +2159,11 @@ defmodule RailWeb.Live.RunConversation do
     """
   end
 
-  # The conversation header has room for little beside the role and its model, so
-  # an account goes by what tells it apart, with its CLI in the title.
   defp account_name(%Backend{} = account), do: Backend.short_name(account) || Backend.cli_name(account.name)
-
-  # --- Usage Card Subcomponent ---
 
   attr :wait, :map, required: true
   attr :target, :any, required: true
 
-  # A conversation already on an account waits for that one alone; a new one waits
-  # for whichever offering its model resets first.
   defp usage_card(%{wait: %{pinned: %Backend{} = pinned}} = assigns) do
     assigns = assign(assigns, :pinned, pinned)
 

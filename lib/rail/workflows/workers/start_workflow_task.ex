@@ -26,7 +26,6 @@ defmodule Rail.Workflows.Workers.StartWorkflowTask do
          result = Pipeline.start_task(Scope.for_system(), issue),
          broadcast_workflows_changed(issue.project),
          {:error, reason} <- result,
-         # Retried only while nothing was committed; a spawn refused after the task exists is not.
          {:ok, %Issue{task: nil}} <- Issues.get_issue(issue_id, preload: [:task]) do
       {:error, reason}
     else

@@ -47,7 +47,6 @@ defmodule RailWeb.Mcp.Tools.ListIssues do
 
       %{issues: issues, total: total} =
         Issues.list_issues(
-          # Left out, only the projects the person can open: every project only for an admin.
           project_id: if(project, do: project.id, else: Scope.project_ids(scope)),
           cycle_id: cycle_id,
           owner_user_id: owner_user_id,

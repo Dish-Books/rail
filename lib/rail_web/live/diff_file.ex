@@ -169,11 +169,7 @@ defmodule RailWeb.Live.DiffFile do
   attr :draft, :map, required: true
   attr :target, :any, required: true
 
-  # Indented under the code column, so it reads as belonging to the line above.
-  # Named for its line, so moving it mounts a new box that takes the focus, and two
-  # files patched one after the other never both hold it.
   defp comment_composer(%{draft: draft} = assigns) do
-    # Opened again as a click on its line opens it, so the numbers go as the page sends them.
     line = to_string(draft.line)
     reopen = %{path: draft.path, kind: to_string(draft.line_kind), old_line: line, new_line: line}
 
@@ -207,7 +203,6 @@ defmodule RailWeb.Live.DiffFile do
   attr :label, :string, required: true
   attr :alt, :string, required: true
 
-  # Labelled in the colors the diff gives removed and added lines.
   defp image_side(assigns) do
     ~H"""
     <figure data-qa="diff_image_side" class="min-w-0 flex flex-col gap-1.5">
@@ -229,8 +224,6 @@ defmodule RailWeb.Live.DiffFile do
 
   attr :status, :atom, required: true
 
-  # Modified is what a file in a diff is unless it says otherwise, and needs no
-  # label of its own.
   defp status_badge(assigns) do
     assigns = assign(assigns, :style, diff_status_style(assigns.status))
 
@@ -252,8 +245,6 @@ defmodule RailWeb.Live.DiffFile do
   defp expanded(expanded_gaps, %{kind: :gap, key: key}), do: Map.get(expanded_gaps, key)
   defp expanded(_expanded_gaps, _row), do: nil
 
-  # A row each, at the height rows are drawn at. Only a guess for a file that has
-  # not been rendered yet, which is all the browser wants.
   defp intrinsic_height(segments), do: Enum.sum_by(segments, &length(&1.rows)) * 22
 
   defp changed_notice(1), do: "1 comment is on a line that has changed."

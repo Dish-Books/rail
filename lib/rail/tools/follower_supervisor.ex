@@ -23,7 +23,6 @@ defmodule Rail.Tools.FollowerSupervisor do
   CLI whose stream format it speaks -- so it must arrive with `run` preloaded
   down to its `role`, and `opts` carries only the tick intervals.
   """
-  # A process can be followed already: Boot may have adopted it first. That Follower is the one.
   def start_follower(%OsProcess{} = os_process, opts \\ []) when is_list(opts) do
     case DynamicSupervisor.start_child(__MODULE__, {Follower, {os_process, opts}}) do
       {:ok, follower_pid} ->
@@ -33,7 +32,6 @@ defmodule Rail.Tools.FollowerSupervisor do
         {:ok, follower_pid}
 
       # coveralls-ignore-start (a Follower that refuses to start, which nothing
-      # in its own init can bring about)
       {:error, reason} ->
         {:error, reason}
         # coveralls-ignore-stop

@@ -1,7 +1,6 @@
 defmodule Rail.Repo.Migrations.CreateRounds do
   use Ecto.Migration
 
-  # One pass of a task from its plan through the engineer to its review, numbered from 1.
   def change do
     create table(:rounds) do
       add :task_id, references(:tasks, on_delete: :delete_all), null: false

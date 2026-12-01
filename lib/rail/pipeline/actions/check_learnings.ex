@@ -32,7 +32,6 @@ defmodule Rail.Pipeline.Actions.CheckLearnings do
     end
   end
 
-  # Between the mark and the job starting the curator, the pass is still to come.
   defp queued?(task_id) do
     worker = inspect(StartCurator)
 
@@ -43,7 +42,6 @@ defmodule Rail.Pipeline.Actions.CheckLearnings do
     )
   end
 
-  # A project with no curator role starts nothing, and the job finishing that way tells no open page.
   defp curator?(project_id), do: Repo.exists?(from r in Role, where: r.project_id == ^project_id and r.stage == :curator)
 
   defp open(task_id, project_id) do

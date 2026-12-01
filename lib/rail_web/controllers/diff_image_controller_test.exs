@@ -35,7 +35,6 @@ defmodule RailWeb.DiffImageControllerTest do
     assert ["private, no-cache"] = get_resp_header(conn, "cache-control")
   end
 
-  # Only a side git could not find is asked of it; a sha that is no sha is git's to refuse.
   test "serves nothing that is not a side of a picture", %{conn: conn, task: %{id: task_id} = task} do
     expect(Git, :read_diff_image, 2, fn
       %Task{id: ^task_id}, "missing.png", :new, :branch -> {:error, :not_found}

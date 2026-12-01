@@ -6,7 +6,6 @@ defmodule Rail.Tools.Actions.RunDeviceTest do
   alias Rail.Tools.Schemas.OsProcess
 
   setup do
-    # What runs on the Mac is quoted once for the pod's shell and once more for the Mac's.
     quote = fn value -> "'" <> String.replace(value, "'", ~S('\'')) <> "'" end
     %{os_process: %OsProcess{platform: :ios, task: %Task{scratch_path: "/srv/rail/scratch/tsk_1"}}, quote: quote}
   end
@@ -22,7 +21,6 @@ defmodule Rail.Tools.Actions.RunDeviceTest do
         "RAIL_DEVICE_STATE=#{quote.("/srv/rail/scratch/tsk_1/.rail/device")} bash -s -- connect #{quote.("")}"
 
     expect(Tools, :run_in_sandbox, fn ^os_process, command, [timeout_ms: 360_000] ->
-      # The device reaches the app's server in the pod on its own localhost.
       assert String.starts_with?(
                command,
                "ssh -F /tmp/rail-mac/config mac -f -N -o ExitOnForwardFailure=yes -R 4000:127.0.0.1:4000 2>/dev/null || true\n"

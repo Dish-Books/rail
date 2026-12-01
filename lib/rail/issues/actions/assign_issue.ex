@@ -22,7 +22,6 @@ defmodule Rail.Issues.Actions.AssignIssue do
   """
   def assign_issue(%Scope{} = scope, %Issue{id: id, project_id: project_id}, owner_user_id)
       when is_binary(owner_user_id) or is_nil(owner_user_id) do
-    # Read again: a page's copy can be a pick behind.
     current = Repo.one(from(i in Issue, where: i.id == ^id and i.project_id == ^project_id, preload: :task))
 
     cond do

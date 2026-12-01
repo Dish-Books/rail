@@ -65,7 +65,6 @@ defmodule Rail.Mcp.Utils.RunToolBrowserConnect do
     end
   end
 
-  # The platform's setup runs first when this agent's checkout has not had it yet.
   defp connect(%Task{} = task, name, account, opts) do
     driver = Path.join([task.scratch_path, "browser", "driver.mjs"])
     os_process = Keyword.fetch!(opts, :os_process)
@@ -98,13 +97,11 @@ defmodule Rail.Mcp.Utils.RunToolBrowserConnect do
     end
   end
 
-  # An iOS or Android agent drives a device on the Mac; the browser is web's.
   defp web(%OsProcess{platform: platform}) when platform in [:ios, :android],
     do: {:refused, "You check the #{platform} app: call device_connect for its device, not browser_connect."}
 
   defp web(_web), do: :ok
 
-  # Every other stage's agent starts once the setup has finished, so only Plan's can ask before it has.
   defp set_up(%Task{project: %Project{setup_script: script}} = task, :plan)
        when script not in [nil, ""] and is_nil(task.setup_finished_at) do
     if setup_live?(task) do
@@ -119,7 +116,6 @@ defmodule Rail.Mcp.Utils.RunToolBrowserConnect do
 
   defp set_up(%Task{}, _stage), do: :ok
 
-  # Only Plan's browser is the whole of what it works from; another stage's failure is said as it always was.
   defp failing_plan({:refused, why}, :plan, opts), do: fail_plan("Plan's browser could not start: #{why}", opts)
 
   defp failing_plan({:error, reason}, :plan, opts),
@@ -137,8 +133,6 @@ defmodule Rail.Mcp.Utils.RunToolBrowserConnect do
        "what stopped the browser."}
   end
 
-  # Said outright rather than left to the absence of an account, which also means a
-  # bare browser or a seed that printed no email.
   defp no_seed(%Task{project: %Project{account_seed_command: seed}}) when seed in [nil, ""],
     do: "Account seed: none, so sign in as your prompt says.\n"
 
@@ -151,8 +145,6 @@ defmodule Rail.Mcp.Utils.RunToolBrowserConnect do
     end
   end
 
-  # Two connects for one new name at once would each start a session and run the
-  # seed; one at a time, the second finds the first's tab already signed in.
   defp opened(%Task{} = task, name, account, opts) do
     deadline = System.monotonic_time(:millisecond) + Rail.browser_slot_wait_ms()
 
@@ -163,7 +155,6 @@ defmodule Rail.Mcp.Utils.RunToolBrowserConnect do
     end)
   end
 
-  # A browser the name already has is handed back whatever else is open; only a new one takes a place.
   defp found(%Task{} = task, name, opts, deadline) do
     case Tools.start_browser_session(task, name, [{:existing, true} | opts]) do
       {:ok, session} -> {:ok, session, ""}
@@ -173,7 +164,6 @@ defmodule Rail.Mcp.Utils.RunToolBrowserConnect do
     end
   end
 
-  # Counted and opened one caller at a time, so two explorers asking at once cannot both take the last place.
   defp queued(%Task{} = task, name, opts, lost, deadline) do
     max = Rail.browser_max_per_task()
 
@@ -206,8 +196,6 @@ defmodule Rail.Mcp.Utils.RunToolBrowserConnect do
       "unsaved in it are gone. Start your steps again.\n"
   end
 
-  # Only a tab nobody has signed in yet is signed in, so a reconnect, or a tab found
-  # again after a restart, keeps whoever it already is whatever `account` asks.
   defp sign_in(%Task{project: %Project{account_seed_command: seed}}, session, account, opts) do
     case BrowserSession.details(session) do
       %{signed_in?: true, account: "" <> email} when account == "bare" ->

@@ -155,10 +155,9 @@ end
 
 ### Comments
 
-- Don't write comments that describe *what* the code is doing — the code already says that, and such comments rot as the code changes.
-- Only add a comment to explain *why* a decision was made, and only when that reasoning isn't intuitive from the code itself.
-- Keep every comment to one or two lines. Never a paragraph. This includes `@moduledoc` and `@doc` bodies.
-- Long rationale does not belong in code - cut it to the one line that matters.
+- Code carries no comments, in any language: Elixir, HEEx, Go, JavaScript, CSS, shell, Dockerfiles and YAML. Names, small functions and tests say what code does and why.
+- The only comments are tool directives: `coveralls-ignore` with its reason, `credo:`, `sobelow_skip`, a shebang, a Dockerfile's `# syntax=`, and Go's `//go:`.
+- `@moduledoc` and `@doc` are documentation, not comments. Keep each to one or two lines. Never a paragraph.
 
 ## Integrating with External Services
 

@@ -5,7 +5,6 @@ defmodule Rail.Pipeline.Actions.ReadReports do
 
   alias Rail.Pipeline.Schemas.Task
 
-  # QA's for iOS and Android come after web's.
   @roles [:engineer, :qa, :qa_ios, :qa_android, :review, :coderabbit]
 
   @doc """

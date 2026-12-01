@@ -1,5 +1,4 @@
 defmodule Rail.Tools.Actions.EndTaskSandboxTest do
-  # The cluster's API is answered with `Req.Test.expect/2`, one call at a time.
   use Rail.DataCase, async: true
 
   alias Rail.Issues

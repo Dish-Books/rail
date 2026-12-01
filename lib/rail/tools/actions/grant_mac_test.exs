@@ -186,7 +186,6 @@ defmodule Rail.Tools.Actions.GrantMacTest do
     })
 
     assert {:error, "the disk is full"} = Tools.grant_mac(os_process)
-    # The Mac it took goes back at once, so no other task waits on a grant that lent nothing.
     assert [%MacGrant{released_at: %DateTime{}}] = Repo.all(MacGrant)
   end
 

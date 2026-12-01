@@ -14,7 +14,6 @@ defmodule Rail.Pipeline.Utils.SendBackRefusedPushTest do
   setup %{project: project} do
     {:ok, issue} = Issues.create_issue(system_scope(), project, %{title: "Issue", description: "Send Back Push"})
     {:ok, task} = Pipeline.create_task(issue, :engineer)
-    # Resuming the engineer asks Rail.Git for the worktree, so it is a plain directory the stub hands back.
     worktree = Path.join(task.scratch_path, "worktree")
     Enum.each([worktree, worktree <> ".git"], &File.mkdir_p!/1)
     {:ok, task} = Pipeline.update_task(task, %{checkout_path: worktree})
@@ -59,7 +58,6 @@ defmodule Rail.Pipeline.Utils.SendBackRefusedPushTest do
     assert said =~ "It went back to the engineer."
   end
 
-  # Those commits are someone's work, so the engineer merges them in rather than pushing over them.
   test "a branch someone pushed to outside Rail goes back to the engineer to merge those commits in", %{
     task: task,
     run: run

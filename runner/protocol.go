@@ -8,20 +8,14 @@ import (
 	"strconv"
 )
 
-// Binary frames: | channel: u32 | stream: u8 | offset: u64 | payload |,
-// big-endian, payload at most 64 KiB.
 const (
 	frameHeaderLen  = 13
 	maxFramePayload = 64 << 10
 	defaultWindow   = 1 << 20
 	defaultPingMs   = 20_000
 
-	// maxControlMsg is the largest text frame the runner sends. Rail's
-	// WebSocket server drops the whole connection on a frame over its own
-	// limit, so anything big goes on a channel as binary frames instead.
 	maxControlMsg = 1 << 20
-	// maxReadMsg is the largest message the runner takes from Rail. Rail's
-	// biggest is a checkout's files.
+
 	maxReadMsg = 16 << 20
 )
 
@@ -44,79 +38,63 @@ func decodeFrame(b []byte) (ch uint32, stream uint8, offset uint64, payload []by
 	return binary.BigEndian.Uint32(b[0:4]), b[4], binary.BigEndian.Uint64(b[5:13]), b[frameHeaderLen:], nil
 }
 
-// inMsg is any control message from Rail. Only the fields its "t" uses are set.
 type inMsg struct {
 	T string `json:"t"`
 
-	// welcome
 	Window int64 `json:"window"`
 	PingMs int64 `json:"ping_ms"`
 
-	// exec, resume, done, signal, signed, call
 	ID json.RawMessage `json:"id"`
 	Ch uint32          `json:"ch"`
 
-	// exec
 	Argv []string          `json:"argv"`
 	Env  map[string]string `json:"env"`
 	Cwd  string            `json:"cwd"`
-	// A file Rail has already put, opened as the command's stdin.
+
 	StdinPath string `json:"stdin_path"`
 	Stderr    string `json:"stderr"`
-	// The command may reach Rail's Claude proxy, as a process of its own.
+
 	Claude bool `json:"claude"`
-	// In a sandbox that follows the task's branch, the checkout to reset to
-	// before the command starts.
+
 	Checkout *followSpec `json:"checkout"`
 
-	// resume
 	Out uint64 `json:"out"`
 	Err uint64 `json:"err"`
 
-	// signal
 	Signal string `json:"signal"`
 
-	// signed
 	Signature string `json:"signature"`
 	Error     string `json:"error"`
 
-	// call
 	Method string          `json:"method"`
 	Params json.RawMessage `json:"params"`
 
-	// put, get
 	Path string `json:"path"`
-	// put
+
 	Mode   fileMode `json:"mode"`
 	Size   *int64   `json:"size"`
 	SHA256 string   `json:"sha256"`
 
-	// ack, eof
 	Stream uint8  `json:"stream"`
 	Offset uint64 `json:"offset"`
 
-	// close
 	Code *int `json:"code"`
 
-	// open
 	Kind    string `json:"kind"`
 	Service string `json:"service"`
-	// devtools: the loopback port of the sandbox's browser to bridge to
+
 	Port int `json:"port"`
 
-	// head: Rail's answer to an http channel's request
 	Status  int                 `json:"status"`
 	Headers map[string][]string `json:"headers"`
 }
 
-// fileSpec is one entry of checkout's "files".
 type fileSpec struct {
 	Path string   `json:"path"`
-	Data string   `json:"data"` // base64
+	Data string   `json:"data"`
 	Mode fileMode `json:"mode"`
 }
 
-// fileMode accepts a JSON number (420) or an octal string ("0644").
 type fileMode uint32
 
 func (m *fileMode) UnmarshalJSON(b []byte) error {
@@ -140,8 +118,6 @@ func (m *fileMode) UnmarshalJSON(b []byte) error {
 	*m = fileMode(n)
 	return nil
 }
-
-// Runner to Rail.
 
 type helloProc struct {
 	ID    json.RawMessage `json:"id"`
@@ -180,7 +156,6 @@ type openMsg struct {
 	Kind    string `json:"kind"`
 	Service string `json:"service,omitempty"`
 
-	// claude and mcp: the request, and for claude the process whose token it carried
 	Proc    json.RawMessage     `json:"proc,omitempty"`
 	Method  string              `json:"method,omitempty"`
 	Path    string              `json:"path,omitempty"`
@@ -201,8 +176,6 @@ type replyMsg struct {
 	Error  string          `json:"error,omitempty"`
 }
 
-// Either way.
-
 type ackMsg struct {
 	T      string `json:"t"`
 	Ch     uint32 `json:"ch"`
@@ -214,7 +187,7 @@ type eofMsg struct {
 	T      string `json:"t"`
 	Ch     uint32 `json:"ch"`
 	Stream uint8  `json:"stream"`
-	// get: what was sent, for Rail to check
+
 	Size   *int64 `json:"size,omitempty"`
 	SHA256 string `json:"sha256,omitempty"`
 }

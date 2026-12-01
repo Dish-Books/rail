@@ -127,7 +127,6 @@ defmodule Rail.Users.Schemas.UserTest do
       assert {:ok, %User{slack_notifications: true}} =
                Users.update_user(system_scope(), Repo.reload!(linked), %{name: "Renamed", slack_notifications: false})
 
-      # `user` was loaded before Slack was linked, as an admin's user list can be.
       assert {:ok, %User{}} = Users.update_user(system_scope(), user, %{name: "Renamed", slack_notifications: true})
       assert %User{slack_notifications: true} = Repo.reload!(user)
     end
@@ -157,7 +156,6 @@ defmodule Rail.Users.Schemas.UserTest do
 
       {:ok, _on} = linked |> User.slack_notifications_changeset(%{slack_support_notifications: true}) |> Repo.update()
 
-      # The page's scope was loaded before notifications were turned on, so its user still reads off.
       assert {:ok, %User{}} = Users.unlink_slack(Scope.for_user(linked))
 
       assert %User{slack_notifications: false, slack_support_notifications: false, slack_user_id: nil} =

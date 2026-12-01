@@ -12,26 +12,15 @@ import (
 	"github.com/coder/websocket"
 )
 
-// The control socket's tcp channels (docs/sandbox-hosts.md). Rail opens one
-// for each SSH connection a task's pod makes to the Mac, and rail-host carries
-// it to sshd on loopback. Bytes go both ways as binary frames on stream 0,
-// with docs/sandbox-socket.md's flow control.
-
 const (
-	// A binary frame's header: channel u32, stream u8, offset u64.
 	frameHeader = 13
 	maxPayload  = 64 << 10
-	// How far past the receiver's last ack a sender may be, per stream and
-	// direction. The receiver acks at least every quarter of it.
+
 	window = 1 << 20
 )
 
-// Where a tcp channel goes: sshd, as macOS's Remote Login serves it; a
-// variable so tests can use their own.
 var sshAddr = "127.0.0.1:22"
 
-// dialSSH is how a Host dials a tcp channel's connection, unless a test
-// stands in for it.
 func dialSSH(ctx context.Context) (net.Conn, error) {
 	d := net.Dialer{Timeout: 10 * time.Second}
 	return d.DialContext(ctx, "tcp", sshAddr)
@@ -56,7 +45,6 @@ type closeMsg struct {
 	Error string `json:"error,omitempty"`
 }
 
-// tcpChan is one tcp channel: a connection to sshd for a sandbox's user.
 type tcpChan struct {
 	h       *Host
 	cc      *controlConn
@@ -66,26 +54,19 @@ type tcpChan struct {
 
 	mu   sync.Mutex
 	cond *sync.Cond
-	// nil until it is dialed.
+
 	conn net.Conn
 	over bool
 
-	// Rail to sshd: what came and isn't written yet, whether Rail sent eof,
-	// how much came, was written and was acked, and whether the eof was
-	// passed on.
 	queue           [][]byte
 	railEOF         bool
 	got, wrote, ack uint64
 	wroteEOF        bool
 
-	// sshd to Rail: how much was sent and Rail acked, and whether sshd's eof
-	// was passed on.
 	sent, acked uint64
 	sentEOF     bool
 }
 
-// openChannel takes Rail's open. The channel is in place before it is
-// dialed, so what Rail sends straight after waits for the connection.
 func (h *Host) openChannel(cc *controlConn, m inMsg) {
 	why := ""
 	h.mu.Lock()
@@ -106,7 +87,7 @@ func (h *Host) openChannel(cc *controlConn, m inMsg) {
 	t := &tcpChan{h: h, cc: cc, id: m.Ch, sandbox: s.ID, dial: h.dial}
 	t.cond = sync.NewCond(&t.mu)
 	h.chans[m.Ch] = t
-	// The Mac is the task's while it has a connection.
+
 	if !s.Active {
 		s.Active = true
 		h.save()
@@ -115,8 +96,6 @@ func (h *Host) openChannel(cc *controlConn, m inMsg) {
 	h.background(t.run)
 }
 
-// frame takes a binary frame from Rail. One for no channel, as one that has
-// just closed, is dropped.
 func (h *Host) frame(data []byte) {
 	if len(data) < frameHeader {
 		return
@@ -126,7 +105,6 @@ func (h *Host) frame(data []byte) {
 	}
 }
 
-// channelMsg takes Rail's ack, eof or close.
 func (h *Host) channelMsg(m inMsg) {
 	t := h.channel(m.Ch)
 	switch {
@@ -154,8 +132,6 @@ func (h *Host) channel(ch uint32) *tcpChan {
 	return h.chans[ch]
 }
 
-// closeChannels ends the channels match picks, telling Rail why unless why
-// is "".
 func (h *Host) closeChannels(match func(*tcpChan) bool, why string) {
 	h.mu.Lock()
 	var ending []*tcpChan
@@ -170,9 +146,8 @@ func (h *Host) closeChannels(match func(*tcpChan) bool, why string) {
 	}
 }
 
-// run dials sshd, then carries bytes both ways until the channel ends.
 func (t *tcpChan) run() {
-	// A cache build gives way to the sandbox.
+
 	t.h.stopBuild()
 	conn, err := t.dial(t.cc.ctx)
 	if err != nil {
@@ -191,9 +166,6 @@ func (t *tcpChan) run() {
 	t.read()
 }
 
-// push queues what Rail sent for sshd. Rail may resend what it sent before,
-// which is dropped; a gap, a stream other than 0, a frame over 64 KiB, bytes
-// after eof or past the window end the channel.
 func (t *tcpChan) push(stream byte, off uint64, p []byte) {
 	t.mu.Lock()
 	why := ""
@@ -206,7 +178,7 @@ func (t *tcpChan) push(stream byte, off uint64, p []byte) {
 	case off > t.got:
 		why = fmt.Sprintf("a frame at %d when %d was next", off, t.got)
 	case off+uint64(len(p)) <= t.got:
-		// All of it came already.
+
 	case t.railEOF:
 		why = "bytes after eof"
 	case off+uint64(len(p))-t.ack > window:
@@ -223,8 +195,6 @@ func (t *tcpChan) push(stream byte, off uint64, p []byte) {
 	}
 }
 
-// write writes what Rail sends to sshd, acking it once written, and passes
-// Rail's eof on once everything before it is.
 func (t *tcpChan) write() {
 	for {
 		t.mu.Lock()
@@ -271,8 +241,6 @@ func (t *tcpChan) write() {
 	}
 }
 
-// read sends what sshd says to Rail, never more than the window past Rail's
-// ack, and passes sshd's eof on.
 func (t *tcpChan) read() {
 	buf := make([]byte, frameHeader+maxPayload)
 	binary.BigEndian.PutUint32(buf, t.id)
@@ -316,8 +284,6 @@ func (t *tcpChan) read() {
 	}
 }
 
-// end ends the channel once: it closes the connection to sshd and, when
-// notify says so, tells Rail, with why when it failed.
 func (t *tcpChan) end(notify bool, why string) {
 	t.mu.Lock()
 	if t.over {

@@ -55,7 +55,6 @@ defmodule Rail.Issues.Actions.RunIssueChatTest do
     Phoenix.PubSub.subscribe(Rail.PubSub, "issue_chats")
 
     expect(Tools, :run_agent, fn _role, _argv, opts ->
-      # The sandbox may write only the scratch folder, and starts in its image's checkout of the default branch.
       assert %{cd: "/workspace", mounts: [^dir]} = Map.new(opts)
       refute Keyword.has_key?(opts, :read_only_mounts)
 
@@ -501,7 +500,6 @@ defmodule Rail.Issues.Actions.RunIssueChatTest do
       assert %Issue{chat_requested_at: nil, chat_started_at: nil, chat_error: "The agent's pass crashed: boom."} =
                Repo.get!(Issue, issue_id)
 
-      # The expect above allows one call, so a second pass would fail the test here.
       assert :ok = Issues.run_issue_chat(issue)
     end
 

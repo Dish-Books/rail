@@ -93,8 +93,6 @@ defmodule Rail.Pipeline.Actions.SendMessage do
     end
   end
 
-  # The words go into the log as they are sent, so the conversation reads in order
-  # whether the agent sees them now or at the end of its turn, and says who sent them. A picture is a line of its own.
   defp record_transcript(scope, %Run{} = run, text, images, from) do
     {tag, image_tag} =
       cond do
@@ -108,7 +106,6 @@ defmodule Rail.Pipeline.Actions.SendMessage do
     Pipeline.append_run_events(run.id, nil, text_lines ++ Enum.map(images, &"#{image_tag} #{&1.file}"))
   end
 
-  # Rail answering out of past answers changes nothing the person asked for, so the mark stays.
   defp unmark_ready(%Run{role: %Role{stage: :review_lead}, task: %Task{marked_ready_at: %DateTime{}} = task}, from)
        when from != :past_answers do
     {:ok, task} = task |> Task.changeset(%{marked_ready_at: nil, marked_ready_by_id: nil}) |> Repo.update()

@@ -18,8 +18,6 @@ defmodule Rail.Pipeline.Schemas.QaCheckTest do
     assert %{key: ["can't be blank"], title: ["can't be blank"]} = errors_on(changeset)
   end
 
-  # The key is what marks a row off later, and it travels through a tool call as
-  # text, so anything a person would not type twice the same way is refused.
   test "a key is lowercase and hyphenated" do
     changeset = QaCheck.changeset(%QaCheck{}, %{key: "Bill Saves", title: "A bill saves"})
 

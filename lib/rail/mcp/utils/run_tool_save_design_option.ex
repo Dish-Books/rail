@@ -39,7 +39,6 @@ defmodule Rail.Mcp.Utils.RunToolSaveDesignOption do
     end
   end
 
-  # A browser opened on the app is one that got as far as being signed in, as whoever it was opened as.
   defp browsed?(%Task{id: task_id}),
     do: Repo.exists?(from s in BrowserSession, where: s.task_id == ^task_id and not is_nil(s.signed_in_at))
 

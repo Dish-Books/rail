@@ -10,7 +10,6 @@ defmodule Rail.Repo.Migrations.CreateIssueRelationsAndLinks do
       timestamps()
     end
 
-    # One relation per pair whichever way it points, so two tabs adding opposite directions write one row.
     create unique_index(
              :issue_relations,
              ["least(blocker_issue_id, blocked_issue_id)", "greatest(blocker_issue_id, blocked_issue_id)"],

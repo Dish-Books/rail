@@ -40,17 +40,14 @@ defmodule Rail.Pipeline.Actions.AdoptPullRequest do
            pr_url: pull_request["html_url"],
            pr_is_draft: pull_request["draft"]
          },
-         # The clone comes first, as no transaction may wait on a git fetch.
          {:ok, _checkout_path} <-
            Git.get_or_create_checkout(project, project |> build_task(issue, attrs) |> Ecto.Changeset.apply_changes()),
          {:ok, task} <- insert(scope, project, issue, attrs),
          Phoenix.PubSub.broadcast(Rail.PubSub, "issues", {:issue_changed, issue.id}),
-         # Claimed before the checks start, so they share one slot rather than each claiming its own.
          {:ok, task, _checkout_path} <- prepare_checkout(project, task) do
       {:ok, task} = Pipeline.enter_stage(task, :review, start: false)
       {:ok, task} = Pipeline.check_base(task)
       :ok = start_checks(task)
-      # Again now the checks' runs exist, so an open page reads them rather than Queued.
       Phoenix.PubSub.broadcast(Rail.PubSub, "issues", {:issue_changed, issue.id})
       {:ok, task}
     end
@@ -64,7 +61,6 @@ defmodule Rail.Pipeline.Actions.AdoptPullRequest do
     end
   end
 
-  # Rail pushes the review's fixes to the branch and reads it against the default branch.
   defp adoptable(%{"head" => head, "base" => base}, %Project{} = project) do
     cond do
       not same_repo?(get_in(head, ["repo", "full_name"]), project.github_repo) -> {:error, :pull_request_from_fork}
@@ -84,7 +80,6 @@ defmodule Rail.Pipeline.Actions.AdoptPullRequest do
     Repo.transaction(fn ->
       with {:ok, task} <- project |> build_task(issue, attrs) |> Repo.insert(),
            {:ok, round} <- Pipeline.create_round(task),
-           # Whoever adopts it vouches for the change in place of a plan, so Merge does not wait on one.
            {:ok, _approved} <-
              round
              |> Round.approve_changeset(user && user.id)
@@ -95,7 +90,6 @@ defmodule Rail.Pipeline.Actions.AdoptPullRequest do
                estimate: issue.estimate
              })
              |> Repo.update(),
-           # Last, because it locks the issue's row, which no git fetch should hold.
            :ok <- claim_for_starter(scope, issue) do
         task
       else

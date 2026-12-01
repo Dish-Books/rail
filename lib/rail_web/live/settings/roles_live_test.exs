@@ -23,7 +23,6 @@ defmodule RailWeb.Settings.RolesLiveTest do
                admin: true
              })
 
-    # An account offering `models`, signed in unless `attrs` says otherwise.
     offering = fn models, attrs ->
       {:ok, backend} =
         Rail.Tools.create_backend(
@@ -37,7 +36,6 @@ defmodule RailWeb.Settings.RolesLiveTest do
       Rail.Repo.update!(Backend.usage_changeset(backend, %{name: backend.name, status: Map.get(attrs, :status, :ready)}))
     end
 
-    # Every editor lists what the accounts offer: the seeded account's Opus, and this one's Sonnet.
     _work = offering.(["claude-sonnet-5"], %{label: "work"})
 
     admin_conn = log_in_user(conn, admin_user)
@@ -94,13 +92,11 @@ defmodule RailWeb.Settings.RolesLiveTest do
                system_prompt: "You are an engineer."
              })
 
-    # A custom stage's role is the workflow file's, so Settings never lists it.
     {:ok, _license} = Roles.get_custom_stage_role(project.id, "License check")
 
     assert {:ok, view, html} = live(init_test_session(conn, %{selected_project_id: project.id}), ~p"/settings/roles")
     refute html =~ "License check"
 
-    # Stage list checks
     assert has_element?(view, "#pipeline-stages-list")
     assert has_element?(view, "#stage-row-engineer")
     assert has_element?(view, "#bound-role-name-engineer", "Senior Engineer")
@@ -109,7 +105,6 @@ defmodule RailWeb.Settings.RolesLiveTest do
     assert has_element?(view, "#assign-stage-button-qa")
     refute has_element?(view, "#unbound-roles-section")
 
-    # Change project via selector
     {:ok, project2} =
       Projects.create_project(system_scope(), %{
         name: "Secondary Project",
@@ -137,21 +132,17 @@ defmodule RailWeb.Settings.RolesLiveTest do
 
     assert {:ok, view, _html} = live(init_test_session(conn, %{selected_project_id: project.id}), ~p"/settings/roles")
 
-    # Open create modal for product stage
     view |> element("#assign-stage-button-qa") |> render_click()
     assert has_element?(view, "#role-editor-modal")
     assert has_element?(view, "#role-modal-title", "New role")
     refute has_element?(view, "#role-identifier-card")
 
-    # Sized to the visible viewport, so Safari's toolbar never covers the footer buttons.
     assert [class] = view |> render() |> Floki.parse_fragment!() |> Floki.attribute("#role-form", "class")
     assert "h-[90dvh]" in String.split(class)
 
-    # A role picks a model, never an account: each model is a row naming the accounts offering it.
     refute has_element?(view, "#role-backend-select")
     assert has_element?(view, "#role-model-claude-claude-sonnet-5", "Claude Code · work")
 
-    # A row sets the model and its CLI together, and a model no account offers stays selectable once chosen.
     view
     |> element("#role-form")
     |> render_change(%{"role" => %{"model_choice" => "claude:claude-custom"}})
@@ -159,10 +150,8 @@ defmodule RailWeb.Settings.RolesLiveTest do
     assert has_element?(view, "#role-model-claude-claude-custom input[checked]")
     assert has_element?(view, "#role-model-claude-claude-custom", "Claude Code · no signed-in account")
 
-    # Models are managed in backend settings
     assert has_element?(view, "#manage-models-link")
 
-    # Form validation error on submit when prompt is empty
     view
     |> element("#role-form")
     |> render_submit(%{
@@ -179,7 +168,6 @@ defmodule RailWeb.Settings.RolesLiveTest do
 
     assert has_element?(view, "#role-prompt-error")
 
-    # Submit valid form
     view
     |> element("#role-form")
     |> render_submit(%{
@@ -216,7 +204,6 @@ defmodule RailWeb.Settings.RolesLiveTest do
 
     assert {:ok, view, _html} = live(init_test_session(conn, %{selected_project_id: project.id}), ~p"/settings/roles")
 
-    # No stage param: defaults to the first canonical stage with no role bound
     view |> element("#add-custom-role-button") |> render_click()
     assert has_element?(view, "#role-editor-modal")
     assert has_element?(view, "#role-stage-select option[value='plan'][selected]")
@@ -271,7 +258,6 @@ defmodule RailWeb.Settings.RolesLiveTest do
     assert has_element?(view, "#copy-role-identifier[data-copy-text='#{role_id}']")
     assert has_element?(view, "#role-unsaved-changes", "No unsaved changes")
 
-    # Tabs switch panels, and each tab summarises what it holds.
     assert has_element?(view, "#role-tab-summary-configuration", "Identity · Opus 5.5 · high")
     assert has_element?(view, "#role-tab-summary-prompt", "23 chars")
     assert has_element?(view, "#role-tab-summary-mcp_tools", "None enabled")
@@ -287,7 +273,6 @@ defmodule RailWeb.Settings.RolesLiveTest do
     view |> element("#role-prompt-preview-button") |> render_click()
     refute has_element?(view, "#role-prompt-preview")
 
-    # Edits are counted as unsaved changes until saved or discarded.
     view
     |> element("#role-form")
     |> render_change(%{"role" => %{"system_prompt" => "You chase down defects twice.", "reasoning_effort" => "low"}})
@@ -306,7 +291,6 @@ defmodule RailWeb.Settings.RolesLiveTest do
     view |> element("#role-form") |> render_change(%{"role" => %{"name" => "  "}})
     assert has_element?(view, "#role-modal-title", "Untitled role")
 
-    # A save that fails on the prompt alone opens the prompt tab.
     view |> element("#role-tab-configuration") |> render_click()
 
     view
@@ -323,10 +307,8 @@ defmodule RailWeb.Settings.RolesLiveTest do
     assert has_element?(view, "#role-prompt-error")
     refute has_element?(view, "#role-panel-prompt.hidden")
 
-    # The stored model stays selected
     assert has_element?(view, "#role-model-claude-claude-opus-5-5 input[checked]")
 
-    # Update description and prompt
     view
     |> element("#role-form")
     |> render_submit(%{
@@ -344,7 +326,6 @@ defmodule RailWeb.Settings.RolesLiveTest do
     refute has_element?(view, "#role-editor-modal")
     assert has_element?(view, "#bound-role-name-demo", "Chief Bug Hunter")
 
-    # Cancel modal button check
     view |> element("#edit-role-button-#{role_id}") |> render_click()
     assert has_element?(view, "#role-editor-modal")
     view |> element("#cancel-role-button") |> render_click()
@@ -355,7 +336,6 @@ defmodule RailWeb.Settings.RolesLiveTest do
     admin_conn: conn,
     admin_user: admin_user
   } do
-    # The default branch, as fetched, holds the engineer's prompt and no other stage's.
     stub(Git, :read_default_branch_file, fn
       _project, ".rail/prompts/engineer.md" -> {:ok, "From the repo.\n"}
       _project, path -> {:error, "fatal: path '#{path}' does not exist in 'refs/remotes/origin/main'"}
@@ -557,7 +537,6 @@ defmodule RailWeb.Settings.RolesLiveTest do
     assert has_element?(view, "#role-mcp-server-rl_sentry", "No tools cached yet")
     assert has_element?(view, "#role-mcp-summary-rl_linear", "No tools enabled")
 
-    # Each server's tool list starts collapsed.
     assert has_element?(view, "#role-mcp-tools-rl_linear.hidden")
     view |> element("#role-mcp-toggle-rl_linear") |> render_click()
     refute has_element?(view, "#role-mcp-tools-rl_linear.hidden")
@@ -567,7 +546,6 @@ defmodule RailWeb.Settings.RolesLiveTest do
     refute has_element?(view, "#role-mcp-tool-rl_linear__get_issue[checked]")
     refute has_element?(view, "#role-mcp-tool-rl_linear__get_issue[disabled]")
 
-    # Checking a server's "all tools" checks and locks each of its tools.
     view |> element("#role-form") |> render_change(%{"role" => %{"mcp_tools" => ["", "rl_linear__get_issue"]}})
     assert has_element?(view, "#role-mcp-summary-rl_linear", "1 of 2 tools enabled")
 
@@ -630,17 +608,14 @@ defmodule RailWeb.Settings.RolesLiveTest do
     assert {:ok, view, _html} = live(init_test_session(conn, %{selected_project_id: project.id}), ~p"/settings/roles")
     assert has_element?(view, "#delete-role-button-#{role_id}")
 
-    # Open delete modal
     view |> element("#delete-role-button-#{role_id}") |> render_click()
     assert has_element?(view, "#delete-role-modal")
     assert has_element?(view, "#delete-role-name", "Temporary Reviewer")
 
-    # Cancel delete
     view |> element("#cancel-delete-button") |> render_click()
     refute has_element?(view, "#delete-role-modal")
     assert has_element?(view, "#delete-role-button-#{role_id}")
 
-    # Confirm delete
     view |> element("#delete-role-button-#{role_id}") |> render_click()
     view |> element("#confirm-delete-button") |> render_click()
     refute has_element?(view, "#delete-role-modal")
@@ -711,7 +686,6 @@ defmodule RailWeb.Settings.RolesLiveTest do
     assert {:ok, view, _html} = live(conn, ~p"/settings/roles")
     assert has_element?(view, "#project-selector option[selected]", project.name)
 
-    # Patch without project param when current_project_id is already set
     assert {:ok, view2, _html} = live(conn, ~p"/settings/roles")
     assert render(view2) =~ project.name
   end
@@ -798,15 +772,12 @@ defmodule RailWeb.Settings.RolesLiveTest do
 
     assert {:ok, view, _html} = live(init_test_session(conn, %{selected_project_id: project.id}), ~p"/settings/roles")
 
-    # Open create modal from a stage row
     view |> element("#assign-stage-button-qa") |> render_click()
     assert has_element?(view, "#role-editor-modal")
 
-    # Every account's models are rows, the seeded account's and ours
     assert has_element?(view, "#role-model-claude-claude-opus-5-5")
     assert has_element?(view, "#role-model-claude-claude-sonnet-5")
 
-    # Submit the form with an empty name and an unparseable max_concurrent
     view
     |> form("#role-form", %{
       "role" => %{
@@ -823,7 +794,6 @@ defmodule RailWeb.Settings.RolesLiveTest do
 
     assert has_element?(view, "#role-name-input-error", "can't be blank")
 
-    # Validate with model_choice: nil
     render_hook(view, "validate_role", %{
       "role" => %{
         "model_choice" => nil
@@ -849,7 +819,6 @@ defmodule RailWeb.Settings.RolesLiveTest do
 
     assert {:ok, view, _html} = live(init_test_session(conn, %{selected_project_id: project.id}), ~p"/settings/roles")
 
-    # Open with atom/string stage that exists in default role names
     render_hook(view, "open_create_modal", %{"stage" => "engineer"})
     assert has_element?(view, "#role-editor-modal")
     assert has_element?(view, "input[name='role[name]'][value='Engineer']")
@@ -858,11 +827,8 @@ defmodule RailWeb.Settings.RolesLiveTest do
     assert has_element?(view, "input[name='role[name]'][value='Review lead']")
     assert has_element?(view, "#role-form option[value='review_lead']", "Review lead")
 
-    # Open with unknown stage string
     render_hook(view, "open_create_modal", %{"stage" => "unknown_custom_stage_test"})
     assert has_element?(view, "input[name='role[name]'][value='Unknown_custom_stage_test']")
-
-    # Submit with integer max_concurrent
 
     view
     |> form("#role-form", %{
@@ -880,7 +846,6 @@ defmodule RailWeb.Settings.RolesLiveTest do
 
     refute has_element?(view, "#role-editor-modal")
 
-    # Create another with max_concurrent: nil
     render_hook(view, "open_create_modal", %{"stage" => ""})
     assert has_element?(view, "#role-editor-modal")
 
@@ -922,7 +887,6 @@ defmodule RailWeb.Settings.RolesLiveTest do
     send(view.pid, :unrelated_pipeline_event)
 
     view |> element("#assign-stage-button-qa") |> render_click()
-    # The seeded account's Opus and the setup's Sonnet; a backend with no models adds no row.
     assert [_opus, _sonnet] = view |> render() |> Floki.parse_fragment!() |> Floki.find("[data-qa=role-model-option]")
 
     render_hook(view, "validate_role", %{"role" => %{"model_choice" => "claude:claude-sonnet-5"}})
@@ -994,7 +958,6 @@ defmodule RailWeb.Settings.RolesLiveTest do
 
     assert {:ok, view, _html} = live(init_test_session(conn, %{selected_project_id: project.id}), ~p"/settings/roles")
 
-    # Select project event via form change
     view
     |> form("#project-selector-form")
     |> render_change(%{"project_id" => other_project.id})
@@ -1004,12 +967,10 @@ defmodule RailWeb.Settings.RolesLiveTest do
     assert {:ok, view, _html} =
              live(init_test_session(conn, %{selected_project_id: other_project.id}), ~p"/settings/roles")
 
-    # Validate copy event
     view |> element("#copy-roles-button") |> render_click()
     assert has_element?(view, "#copy-roles-modal")
     render_change(element(view, "#copy-roles-form"), %{"source_project_id" => project.id})
 
-    # Trigger copy_roles error branch
     stub(Roles, :copy_roles, fn _scope, _target, _source, _opts -> {:error, :failed} end)
     render_hook(view, "copy_roles", %{"source_project_id" => project.id})
   end
@@ -1031,7 +992,6 @@ defmodule RailWeb.Settings.RolesLiveTest do
     _max = offering.(["claude-sonnet-5"], %{label: "max-2"})
     _ops = offering.(["claude-sonnet-5", "claude-fable-5-1"], %{label: "ops", status: :signed_out})
     _down = offering.(["claude-sonnet-5"], %{label: "down", status: :unavailable})
-    # Model ids carry dots, which the row's DOM id does not.
     _unlabeled = offering.(["claude-sonnet-5.5"], %{})
 
     assert {:ok, view, _html} = live(init_test_session(conn, %{selected_project_id: project.id}), ~p"/settings/roles")
@@ -1108,7 +1068,6 @@ defmodule RailWeb.Settings.RolesLiveTest do
         clone_path: "/tmp/repos/roles-live-13092"
       })
 
-    # Only the seeded account offers Opus.
     Rail.Repo.delete!(Rail.Repo.get!(Backend, "bkd_test_seed"))
 
     assert {:ok, view, _html} = live(init_test_session(conn, %{selected_project_id: project.id}), ~p"/settings/roles")

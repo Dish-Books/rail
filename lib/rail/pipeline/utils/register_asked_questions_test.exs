@@ -56,7 +56,6 @@ defmodule Rail.Pipeline.Utils.RegisterAskedQuestionsTest do
     assert %Run{status: :blocked_on_input} = Repo.get!(Run, run.id)
   end
 
-  # Plan's subagents share its token, so a question one asks through the tool is the Plan run's.
   test "a question a subagent asked through the tool and the lead asked again is filed once on the run", %{
     task: %Task{id: task_id},
     run: %Run{id: run_id} = run
@@ -150,7 +149,6 @@ defmodule Rail.Pipeline.Utils.RegisterAskedQuestionsTest do
                Repo.all(from q in Question, where: q.task_id == ^task_id)
     end
 
-    # Taking a suggestion adds a source asked in other words, which leaves the rule as it was made.
     test "a rule a later question joined still answers with the person's words", %{
       project: project,
       task: %Task{id: task_id},

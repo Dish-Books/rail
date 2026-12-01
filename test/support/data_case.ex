@@ -45,7 +45,6 @@ defmodule Rail.DataCase do
     end
   end
 
-  # The projects lib/test_helper.exs seeds, for any test that needs one but not a particular one.
   setup tags do
     Rail.DataCase.setup_sandbox(tags)
 

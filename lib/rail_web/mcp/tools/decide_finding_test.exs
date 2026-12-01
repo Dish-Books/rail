@@ -302,7 +302,6 @@ defmodule RailWeb.Mcp.Tools.DecideFindingTest do
     assert {:error, "This task is at Finalize, not Review, so its findings can't be ruled on."} =
              call_mcp_tool(scope, "decide_finding", call)
 
-    # A review finished before Finalize shipped left its task at Review.
     {:ok, _legacy} = Pipeline.update_task(Repo.reload!(task), %{stage: :review})
 
     assert {:error, "The review is finished, so its rulings are settled."} =
@@ -323,7 +322,6 @@ defmodule RailWeb.Mcp.Tools.DecideFindingTest do
     {:ok, [_filed]} = Pipeline.file_finding_issues(system_scope(), Repo.preload(task, [:issue, :project]), [new_issue])
 
     {:ok, _raised} = Pipeline.save_finding(task, %{attrs | key: "stale-cache", recommendation: :skip})
-    # A later pass found it fixed by the work around it.
     {:ok, %Finding{status: :fixed}} = Pipeline.save_finding(task, %{key: "stale-cache", status: "fixed"})
 
     %{id: rule_id} = learning(project, %{rule: "Don't flag a nil clause", kind: :calibration})

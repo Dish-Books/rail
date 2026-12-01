@@ -8,7 +8,6 @@ defmodule Rail.Pipeline.Actions.SavePlanTest do
   alias Rail.Pipeline.Schemas.Task
   alias Rail.Repo
 
-  # The smallest plan the structure allows: one decision, one card and one criterion, and no data changes.
   @plan """
   ## Implementation plan
 
@@ -201,8 +200,6 @@ defmodule Rail.Pipeline.Actions.SavePlanTest do
       assert %Round{plan: ^plan} = Pipeline.read_plan(task)
     end
 
-    # Rail lays a plan out by its sections, and one shaped otherwise would show as plain text. Each
-    # refusal names what to fix, so the agent can save again.
     test "a plan whose sections are off is refused with what to fix, and leaves the earlier plan",
          %{task: task, plan: plan} do
       {:ok, _first} = Pipeline.save_plan(task, %{plan: @plan})
@@ -250,7 +247,6 @@ defmodule Rail.Pipeline.Actions.SavePlanTest do
       assert %Round{plan: ^plan} = Pipeline.read_plan(task)
     end
 
-    # A plan cites only what Plan is given: its own project's rules in force.
     test "a plan citing a rule not in force in its project is refused naming it, and leaves the earlier plan", %{
       task: task,
       plan: plan,
@@ -313,7 +309,6 @@ defmodule Rail.Pipeline.Actions.SavePlanTest do
       assert {:ok, %Round{plan: ^plan}} = Pipeline.save_plan(task, %{plan: plan})
     end
 
-    # Code is fenced, so a heading or a bullet inside a block is the code's, not the plan's.
     test "a plan with data changes, signatures and a sketch is saved, whatever its code blocks hold", %{task: task} do
       plan = """
       ## Implementation plan
@@ -373,7 +368,6 @@ defmodule Rail.Pipeline.Actions.SavePlanTest do
       assert {:ok, %Round{plan: ^saved}} = Pipeline.save_plan(task, %{plan: plan})
     end
 
-    # What runs beside QA is what the plan asks for, so a demo is recorded only then.
     test "a plan says whether its round's demo is recorded", %{task: task} do
       assert {:ok, %Round{record_demo: false}} = Pipeline.save_plan(task, %{plan: @plan})
 

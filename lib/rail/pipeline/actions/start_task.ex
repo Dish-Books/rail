@@ -34,20 +34,17 @@ defmodule Rail.Pipeline.Actions.StartTask do
         with {:ok, %Task{} = task} <- record_task(scope, Repo.preload(issue, :project), first, :plan in stages) do
           Phoenix.PubSub.broadcast(Rail.PubSub, "issues", {:issue_changed, issue.id})
           {:ok, _run} = Pipeline.enter_stage(task, first, fresh: true)
-          # Again now the run exists, so an open page reads it rather than Queued.
           Phoenix.PubSub.broadcast(Rail.PubSub, "issues", {:issue_changed, issue.id})
           Pipeline.get_task(task.id)
         end
     end
   end
 
-  # The checkout comes first, as no transaction may wait on a git fetch.
   defp record_task(%Scope{} = scope, %Issue{project: %Project{} = project} = issue, first, planned?) do
     with {:ok, _checkout_path} <- make_issue_checkout(project, issue),
          do: Repo.transaction(fn -> insert_task(scope, issue, first, planned?) end)
   end
 
-  # With no Plan to come, round 1 holds the issue as its ticket, approved by Rail so Merge waits on no plan.
   defp insert_task(%Scope{} = scope, %Issue{} = issue, first, planned?) do
     with {:ok, task} <- Pipeline.create_task(issue, first),
          {:ok, _round} <- if(planned?, do: {:ok, nil}, else: issue_round(task, issue)),

@@ -22,7 +22,6 @@ defmodule Rail.Learnings.Actions.SaveTaskProposal do
   the invalid changeset.
   """
   def save_task_proposal(%Task{} = task, attrs) do
-    # Only what the agent named changes; a key it left out keeps its value.
     attrs = Map.reject(attrs, fn {_key, value} -> value in [nil, []] end)
 
     result =
@@ -40,7 +39,6 @@ defmodule Rail.Learnings.Actions.SaveTaskProposal do
     end
   end
 
-  # Locked, so an Approve waits for the revise and approves what it wrote, or the revise finds it decided.
   defp save(%Task{id: task_id, project_id: project_id}, %{proposal: proposal_id} = attrs) when is_binary(proposal_id) do
     query =
       from p in LearningProposal,
@@ -86,7 +84,6 @@ defmodule Rail.Learnings.Actions.SaveTaskProposal do
     |> Repo.update()
   end
 
-  # A rule in rules.md: active, or provisional from a correction no person confirmed yet, which a task can sharpen.
   defp live_rule(project_id, id) when is_binary(id) do
     query =
       from l in Learning, where: l.id == ^id and l.project_id == ^project_id and l.status in [:active, :provisional]

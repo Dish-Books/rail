@@ -18,7 +18,6 @@ defmodule Rail.Issues.Actions.SetIssueInitiative do
     fn ->
       current = Repo.one(from(i in Issue, where: i.id == ^id and i.project_id == ^project_id))
 
-      # Shared lock, so the initiative cannot drop this project, or be deleted, until the ticket has joined.
       initiative =
         initiative_id &&
           Repo.one(

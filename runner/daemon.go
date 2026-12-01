@@ -24,23 +24,20 @@ type config struct {
 	AccessID     string
 	AccessSecret string
 	State        string
-	// Exe is the binary the shims in State/bin link to.
+
 	Exe        string
 	Version    string
 	MinBackoff time.Duration
 	MaxBackoff time.Duration
 	Log        *log.Logger
-	// Where commands reach Rail's Claude proxy and MCP server; a free loopback port by default.
+
 	HTTPAddr string
-	// Seed is a checkout the image baked (RAIL_SEED_CHECKOUT): a fresh
-	// checkout borrows its objects and copies its ignored folders.
+
 	Seed string
 }
 
 const defaultPath = "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
 
-// stateDir is $RAIL_RUNNER_STATE (a k8s pod's emptyDir), or else a folder in
-// the runner's home.
 func stateDir() string {
 	if dir := os.Getenv("RAIL_RUNNER_STATE"); dir != "" {
 		return dir
@@ -82,14 +79,14 @@ type daemon struct {
 
 	mu    sync.Mutex
 	procs map[string]*proc
-	sess  *session // the welcomed session, or nil
-	// sessChanged is closed and replaced whenever sess changes.
+	sess  *session
+
 	sessChanged chan struct{}
 
-	gitMu sync.Mutex // serializes checkout and sync
+	gitMu sync.Mutex
 
-	httpURL string                     // the HTTP listener, once listening
-	tokens  map[string]json.RawMessage // a Claude token to the process it was made for
+	httpURL string
+	tokens  map[string]json.RawMessage
 }
 
 func newDaemon(cfg config) *daemon {
@@ -113,9 +110,6 @@ func (d *daemon) procsDir() string { return filepath.Join(d.cfg.State, "procs") 
 func (d *daemon) binDir() string   { return filepath.Join(d.cfg.State, "bin") }
 func (d *daemon) sockPath() string { return filepath.Join(d.cfg.State, "runner.sock") }
 
-// Run sets up the state folder and the unix socket, takes back the processes
-// a previous run left, and keeps a connection to Rail until ctx ends.
-// Commands keep running after it returns.
 func (d *daemon) Run(ctx context.Context) error {
 	if err := d.setup(); err != nil {
 		return err
@@ -147,7 +141,7 @@ func (d *daemon) Run(ctx context.Context) error {
 			backoff = d.cfg.MinBackoff
 		}
 		d.log.Printf("connection to Rail: %v", err)
-		// Jitter: somewhere between half and all of the backoff.
+
 		wait := backoff/2 + rand.N(backoff/2+1)
 		select {
 		case <-ctx.Done():
@@ -162,7 +156,7 @@ func (d *daemon) setup() error {
 	if err := os.MkdirAll(d.cfg.State, 0o755); err != nil {
 		return err
 	}
-	// Commands must reach the socket and the shims in State, but not the spool.
+
 	if err := os.Chmod(d.cfg.State, 0o755); err != nil {
 		return err
 	}
@@ -195,7 +189,7 @@ func (d *daemon) listen() (net.Listener, error) {
 	if err != nil {
 		return nil, err
 	}
-	// Any user in the sandbox may use it.
+
 	if err := os.Chmod(d.sockPath(), 0o666); err != nil {
 		ln.Close()
 		return nil, err
@@ -203,9 +197,6 @@ func (d *daemon) listen() (net.Listener, error) {
 	return ln, nil
 }
 
-// cmdEnv is the environment for a command or the runner's own git: the
-// daemon's own, less Rail's secrets, with extra applied and State/bin first on
-// PATH. Commands run as the runner's own user.
 func (d *daemon) cmdEnv(extra map[string]string) []string {
 	var env []string
 	for _, kv := range os.Environ() {
@@ -248,8 +239,6 @@ func (d *daemon) clearSession(s *session) {
 	d.mu.Unlock()
 }
 
-// waitSession returns the welcomed session, waiting up to timeout for one
-// while the runner reconnects.
 func (d *daemon) waitSession(timeout time.Duration) *session {
 	deadline := time.After(timeout)
 	for {
@@ -267,8 +256,6 @@ func (d *daemon) waitSession(timeout time.Duration) *session {
 	}
 }
 
-// connectOnce dials Rail and serves one connection until it ends. welcomed
-// reports whether Rail answered hello.
 func (d *daemon) connectOnce(ctx context.Context) (welcomed bool, err error) {
 	h := http.Header{}
 	h.Set("X-Rail-Sandbox-Token", d.cfg.Token)

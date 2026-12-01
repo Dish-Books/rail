@@ -94,7 +94,6 @@ defmodule RailWeb.Mcp.Tools.ListIssuesTest do
     local: local,
     scope: scope
   } do
-    # Cycle 1 runs Nov 10 to 23, then Cycle 2.
     :ok = Issues.close_cycle_day(~D[2026-11-10])
     stub(Date, :utc_today, fn -> ~D[2026-11-12] end)
 

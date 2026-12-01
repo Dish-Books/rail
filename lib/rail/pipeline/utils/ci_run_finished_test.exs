@@ -66,7 +66,6 @@ defmodule Rail.Pipeline.Utils.CiRunFinishedTest do
     {:ok, run} =
       Pipeline.create_run(%{task_id: task.id, role_id: role.id, status: :finished, started_at: DateTime.utc_now()})
 
-    # Each platform's CI on HEAD, with what it wrote in the run's log.
     ci = fn platform, attrs ->
       os_process =
         %OsProcess{}
@@ -92,7 +91,6 @@ defmodule Rail.Pipeline.Utils.CiRunFinishedTest do
       os_process
     end
 
-    # What run_finished hands on: the run settled on this process's exit, with its task and role.
     settled = fn exit_code -> %{Repo.get!(Run, run.id) | exit_code: exit_code, task: Repo.reload!(task), role: role} end
 
     stub(Git, :branch_fingerprint, fn _task -> %{head_sha: @head} end)

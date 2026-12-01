@@ -13,7 +13,6 @@ defmodule Rail.Issues.Actions.CreateIssueTest do
   alias Rail.Workflows.Schemas.Workflow
   alias Rail.Workflows.Schemas.WorkflowDefinition
 
-  # Each test makes its own project, since a shared one would hold the numbering lock across tests.
   setup do
     key = "Loc#{System.unique_integer([:positive])}"
 

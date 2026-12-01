@@ -8,8 +8,6 @@ defmodule Rail.Tools.ClaudeTest do
   @auth_ok ~s({"loggedIn":true,"email":"alice@example.com","subscriptionType":"Pro"})
 
   setup do
-    # A real executable, so the path check is the real one; what it would have
-    # run is what gets stubbed.
     %{backend: %Backend{id: "bkd_claude_probe", name: :claude, executable_path: System.find_executable("sh")}}
   end
 
@@ -85,7 +83,7 @@ defmodule Rail.Tools.ClaudeTest do
     stub(File, :read, fn _path -> {:ok, ~s({"cachedUsageUtilization":{}})} end)
 
     assert %{status: :ready} = Claude.probe(backend)
-    # Run with no stdin, so the CLI does not sit waiting for input first.
+
     assert_received {:warmed,
                      [
                        "-c",
@@ -98,7 +96,6 @@ defmodule Rail.Tools.ClaudeTest do
                        "--strict-mcp-config"
                      ]}
 
-    # A warm up that blows up must not take the probe down with it.
     stub(Tools, :run, fn _exe, args, _opts ->
       case args do
         ["auth", "status", "--json"] -> {@auth_ok, 0}
@@ -244,7 +241,6 @@ defmodule Rail.Tools.ClaudeTest do
       expect(Tools, :run, fn _sh, _args, _opts -> raise "the CLI crashed" end)
       assert {:ok, "newer"} = Claude.refresh_access_token(backend, "newer")
 
-      # A refresh that signs the account out leaves no login to read.
       expect(Tools, :run, fn _sh, _args, _opts ->
         File.rm!(Path.join(Backend.config_dir(backend), ".credentials.json"))
       end)

@@ -70,7 +70,6 @@ defmodule Rail.Triage.Actions.TriageThread do
     case outcome do
       {:error, {:waiting_for_usage, resets_at}} -> {:waiting_for_usage, resets_at}
       {:error, {:mcp_unreachable, _names}} -> {:snooze, 30}
-      # A Send held the thread when the result came in; the messages and chat stay unread, so the retry reads them.
       {:error, :sending} -> {:snooze, 30}
       _ran_or_failed -> :ok
     end
@@ -96,7 +95,6 @@ defmodule Rail.Triage.Actions.TriageThread do
     end
   end
 
-  # A forwarded thread has no Slack thread to read.
   defp backfill(%Thread{slack_channel: nil}), do: :ok
 
   defp backfill(%Thread{slack_channel: %{slack_workspace: workspace} = channel} = thread) do
@@ -148,10 +146,6 @@ defmodule Rail.Triage.Actions.TriageThread do
     end
   end
 
-  # A role's MCP servers are part of the pass, so a pass without them would draft a worse answer rather than fail: it is
-  # stopped here,
-  # saying what to fix before a retry. A server that did not answer is no
-  # failure: the pass is tried again until it does.
   defp check_tools(%Thread{project: project}, role) do
     case Mcp.check_run_tools(%RunContext{role: role, user: project.triage_user}) do
       :ok -> :ok
@@ -217,7 +211,6 @@ defmodule Rail.Triage.Actions.TriageThread do
         work_dir: checkout
       )
 
-    # It reads the thread, only reads the code, and hands its result in through Rail.
     Tools.run_agent(role, args,
       env: %{"RAIL_MCP_TOKEN" => token},
       cd: checkout,
@@ -247,7 +240,6 @@ defmodule Rail.Triage.Actions.TriageThread do
         from m in Message, where: m.thread_id == ^thread_id and is_nil(m.triaged_at) and m.inserted_at > ^started_at
       )
 
-    # A chat line sent while the pass ran is newer than the stamp, and gets a pass of its own.
     chatted? =
       Repo.exists?(
         from c in ChatMessage,
@@ -448,7 +440,6 @@ defmodule Rail.Triage.Actions.TriageThread do
         "first describing the problem in the thread's own words and then in the names you found in the code, before you decide none does. " <>
         "Open a likely match with `get_issue` and read it before you cite it, and give `existing_issue` exactly as the search showed it."
 
-  # People outside the team read an external channel's replies, so they never point into the tracker.
   defp tracked(%Thread{slack_channel: %{external: true}}),
     do:
       "the reply says the item is already tracked, without naming the issue or its identifier. Still fill in `existing_issue`: only teammates see it."
@@ -464,7 +455,6 @@ defmodule Rail.Triage.Actions.TriageThread do
     do:
       "One reply covers every item in the thread. Rail ends it with the links of the tickets it creates, so never write a link or a ticket identifier for a ticket you are drafting."
 
-  # A pass is not a run, so what it was given is not logged.
   defp rules(%Thread{messages: messages}, role) do
     case Learnings.retrieve_learnings(role, [Enum.map_join(messages, "\n\n", & &1.text)]) do
       [] ->

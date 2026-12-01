@@ -18,8 +18,6 @@ defmodule Rail.Triage.Actions.TriageThreadTest do
   alias Rail.Users
 
   setup context do
-    # A pass reads the Triage prompt from the default branch through Rail.Git.
-    # The project has no clone, so this answers as git would for a default branch with no .rail/prompts.
     stub(Git, :read_default_branch_file, fn _project, path -> {:error, "fatal: path '#{path}' does not exist"} end)
 
     %{project: project, role: role} = triage_project()
@@ -81,7 +79,6 @@ defmodule Rail.Triage.Actions.TriageThreadTest do
     scratch = Path.dirname(result_path)
 
     expect(Tools, :run_agent, fn _role, _argv, opts ->
-      # The sandbox may write only the scratch folder, and starts in its image's checkout of the default branch.
       assert %{cd: "/workspace", mounts: [^scratch]} = Map.new(opts)
       refute Keyword.has_key?(opts, :read_only_mounts)
 
@@ -314,7 +311,6 @@ defmodule Rail.Triage.Actions.TriageThreadTest do
     end)
 
     assert :ok = Triage.triage_thread(thread)
-    # As a Send leaves it: that round is over.
     Repo.update_all(from(i in Item, where: i.key == "switcher-resets"), set: [sent_at: DateTime.utc_now()])
 
     {:ok, thread} =
@@ -1078,7 +1074,6 @@ defmodule Rail.Triage.Actions.TriageThreadTest do
       scope = Scope.for_user(user)
       [_bug, sent, dup_item, ignored] = thread.items
 
-      # As a Send leaves it: that item's round is over.
       Repo.update_all(from(i in Item, where: i.id == ^sent.id), set: [sent_at: DateTime.utc_now()])
       {:ok, _ignored} = Triage.update_triage_item(scope, ignored, %{"ignored" => "true"})
       {:ok, _kind} = Triage.update_triage_item(scope, dup_item, %{"kind" => "feature_request"})
@@ -1244,7 +1239,7 @@ defmodule Rail.Triage.Actions.TriageThreadTest do
     thread = triage_with(thread, triage_result([bug]))
     %{id: user_id} = slack_user(workspace.external_id)
     posted_at = ~U[2026-09-01 10:00:00.000000Z]
-    # As a Send leaves the thread, posted before the messages below.
+
     Repo.update_all(from(t in Thread, where: t.id == ^thread_id),
       set: [reply_posted_at: posted_at, reply_posted_by_id: user_id]
     )
@@ -1290,7 +1285,6 @@ defmodule Rail.Triage.Actions.TriageThreadTest do
     assert %Thread{status: :waiting, reply_text: "No date yet.", reply_posted_at: nil, reply_posted_by_id: nil} =
              Repo.get!(Thread, thread_id)
 
-    # Posted again, a chat pass that drafts a reply with nothing newer in the thread keeps what Slack has.
     Repo.update_all(from(t in Thread, where: t.id == ^thread_id),
       set: [reply_posted_at: DateTime.utc_now(), reply_posted_by_id: user_id]
     )

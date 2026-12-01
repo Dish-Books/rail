@@ -18,9 +18,6 @@ defmodule Rail.Repo.Migrations.CreateBrowserSessions do
       timestamps()
     end
 
-    # One live browser per task, not one ever: a task is QA'd more than once, and
-    # each pass gets its own session. The finished rows stay as the record of what
-    # was launched and what became of it.
     create unique_index(:browser_sessions, [:task_id],
              where: "status <> 'finished'",
              name: :browser_sessions_live_task_index

@@ -44,11 +44,9 @@ defmodule Rail.Pipeline.Actions.SaveDesignOption do
     dir = Path.join(task.scratch_path, "design")
     key = attrs["key"] || attrs[:key]
 
-    # The designer wrote the page and its screenshot in the sandbox's scratch folder; Rail reads its own copies.
     if is_binary(key) and Regex.match?(@key, key),
       do: for(file <- ["#{key}.html", "#{key}.png"], do: Tools.fetch_scratch_file(task, Path.join(dir, file)))
 
-    # Parallel saves each rewrite the whole manifest, so they take turns on the task's row.
     result =
       Repo.transaction(fn ->
         Repo.one!(from t in Task, where: t.id == ^task.id, lock: "FOR UPDATE")
@@ -66,7 +64,6 @@ defmodule Rail.Pipeline.Actions.SaveDesignOption do
 
         case apply_action(changeset, :insert) do
           {:ok, option} ->
-            # What was sent is no longer what the plan says, and a new option needs a pick only the owner is asked for.
             with %Round{ready_at: %DateTime{}, approved_at: nil} = round <- Pipeline.read_plan(task) do
               round |> Round.unsent_changeset() |> Repo.update!()
             end
@@ -107,8 +104,6 @@ defmodule Rail.Pipeline.Actions.SaveDesignOption do
       else: changeset
   end
 
-  # What is on disk already, whoever wrote it. An entry that is not an object
-  # names nothing and is left out of the rewrite.
   defp entries(dir) do
     with {:ok, content} <- File.read(Path.join(dir, "manifest.json")),
          {:ok, %{"options" => options}} when is_list(options) <- Jason.decode(content) do

@@ -11,7 +11,6 @@ defmodule Rail.Mcp.Utils.RunToolQaShot do
   alias Rail.Tools
   alias Rail.Tools.Schemas.OsProcess
 
-  # Rail clears its width after the picture, which also ends a width QA's script set.
   @unsized " The tab is back at its own width now, so a script holding a resize has to set it again."
 
   @doc """
@@ -47,7 +46,6 @@ defmodule Rail.Mcp.Utils.RunToolQaShot do
     {:refused, "qa_shot needs a `name` saying what the picture shows. Nothing was saved."}
   end
 
-  # On iOS and Android the picture is the device's screen, which has the one width.
   defp capture(%Task{} = task, name, width, arguments, opts) do
     case opts[:os_process] do
       %OsProcess{platform: platform} = os_process when platform in [:ios, :android] ->

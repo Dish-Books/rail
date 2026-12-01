@@ -1,5 +1,3 @@
-# Containers each Rail task's pod runs beside its runner, on the pod's localhost (Rail.Tools.Schemas.SandboxContainer).
-# The pod's runner image is the project's sandbox image, ghcr.io/dish-books/rail-sandbox, set in Settings › Projects.
 containers:
   - name: postgres
     image: pgvector/pgvector:pg17-trixie

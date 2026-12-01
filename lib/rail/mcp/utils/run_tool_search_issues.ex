@@ -30,7 +30,6 @@ defmodule Rail.Mcp.Utils.RunToolSearchIssues do
            "- `#{issue.identifier}` #{issue.title} · #{Issue.calculate_status_name(issue)}"
          end)}
 
-      # Never "nothing matched": an agent told that would draft a duplicate.
       {:error, _unembeddable} ->
         {:ok, "Ticket search is unavailable right now. Nothing was searched."}
     end

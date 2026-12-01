@@ -1,11 +1,4 @@
 #!/bin/bash
-# Can a macOS user who has never logged in boot an iOS simulator and the
-# Android emulator, started in its own launchd domain the way rail-host starts
-# a runner? It makes a throwaway non-admin user the way rail-host does (dscl, on
-# a UID in its range), tries both, and deletes it.
-# docs/mac-host.md.
-#
-#   sudo bash user-test.sh
 set -u
 [ "$(id -u)" = 0 ] || { echo "run it with sudo" >&2; exit 1; }
 
@@ -52,8 +45,6 @@ echo
 echo "== iOS simulator as $U"
 as_user bash -c '
   set -u
-  # The newest general iOS runtime (not a device-specific variant such as
-  # iOS-27-2-iPhone19-4), and an iPhone that runtime says it supports.
   read -r RT DT < <(xcrun simctl list runtimes -j | /usr/bin/python3 -c "
 import json, sys
 rs = [r for r in json.load(sys.stdin)[\"runtimes\"] if r[\"platform\"] == \"iOS\" and r[\"isAvailable\"]]

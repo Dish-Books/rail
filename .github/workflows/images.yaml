@@ -1,17 +1,5 @@
 name: Images
 
-# Builds Rail's three images, linux/arm64 only (GKE's C4A nodes), natively on an arm64 runner:
-#
-#   ghcr.io/dish-books/rail-runner   rail-runner and claude at /usr/local/bin, for sandbox images to copy from
-#   ghcr.io/dish-books/rail          the production Rail service
-#   ghcr.io/dish-books/rail-sandbox  the Rail project's own sandbox, its checkout baked in at /workspace
-#
-# A push to main pushes all three, tagged with the full commit SHA and `main`; a manual run on another branch pushes
-# the SHA tag only. Pull requests build them and push nothing.
-#
-# The packages are public. GHCR creates a package private on its first push, so each one's visibility was set to
-# public once, by hand, in its package settings on GitHub (Package settings > Danger Zone > Change visibility); this
-# workflow never changes it.
 on:
   push:
     branches:
@@ -23,7 +11,6 @@ permissions:
   contents: read
   packages: write
 
-# A PR only needs its newest build; every commit on main gets its own images.
 concurrency:
   group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.sha }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
@@ -36,14 +23,11 @@ jobs:
   images:
     name: Build Images
     runs-on: ubuntu-24.04-arm
-    # The sandbox compiles Erlang when its cache is cold.
     timeout-minutes: 120
 
     steps:
       - uses: actions/checkout@v7
         with:
-          # rail-sandbox bakes this checkout, .git included: the whole history, so it behaves like a clone, and no
-          # token left in .git/config, since the image is public.
           fetch-depth: 0
           persist-credentials: false
 
@@ -57,7 +41,6 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
-      # Each image's tags: the commit, and `main` when it is main's.
       - name: Tags
         id: tags
         env:
@@ -83,8 +66,6 @@ jobs:
           cache-from: type=gha,scope=rail-runner
           cache-to: type=gha,mode=max,scope=rail-runner
 
-      # The same build, all from cache, as files on disk: rail and rail-sandbox take rail-runner and claude from here,
-      # through their rail-runner stage, so they use this run's runner on a PR too, where nothing was pushed.
       - name: Export rail-runner
         uses: docker/build-push-action@v7
         with:
@@ -108,8 +89,6 @@ jobs:
           cache-from: type=gha,scope=rail
           cache-to: type=gha,mode=max,scope=rail
 
-      # The context is the checkout itself, .git included: images/rail-sandbox/Dockerfile.dockerignore replaces the
-      # root .dockerignore for this one.
       - name: Build rail-sandbox
         uses: docker/build-push-action@v7
         with:

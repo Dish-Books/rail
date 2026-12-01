@@ -18,8 +18,6 @@ defmodule Rail.Learnings.Actions.CurateLearningsTest do
   alias Rail.Tools
 
   setup do
-    # A pass reads its role's prompt from the default branch through Rail.Git.
-    # The project has no clone, so this answers as git would for a default branch with no .rail/prompts.
     stub(Git, :read_default_branch_file, fn _project, path -> {:error, "fatal: path '#{path}' does not exist"} end)
 
     %{project: project} = triage_project()
@@ -75,7 +73,6 @@ defmodule Rail.Learnings.Actions.CurateLearningsTest do
 
     expect(Tools, :run_agent, fn _role, argv, opts ->
       assert Enum.any?(argv, &(&1 =~ Learning.writing_guide()))
-      # The checkout it reads is the one its image carries of the default branch, beside its scratch folder.
       assert Enum.any?(argv, &(&1 =~ "/workspace is a checkout of the default branch"))
       refute Keyword.has_key?(opts, :read_only_mounts)
 

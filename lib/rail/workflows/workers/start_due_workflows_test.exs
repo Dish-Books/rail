@@ -12,8 +12,6 @@ defmodule Rail.Workflows.Workers.StartDueWorkflowsTest do
   alias Rail.Workflows.Workers.StartWorkflow
 
   setup %{project: %{id: project_id} = project, github_project: %{id: github_id}} do
-    # The seeded project's fetched default branch has two workflow files; the GitHub project's clone
-    # never fetched one, so its branch cannot be listed.
     stub(Git, :list_default_branch_files, fn
       %Project{id: ^project_id}, ".rail/workflows" ->
         {:ok, [".rail/workflows/a-weekly.yml", ".rail/workflows/b-daily.yml"]}
@@ -55,7 +53,6 @@ defmodule Rail.Workflows.Workers.StartDueWorkflowsTest do
     weekly_id: weekly_id,
     daily_id: daily_id
   } do
-    # A row gone from the table comes back only through a sync.
     Repo.delete_all(from(w in Workflow, where: w.id == ^daily_id))
     stub(Git, :git_repo?, fn path -> path in [project.clone_path, github.clone_path] end)
     stub(DateTime, :utc_now, fn -> ~U[2026-10-12 09:00:30.000000Z] end)

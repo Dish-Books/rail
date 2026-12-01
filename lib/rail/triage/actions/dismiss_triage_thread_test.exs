@@ -7,8 +7,6 @@ defmodule Rail.Triage.Actions.DismissTriageThreadTest do
   alias Rail.Triage.Schemas.Thread
 
   test "a dismissed thread is Done without accepting anything" do
-    # A pass reads the Triage prompt from the default branch through Rail.Git.
-    # The project has no clone, so this answers as git would for a default branch with no .rail/prompts.
     stub(Git, :read_default_branch_file, fn _project, path -> {:error, "fatal: path '#{path}' does not exist"} end)
 
     %{project: project} = triage_project()

@@ -29,7 +29,6 @@ defmodule Rail.Pipeline.Actions.HandOverWork do
 
     with :ok <- handable(task, run),
          :ok <- Git.check_push(task) do
-      # Set before CI starts, so a CI that finishes fast still finds it.
       flagged = update(run, %{review_on_ci_pass: true})
 
       cond do
@@ -40,7 +39,6 @@ defmodule Rail.Pipeline.Actions.HandOverWork do
     end
   end
 
-  # Only the engineer commits, so the branch is its to hand over while the task is at Engineer.
   defp handable(%Task{stage: stage} = task, %Run{role: %Role{stage: role_stage}}) do
     cond do
       {stage, role_stage} != {:engineer, :engineer} -> {:error, {:invalid_stage, stage}}
@@ -49,8 +47,6 @@ defmodule Rail.Pipeline.Actions.HandOverWork do
     end
   end
 
-  # Pushed once CI has passed on HEAD, and sent on once pushed; CI's finish does both where it runs. With no CI,
-  # HEAD goes up alone, since no CI vouches for it.
   defp push(%Scope{} = scope, %Run{task: %Task{} = task} = run, commit) do
     case Git.push_branch(scope, task, commit) do
       :ok ->

@@ -13,7 +13,6 @@ defmodule Rail.Tools.Actions.CaptureBrowserEvidenceTest do
     {:ok, task} = Pipeline.create_task(issue, :review)
     on_exit(fn -> File.rm_rf(task.scratch_path) end)
 
-    # A blank tab all one white, and Rail's Learnings with nothing to review, which is sparse but not blank.
     flat = File.read!("test/support/fixtures/flat_page.png")
     empty_list = File.read!("test/support/fixtures/empty_list_page.png")
     viewport = %{"pageX" => 0, "pageY" => 0, "clientWidth" => 1920, "clientHeight" => 1080, "scale" => 1}
@@ -27,7 +26,6 @@ defmodule Rail.Tools.Actions.CaptureBrowserEvidenceTest do
     %{task: task, flat: flat, empty_list: empty_list, viewport: viewport}
   end
 
-  # Rail names the file from the caption, so nothing arriving from a model ever becomes a path.
   test "a caption becomes the filename under shots, and the caller is told which", %{task: task} do
     assert {:ok, "shots/the-bill-total-as-rendered-" <> _unique = file, "jpeg bytes"} =
              Tools.capture_browser_evidence(:session, task, "The bill total, as rendered")
@@ -36,7 +34,6 @@ defmodule Rail.Tools.Actions.CaptureBrowserEvidenceTest do
     assert File.read!(Path.join([task.scratch_path, "qa", file])) == "jpeg bytes"
   end
 
-  # The agent is shown the picture, and one wider than a model looks at only swells the conversation.
   test "a wide picture is shown shrunk to 1568 on its longest side, and saved at full size", %{task: task} do
     stub(BrowserSession, :call, fn
       _session, "Page.getLayoutMetrics", _params ->
@@ -76,7 +73,6 @@ defmodule Rail.Tools.Actions.CaptureBrowserEvidenceTest do
     assert {_microseconds, ".jpg"} = Integer.parse(stamp)
   end
 
-  # Two pictures with one caption are two pictures, so neither writes over the other.
   test "the same caption twice saves two files", %{task: task} do
     {:ok, first, _preview} = Tools.capture_browser_evidence(:session, task, "The saved bill")
     {:ok, second, _preview} = Tools.capture_browser_evidence(:session, task, "The saved bill")
@@ -85,12 +81,10 @@ defmodule Rail.Tools.Actions.CaptureBrowserEvidenceTest do
     assert [_first, _second] = Path.wildcard(Path.join([task.scratch_path, "qa", "shots", "*.jpg"]))
   end
 
-  # A caption with nothing a filesystem would keep still has to land somewhere.
   test "a caption made of nothing a filename can hold still saves", %{task: task} do
     assert {:ok, "shots/shot-" <> _unique, _preview} = Tools.capture_browser_evidence(:session, task, "!!!")
   end
 
-  # A tab still on about:blank, or a page that has not painted, is no picture of anything.
   test "a picture all one color is refused and nothing is saved", %{task: task, flat: flat, viewport: viewport} do
     stub(BrowserSession, :call, fn
       _session, "Page.getLayoutMetrics", _params -> {:ok, %{"cssVisualViewport" => viewport}}
@@ -107,7 +101,6 @@ defmodule Rail.Tools.Actions.CaptureBrowserEvidenceTest do
     refute File.exists?(Path.join([task.scratch_path, "qa", "screens"]))
   end
 
-  # Flat is about color, never about how much is on the page.
   test "an empty list with only its nothing-here line is saved on the first take", %{task: task} do
     assert {:ok, "screens/learnings-empty/" <> _stamp = file, _preview} =
              Tools.capture_browser_evidence(:session, task, "Learnings with nothing to review", key: "learnings-empty")
@@ -162,7 +155,6 @@ defmodule Rail.Tools.Actions.CaptureBrowserEvidenceTest do
             ]} = Process.info(self(), :messages)
   end
 
-  # A refused picture must not leave the tab narrow for the explorer's next script.
   test "a narrow width is laid out as a phone and cleared also when the picture is refused", %{
     task: task,
     flat: flat,
@@ -192,7 +184,6 @@ defmodule Rail.Tools.Actions.CaptureBrowserEvidenceTest do
             ]} = Process.info(self(), :messages)
   end
 
-  # A shot without a width after one that never came back would otherwise be a phone's, labeled the window's.
   test "a width is cleared also when the browser never answers", %{task: task, viewport: viewport} do
     test = self()
 
@@ -218,7 +209,6 @@ defmodule Rail.Tools.Actions.CaptureBrowserEvidenceTest do
             ]} = Process.info(self(), :messages)
   end
 
-  # Chrome zooms a phone layout wider than the phone out to fit, and the layout viewport grows with it.
   test "a page wider than the phone fills the picture at the phone's size", %{task: task, empty_list: empty_list} do
     test = self()
 
@@ -244,14 +234,12 @@ defmodule Rail.Tools.Actions.CaptureBrowserEvidenceTest do
         {:ok, %{"data" => Base.encode64("jpeg bytes")}}
     end)
 
-    # The same page at 320 through Rail's width, and through an explorer's script holding its own resize.
     for opts <- [[width: 320], []] do
       assert {:ok, _file, _preview} = Tools.capture_browser_evidence(:session, task, "Issues at 320", opts)
       assert_received {:clip, %{x: 0, y: 0, width: 320, height: 1080, scale: 1}}
     end
   end
 
-  # The explorer's own resize may still be live on its script's connection, and is its own to keep.
   test "with no width the tab's size is left alone", %{task: task, empty_list: empty_list, viewport: viewport} do
     test = self()
 
@@ -273,12 +261,9 @@ defmodule Rail.Tools.Actions.CaptureBrowserEvidenceTest do
              Process.info(self(), :messages)
   end
 
-  # Chrome picks a filter per row, and a row read through the wrong one would make a flat picture look busy.
   test "a picture is judged by its pixels whatever filter each row was written with", %{task: task, viewport: viewport} do
     chunk = fn type, data -> <<byte_size(data)::32, type::binary, data::binary, :erlang.crc32(type <> data)::32>> end
 
-    # Two RGBA pixels a row, written as is, from the left, from the average of left and above, and by Paeth,
-    # whose last row takes the pixel above and to the left. All 9 give or take 4, but for `second`.
     for {second, flat?} <- [{9, true}, {13, true}, {14, false}] do
       rows = [
         <<0, 9, 9, 9, 255, second, second, second, 255>>,

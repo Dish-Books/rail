@@ -13,8 +13,6 @@ import (
 	"github.com/coder/websocket"
 )
 
-// fakeRail is Rail as rail-host sees it: the control socket, and the archive
-// and SSH CA rail-host fetches.
 type fakeRail struct {
 	t     *testing.T
 	srv   *httptest.Server
@@ -22,10 +20,10 @@ type fakeRail struct {
 
 	mu      sync.Mutex
 	headers []http.Header
-	// Answers the control socket with this status instead, when set.
+
 	refuse  int
 	archive http.HandlerFunc
-	// Answers 404 when nil.
+
 	sshCA http.HandlerFunc
 }
 
@@ -50,7 +48,7 @@ func newFakeRail(t *testing.T, tls bool) *fakeRail {
 		if err != nil {
 			return
 		}
-		// A binary frame is up to 64 KiB past its header.
+
 		c.SetReadLimit(1 << 21)
 		rc := &railConn{c: c, header: req.Header, done: make(chan struct{})}
 		r.conns <- rc
@@ -86,7 +84,6 @@ func newFakeRail(t *testing.T, tls bool) *fakeRail {
 	return r
 }
 
-// url is the sandbox socket's, for a config.
 func (r *fakeRail) url() string {
 	return "ws" + strings.TrimPrefix(r.srv.URL, "http") + "/sandbox/socket"
 }
@@ -108,7 +105,6 @@ func (r *fakeRail) accept(t *testing.T) *railConn {
 	}
 }
 
-// read reads the next text frame, skipping binary ones.
 func (c *railConn) read(t *testing.T) map[string]any {
 	t.Helper()
 	for {
@@ -121,7 +117,6 @@ func (c *railConn) read(t *testing.T) map[string]any {
 	}
 }
 
-// next reads the next frame.
 func (c *railConn) next(t *testing.T) (websocket.MessageType, []byte) {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
@@ -133,7 +128,6 @@ func (c *railConn) next(t *testing.T) (websocket.MessageType, []byte) {
 	return typ, data
 }
 
-// readType reads until a message of type t, skipping others.
 func (c *railConn) readType(t *testing.T, typ string) map[string]any {
 	t.Helper()
 	for {
@@ -151,7 +145,6 @@ func (c *railConn) send(t *testing.T, v any) {
 	}
 }
 
-// call makes a call and returns its reply.
 func (c *railConn) call(t *testing.T, id, method string, params any) map[string]any {
 	t.Helper()
 	c.send(t, map[string]any{"t": "call", "id": id, "method": method, "params": params})

@@ -52,7 +52,6 @@ defmodule Rail.Pipeline.Actions.DismissQuestionTest do
 
     assert Repo.reload!(run).status == :blocked_on_input
 
-    # No spawn is expected: waving a question off says nothing to the agent.
     assert {:ok, %Question{status: :dismissed}} = Pipeline.dismiss_question(q)
 
     assert pending_questions(task.id) == []
@@ -60,7 +59,6 @@ defmodule Rail.Pipeline.Actions.DismissQuestionTest do
 
     test_pid = self()
 
-    # The round resumes the run in the background, which is waited for, so it never outlives the test's stubs.
     stub(Tools, :start_os_process, fn spawned, _argv ->
       send(test_pid, {:resumed, spawned.id})
       {:ok, %OsProcess{run: spawned}}
@@ -82,7 +80,6 @@ defmodule Rail.Pipeline.Actions.DismissQuestionTest do
 
     assert Enum.map(pending_questions(task.id), & &1.id) == [first.id, second.id]
 
-    # No spawn is stubbed: resuming the run here would raise on the unexpected call.
     assert {:ok, %Question{status: :dismissed}} = Pipeline.dismiss_question(first)
 
     assert Repo.reload!(run).status == :blocked_on_input
@@ -93,7 +90,6 @@ defmodule Rail.Pipeline.Actions.DismissQuestionTest do
   test "leaves a task that is no longer parked alone", %{task: task, run: run} do
     q = Repo.insert!(%Question{task_id: run.task_id, run_id: run.id, prompt: "Should we proceed?"})
 
-    # Another question is still pending, so waving this one off resumes nothing.
     Repo.insert!(%Question{task_id: run.task_id, run_id: run.id, prompt: "And the migration?"})
 
     stub(Tools, :start_os_process, fn _run, _argv -> {:error, :not_expected} end)

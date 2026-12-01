@@ -56,7 +56,6 @@ defmodule RailWeb.Components.DemoPlayer do
         The demo is off for this workflow, so Review records none.
       </p>
 
-      <%!-- The walkthrough scrolls on its own, so the video stays in view while it is read. --%>
       <div :if={@recorded or @recording} class="flex-1 min-h-0 p-5">
         <div class="h-full flex flex-col @4xl:flex-row-reverse gap-4 min-h-0">
           <div
@@ -132,7 +131,6 @@ defmodule RailWeb.Components.DemoPlayer do
               Not shown: {@demo.not_shown}
             </p>
 
-            <%!-- As wide as the column allows while the video and a one-line caption bar fit the height left. --%>
             <div class="flex-1 min-h-0 [container-type:size]">
               <div
                 id="demo-video-frame"

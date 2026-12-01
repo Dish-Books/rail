@@ -1,5 +1,4 @@
 defmodule RailTest do
-  # Not async: these tests set the app's config, which others read.
   use ExUnit.Case, async: false
 
   setup do

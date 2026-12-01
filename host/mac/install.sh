@@ -1,12 +1,4 @@
 #!/bin/bash
-# Installs rail-host as a root launchd daemon, or updates it, and sets sshd up
-# for the SSH Rail tunnels to sandbox users. host/README.md, docs/mac-host.md.
-#
-#   sudo bash install.sh ./rail-host
-#
-# Run it from a copy of host/mac/ next to the rail-host binary. The first run
-# puts an example config in /etc/rail-host/config.json, readable by root alone,
-# and stops: fill it in, then run it again.
 set -euo pipefail
 
 [ "$(id -u)" = 0 ] || { echo "run it with sudo" >&2; exit 1; }
@@ -15,9 +7,6 @@ HERE=$(cd "$(dirname "$0")" && pwd)
 LABEL=com.dishbooks.rail-host
 CONFIG=/etc/rail-host/config.json
 
-# Rail's checkouts and scratch folders keep the paths they have on Rail's host,
-# under /srv/rail. macOS's root is read-only, so /srv is a synthetic link to a
-# folder on the data volume.
 if [ ! -d /srv ]; then
   mkdir -p /System/Volumes/Data/srv
   grep -qs '^srv' /etc/synthetic.conf || printf 'srv\tSystem/Volumes/Data/srv\n' >>/etc/synthetic.conf
@@ -29,8 +18,6 @@ install -d -o root -g wheel -m 755 /srv/rail
 install -d -o root -g wheel -m 755 /usr/local/libexec
 install -o root -g wheel -m 755 "$BIN" /usr/local/libexec/rail-host
 
-# Readable by all, since sshd reads a user's principals file as that user; the
-# config in it stays root's alone.
 install -d -o root -g wheel -m 755 /etc/rail-host /etc/rail-host/principals
 if [ ! -f "$CONFIG" ]; then
   install -o root -g wheel -m 600 "$HERE/config.example.json" "$CONFIG"
@@ -39,16 +26,10 @@ if [ ! -f "$CONFIG" ]; then
 fi
 chown root:wheel "$CONFIG"
 chmod 600 "$CONFIG"
-# Says what it read, never the tokens.
 /usr/local/libexec/rail-host -config "$CONFIG" -check
 
-# sshd. Every sandbox user is in rail-sandbox, which mac/sshd-rail-host.conf
-# keeps to loopback and to certificates Rail signs. macOS's sshd reads
-# sshd_config.d at each connection, so nothing restarts.
 GROUP=rail-sandbox
 dscl . -read "/Groups/$GROUP" >/dev/null 2>&1 || dseditgroup -o create -r "Rail sandbox users" "$GROUP"
-# Remote Login for "only these users" is com.apple.access_ssh: the group joins
-# it, so its users get past it, and the admin stays in it.
 if dscl . -read /Groups/com.apple.access_ssh >/dev/null 2>&1; then
   guid=$(dscl . -read "/Groups/$GROUP" GeneratedUID | awk '{print $2}')
   dscl . -read /Groups/com.apple.access_ssh NestedGroups 2>/dev/null | grep -q "$guid" ||

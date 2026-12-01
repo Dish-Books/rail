@@ -22,22 +22,17 @@ import (
 	"github.com/coder/websocket"
 )
 
-// fakeRail is an in-process Rail that speaks docs/sandbox-socket.md: it
-// welcomes, serves git channels from a real bare repo with git upload-pack
-// and receive-pack, signs with a throwaway key, and hands everything else to
-// the test as events. Like Rail's WebSocket server it reads no message over
-// 8 MB, and it fails the test on any text frame over 1 MiB.
 type fakeRail struct {
 	t      *testing.T
 	srv    *httptest.Server
 	token  string
 	window int64
 	pingMs int64
-	bare   string // the task's repo, for git channels
-	key    string // private key file, for sign
+	bare   string
+	key    string
 
 	conns   chan *fakeConn
-	gitSent atomic.Int64 // bytes sent to the runner on git channels
+	gitSent atomic.Int64
 }
 
 type msg map[string]any
@@ -55,8 +50,6 @@ type frame struct {
 	data   []byte
 }
 
-// event is one message from the runner that the fake didn't handle itself,
-// in the order it came.
 type event struct {
 	msg   msg
 	frame *frame
@@ -156,7 +149,6 @@ func (r *fakeRail) serve(w http.ResponseWriter, req *http.Request) {
 	}
 }
 
-// next waits for the runner's next connection.
 func (r *fakeRail) next(t *testing.T) *fakeConn {
 	t.Helper()
 	select {
@@ -184,7 +176,6 @@ func (fc *fakeConn) sendFrame(ch uint32, stream uint8, off uint64, data []byte) 
 	_ = fc.c.Write(fc.ctx, websocket.MessageBinary, encodeFrame(ch, stream, off, data))
 }
 
-// drop cuts the connection without a close handshake, as a network would.
 func (fc *fakeConn) drop() { fc.c.CloseNow() }
 
 func (fc *fakeConn) next(t *testing.T) event {
@@ -201,7 +192,6 @@ func (fc *fakeConn) next(t *testing.T) event {
 	}
 }
 
-// waitMsg skips events until a message of type typ.
 func (fc *fakeConn) waitMsg(t *testing.T, typ string) msg {
 	t.Helper()
 	for {
@@ -217,7 +207,6 @@ var callSeq struct {
 	n int
 }
 
-// call sends a call and waits for its reply.
 func (fc *fakeConn) call(t *testing.T, method string, params any) msg {
 	t.Helper()
 	callSeq.Lock()
@@ -279,7 +268,6 @@ func sshSign(key string, payload []byte) ([]byte, error) {
 	return os.ReadFile(f + ".sig")
 }
 
-// fakeGit serves one git channel with git upload-pack or receive-pack.
 type fakeGit struct {
 	fc  *fakeConn
 	ch  uint32
@@ -287,10 +275,10 @@ type fakeGit struct {
 
 	mu     sync.Mutex
 	cond   *sync.Cond
-	in     [][]byte // for the process's stdin
+	in     [][]byte
 	inEOF  bool
 	recv   uint64
-	acked  uint64 // how far the runner acked what we sent
+	acked  uint64
 	closed bool
 }
 
@@ -372,7 +360,6 @@ func (g *fakeGit) control(m msg) {
 	g.cond.Broadcast()
 }
 
-// pumpIn feeds the process what the runner sends, acking once written.
 func (g *fakeGit) pumpIn(w io.WriteCloser) {
 	defer w.Close()
 	for {
@@ -402,7 +389,6 @@ func (g *fakeGit) pumpIn(w io.WriteCloser) {
 	}
 }
 
-// pumpOut sends the process's output within the window, then eof and close.
 func (g *fakeGit) pumpOut(r io.Reader) {
 	var sent uint64
 	buf := make([]byte, maxFramePayload)
@@ -439,7 +425,6 @@ func (g *fakeGit) pumpOut(r io.Reader) {
 	g.fc.gmu.Unlock()
 }
 
-// procResult is what a proc channel carried.
 type procResult struct {
 	started msg
 	out     []byte
@@ -448,15 +433,12 @@ type procResult struct {
 	eofs    int
 }
 
-// collectOpts shapes how collect acks.
 type collectOpts struct {
-	out, err uint64 // offsets the channel starts from
-	// stop, when set, ends collecting early once it returns true.
+	out, err uint64
+
 	stop func(r *procResult) bool
 }
 
-// collect reads proc channel ch until its exit, acking at least every
-// quarter window and checking the runner stays within the window.
 func (fc *fakeConn) collect(t *testing.T, ch uint32, o collectOpts) *procResult {
 	t.Helper()
 	res := &procResult{}
@@ -527,7 +509,6 @@ func sha256Hex(b []byte) string {
 	return hex.EncodeToString(sum[:])
 }
 
-// chMsg waits for the runner's next message on channel ch, skipping the rest.
 func (fc *fakeConn) chMsg(t *testing.T, ch uint32) msg {
 	t.Helper()
 	for {
@@ -541,9 +522,6 @@ func (fc *fakeConn) chMsg(t *testing.T, ch uint32) msg {
 	}
 }
 
-// putFile puts data at path on channel ch as Rail does, keeping within the
-// window, and returns the runner's close. sum is the SHA-256 to claim, or
-// empty for the right one.
 func (fc *fakeConn) putFile(t *testing.T, ch uint32, path string, mode int, data []byte, sum string) msg {
 	t.Helper()
 	if sum == "" {
@@ -588,9 +566,6 @@ func (fc *fakeConn) putFile(t *testing.T, ch uint32, path string, mode int, data
 	}
 }
 
-// getFile gets path on channel ch as Rail does, acking every quarter window
-// and checking the runner keeps within it. It returns the bytes and either
-// the runner's eof, after which it closes the channel, or its close.
 func (fc *fakeConn) getFile(t *testing.T, ch uint32, path string) (data []byte, eof, closed msg) {
 	t.Helper()
 	fc.send(msg{"t": "get", "ch": ch, "path": path})

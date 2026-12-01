@@ -11,8 +11,6 @@ defmodule Rail.Mcp.Utils.RunToolSaveReportTest do
   alias Rail.Tools.Schemas.OsProcess
 
   setup do
-    # A role's prompt is read from the project's clone, which another test may have made, so reading it here
-    # would spawn git: these see no prompt file on the default branch, as when there is no clone.
     stub(Rail.Git, :read_default_branch_file, fn _project, path -> {:error, "fatal: path '#{path}' does not exist"} end)
 
     scratch = Path.join(System.tmp_dir!(), "run_tool_save_report_#{System.unique_integer([:positive])}")
@@ -21,7 +19,6 @@ defmodule Rail.Mcp.Utils.RunToolSaveReportTest do
     %{task: %Task{id: "tsk_run_tool_save_report", scratch_path: scratch}}
   end
 
-  # The report is the caller's own, so the role it is saved under is the run's, never an argument.
   test "saves the report as the calling run's role", %{task: task} do
     assert {:ok, "Report saved." <> _rest} = run_tool_save_report(task, %{"report" => "Two rows."}, stage: :qa)
     assert [qa: "Two rows."] = Pipeline.read_reports(task)

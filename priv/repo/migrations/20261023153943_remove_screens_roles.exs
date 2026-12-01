@@ -1,9 +1,6 @@
 defmodule Rail.Repo.Migrations.RemoveScreensRoles do
   use Ecto.Migration
 
-  # QA shoots the screen states itself now, so the screenshots role is gone with its runs, and the rules people set
-  # for it are QA's. The pictures it saved stay, since they are files under each task's scratch folder.
-  # A run still going would outlive its row, so the deploy waits until none is.
   def up do
     %{rows: in_flight} =
       repo().query!("""

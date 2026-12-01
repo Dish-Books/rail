@@ -33,8 +33,6 @@ defmodule Rail.Git.Actions.CheckPush do
     end
   end
 
-  # Fetched with the token into the project's clone, whose config is Rail's, then copied from there into the task's
-  # repository, which the task's pod fetches it from. The copy needs no token.
   defp fetch(%Project{clone_path: clone_path}, %Task{} = task, branch, env) do
     ref = "refs/remotes/origin/#{branch}"
     copy = ["fetch", "--quiet", "--no-tags", "--no-write-fetch-head", clone_path, "+#{ref}:#{ref}"]
@@ -50,8 +48,6 @@ defmodule Rail.Git.Actions.CheckPush do
     end)
   end
 
-  # The branch's reflog has every tip it has been synced at, so the remote's tip is one it held when one of them
-  # reaches it: `rev-list` lists the tip only when none does.
   defp held?(repo, ref, branch) do
     {tips, 0} = git(repo, ["reflog", "show", "--format=%H", ref])
 

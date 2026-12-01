@@ -70,7 +70,6 @@ defmodule RailWeb.Components.IssueRelationListTest do
     assert html =~ ~s(phx-click="remove_relation")
     assert html =~ ~s(phx-value-blocker_id="iss_blocker")
     assert html =~ ~s(phx-value-blocked_id="iss_page")
-    # The button cannot sit inside the link.
     refute html =~ ~r/<a[^>]*>(?:(?!<\/a>).)*Remove TST-1/s
   end
 end

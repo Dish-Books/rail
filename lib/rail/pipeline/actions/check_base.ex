@@ -20,7 +20,6 @@ defmodule Rail.Pipeline.Actions.CheckBase do
   def check_base(%Task{} = task) do
     if Task.checkout_present?(task) do
       %Project{default_branch: base} = project = Repo.get!(Project, task.project_id)
-      # A task's own clone reads the default its project's clone last fetched; one that fails reads the last copy.
       _copied = Git.copy_default_branch(project, task)
       %{behind: behind, conflicts: conflicts} = Git.base_status(task, base)
       changed? = {task.base_behind, task.base_conflicts} != {behind, conflicts}

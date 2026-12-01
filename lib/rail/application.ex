@@ -4,8 +4,6 @@ defmodule Rail.Application do
 
   @impl true
   def start(_type, _args) do
-    # Each context supervises its own processes, so the tree lists the contexts and
-    # the infrastructure they all share.
     children =
       Enum.reject(
         [

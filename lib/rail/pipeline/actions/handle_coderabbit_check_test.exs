@@ -78,7 +78,6 @@ defmodule Rail.Pipeline.Actions.HandleCoderabbitCheckTest do
     assert {:ok, %CoderabbitReview{id: ^id, status: :reviewing}} =
              Pipeline.handle_coderabbit_check(project, check.("created", %{}))
 
-    # A second start changes nothing.
     assert {:ok, %CoderabbitReview{status: :reviewing}} =
              Pipeline.handle_coderabbit_check(project, check.("created", %{}))
   end

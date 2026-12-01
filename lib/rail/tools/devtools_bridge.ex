@@ -71,7 +71,6 @@ defmodule Rail.Tools.DevtoolsBridge do
             end
           end)
 
-        # A connection its client closed already is gone either way.
         case :gen_tcp.controlling_process(socket, handler) do
           :ok -> send(handler, :go)
           # coveralls-ignore-next-line (a client that closed before its socket was handed over)
@@ -85,7 +84,6 @@ defmodule Rail.Tools.DevtoolsBridge do
     end
   end
 
-  # One connection: its bytes go out on a channel of their own, and the browser's come back on it.
   defp connect(socket, sandbox_id, browser_port) do
     case RunnerSocket.open_devtools(sandbox_id, self(), browser_port) do
       {:ok, conn, ch} ->
@@ -126,7 +124,6 @@ defmodule Rail.Tools.DevtoolsBridge do
     end
   end
 
-  # The registry lets a stopped bridge go a moment after it has gone.
   defp stopped(pid) do
     GenServer.stop(pid, :normal)
   catch

@@ -56,7 +56,6 @@ defmodule Rail.Pipeline.Actions.AskQuestionsTest do
     test_pid = self()
     handler = "ask-questions-#{inspect(test_pid)}"
 
-    # The handler sees every test's queries, so only an insert carrying this run's id is counted.
     :ok =
       :telemetry.attach(
         handler,

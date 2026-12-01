@@ -1,5 +1,4 @@
 defmodule Rail.Tools.Utils.StartSandboxTest do
-  # A command's task gets its pod from the cluster, whose API each test answers with `Req.Test.expect/2`.
   use Rail.DataCase, async: true
 
   alias Rail.Issues.Schemas.Issue
@@ -20,7 +19,6 @@ defmodule Rail.Tools.Utils.StartSandboxTest do
   setup do
     stub(Rail, :goth_enabled?, fn -> true end)
     stub(Goth, :fetch, fn Rail.Goth -> {:ok, %Goth.Token{token: "ya29.rail"}} end)
-    # A pod's runner is played by no one here: its command is only handed to a Follower.
     stub(FollowerSupervisor, :start_follower, fn _os_process -> {:ok, self()} end)
     stub(Rail.Git, :read_branch_file, fn _task, ".rail/sandbox.yml" -> {:error, :missing} end)
 

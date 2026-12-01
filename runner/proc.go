@@ -19,13 +19,6 @@ import (
 	"time"
 )
 
-// A process's spool, $RAIL_RUNNER_STATE/procs/<id>/:
-//
-//	spec.json  what Rail asked for
-//	stdout     the command's stdout (and stderr, with "merge")
-//	stderr     the command's stderr
-//	pid        the pid, once started
-//	exit.json  {code, signal, oom}, once it has exited
 const (
 	specFile   = "spec.json"
 	stdoutFile = "stdout"
@@ -44,7 +37,7 @@ type procSpec struct {
 	Cwd       string            `json:"cwd,omitempty"`
 	Stderr    string            `json:"stderr,omitempty"`
 	OOMBefore *int64            `json:"oom_before,omitempty"`
-	// The credential this process gives the Claude proxy, so a restarted daemon still knows it.
+
 	ClaudeToken string `json:"claude_token,omitempty"`
 }
 
@@ -55,16 +48,16 @@ type exitRecord struct {
 }
 
 type proc struct {
-	id    string          // the folder's name
-	rawID json.RawMessage // the id as Rail sent it, echoed back as is
+	id    string
+	rawID json.RawMessage
 	dir   string
 
 	mu     sync.Mutex
 	pid    int
 	exited bool
 	exit   exitRecord
-	exitCh chan struct{} // closed once exited
-	gone   chan struct{} // closed by done
+	exitCh chan struct{}
+	gone   chan struct{}
 
 	claudeToken string
 }
@@ -97,7 +90,6 @@ func (p *proc) runningPID() int {
 	return p.pid
 }
 
-// finish records the exit in exit.json and wakes the stream readers.
 func (p *proc) finish(rec exitRecord) {
 	if b, err := json.Marshal(rec); err == nil {
 		_ = writeFileAtomic(filepath.Join(p.dir, exitFile), b, 0o600)
@@ -111,7 +103,6 @@ func (p *proc) finish(rec exitRecord) {
 	p.mu.Unlock()
 }
 
-// procID turns Rail's id (an os_process_id, number or string) into a folder name.
 func procID(raw json.RawMessage) (string, error) {
 	var id string
 	var n json.Number
@@ -137,7 +128,6 @@ func (d *daemon) lookupProc(raw json.RawMessage) *proc {
 	return d.procs[id]
 }
 
-// exec starts a command, unless its id is already known.
 func (d *daemon) exec(s *session, m inMsg) {
 	id, err := procID(m.ID)
 	if err != nil {
@@ -154,8 +144,7 @@ func (d *daemon) exec(s *session, m inMsg) {
 	d.mu.Unlock()
 
 	if err := d.start(s, p, m); err != nil {
-		// The command never ran: say why on its stderr and record a 127 exit,
-		// so it settles like any other.
+
 		d.log.Printf("exec %s: %v", id, err)
 		if f, ferr := os.OpenFile(p.errPath(), os.O_WRONLY|os.O_CREATE|os.O_APPEND, 0o600); ferr == nil {
 			fmt.Fprintf(f, "rail-runner: %v\n", err)
@@ -225,7 +214,6 @@ func (d *daemon) start(s *session, p *proc, m inMsg) error {
 	}
 	defer errF.Close()
 
-	// stdin is a file Rail put before the exec, or nothing.
 	stdinPath := os.DevNull
 	if m.StdinPath != "" {
 		stdinPath = m.StdinPath
@@ -311,7 +299,7 @@ func (d *daemon) done(s *session, m inMsg) {
 	stopProcChannels(s, p, 0)
 	d.forgetToken(p.claudeToken)
 	close(p.gone)
-	// Rail has settled it; anything still running of it goes.
+
 	if pid := p.runningPID(); pid > 0 {
 		_ = syscall.Kill(-pid, syscall.SIGKILL)
 	}
@@ -337,8 +325,6 @@ func (d *daemon) signal(m inMsg) {
 	}
 }
 
-// adoptProcs takes back the processes in procs/ that a previous run of the
-// daemon started.
 func (d *daemon) adoptProcs(ctx context.Context) error {
 	entries, err := os.ReadDir(d.procsDir())
 	if err != nil {
@@ -355,7 +341,7 @@ func (d *daemon) adoptProcs(ctx context.Context) error {
 			err = json.Unmarshal(b, &spec)
 		}
 		if err != nil {
-			// Never got as far as starting: Rail will exec it again.
+
 			d.log.Printf("dropping %s: no spec: %v", dir, err)
 			_ = os.RemoveAll(dir)
 			continue
@@ -390,8 +376,6 @@ func (d *daemon) adoptProcs(ctx context.Context) error {
 	return nil
 }
 
-// watchAdopted polls a process this daemon did not start, and so cannot wait
-// for, until it is gone. Its exit status is lost: it exits with code -1.
 func (d *daemon) watchAdopted(ctx context.Context, p *proc, oomBefore *int64) {
 	t := time.NewTicker(alivePoll)
 	defer t.Stop()
@@ -415,8 +399,6 @@ func alive(pid int) bool {
 	return err == nil || errors.Is(err, syscall.EPERM)
 }
 
-// procChan sends one process's stdout and stderr on a channel Rail opened
-// with exec or resume.
 type procChan struct {
 	s      *session
 	ch     uint32
@@ -436,7 +418,6 @@ func (d *daemon) serveProc(s *session, ch uint32, p *proc, out, errOff uint64) {
 	go pc.serve(out, errOff)
 }
 
-// stopProcChannels stops every channel on s sending p, but for channel except.
 func stopProcChannels(s *session, p *proc, except uint32) {
 	s.mu.Lock()
 	var stop []channel
@@ -500,9 +481,6 @@ func (pc *procChan) serve(out, errOff uint64) {
 	})
 }
 
-// stream sends one spool file from off until the process has exited and the
-// file is read to its end, keeping within the window. It returns the final
-// offset.
 func (pc *procChan) stream(stream uint8, path string, off uint64) (uint64, error) {
 	var f *os.File
 	defer func() {
@@ -516,8 +494,7 @@ func (pc *procChan) stream(stream uint8, path string, off uint64) (uint64, error
 		if err != nil {
 			return off, err
 		}
-		// Look at the exit before reading, so a read that finds nothing new
-		// after it means the file is complete.
+
 		exited := pc.p.hasExited()
 		if f == nil {
 			f, err = os.Open(path)
@@ -551,7 +528,6 @@ func (pc *procChan) stream(stream uint8, path string, off uint64) (uint64, error
 	}
 }
 
-// readOOMKills reads oom_kill from the sandbox's cgroup (Linux, cgroup v2).
 func readOOMKills() (int64, bool) {
 	f, err := os.Open("/sys/fs/cgroup/memory.events")
 	if err != nil {

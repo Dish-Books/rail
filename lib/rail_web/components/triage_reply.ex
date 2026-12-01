@@ -31,7 +31,6 @@ defmodule RailWeb.Components.TriageReply do
         thread.items == [] and is_nil(thread.reply_text) and not running and is_nil(thread.no_response_reason)
       )
       |> assign(:show_forwarded, forwarded)
-      # A reply a person emptied, or one the agent never drafted beside its tickets, still has a box to write in.
       |> assign(:show_reply, not forwarded and (posted or is_binary(thread.reply_text) or thread.items != []))
       |> assign(:show_links, not posted and links_coming?(thread))
 
@@ -139,8 +138,6 @@ defmodule RailWeb.Components.TriageReply do
     """
   end
 
-  # Send links the tickets of the round it closes, created now or by a Send that stopped before the reply.
-  # It links none in a channel people outside the team read, and sends nothing on a dismissed thread.
   defp links_coming?(%Thread{} = thread) do
     is_nil(thread.dismissed_at) and not Thread.external?(thread) and
       Enum.any?(thread.items, &(is_nil(&1.sent_at) and (Item.to_create?(&1) or is_binary(&1.created_issue_id))))

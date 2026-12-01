@@ -41,8 +41,6 @@ defmodule Rail.Pipeline.Actions.WriteQaChecklist do
     end
   end
 
-  # What the list on disk already came to, by key. A first pass has none of this
-  # and a re-plan mid-pass has whatever the pass has run so far.
   defp answered(%Task{} = task, platform) do
     case Pipeline.read_qa_checklist(task, platform) do
       {:ok, %QaChecklist{checks: checks}} -> Map.new(checks, &{&1.key, &1})
@@ -50,8 +48,6 @@ defmodule Rail.Pipeline.Actions.WriteQaChecklist do
     end
   end
 
-  # A row the pass has not answered, which an earlier list did, is answered
-  # already - and says that the answer is not this pass's.
   defp carry(%QaCheck{outcome: :pending} = check, answered) do
     case answered[check.key] do
       %QaCheck{outcome: :pending} -> check

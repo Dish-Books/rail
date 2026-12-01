@@ -88,7 +88,6 @@ defmodule Rail.Pipeline.Actions.DismissRoundTest do
     question = Repo.insert!(%Question{task_id: run.task_id, run_id: run.id, prompt: "Rebase onto main?"})
     {:ok, _dismissed} = Pipeline.dismiss_question(question)
 
-    # Updating the branch resumes the run without anyone answering what it asked.
     {:ok, resumed} = run |> Repo.reload!() |> Pipeline.update_run(%{status: :running})
 
     assert {:ok, %Run{status: :running}} = resumed |> Repo.preload(:role) |> Pipeline.dismiss_round()

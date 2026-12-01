@@ -8,7 +8,6 @@ defmodule Rail.Git.Actions.SaveEnvFileTest do
   alias Rail.Projects.Schemas.Project
   alias Rail.Tools
 
-  # Each project has a clone of its own: a .env in the shared test project's would reach other tests' checkouts.
   setup do
     projects =
       for {name, script} <- [scripted: "scripts/setup.sh", unscripted: nil, other: "scripts/setup.sh"], into: %{} do
@@ -29,8 +28,6 @@ defmodule Rail.Git.Actions.SaveEnvFileTest do
         {name, project}
       end
 
-    # Each task's checkout, by the state it is in: set up, still waiting on its script, or cleaned up. Each stands in
-    # for its sandbox's, beside the task's repository.
     checkouts =
       for {key, project_name, attrs} <- [
             {:set_up, :scripted, %{setup_finished_at: DateTime.utc_now()}},
@@ -69,7 +66,6 @@ defmodule Rail.Git.Actions.SaveEnvFileTest do
         {key, path}
       end
 
-    # Files cross to and from the sandbox as the runner's get and put channels carry them.
     stub(Tools, :get_sandbox_file, fn _task, path ->
       case File.read(path) do
         {:error, :enoent} -> {:error, :missing}
@@ -253,7 +249,6 @@ defmodule Rail.Git.Actions.SaveEnvFileTest do
     assert File.read!(Path.join(checkout, ".env")) == "OWN=mine\n"
   end
 
-  # A sandbox that is not running is written nothing; one with no script gets the .env with its checkout on start.
   test "a task whose sandbox is not running is refused, unless its project has no setup script", %{
     projects: %{scripted: scripted, unscripted: unscripted},
     checkouts: %{set_up: set_up}

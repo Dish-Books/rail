@@ -4,19 +4,14 @@ defmodule Rail.Tools.Utils.FollowVoiceOver do
   each line starts as its action lands and the recording between beats is cut however busy the page was.
   """
 
-  # Long enough to hear the line begin before the click, short enough that it still describes it.
   @lead_ms 300
 
-  # Long enough to see what an action did.
   @after_action_ms 1_500
 
-  # After each line before the next, before the first, and after the last.
   @pause_ms 1_000
 
-  # As in `CompressTimeline`: a first action this long after the last caption is the run going on past the walkthrough.
   @past_walkthrough_ms 10_000
 
-  # Actions this close together are one beat's however long its line, as a form's fields and then its Save are.
   @chained_ms 3_000
 
   @doc """
@@ -49,7 +44,6 @@ defmodule Rail.Tools.Utils.FollowVoiceOver do
     {merged(shown), Enum.map(0..(length(lines) - 1), &placed[&1])}
   end
 
-  # In the order they were said, each beat starts its line just before its first action, never before its caption.
   defp beats(lines, actions) do
     sorted = lines |> Enum.with_index() |> Enum.sort_by(fn {{at_ms, _spoken_ms}, index} -> {at_ms, index} end)
     next_said = sorted |> tl() |> Enum.map(fn {{at_ms, _spoken_ms}, _index} -> at_ms end) |> Kernel.++([nil])
@@ -61,8 +55,6 @@ defmodule Rail.Tools.Utils.FollowVoiceOver do
     end)
   end
 
-  # A beat keeps the first action after its caption, then each that lands while its line and pause last or that
-  # follows the one before closely. The rest before the next caption is setup for the next beat.
   defp acted(actions, said, next, spoken_ms) do
     case Enum.filter(actions, &(&1 >= said and (is_nil(next) or &1 < next))) do
       [first | _rest] when is_nil(next) and first > said + @past_walkthrough_ms ->
@@ -86,8 +78,6 @@ defmodule Rail.Tools.Utils.FollowVoiceOver do
     end
   end
 
-  # Each piece `{from, to, hold_ms}` the beat keeps stops at the next cut, and the last holds while the line and its
-  # pause outlast what is kept. The last beat's pause comes after whichever ends later.
   defp pieces(%{actions: []} = beat, _next_start, _cuts), do: [{beat.start, beat.start, held(beat, 0)}]
 
   defp pieces(%{actions: [first | rest]} = beat, next_start, cuts) do
@@ -115,7 +105,6 @@ defmodule Rail.Tools.Utils.FollowVoiceOver do
 
   defp span({from, to, hold_ms}), do: to - from + hold_ms
 
-  # The frame on screen as the piece starts, then each painted inside it, each until the next or the piece's end.
   defp shown(frames, {from, to, hold_ms}) do
     showing = frames |> Enum.take_while(&(&1.at_ms <= from)) |> List.last() || hd(frames)
     painted = Enum.filter(frames, &(&1.at_ms > from and &1.at_ms < to))
@@ -128,7 +117,6 @@ defmodule Rail.Tools.Utils.FollowVoiceOver do
     |> List.update_at(-1, &%{&1 | hold_ms: &1.hold_ms + hold_ms})
   end
 
-  # A cut that lands on the frame already showing is one longer hold, and a frame shown for nothing is not shown.
   defp merged(shown) do
     shown
     |> Enum.reject(&(&1.hold_ms == 0))

@@ -147,7 +147,6 @@ defmodule Rail.Projects.Actions.UpdateProjectTest do
     end
   end
 
-  # The cluster schedules CI's pod, so no machine of Rail's own caps what it may ask for.
   test "saves CI CPUs of any size", %{project: project} do
     assert {:ok, %Project{ci_reserved_cpus: 16}} =
              Projects.update_project(system_scope(), project, %{ci_reserved_cpus: 16})
@@ -344,7 +343,6 @@ defmodule Rail.Projects.Actions.UpdateProjectTest do
       assert [%SlackChannel{external_id: ^posthog_id, external: false}, %SlackChannel{external: true} = channel] =
                Projects.list_slack_channels(project)
 
-      # The describe's one Slack answer is spent, so unmarking that reached Slack would crash.
       unmarked = Map.merge(feedback, %{"id" => channel.id, "external" => "false"})
 
       assert {:ok, %Project{slack_channels: [%SlackChannel{external_id: ^feedback_id, external: false}]}} =

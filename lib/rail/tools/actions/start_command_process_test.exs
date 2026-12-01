@@ -1,5 +1,4 @@
 defmodule Rail.Tools.Actions.StartCommandProcessTest do
-  # What a command asks its task's pod to run. The pod is the suite's pretend one (`Rail.DataCase.stub_agent_spawn/1`).
   use Rail.DataCase, async: true
 
   alias Rail.Issues.Schemas.Issue
@@ -113,7 +112,6 @@ defmodule Rail.Tools.Actions.StartCommandProcessTest do
     {:ok, _project} =
       Projects.update_project(system_scope(), project, %{platform_settings: [%{platform: :ios, env: env}]})
 
-    # No Mac is free, so it waits, its launch kept.
     assert {:ok, %OsProcess{platform: :ios, status: :waiting_for_resources} = os_process} =
              Tools.start_command_process(run, :ci, "xcodebuild test", platform: :ios)
 
@@ -138,7 +136,6 @@ defmodule Rail.Tools.Actions.StartCommandProcessTest do
     assert %{"argv" => ["/bin/sh", "-c", "(\nmix test\n)" <> _rest]} = Jason.decode!(Repo.reload!(web).launch)
   end
 
-  # Plan's setup runs beside its agent, so its place in the line is its own and the run stays the agent's.
   describe "a setup beside Plan's agent" do
     setup %{run: run} do
       task = Repo.get!(Task, run.task_id)

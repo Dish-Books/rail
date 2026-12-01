@@ -60,7 +60,6 @@ defmodule Rail.Roles.Actions.CreateRoleTest do
     assert {:ok, %Role{reserved_cpus: 1, reserved_memory_gb: 4}} = Roles.create_role(system_scope(), project, attrs)
   end
 
-  # The cluster schedules the pod, so no machine of Rail's own caps what a role may ask for.
   test "saves a reservation of any size", %{project: project} do
     attrs = %{cli: :claude, name: "Engineer", model: "claude-opus-5-5", system_prompt: "Build."}
 

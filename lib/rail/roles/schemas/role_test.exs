@@ -43,9 +43,7 @@ defmodule Rail.Roles.Schemas.RoleTest do
     refute :debugger in stages
     assert :demo in stages
     refute :designer in stages
-    # QA shoots the screen states itself
     refute :screens in stages
-    # Rebase is an engineer action, not a stage a role can bind to
     refute :rebase in stages
   end
 

@@ -17,7 +17,6 @@ defmodule RailWeb.ScreenControllerTest do
 
     {:ok, user} = Users.update_user(system_scope(), user, %{project_ids: [project.id]})
     task = learnings_task(project, "SCT-1", :review)
-    # A shot is stamped with the checkout's HEAD, so there is one; git is only asked about it.
     checkout = Path.join(task.scratch_path, "checkout")
     Enum.each([checkout, checkout <> ".git"], &File.mkdir_p!/1)
     {:ok, task} = Pipeline.update_task(task, %{checkout_path: checkout})
@@ -41,7 +40,6 @@ defmodule RailWeb.ScreenControllerTest do
     assert ["private, no-cache"] = get_resp_header(conn, "cache-control")
   end
 
-  # The file is the listing's, never the URL's, so the worst an invented name gets is a 404.
   test "serves nothing the listing does not name", %{conn: conn, task: task} do
     assert conn |> get(~p"/tasks/#{task.id}/screens/other") |> response(404)
     assert conn |> get(~p"/tasks/#{task.id}/screens/..%2F..%2Fetc") |> response(404)
@@ -64,7 +62,6 @@ defmodule RailWeb.ScreenControllerTest do
     assert conn |> get(~p"/tasks/#{task.id}/screens/toolbar") |> response(404)
   end
 
-  # An iOS state's key names its platform, whose folder holds its picture.
   test "serves an iOS state's picture from iOS's folder by its key", %{conn: conn, task: task} do
     folder = Path.join([task.scratch_path, "qa", "ios", "screens", "ios-toolbar"])
     File.mkdir_p!(folder)

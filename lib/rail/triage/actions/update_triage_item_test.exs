@@ -9,8 +9,6 @@ defmodule Rail.Triage.Actions.UpdateTriageItemTest do
   alias Rail.Users
 
   setup do
-    # A pass reads the Triage prompt from the default branch through Rail.Git.
-    # The project has no clone, so this answers as git would for a default branch with no .rail/prompts.
     stub(Git, :read_default_branch_file, fn _project, path -> {:error, "fatal: path '#{path}' does not exist"} end)
 
     %{project: project} = triage_project()

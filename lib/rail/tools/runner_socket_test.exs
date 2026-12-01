@@ -1,5 +1,4 @@
 defmodule Rail.Tools.RunnerSocketTest do
-  # The socket's callbacks are called in this process, which stands for the connection, the Follower and the caller.
   use Rail.DataCase, async: true
 
   alias Rail.Issues.Schemas.Issue
@@ -92,7 +91,6 @@ defmodule Rail.Tools.RunnerSocketTest do
       })
 
     stub(Rail.Git, :checkout_params, fn _project, %Task{checkout_path: path} -> {:ok, %{"path" => path}} end)
-    # A git channel's service runs in the task's repo.
     File.mkdir_p!(Task.repo_path(task))
     on_exit(fn -> File.rm_rf("/tmp/#{key}") end)
 
@@ -118,7 +116,6 @@ defmodule Rail.Tools.RunnerSocketTest do
     assert :error = RunnerSocket.connect([{"x-rail-sandbox-token", "nope"}])
     assert :error = RunnerSocket.connect([])
 
-    # Its pod dials from the cluster's private network, never through Cloudflare.
     assert :error = RunnerSocket.connect([{"x-rail-sandbox-token", token}], {:access, "dishbooks-mac-mini.access"})
 
     Repo.update!(Sandbox.changeset(sandbox, %{status: :stopped}))
@@ -185,7 +182,6 @@ defmodule Rail.Tools.RunnerSocketTest do
     assert [%{"t" => "done"}] = runner_frames(frames)
   end
 
-  # Its next sync puts its branch back in Rail's repo, so the work in it is never lost to Rail's move.
   test "a checkout that stays behind Rail's branch to keep its work says so, and is ready all the same", %{
     state: state
   } do
@@ -245,7 +241,6 @@ defmodule Rail.Tools.RunnerSocketTest do
     assert [%{"t" => "exec", "id" => "proc_new", "ch" => 1, "argv" => ["true"], "stderr" => "merge"}] =
              runner_frames(frames)
 
-    # Known now, so a second Follower resumes it rather than starting it twice.
     assert {:push, frames, state} = RunnerSocket.handle_info({:follow, self(), "proc_new", 0, 0, exec}, state)
     assert [%{"t" => "resume", "ch" => 3}] = runner_frames(frames)
 
@@ -289,7 +284,6 @@ defmodule Rail.Tools.RunnerSocketTest do
     assert [%{"t" => "done", "id" => ^id}] = runner_frames(frames)
     assert Enum.empty?(procs)
 
-    # With nobody following, output and acks go nowhere.
     assert {:ok, _state} = RunnerSocket.handle_in({<<1::32, 1::8, 5::64, "more">>, opcode: :binary}, state)
     refute_received {:runner_data, _id, _stream, _offset, _bytes}
     assert {:ok, _state} = RunnerSocket.handle_info({:ack_proc, id, 1, 9}, state)
@@ -337,7 +331,6 @@ defmodule Rail.Tools.RunnerSocketTest do
     assert {:ok, state} = runner_reply(state, "c3", %{"ok" => false, "error" => "no such checkout"})
     assert_received {^ref, {:error, "no such checkout"}}
 
-    # A reply to nothing Rail asked is dropped.
     assert {:ok, _state} = runner_reply(state, "c99", %{"ok" => true})
   end
 
@@ -429,7 +422,6 @@ defmodule Rail.Tools.RunnerSocketTest do
     assert %{"t" => "close", "ch" => 2, "code" => 0} = Jason.decode!(close)
     assert Enum.empty?(chans)
 
-    # A port Rail no longer bridges says nothing more.
     assert {:ok, _state} = RunnerSocket.handle_info({port, {:data, "late"}}, state)
     assert {:ok, _state} = RunnerSocket.handle_info({port, {:exit_status, 0}}, state)
     assert {:ok, _state} = runner_message(state, %{"t" => "ack", "ch" => 2, "stream" => 0, "offset" => 1})
@@ -468,7 +460,6 @@ defmodule Rail.Tools.RunnerSocketTest do
     push = shallow <> command <> "0000PACK"
     <<first::binary-size(10), second::binary>> = push
 
-    # Until the flush, nothing reaches receive-pack.
     assert {:push, [_ack], state} =
              RunnerSocket.handle_in({<<2::32, 0::8, 0::64, first::binary>>, opcode: :binary}, state)
 
@@ -536,7 +527,6 @@ defmodule Rail.Tools.RunnerSocketTest do
     assert {:ok, state} = runner_message(state, %{"t" => "eof", "ch" => 2, "stream" => 0})
     assert [{pid, 2}] = Map.to_list(state.http_pids)
 
-    # No run token: Rail's MCP server is never reached.
     assert_receive {:http_head, 2, 401, headers} = head
     assert {:push, [{:text, head_frame}], state} = RunnerSocket.handle_info(head, state)
 
@@ -556,7 +546,6 @@ defmodule Rail.Tools.RunnerSocketTest do
     none = %{}
     assert {:ok, %RunnerSocket{http_pids: ^none} = state} = RunnerSocket.handle_info(down, state)
 
-    # An answer for a channel that is gone goes nowhere.
     for message <- [{:http_head, 2, 200, []}, {:http_body, 2, "x"}, {:http_end, 2}] do
       assert {:ok, ^state} = RunnerSocket.handle_info(message, state)
     end
@@ -571,7 +560,6 @@ defmodule Rail.Tools.RunnerSocketTest do
     assert %{"t" => "close", "ch" => 2, "error" => "The request is over 64 MiB."} = Jason.decode!(close)
     refute Map.has_key?(full.chans, 2)
 
-    # A request whose process is still at work when the runner closes it is stopped.
     busy = spawn(fn -> Process.sleep(:infinity) end)
     ref = Process.monitor(busy)
     state = %{state | http_pids: %{busy => 2}, chans: Map.update!(state.chans, 2, &%{&1 | body: nil})}
@@ -579,7 +567,6 @@ defmodule Rail.Tools.RunnerSocketTest do
     assert_receive {:DOWN, ^ref, :process, ^busy, :killed}
     refute Map.has_key?(state.chans, 2)
 
-    # A Claude request names its turn, and one that names none is refused by the proxy.
     {:ok, state} = runner_message(state, open)
     {:ok, state} = runner_message(state, %{"t" => "eof", "ch" => 2, "stream" => 0})
     assert_receive {:http_head, 2, 401, _headers}
@@ -587,7 +574,6 @@ defmodule Rail.Tools.RunnerSocketTest do
     assert_receive {:DOWN, _ref, :process, _pid, :normal}
     state = %{state | http_pids: %{}, chans: Map.delete(state.chans, 2)}
 
-    # One that dies before answering closes its channel with an error.
     {:ok, state} = runner_message(state, open)
     {:ok, state} = runner_message(state, %{"t" => "eof", "ch" => 2, "stream" => 0})
     [{pid, 2}] = Map.to_list(state.http_pids)
@@ -596,7 +582,6 @@ defmodule Rail.Tools.RunnerSocketTest do
     assert %{"t" => "close", "ch" => 2, "error" => "Rail failed answering the request"} = Jason.decode!(close)
     refute Map.has_key?(state.chans, 2)
 
-    # A connection that ends stops what it still answers.
     busy = spawn(fn -> Process.sleep(:infinity) end)
     ref = Process.monitor(busy)
     assert :ok = RunnerSocket.terminate(:closed, %{state | http_pids: %{busy => 4}})
@@ -613,7 +598,6 @@ defmodule Rail.Tools.RunnerSocketTest do
     {:ok, state} = runner_message(state, %{"t" => "open", "ch" => 2, "kind" => "git", "service" => "git-upload-pack"})
     %{port: port} = state.chans[2]
 
-    # One already closed is let be.
     {:ok, state} = runner_message(state, %{"t" => "open", "ch" => 4, "kind" => "git", "service" => "git-upload-pack"})
     Port.close(state.chans[4].port)
     assert :ok = RunnerSocket.terminate(:closed, state)
@@ -648,13 +632,11 @@ defmodule Rail.Tools.RunnerSocketTest do
     assert %{"t" => "ack", "ch" => ^ch, "offset" => 8} = Jason.decode!(ack)
     assert_received {:devtools_data, ^ch, "HTTP/1.1"}
 
-    # The browser closing its side ends the channel for the handler.
     assert {:push, [{:text, close}], state} = runner_message(state, %{"t" => "eof", "ch" => ch, "stream" => 0})
     assert %{"t" => "close", "ch" => ^ch} = Jason.decode!(close)
     assert_received {:devtools_closed, ^ch}
     refute Map.has_key?(state.chans, ch)
 
-    # The runner closing one, the handler closing one, and a handler that goes, each end it.
     {:push, _open, state} = RunnerSocket.handle_info({:open_devtools, self(), :a, handler, 9222}, state)
     assert_received {:a, {:ok, _conn, a}}
     assert {:ok, state} = runner_message(state, %{"t" => "close", "ch" => a})
@@ -682,7 +664,6 @@ defmodule Rail.Tools.RunnerSocketTest do
     assert :ok = RunnerSocket.terminate(:closed, state)
     assert_received {:devtools_closed, ^d}
 
-    # Asked of the connection, the open waits for its answer; asked of one that goes, it is not running.
     asking = Elixir.Task.async(fn -> RunnerSocket.open_devtools(sandbox.id, handler, 9222) end)
     assert_receive {:open_devtools, from, ref, ^handler, 9222}
     send(from, {ref, {:ok, self(), 3}})
@@ -781,7 +762,6 @@ defmodule Rail.Tools.RunnerSocketTest do
       assert [{:binary, <<3::32, 0::8, 0::64, "export {}">>}] =
                for({:binary, <<3::32, _rest::binary>>} = f <- frames, do: f)
 
-      # The runner acks what it has, and only then is more of the file sent, a window at a time, until its eof.
       take = fn frames, received ->
         for {:binary, <<1::32, 0::8, offset::64, payload::binary>>} <- frames, reduce: received do
           received when offset == byte_size(received) -> received <> payload
@@ -804,11 +784,10 @@ defmodule Rail.Tools.RunnerSocketTest do
         end)
 
       assert received == big
-      # Its eof is sent once: an ack after it sends nothing more.
+
       assert {:push, [], state} =
                runner_message(state, %{"t" => "ack", "ch" => 1, "stream" => 0, "offset" => byte_size(big)})
 
-      # The caller hears once the runner has every file in place.
       assert {:ok, state} = runner_message(state, %{"t" => "close", "ch" => 3})
       refute_received {^ref, _result}
 
@@ -846,7 +825,6 @@ defmodule Rail.Tools.RunnerSocketTest do
       assert {:push, [], ^state} = RunnerSocket.handle_info({:transfer, self(), ref, {:put_files, []}}, state)
       assert_received {^ref, :ok}
 
-      # A close for a put whose transfer is no longer known changes nothing else.
       gone = %{state | chans: %{9 => %{put: make_ref(), queue: "", sent: 0, acked: 0, exit: :sent}}}
       none = %{}
       assert {:ok, %RunnerSocket{chans: ^none}} = runner_message(gone, %{"t" => "close", "ch" => 9})
@@ -941,7 +919,6 @@ defmodule Rail.Tools.RunnerSocketTest do
             state
         end
 
-      # A frame sent again after a reconnect is acked, and never written twice.
       assert {:push, [_ack], state} = RunnerSocket.handle_in({<<1::32, 0::8, 0::64, "x">>, opcode: :binary}, state)
       refute File.exists?(dest)
 
@@ -1019,7 +996,6 @@ defmodule Rail.Tools.RunnerSocketTest do
       assert_received {^ref, {:error, error}}
       assert error == "#{dir}/file/a: not a directory"
 
-      # A folder where the file should go keeps it from being put there.
       taken = Path.join(dir, "taken")
       File.mkdir_p!(Path.join(taken, "inside"))
       {:push, _get, state} = RunnerSocket.handle_info({:transfer, self(), ref, {:get_file, "/w/a", taken}}, state)
@@ -1078,7 +1054,6 @@ defmodule Rail.Tools.RunnerSocketTest do
       {host, _token} = mac_host(%{"name" => "mac-#{project.key}"})
       test_pid = self()
 
-      # The Mac's rail-host: it makes the task's user, and opens a tcp channel to its sshd as channel 7.
       host_conn =
         spawn_link(fn ->
           {:ok, _owner} = Registry.register(HostRegistry, host.id, nil)
@@ -1168,7 +1143,6 @@ defmodule Rail.Tools.RunnerSocketTest do
       assert {:push, frames, state} = RunnerSocket.handle_info({:mac_closed, 2, "sshd went away"}, state)
       assert [%{"t" => "close", "ch" => 2, "error" => "sshd went away"}] = runner_frames(frames)
 
-      # Nothing more goes to a channel that is closed.
       for message <- [{:mac_data, 2, "late"}, {:mac_eof, 2}, {:mac_closed, 2, nil}],
           do: assert({:ok, ^state} = RunnerSocket.handle_info(message, state))
 

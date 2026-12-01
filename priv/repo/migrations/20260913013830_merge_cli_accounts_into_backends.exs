@@ -2,8 +2,6 @@ defmodule Rail.Repo.Migrations.MergeCliAccountsIntoBackends do
   use Ecto.Migration
 
   def up do
-    # A backend row now carries both the config the user owns and what the last
-    # usage probe found, so there is nothing left for cli_accounts to hold.
     alter table(:backends) do
       add :status, :text, default: "not_configured", null: false
       add :account_label, :text
@@ -13,8 +11,6 @@ defmodule Rail.Repo.Migrations.MergeCliAccountsIntoBackends do
       add :unavailable_reason, :text
     end
 
-    # A probe can land before the user has configured a path, so the column has
-    # to hold a blank until the settings form fills it in.
     execute "ALTER TABLE backends ALTER COLUMN executable_path SET DEFAULT ''"
 
     drop table(:cli_accounts)

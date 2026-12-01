@@ -7,7 +7,6 @@ defmodule Rail.Mcp.Utils.RunToolSavePlanTest do
   alias Rail.Pipeline
   alias Rail.Pipeline.Schemas.Round
 
-  # The smallest plan the structure allows: one decision, one card and one criterion, and no data changes.
   @plan """
   ## Implementation plan
 

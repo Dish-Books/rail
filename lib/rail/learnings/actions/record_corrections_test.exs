@@ -265,7 +265,6 @@ defmodule Rail.Learnings.Actions.RecordCorrectionsTest do
            ] = Repo.all(from o in Observation, where: o.task_id == ^task_id, order_by: o.source_kind)
   end
 
-  # The review agent writes the next round's plan, so a comment on it corrects the review agent, not Plan.
   test "a comment on the next round's plan becomes a rule for the review agent quoting its line", %{
     task: %{id: task_id} = task,
     user_id: user_id
@@ -312,7 +311,6 @@ defmodule Rail.Learnings.Actions.RecordCorrectionsTest do
              Learnings.record_corrections(task, [comment])
   end
 
-  # A screen comment is on what QA drives and the engineer builds, as a Fix on a screen finding is.
   test "a screen comment becomes one provisional rule for the engineer and QA, its reason the state and commit", %{
     task: %{id: task_id} = task,
     user_id: user_id
@@ -343,7 +341,6 @@ defmodule Rail.Learnings.Actions.RecordCorrectionsTest do
              Repo.all(from o in Observation, where: o.task_id == ^task_id)
   end
 
-  # A comment on a finding corrects whoever raised it.
   test "a finding comment becomes one provisional rule for the role that raised the finding, quoting the piece", %{
     task: %{id: task_id} = task,
     user_id: user_id

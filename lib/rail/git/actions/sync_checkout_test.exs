@@ -37,7 +37,6 @@ defmodule Rail.Git.Actions.SyncCheckoutTest do
     File.write!(Path.join(checkout, "new.ex"), "new\n")
 
     assert :ok = Git.sync_checkout(task)
-    # Here it never synced, so the branch alone stands for it.
     refute Git.checkout_dirty?(task)
   end
 

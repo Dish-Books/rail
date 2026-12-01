@@ -14,7 +14,6 @@ defmodule RailWeb.IntercomWebhookController do
     end
   end
 
-  # Intercom signs the raw body with the app's client secret, HMAC-SHA1.
   defp valid_signature?(conn, secret) do
     case get_req_header(conn, "x-hub-signature") do
       ["sha1=" <> signature | _rest] ->

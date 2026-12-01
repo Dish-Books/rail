@@ -24,7 +24,6 @@ defmodule Rail.Issues.Actions.SendIssueToTriage do
     end
   end
 
-  # The tracker call sits inside the lock: a claim committed before it would strand the ticket on a crash.
   defp file(scope, id, project_id) do
     locked =
       Repo.one(
@@ -52,6 +51,5 @@ defmodule Rail.Issues.Actions.SendIssueToTriage do
     end
   end
 
-  # A bracket in the name would end the picture's markdown early.
   defp alt(name), do: String.replace(name, ["[", "]"], "")
 end

@@ -10,7 +10,6 @@ defmodule Rail.Pipeline.Actions.RecordDemoTest do
 
   setup %{project: project} do
     task = learnings_task(project, "RDM-1", :review)
-    # A run starts on HEAD as Rail.Git reads it, so the worktree is a plain directory on a stubbed commit.
     worktree = Path.join(task.scratch_path, "worktree")
     Enum.each([worktree, worktree <> ".git"], &File.mkdir_p!/1)
     {:ok, task} = Pipeline.update_task(task, %{checkout_path: worktree})

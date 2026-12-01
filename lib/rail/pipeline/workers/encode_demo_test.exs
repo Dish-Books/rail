@@ -38,9 +38,6 @@ defmodule Rail.Pipeline.Workers.EncodeDemoTest do
     %{task: task, run: run, demo_dir: demo_dir}
   end
 
-  # The encode squeezes out the time nothing happened, so where a caption plays is
-  # no longer where it was said. Both are kept: the player wants the first, and
-  # the next encode wants the second.
   test "each caption learns where it plays in the video, and keeps where it was said", %{
     task: task,
     demo_dir: demo_dir
@@ -52,8 +49,6 @@ defmodule Rail.Pipeline.Workers.EncodeDemoTest do
     {"at_ms": 95000, "text": "Saved exactly as entered", "criterion": "A bill saves"}
     """)
 
-    # With no Google credentials there is no voice, so each caption goes in with its reading time, four words a
-    # second, and is timed as a silent demo always was.
     expect(Tools, :encode_recording, fn ^demo_dir, [{0, 1_250}, {95_000, 1_200}], :reading ->
       {:ok, Path.join(demo_dir, "demo.webm"), [0, 31_000]}
     end)
@@ -66,7 +61,6 @@ defmodule Rail.Pipeline.Workers.EncodeDemoTest do
            ] = Pipeline.list_demo_beats(task)
   end
 
-  # The voice-over is spoken before the encode, so the encode times each line by how long it takes to say.
   test "each caption is spoken, timed by its line, and plays where its line starts with the voice mixed in there", %{
     task: task,
     run: run,
@@ -96,7 +90,6 @@ defmodule Rail.Pipeline.Workers.EncodeDemoTest do
              Pipeline.list_demo_beats(task)
   end
 
-  # A demo is still worth watching silent, so a voice that failed is said and the video goes out without it.
   test "a voice that could not be spoken or mixed is said, and the demo goes out silent", %{
     task: task,
     run: run,
@@ -151,7 +144,6 @@ defmodule Rail.Pipeline.Workers.EncodeDemoTest do
       Plug.Conn.send_resp(conn, 200, "")
     end)
 
-    # A re-recorded demo replaces the link rather than adding another under it.
     Req.Test.expect(Client, 3, fn conn ->
       case {conn.method, conn.request_path} do
         {"POST", "/app/installations/" <> _id} ->
@@ -180,7 +172,6 @@ defmodule Rail.Pipeline.Workers.EncodeDemoTest do
     assert pull_request == "Opened by Rail.\n\n## Demo\n\n[Watch the demo](#{url})"
   end
 
-  # Each platform's demo is its own video, in its own folder, with a section of its own on the pull request.
   test "an iOS demo is encoded from its folder and linked beside web's on the pull request", %{
     task: %{issue_id: issue_id} = task,
     run: run,
@@ -268,7 +259,6 @@ defmodule Rail.Pipeline.Workers.EncodeDemoTest do
              Repo.all(from c in Comment, where: c.issue_id == ^task.issue_id)
   end
 
-  # A demo is not a reason to fail the review, so what went wrong is said where the human reads the run.
   test "a demo that could not be published says so on the demo recorder's run", %{
     task: task,
     run: run,
@@ -305,7 +295,6 @@ defmodule Rail.Pipeline.Workers.EncodeDemoTest do
              Pipeline.list_run_events(run)
   end
 
-  # Not the recorder's fault at all, and still the reason there is nothing to watch.
   test "a machine with no ffmpeg says that rather than blaming the recording", %{
     task: task,
     run: run,
@@ -321,7 +310,6 @@ defmodule Rail.Pipeline.Workers.EncodeDemoTest do
              Pipeline.list_run_events(run)
   end
 
-  # One line, since a log line that wraps reads its tail as the agent's words.
   test "an encode that failed says what ffmpeg said, on one line", %{task: task, run: run, demo_dir: demo_dir} do
     File.mkdir_p!(Path.join(demo_dir, "frames"))
 
@@ -353,14 +341,12 @@ defmodule Rail.Pipeline.Workers.EncodeDemoTest do
     assert_received {:output_saved, ^task_id}
   end
 
-  # The demo recorder's run is where a problem is said, and a task can lose it before the job runs.
   test "a task with no demo recorder run has nowhere to say what went wrong", %{task: task, run: run} do
     Repo.delete!(run)
 
     assert :ok = perform_job(EncodeDemo, %{task_id: task.id})
   end
 
-  # A deploy that cuts an encode off leaves it executing; Oban's lifeline rescues it only into an attempt left.
   test "an encode cut off once is tried a second time", %{task: %{id: task_id}} do
     assert %{max_attempts: 2} = EncodeDemo.new(%{task_id: task_id}).changes
   end

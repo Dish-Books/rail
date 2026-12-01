@@ -38,8 +38,6 @@ defmodule Rail.Pipeline.Actions.EnterStageTest do
     %{project: project, task: task, roles: roles}
   end
 
-  # Git is only ever asked through Rail.Git, so the worktree is a plain directory, on the commit whose sha is all a's
-  # with nothing changed against main, and the repo has no prompts of its own.
   setup %{task: task} do
     worktree = Path.join(task.scratch_path, "worktree")
     Enum.each([worktree, worktree <> ".git"], &File.mkdir_p!/1)
@@ -105,7 +103,6 @@ defmodule Rail.Pipeline.Actions.EnterStageTest do
       assert {:ok, _run_or_task} = Pipeline.enter_stage(task, stage, start: stage != :merged)
       assert_enqueued(worker: AdvanceTrackerState, args: %{issue_id: task.issue_id})
 
-      # Finish it, since a queued move would absorb the next stage's.
       Repo.update_all(Oban.Job, set: [state: "completed"])
     end
   end
@@ -202,9 +199,6 @@ defmodule Rail.Pipeline.Actions.EnterStageTest do
     assert %Task{stage: :review} = Repo.reload!(task)
   end
 
-  # A run left running with no OS process behind it is one nothing recovers:
-  # reconciliation works from `os_processes` rows and there is none, so it reads
-  # as busy forever and hides every button that would move the task on.
   test "a spawn that never happens leaves the stage entered and the run settled", %{task: task} do
     stub(Tools, :start_os_process, fn _spawned, _argv -> {:error, :dispatch_disabled} end)
 

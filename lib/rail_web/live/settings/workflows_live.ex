@@ -28,7 +28,6 @@ defmodule RailWeb.Settings.WorkflowsLive do
   """
 
   def mount(_params, _session, socket) do
-    # Projects too, since a row says when its project is inactive.
     if connected?(socket) do
       Phoenix.PubSub.subscribe(Rail.PubSub, "workflows")
       Phoenix.PubSub.subscribe(Rail.PubSub, "projects")
@@ -254,7 +253,6 @@ defmodule RailWeb.Settings.WorkflowsLive do
     {:noreply, socket}
   end
 
-  # The switch sends the state it is asking for, so a second click or a second tab sets it again rather than undoing it.
   def handle_event("set_paused", %{"id" => id, "paused" => paused}, socket) do
     %Workflow{} = workflow = Enum.find(socket.assigns.workflows, &(&1.id == id))
     {:ok, _workflow} = Workflows.set_workflow_paused(socket.assigns.current_scope, workflow, paused == "true")

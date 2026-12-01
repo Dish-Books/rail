@@ -11,7 +11,6 @@ defmodule Rail.Pipeline.Actions.PurgeTaskTest do
   alias Rail.Tools.Schemas.BrowserSession
   alias Rail.Tools.Schemas.OsProcess
 
-  # Git is faked at its boundary: reading the default branch for real is for `Rail.Git`'s own tests.
   setup do
     stub(Git, :read_default_branch_file, fn _project, path -> {:error, "fatal: path '#{path}' does not exist"} end)
     :ok
@@ -48,7 +47,6 @@ defmodule Rail.Pipeline.Actions.PurgeTaskTest do
     assert %Task{id: ^task_id, cleaned_up_at: nil} = Repo.get(Task, task_id)
   end
 
-  # The task's delete takes the session rows with it, and the reconciler only closes contexts it has a row for.
   test "closes the task's open browser sessions", %{project: project} do
     {:ok, %Task{id: task_id} = task} =
       %Issue{}
@@ -73,7 +71,6 @@ defmodule Rail.Pipeline.Actions.PurgeTaskTest do
     assert_receive {:browser_closed, ^task_id, "qa"}
   end
 
-  # Runs have no foreign key to tasks, so nothing else would take them.
   test "deletes the task's runs with their processes and events", %{project: project} do
     [{:ok, %Task{id: task_id} = task}, {:ok, %Task{id: other_task_id}}] =
       for identifier <- ["lin_purge_rows", "lin_purge_neighbor"] do

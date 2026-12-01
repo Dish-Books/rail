@@ -80,7 +80,6 @@ defmodule RailWeb.Components.FindingCodeTest do
     end
   end
 
-  # The wrap variant reads `data-diff-wrap` on an ancestor, so the excerpt wraps whatever the Diff item does.
   test "the excerpt always wraps" do
     html = (&FindingCode.finding_code/1) |> render_component(excerpt: @excerpt) |> Floki.parse_fragment!()
 

@@ -309,8 +309,6 @@ defmodule RailWeb.Components.LearningDetail do
     """
   end
 
-  # A diff comment's rule quotes the code it was left on, which reads as code. A design comment's quotes the start
-  # of its element, which the element itself, drawn from its capture, stands in for.
   defp calculate_why(nil), do: nil
 
   defp calculate_why(why) do

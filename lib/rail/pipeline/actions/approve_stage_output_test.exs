@@ -36,7 +36,6 @@ defmodule Rail.Pipeline.Actions.ApproveStageOutputTest do
       })
 
     {:ok, task} = Pipeline.create_task(issue, {:custom, "Missing strings"})
-    # HEAD is asked of Rail.Git, so the worktree is a plain directory on a branch with nothing changed.
     checkout_path = Path.join(task.scratch_path, "worktree")
     Enum.each([checkout_path, checkout_path <> ".git"], &File.mkdir_p!/1)
     {:ok, task} = Pipeline.update_task(task, %{checkout_path: checkout_path})
@@ -107,7 +106,6 @@ defmodule Rail.Pipeline.Actions.ApproveStageOutputTest do
 
     assert :ok = perform_job(StartEngineer, args)
 
-    # Product is off, so the Plan it entered holds the issue as its ticket.
     assert %Round{ticket: %Round.Ticket{title: "Translation sync"}} = Pipeline.read_plan(task)
   end
 

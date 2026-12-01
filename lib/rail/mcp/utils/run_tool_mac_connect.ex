@@ -64,7 +64,6 @@ defmodule Rail.Mcp.Utils.RunToolMacConnect do
     end
   end
 
-  # The platform's environment, such as DEVELOPER_DIR or ANDROID_HOME, in every shell of the task's user on the Mac.
   defp profile(%OsProcess{} = os_process, %Task{} = task, platform) do
     %Project{} = project = Repo.get!(Project, task.project_id)
 

@@ -18,15 +18,11 @@ defmodule Rail.Pipeline.Schemas.FindingComment do
   @primary_key {:id, UXID, autogenerate: true, prefix: "fcm"}
   schema "finding_comments" do
     field :piece, Ecto.Enum, values: @pieces
-    # Which place or note, by its position on the finding; nil for every other piece.
     field :index, :integer
-    # The piece's label and its text when the comment was written, set from the finding, never the client.
     field :label, :string
     field :quote, :string
     field :body, :string
-    # The pictures sent with it, by their names in the task's attachments folder.
     field :images, {:array, :string}, default: []
-    # Left out of the changeset, so only sending moves it.
     field :status, Ecto.Enum, values: [:unsent, :sent], default: :unsent
 
     belongs_to :task, Task
@@ -57,7 +53,6 @@ defmodule Rail.Pipeline.Schemas.FindingComment do
   def edit_changeset(%__MODULE__{} = comment, attrs) do
     comment
     |> cast(attrs, [:body])
-    # A blank text casts to nil, which is refused below.
     |> update_change(:body, &(&1 && String.trim(&1)))
     |> validate_comment_body()
   end
@@ -131,7 +126,6 @@ defmodule Rail.Pipeline.Schemas.FindingComment do
 
   defp place_text(%FindingPlace{} = place), do: FindingPlace.describe(place)
 
-  # What the note is, so two notes of one round read apart in the card, the tray and the lead's note.
   defp note_label(%FindingNote{kind: :raised, round: round}), do: "Round #{round}, raised"
   defp note_label(%FindingNote{kind: :ruling, decision: :skip, round: round}), do: "Round #{round}, ruled Don't fix"
   defp note_label(%FindingNote{kind: :ruling, decision: :new_issue, round: round}), do: "Round #{round}, ruled New issue"
@@ -142,7 +136,6 @@ defmodule Rail.Pipeline.Schemas.FindingComment do
   defp note_label(%FindingNote{status: :fixed, round: round}), do: "Round #{round} pass, checked fixed"
   defp note_label(%FindingNote{round: round}), do: "Round #{round} pass, still open"
 
-  # As the finding's history reads it, short of who ruled, which the lead does not need.
   defp note_text(%FindingNote{kind: :raised} = note), do: "Raised#{on(note.commit)}#{words(note.text)}"
   defp note_text(%FindingNote{kind: :ruling, decision: :skip}), do: "Ruled Don't fix"
   defp note_text(%FindingNote{kind: :ruling, decision: :new_issue}), do: "Ruled New issue"

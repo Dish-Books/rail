@@ -30,7 +30,6 @@ defmodule Rail.Pipeline.Actions.SaveDemoTest do
     assert_received {:output_saved, ^task_id}
   end
 
-  # The demo is of what is on the branch now, and the panel says which commit that was.
   test "a write-up says the commit it was saved on", %{task: task} do
     worktree = Path.join(task.scratch_path, "worktree")
     Enum.each([worktree, worktree <> ".git"], &File.mkdir_p!/1)
@@ -44,7 +43,6 @@ defmodule Rail.Pipeline.Actions.SaveDemoTest do
     assert %Demo{commit: ^head_sha} = Pipeline.read_demo(Repo.preload(task, :issue))
   end
 
-  # Saving is how the recorder says the take is over, so the encode starts then rather than when Review ends.
   test "saving stops the recording and queues its encode", %{task: %{id: task_id} = task} do
     expect(Tools, :stop_browser_recording, fn %{id: ^task_id} -> nil end)
 
@@ -52,7 +50,6 @@ defmodule Rail.Pipeline.Actions.SaveDemoTest do
     assert_enqueued(worker: EncodeDemo, args: %{task_id: task_id})
   end
 
-  # The encode publishes it on the issue, so a take already encoded is posted again only when there is a new one.
   test "a write-up saved over a take already encoded queues no encode", %{task: %{id: task_id} = task} do
     File.mkdir_p!(Path.join(task.scratch_path, "demo"))
     File.write!(Path.join([task.scratch_path, "demo", "demo.webm"]), "webm bytes")
@@ -88,7 +85,6 @@ defmodule Rail.Pipeline.Actions.SaveDemoTest do
     refute_enqueued(worker: EncodeDemo)
   end
 
-  # A device's take comes in as frames beside its captions, so the same encode makes its video.
   test "on iOS saving stops the simulator's recording, brings it in as frames and queues its own encode", %{
     task: %{id: task_id} = task
   } do
@@ -111,7 +107,6 @@ defmodule Rail.Pipeline.Actions.SaveDemoTest do
     assert_enqueued(worker: EncodeDemo, args: %{task_id: task_id, platform: :ios})
   end
 
-  # The encode still runs, to say why there is no video.
   test "a device take that was lost, or never started, leaves no frames and still queues the encode", %{
     task: %{id: task_id} = task
   } do
@@ -126,7 +121,6 @@ defmodule Rail.Pipeline.Actions.SaveDemoTest do
     refute File.exists?(Path.join(folder, "take.json"))
     assert_enqueued(worker: EncodeDemo, args: %{task_id: task_id, platform: :android})
 
-    # With no take at all, nothing is asked of the device.
     reject(&Tools.run_device/3)
     assert {:ok, %Demo{}} = Pipeline.save_demo(task, %{"title" => "Bills", "summary" => "Again."}, android)
   end

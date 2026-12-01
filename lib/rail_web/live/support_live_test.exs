@@ -25,7 +25,6 @@ defmodule RailWeb.SupportLiveTest do
     unique = System.unique_integer([:positive])
     app_id = "app#{unique}"
 
-    # Attachments a pass downloads; everything else a test expects by name.
     Req.Test.stub(Rail.Intercom, fn conn ->
       assert %{method: "GET", host: "downloads.intercomcdn.com"} = conn
       Plug.Conn.send_resp(conn, 200, "file-bytes")
@@ -286,13 +285,11 @@ defmodule RailWeb.SupportLiveTest do
     assert has_element?(view, "#support-chat-text[disabled]")
     assert has_element?(view, "#support-send-hint", "Send waits until the agent finishes.")
     assert has_element?(view, "#support-filter-drafting", "Drafting · 1")
-    # The badge counts what waits on a person, and a draft in progress waits on the agent.
     refute has_element?(view, "#support-badge")
 
     view |> form("#support-reply-form", %{"conversation" => %{"reply_text" => "Typed"}}) |> render_change()
     assert has_element?(view, "#support-send-failed", "The agent is still working on the draft.")
 
-    # A reconnect sends the disabled chat box back with no text.
     render_change(view, "chat_change", %{"_target" => ["chat_message", "text"]})
     assert has_element?(view, "#support-chat-running", "Running")
   end
@@ -730,7 +727,6 @@ defmodule RailWeb.SupportLiveTest do
     assert has_element?(view, "#approve-rule-#{id}[disabled]")
     assert has_element?(view, "#reject-rule-#{id}[disabled]")
 
-    # A click from a tab that had not heard the pass start is refused, and the rule waits.
     render_click(view, "approve_rule", %{"id" => id})
     assert %LearningProposal{status: :pending} = Repo.get!(LearningProposal, id)
     assert has_element?(view, "#support-rule-#{id}")
@@ -759,7 +755,6 @@ defmodule RailWeb.SupportLiveTest do
   } do
     {:ok, view, _html} = live(conn, ~p"/support/#{conversation.id}")
 
-    # Access taken away before this tab heard of it.
     :sys.replace_state(view.pid, fn state ->
       put_in(state.socket.assigns.current_scope, Scope.for_user(%{user | project_ids: []}))
     end)
@@ -797,13 +792,11 @@ defmodule RailWeb.SupportLiveTest do
     assert has_element?(view, "#support-badge", "1")
 
     {:ok, _done} = Support.mark_support_done(Scope.for_user(user), conversation)
-    # A burst of changes, as an import sends, waits for the one recount already coming.
     Phoenix.PubSub.broadcast(Rail.PubSub, "support", {:support_changed, conversation.id})
     assert has_element?(view, "#support-badge", "1")
 
     eventually(fn -> refute has_element?(view, "#support-badge") end, 3_000)
 
-    # The Triage page's own messages still reach it.
     send(view.pid, {:triage_changed, "thr_elsewhere"})
     assert has_element?(view, "#triage-page")
   end
@@ -847,7 +840,6 @@ defmodule RailWeb.SupportLiveTest do
 
     Req.Test.expect(Rail.Intercom, &Req.Test.json(&1, payload))
     {:ok, _synced} = Support.sync_intercom_conversation(workspace, payload["id"])
-    # A second announcement while the first reload waits schedules no other.
     send(view.pid, {:intercom_workspace_changed, workspace.id})
 
     eventually(fn -> assert has_element?(view, "#support-conversation", "also shows on the menu card") end, 4_000)
@@ -910,7 +902,6 @@ defmodule RailWeb.SupportLiveTest do
     assert has_element?(view, "#support-drafting")
     assert has_element?(view, ~s(#support-message-text[placeholder="Message Marta Kowalczyk in Intercom as Dana W."]))
     refute has_element?(view, "#support-message-text[disabled]")
-    # LiveView puts a phx-disable-with button back by its text alone, which drops the icon.
     refute has_element?(view, "#support-message-send[phx-disable-with]")
     assert has_element?(view, "#support-message-send .pi-paper-plane-tilt-bold")
 

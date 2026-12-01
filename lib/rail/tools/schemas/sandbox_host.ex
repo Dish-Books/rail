@@ -13,11 +13,8 @@ defmodule Rail.Tools.Schemas.SandboxHost do
     field :name, :string
     field :platforms, {:array, Ecto.Enum}, values: @platforms, default: []
     field :connection, Ecto.Enum, values: @connections, default: :access
-    # SHA-256 of the token its control socket opens with; the token itself is shown once and never kept.
     field :token_hash, :binary, redact: true
-    # The Access service token's client ID it must come with, so one host's token cannot speak for another.
     field :access_client_id, :string
-    # What it last said it has: `slots`, its `ssh_host_key`, and its `version`, `os` and `arch`.
     field :reported, :map, default: %{}
     field :connected_at, :utc_datetime_usec
     field :seen_at, :utc_datetime_usec
@@ -58,7 +55,6 @@ defmodule Rail.Tools.Schemas.SandboxHost do
   def platforms, do: @platforms
   def connections, do: @connections
 
-  # A form sends a blank beside its boxes, so that ticking none still says so.
   defp scrub_platforms(%{"platforms" => platforms} = attrs) when is_list(platforms),
     do: %{attrs | "platforms" => Enum.reject(platforms, &(&1 == ""))}
 

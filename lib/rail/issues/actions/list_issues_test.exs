@@ -130,7 +130,6 @@ defmodule Rail.Issues.Actions.ListIssuesTest do
       })
       |> Repo.insert!()
 
-    # Pinned so the Duplicate issue's urgent priority is not counted.
     only_medium = %{medium: 1}
 
     assert %{issues: [%Issue{id: ^triage_id}], total: 1, priority_counts: ^only_medium} =
@@ -245,18 +244,15 @@ defmodule Rail.Issues.Actions.ListIssuesTest do
     assert %{issues: [%Issue{id: ^third}, %Issue{id: ^fourth}], total: 5} = Issues.list_issues(limit: 2, offset: 2)
     assert %{issues: [%Issue{id: ^fifth}]} = Issues.list_issues(limit: 2, offset: 4)
 
-    # Picking a priority narrows the list and its total, but every chip still counts.
     assert %{
              issues: [%Issue{id: ^second}, %Issue{id: ^third}],
              total: 2,
              priority_counts: %{urgent: 1, high: 2, low: 1, medium: 1}
            } = Issues.list_issues(priority: :high)
 
-    # Leaving issues out happens before the limit, so the page still fills.
     assert %{issues: [%Issue{id: ^third}, %Issue{id: ^fourth}]} =
              Issues.list_issues(limit: 2, exclude_ids: [first, second])
 
-    # Updating the oldest issue brings it to the top.
     issues |> List.first() |> Issue.changeset(%{title: "Touched"}) |> Repo.update!()
     assert %{issues: [%Issue{id: ^fifth}]} = Issues.list_issues(limit: 1)
   end
@@ -423,7 +419,6 @@ defmodule Rail.Issues.Actions.ListIssuesTest do
           clone_path: "/tmp/#{key}"
         })
 
-      # Cycle 1 runs Nov 10 to 23 and closes holding `rolled` In Progress and `kept` Done.
       :ok = Issues.close_cycle_day(~D[2026-11-10])
       stub(Date, :utc_today, fn -> ~D[2026-11-12] end)
       {:ok, %{cycles: [first, second | _later]}} = Issues.get_cycles(local)
@@ -436,7 +431,6 @@ defmodule Rail.Issues.Actions.ListIssuesTest do
       {:ok, kept} = Issues.set_issue_status(system_scope(), kept, %{id: "done", name: "Done", state: :done})
       :ok = Issues.close_cycle_day(~D[2026-11-24])
 
-      # In Cycle 2, `rolled` is finished and `kept` reopened.
       stub(Date, :utc_today, fn -> ~D[2026-11-25] end)
       {:ok, _done} = Issues.set_issue_status(system_scope(), rolled, %{id: "done", name: "Done", state: :done})
       {:ok, _reopened} = Issues.set_issue_status(system_scope(), kept, %{id: "todo", name: "Todo", state: :todo})

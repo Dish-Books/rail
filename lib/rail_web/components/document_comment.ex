@@ -116,7 +116,6 @@ defmodule RailWeb.Components.DocumentComment do
     """
   end
 
-  # Every node of a diagram has the same label, so the node is named by its id. A finding's piece has a label of its own.
   defp name(%{element_kind: :node, element_text: id}), do: "Node #{id}"
   defp name(%{element_label: label}), do: label
   defp name(%{label: label}), do: label

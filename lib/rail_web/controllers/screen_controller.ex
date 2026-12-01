@@ -5,8 +5,6 @@ defmodule RailWeb.ScreenController do
   alias Rail.Pipeline.Schemas.Task
   alias Rail.Scope
 
-  # Named by the state's key alone, since a state has one picture, so the file served is one the listing found and
-  # never a path from the URL. An iOS or Android state's key starts with its platform, whose folder it is in.
   def show(conn, %{"task_id" => task_id, "key" => key}) do
     platform = Enum.find([:ios, :android], &String.starts_with?(key, "#{&1}-"))
 

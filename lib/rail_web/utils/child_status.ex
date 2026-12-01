@@ -74,7 +74,6 @@ defmodule RailWeb.Utils.ChildStatus do
     }
   end
 
-  # Nobody will work on it again, so it waits on nobody and is never in the way of the split finishing.
   defp canceled(%Issue{state: state}) do
     label = Issue.state_label(state)
 
@@ -100,7 +99,6 @@ defmodule RailWeb.Utils.ChildStatus do
     }
   end
 
-  # It builds on work that will never merge, so only its owner canceling it too lets the split finish.
   defp blocked({canceled, removed}) do
     chip = %{label: "Blocked", icon: "pi-warning-circle", class: @amber}
     blocked_by = canceled ++ removed
@@ -134,7 +132,6 @@ defmodule RailWeb.Utils.ChildStatus do
     }
   end
 
-  # Finalize waits on people, unless a comment resumed its run, which waits on no one while it is at work.
   defp finalizing(%Task{} = child, run) do
     style = run_state_style(run, child)
     working? = finalize_run_working?(child, run)
@@ -232,9 +229,6 @@ defmodule RailWeb.Utils.ChildStatus do
     }
   end
 
-  # A question is answered in its agent's conversation, beside the plan, which opens on the review agent unless
-  # another is named; anything else needing the reader is the stage's own item. A child starts at Engineer, so Plan
-  # is never the one asking.
   defp action_params(:blocked, %Task{}, %Run{role: %{stage: :review_lead}}), do: [item: "plan"]
   defp action_params(:blocked, %Task{}, %Run{role: %{stage: stage}}), do: [item: "plan", agent: stage]
   defp action_params(_state, %Task{stage: :engineer}, _run), do: [item: "diff"]

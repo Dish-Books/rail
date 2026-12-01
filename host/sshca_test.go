@@ -14,7 +14,6 @@ import (
 	"testing"
 )
 
-// pubKey is an OpenSSH public key line of type typ, its blob saying blobType.
 func pubKey(typ, blobType string) string {
 	blob := binary.BigEndian.AppendUint32(nil, uint32(len(blobType)))
 	blob = append(blob, blobType...)
@@ -43,7 +42,6 @@ func TestSyncCA(t *testing.T) {
 		io.WriteString(w, body)
 	})
 
-	// It fetches on connecting to Rail, as the host.
 	serve(t, env)
 	rail.accept(t)
 	eventually(t, "the CA", func() bool {
@@ -58,7 +56,6 @@ func TestSyncCA(t *testing.T) {
 		t.Fatal(st.Mode(), env.owns)
 	}
 
-	// The same CA is left be; a new one replaces it.
 	env.h.syncCA(context.Background())
 	if strings.Count(env.log.String(), "installed Rail's SSH CA") != 1 {
 		t.Fatal(env.log.String())

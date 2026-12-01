@@ -1,16 +1,3 @@
-# Writes assets/css/code.css from two Lumis themes.
-#
-#     mix run assets/vendor/code_css.exs
-#
-# `Rail.Git.Utils.HighlightLines` highlights with Lumis's `:html_linked`
-# formatter, which names its tokens (`l-keyword`, `l-string`) and leaves the
-# colors to a stylesheet. Lumis ships one stylesheet per theme, each a flat list
-# of those class names; this reads two of them and writes one, the light theme's
-# rules as they are and the dark theme's under `[data-theme="dark"]`, which is
-# how the rest of the app spells dark mode.
-#
-# The themes' own `.lumis` rule is dropped: it paints a background, and the
-# background of a diff line belongs to the diff.
 
 light = "github_light"
 dark = "onedark"

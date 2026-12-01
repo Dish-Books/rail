@@ -34,7 +34,6 @@ defmodule Rail.Mcp.Utils.RunToolQaCheckTest do
              Pipeline.read_qa_checklist(task)
   end
 
-  # Every refusal is one, in words the agent can act on the next call.
   test "every way of getting it wrong is refused in words", %{task: task} do
     assert {:refused, unknown} = run_tool_qa_check(task, %{"key" => "invented", "outcome" => "pass"}, [])
     assert unknown =~ ~s(No check called "invented")

@@ -228,7 +228,6 @@ defmodule RailWeb.Utils.StageLabelTest do
     assert stage_label(%Task{stage: :engineer}, %Run{status: :running}) == "Implement running"
   end
 
-  # Finalize records the merge before the issue is completed, and the child need not wait for that.
   test "a child is not held on a sibling merged through Finalize" do
     siblings = [%Task{split_position: 1, merged_at: DateTime.utc_now(), issue: %Issue{identifier: "SPL-1"}}]
     child = %Task{stage: :engineer, runs: [], builds_on: [1], parent_task: %Task{children: siblings}}
@@ -250,12 +249,10 @@ defmodule RailWeb.Utils.StageLabelTest do
       File.write!(path, Jason.encode!(Map.merge(sent, %{plan: "### What changes", covered_comments: 1, version: 1})))
       assert fix_plan_waiting?(task)
 
-      # A finding the round sent is no longer ruled Fix, since it is not on the task.
       out_of_date = Map.merge(sent, %{plan: "p", covered_comments: 1, covered_keys: ["gone"], findings: [%{key: "gone"}]})
       File.write!(path, Jason.encode!(out_of_date))
       assert fix_plan_waiting?(task)
 
-      # The header still names the stage.
       assert approval_label(task) == "Review"
     end
 

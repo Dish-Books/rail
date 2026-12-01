@@ -21,7 +21,6 @@ defmodule Rail.Issues.Tracker do
 
   @ranks %{todo: 0, in_progress: 1, in_review: 2, done: 3}
   @statuses [:todo, :in_progress, :in_review, :done, :canceled]
-  # The kind of each, which `Issue.calculate_status_groups/3` orders the groups by.
   @status_types %{
     todo: "unstarted",
     in_progress: "started",
@@ -31,8 +30,6 @@ defmodule Rail.Issues.Tracker do
   }
   @asset_name ~r/\A[0-9a-f]{8}-[0-9a-f-]{27}-[\w.-]+\z/
 
-  # The URL names the id, so it is drawn here unless the caller drew it to store files under it first. The identifier is
-  # unknown until Postgres numbers the row.
   def create_issue(_scope, %Project{}, %{state: state} = attrs) do
     id = attrs[:id] || UXID.generate!(prefix: "iss")
 
@@ -47,7 +44,6 @@ defmodule Rail.Issues.Tracker do
      })}
   end
 
-  # Judged on the locked row, so a person's cancel while this runs is never moved past. Finished states rank past Done.
   def advance_issue(%Issue{} = issue, target) do
     with {:ok, _issue} <-
            write_issue_status(issue, fn %Issue{state: state} ->
@@ -81,7 +77,6 @@ defmodule Rail.Issues.Tracker do
     end
   end
 
-  # The unique index keeps one link per URL, so a retried job adds nothing.
   def link_url(%Issue{id: issue_id}, url, title) do
     with {:ok, _link} <-
            %IssueLink{issue_id: issue_id}
@@ -91,7 +86,6 @@ defmodule Rail.Issues.Tracker do
     end
   end
 
-  # `KEY-12` in any case, or `12`. A key may hold a `-`, so the key is matched whole rather than split off.
   def canonical_identifier(%Project{key: key}, identifier) do
     case Regex.run(~r/\A(?:#{Regex.escape(key)}-)?(\d+)\z/i, identifier) do
       [_identifier, number] -> {:ok, "#{key}-#{String.to_integer(number)}"}
@@ -99,7 +93,6 @@ defmodule Rail.Issues.Tracker do
     end
   end
 
-  # A fresh id per upload, so a re-recorded demo gets a new address and no browser shows its cached copy of the old.
   def upload_asset(%Issue{id: issue_id}, filename, content_type, data_binary) do
     name = "#{Ecto.UUID.generate()}-#{calculate_asset_name(filename)}"
 
@@ -107,14 +100,12 @@ defmodule Rail.Issues.Tracker do
          do: {:ok, RailWeb.Endpoint.url() <> "/issues/#{issue_id}/assets/#{name}"}
   end
 
-  # Only a name in the shape uploads write, so no path reaches another issue's file or a listing of the bucket.
   def get_asset(%Issue{id: issue_id}, name) do
     if Regex.match?(@asset_name, name),
       do: ObjectStorage.get_object("#{issue_id}/#{name}"),
       else: {:error, :not_found}
   end
 
-  # The current cycle is the one running, or else the next to start.
   def get_cycles(%Project{id: project_id}) do
     today = Date.utc_today()
 
@@ -142,7 +133,6 @@ defmodule Rail.Issues.Tracker do
 
     current = Enum.find(entries, &(&1.status == :running)) || Enum.find(entries, &(&1.status == :upcoming))
 
-    # Each carries its Rail state, which is what its group's icon shows.
     statuses =
       for {state, position} <- Enum.with_index(@statuses),
           do: %{name: Issue.state_label(state), type: @status_types[state], position: position, state: state}
@@ -177,10 +167,8 @@ defmodule Rail.Issues.Tracker do
     {:ok, Enum.map(@statuses, &%{id: Atom.to_string(&1), name: Issue.state_label(&1), state: &1})}
   end
 
-  # `Rail.Issues.set_issue_status/3` writes these, so the finished hooks fire in one place for every tracker.
   def set_status(_scope, %Issue{}, %{state: state}), do: {:ok, status_attrs(state)}
 
-  # Down to the shape `get_asset/2` serves, whatever a person's file was called.
   defp calculate_asset_name(filename) do
     case String.replace(filename, ~r/[^\w.-]+/, "-") do
       "" -> "file"

@@ -39,7 +39,6 @@ defmodule RailWeb.Mcp.TaskJSON do
   defp assignee(%User{login: login}), do: login
   defp assignee(nil), do: nil
 
-  # A split's children carry the work, so its own branch name is no branch anyone pushes to.
   defp branch(%Task{stage: :split}), do: nil
   defp branch(%Task{branch_name: name}), do: name
 end

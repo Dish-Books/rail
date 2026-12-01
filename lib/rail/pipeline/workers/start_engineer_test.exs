@@ -24,7 +24,6 @@ defmodule Rail.Pipeline.Workers.StartEngineerTest do
     {:ok, task} = Pipeline.create_task(issue, :engineer)
     {:ok, engineer} = Roles.get_role(project_id: project.id, stage: :engineer)
 
-    # A spawn that writes its row, as the real one does before anything can fail.
     spawned = fn run, _argv ->
       process =
         Repo.insert!(%OsProcess{
@@ -162,7 +161,6 @@ defmodule Rail.Pipeline.Workers.StartEngineerTest do
     end
   end
 
-  # A plan approved just before Discard must not rebuild the worktree and push the branch again.
   test "a task cleaned up after the job was queued is left alone", %{task: task} do
     reject(&Tools.start_os_process/2)
     {:ok, %Task{}} = Pipeline.update_task(task, %{cleaned_up_at: DateTime.utc_now()})

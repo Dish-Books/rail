@@ -9,7 +9,6 @@ defmodule Rail.Pipeline.Actions.CheckBaseTest do
 
   setup %{project: project} do
     task = learnings_task(project, "CKB-1", :review)
-    # Git is stubbed, so the worktree is only looked for: a plain directory stands in for it.
     checkout_path = Path.join(System.tmp_dir!(), "rail_ckb_wt_#{System.unique_integer([:positive])}")
     Enum.each([checkout_path, checkout_path <> ".git"], &File.mkdir_p!/1)
     on_exit(fn -> File.rm_rf(checkout_path) end)
@@ -84,7 +83,6 @@ defmodule Rail.Pipeline.Actions.CheckBaseTest do
     task = learnings_task(project, "CKB-2", :review)
     on_exit(fn -> File.rm_rf(task.scratch_path) end)
     assert {:ok, _path} = Git.get_or_create_checkout(project, task)
-    # Only the project's clone can bring the task's repository a newer default.
     git!(Task.repo_path(task), ["remote", "set-url", "origin", "/tmp/nowhere_#{System.unique_integer([:positive])}"])
 
     assert {:ok, %Task{base_behind: false}} = Pipeline.check_base(task)

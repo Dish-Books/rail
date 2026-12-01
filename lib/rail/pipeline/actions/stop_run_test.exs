@@ -82,7 +82,6 @@ defmodule Rail.Pipeline.Actions.StopRunTest do
     assert ["[rail] Stopped by user."] = Enum.map(Pipeline.list_run_events(run), & &1.line)
   end
 
-  # Plan's worktree setup runs beside its agent on the same run, so stopping the run stops both.
   test "stopping a Plan run stops its agent's turn and the worktree setup beside it", %{
     project: project,
     working: working
@@ -91,7 +90,6 @@ defmodule Rail.Pipeline.Actions.StopRunTest do
     run = working.(%{role_id: plan.id, status: :waiting_for_resources})
     launch = Jason.encode!(%{"executable" => "/bin/true", "args" => [], "env" => %{}, "cwd" => "/tmp"})
 
-    # Holds every CPU, so neither stop lets the other into a sandbox meanwhile.
     Repo.insert!(%OsProcess{
       run_id: working.(%{}).id,
       task_id: run.task_id,
@@ -123,7 +121,6 @@ defmodule Rail.Pipeline.Actions.StopRunTest do
     end
   end
 
-  # A run that never got a sandbox has no process to settle, so the stop is all there is to announce.
   test "stopping a run waiting in line tells whoever is watching the pipeline", %{task: %{id: task_id}, working: working} do
     Phoenix.PubSub.subscribe(Rail.PubSub, "pipeline")
     run = working.(%{status: :waiting_for_resources})
@@ -140,15 +137,12 @@ defmodule Rail.Pipeline.Actions.StopRunTest do
     assert_received {:run_changed, ^run_id}
   end
 
-  # The latch says the lead's latest turn ended with its review saved, which a turn stopped half way did not.
   test "a Review lead an earlier round latched, messaged and then stopped, reads stopped", %{
     project: project,
     task: task
   } do
     on_exit(fn -> File.rm_rf(task.scratch_path) end)
 
-    # Git is only ever asked through Rail.Git, so the worktree is a plain directory, on the commit whose sha is all a's
-    # with nothing changed against main.
     worktree = Path.join(task.scratch_path, "worktree")
     Enum.each([worktree, worktree <> ".git"], &File.mkdir_p!/1)
     {:ok, task} = Pipeline.update_task(task, %{stage: :review, checkout_path: worktree})
@@ -219,9 +213,6 @@ defmodule Rail.Pipeline.Actions.StopRunTest do
     assert {:ok, %Run{}, nil} = Pipeline.stop_run(system_scope(), run)
   end
 
-  # Killing the process settles the run then and there, and a settle that still
-  # found a queued message would send it - so by the time anything is killed the
-  # queue is already empty and the text is the caller's alone.
   test "the queue is empty before the process is killed", %{working: working} do
     run = working.(%{pending_chat: "Please add a test"})
 

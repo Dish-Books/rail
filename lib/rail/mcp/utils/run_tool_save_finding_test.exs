@@ -37,7 +37,6 @@ defmodule Rail.Mcp.Utils.RunToolSaveFindingTest do
     assert {:ok, "Saved finding unhandled-nil (major) in round 1 with 1 piece of evidence."} =
              run_tool_save_finding(task, Map.put(finding, "decision", "skip"), [])
 
-    # A ruling is the human's, so one arriving from the agent is dropped.
     assert [%Finding{key: "unhandled-nil", file: "lib/a.ex", decision: nil}] = Pipeline.list_findings(task)
   end
 
@@ -68,7 +67,6 @@ defmodule Rail.Mcp.Utils.RunToolSaveFindingTest do
              run_tool_save_finding(task, Map.put(finding, "evidence", evidence), [])
   end
 
-  # One nobody asked to fix: a finding to fix is saved fixed with the round's report on it.
   test "a later save of a known key notes its status and leaves what it said", %{task: task, finding: finding} do
     {:ok, _saved} = run_tool_save_finding(task, %{finding | "recommendation" => "skip"}, [])
 

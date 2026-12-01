@@ -38,10 +38,8 @@ defmodule Rail.Pipeline.Actions.SendToNextStage do
     end
   end
 
-  # At Review the agents that check the round start, and anywhere else the stage's own agent on a clean conversation.
   defp enter_next_stage(%Task{} = task, :review) do
     {:ok, reviewing} = Pipeline.enter_stage(task, :review, start: false)
-    # A round that brought the branch up to date clears its Update, and one that did not may still need it.
     {:ok, reviewing} = Pipeline.check_base(reviewing)
     :ok = start_checks(reviewing)
     {:ok, reviewing}

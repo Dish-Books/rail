@@ -20,7 +20,6 @@ defmodule Rail.Git.Actions.SyncCheckout do
     key = {Rail.Git, :synced, task.id}
     window = Rail.checkout_sync_ms()
 
-    # One at a time per task, so a read waiting on another's sync finds it done rather than syncing again.
     with_clone_lock(Task.repo_path(task), fn ->
       started = :persistent_term.get(key, nil)
       now = System.monotonic_time(:millisecond)
@@ -28,7 +27,6 @@ defmodule Rail.Git.Actions.SyncCheckout do
       if opts[:fresh] != true and is_integer(started) and now - started < window do
         :ok
       else
-        # Written only when kept, since each write of a persistent term costs the node a sweep.
         if window > 0, do: :persistent_term.put(key, now)
         sync(task)
       end

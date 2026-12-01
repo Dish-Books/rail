@@ -34,7 +34,6 @@ defmodule Rail.Learnings.Actions.ExtractTaskLearnings do
 
     dir = Path.join([Rail.scratch_root(), project.id, "learnings", "tasks", task.id])
 
-    # The files are copies of what the database holds, so none outlive the pass.
     try do
       :ok = Learnings.write_task_files(task, dir)
 

@@ -16,40 +16,34 @@ import (
 	"time"
 )
 
-// Sandbox is a task's macOS user, which Rail lends the task's pod over SSH.
 type Sandbox struct {
 	ID      string `json:"id"`
 	User    User   `json:"user"`
 	Path    string `json:"path"`
 	Scratch string `json:"scratch,omitempty"`
 	Project string `json:"project,omitempty"`
-	// Rail lends the Mac to it: from a create or a tcp channel for it until a
-	// stop. No cache build runs while any sandbox is active.
+
 	Active bool `json:"active,omitempty"`
 }
 
-// state is what rail-host keeps across restarts, in <state_dir>/state.json.
 type state struct {
 	Sandboxes map[string]*Sandbox `json:"sandboxes"`
-	// A user made ahead, so a sandbox doesn't wait for one.
+
 	Ready *User `json:"ready,omitempty"`
 }
 
-// Host is rail-host: the sandboxes it holds, and the work it does for Rail.
 type Host struct {
 	configPath string
 	sys        System
 	logger     *log.Logger
 	http       *http.Client
 
-	// ctx is Run's: calls outlive the connection they came on.
 	ctx context.Context
-	// bg is the work Run started, which tests wait for.
+
 	bg sync.WaitGroup
 
-	// ops runs Rail's calls one at a time.
 	ops sync.Mutex
-	// pool is held while the ready user is made or taken.
+
 	pool sync.Mutex
 
 	mu       sync.Mutex
@@ -57,19 +51,18 @@ type Host struct {
 	st       state
 	reserved map[int]bool
 	conn     *controlConn
-	// The control socket's tcp channels, by number, and how they dial sshd.
+
 	chans map[uint32]*tcpChan
 	dial  func(context.Context) (net.Conn, error)
-	// The pf anchor is loaded; no user is made until it is.
+
 	isolated bool
-	// Sandboxes found gone at start, which Rail hears of once it says welcome.
+
 	gone []string
 
-	// Project caches: the builds waiting, by project, and the one running.
 	builds   map[string]cacheJob
 	building *build
 	kick     chan struct{}
-	// Creates under way, which no build may start beside.
+
 	creating int
 }
 
@@ -100,8 +93,6 @@ func (h *Host) config() *Config {
 	return h.cfg
 }
 
-// reload reads the config file again, keeping the last one if it can't. A
-// new developer_dir or env applies from the next cache build.
 func (h *Host) reload() *Config {
 	cfg, err := loadConfig(h.configPath, os.Geteuid())
 	if err != nil {
@@ -123,7 +114,6 @@ func (h *Host) dir(parts ...string) string {
 	return filepath.Join(append([]string{h.config().StateDir}, parts...)...)
 }
 
-// Run serves Rail until ctx ends.
 func (h *Host) Run(ctx context.Context) error {
 	h.ctx = ctx
 	if err := h.setup(); err != nil {
@@ -139,14 +129,13 @@ func (h *Host) Run(ctx context.Context) error {
 	return nil
 }
 
-// setup makes rail-host's folders.
 func (h *Host) setup() error {
 	for _, d := range []struct {
 		path string
 		mode os.FileMode
 	}{
 		{h.dir(), 0o700}, {h.dir("logs"), 0o700}, {h.dir("caches"), 0o700},
-		// sshd reads a user's principals as that user.
+
 		{principalsDir, 0o755},
 	} {
 		if err := os.MkdirAll(d.path, d.mode); err != nil {
@@ -188,7 +177,6 @@ func (h *Host) load() error {
 	return nil
 }
 
-// save writes the state; the caller holds mu.
 func (h *Host) save() {
 	data, _ := json.MarshalIndent(h.st, "", "  ")
 	path := filepath.Join(h.cfg.StateDir, "state.json")
@@ -201,9 +189,6 @@ func (h *Host) save() {
 	}
 }
 
-// recover takes back what rail-host held before it restarted: sandboxes whose
-// user went are dropped, and Rail is told; users in the range that nothing
-// holds, left by a build or a crash, are deleted.
 func (h *Host) recover(ctx context.Context) {
 	users, err := h.listUsers(ctx)
 	if err != nil {
@@ -244,7 +229,6 @@ func (h *Host) recover(ctx context.Context) {
 	}
 }
 
-// fillPool makes the ready user if there is none.
 func (h *Host) fillPool(ctx context.Context) {
 	h.pool.Lock()
 	defer h.pool.Unlock()
@@ -265,7 +249,6 @@ func (h *Host) fillPool(ctx context.Context) {
 	h.mu.Unlock()
 }
 
-// takeUser hands over the ready user, or makes one, and makes the next.
 func (h *Host) takeUser(ctx context.Context) (*User, error) {
 	h.mu.Lock()
 	isolated := h.isolated
@@ -300,10 +283,6 @@ type createResult struct {
 	Home string `json:"home"`
 }
 
-// create makes the sandbox's user, its checkout's and scratch folders, and
-// the principals file that lets a certificate Rail signs for the user in
-// over SSH, and clones its project's cache in. A sandbox that has its user
-// already gets the same one back, active again.
 func (h *Host) create(ctx context.Context, p createParams) (any, error) {
 	if !sandboxID.MatchString(p.Sandbox) {
 		return nil, fmt.Errorf("bad sandbox id %q", p.Sandbox)
@@ -370,15 +349,13 @@ func (h *Host) create(ctx context.Context, p createParams) (any, error) {
 
 	if p.Project != "" {
 		if err := h.cloneCache(ctx, p.Project, *u, p.Path); err != nil {
-			// A task without the cache still runs, only slower.
+
 			h.logf("cloning project %s's cache for sandbox %s: %v", p.Project, s.ID, err)
 		}
 	}
 	return createResult{User: u.Name, Home: u.Home}, nil
 }
 
-// under reports whether path is a clean absolute path strictly inside one of
-// roots.
 func under(path string, roots []string) bool {
 	if !filepath.IsAbs(path) || filepath.Clean(path) != path {
 		return false
@@ -391,9 +368,6 @@ func under(path string, roots []string) bool {
 	return false
 }
 
-// ownedDir makes path, its parents root's, and gives path to uid alone. One
-// that is there already is left from a sandbox rail-host no longer holds, and
-// goes first.
 func ownedDir(path string, uid int) error {
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		return err
@@ -407,11 +381,8 @@ func ownedDir(path string, uid int) error {
 	return lchown(path, uid, staffGID)
 }
 
-// staffGID is macOS's staff group, every sandbox user's primary group.
 const staffGID = 20
 
-// lchown is os.Lchown; a variable so the tests, which aren't root, can watch
-// it.
 var lchown = os.Lchown
 
 type stopParams struct {
@@ -419,8 +390,6 @@ type stopParams struct {
 	GraceMs int    `json:"grace_ms"`
 }
 
-// stop ends the sandbox's tcp channels and its user's processes, and keeps
-// its user and home: Rail stops a sandbox when a grant of the Mac ends.
 func (h *Host) stop(ctx context.Context, p stopParams) (any, error) {
 	h.mu.Lock()
 	s := h.st.Sandboxes[p.Sandbox]
@@ -442,8 +411,6 @@ type deleteParams struct {
 	Sandbox string `json:"sandbox"`
 }
 
-// delete ends the sandbox's tcp channels and its user's processes, and
-// deletes its user, its home, its principals file and its folders.
 func (h *Host) delete(ctx context.Context, p deleteParams) (any, error) {
 	h.mu.Lock()
 	s := h.st.Sandboxes[p.Sandbox]
@@ -470,7 +437,6 @@ func (h *Host) delete(ctx context.Context, p deleteParams) (any, error) {
 	return struct{}{}, nil
 }
 
-// active reports whether any sandbox is; the caller holds mu.
 func (h *Host) active() bool {
 	for _, s := range h.st.Sandboxes {
 		if s.Active {
@@ -480,12 +446,8 @@ func (h *Host) active() bool {
 	return false
 }
 
-// Where sshd's AuthorizedPrincipalsFile, /etc/rail-host/principals/%u, looks;
-// a variable so tests can use their own.
 var principalsDir = "/etc/rail-host/principals"
 
-// writePrincipals lets a certificate Rail signs for u's name, and for nothing
-// else, in as u. The file is root's, and readable by u, as which sshd reads it.
 func writePrincipals(u User) error {
 	if err := writeRootFile(filepath.Join(principalsDir, u.Name), []byte(u.Name+"\n")); err != nil {
 		return fmt.Errorf("writing %s's principals: %w", u.Name, err)
@@ -493,11 +455,6 @@ func writePrincipals(u User) error {
 	return nil
 }
 
-// writeShellEnv gives u's SSH sessions what its commands got from rail-host
-// before: sshd starts each one with zsh, which reads ~/.zshenv first, so the
-// config's PATH, DEVELOPER_DIR and env reach `ssh mac ...` too. It then reads
-// ~/.rail-env, the platform's env Rail writes when it lends the Mac. Written
-// as u, into a home only u has had.
 func (h *Host) writeShellEnv(ctx context.Context, cfg *Config, u User) error {
 	var b strings.Builder
 	for _, kv := range userEnv(cfg, u, nil) {
@@ -520,8 +477,6 @@ func shellQuote(s string) string {
 	return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'"
 }
 
-// writeRootFile puts data at path, root's and readable by everyone, replacing
-// what is there in one step.
 func writeRootFile(path string, data []byte) error {
 	tmp := path + ".new"
 	err := os.WriteFile(tmp, data, 0o644)

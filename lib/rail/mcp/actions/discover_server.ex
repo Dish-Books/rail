@@ -79,8 +79,6 @@ defmodule Rail.Mcp.Actions.DiscoverServer do
     end)
   end
 
-  # RFC 8414 / RFC 9728 insert the well-known segment between the origin and the
-  # path; the bare origin form is the fallback for servers that ignore the path.
   defp well_known(url, name) do
     %URI{path: path} = URI.parse(url)
     path = String.trim_trailing(path || "", "/")

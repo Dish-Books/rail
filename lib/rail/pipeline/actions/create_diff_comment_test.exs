@@ -49,7 +49,6 @@ defmodule Rail.Pipeline.Actions.CreateDiffCommentTest do
              })
   end
 
-  # Review comments can be left until cleanup, after Finish review included; after it the worktree is gone.
   test "saves during Review and after the review is finished, and refuses a cleaned-up task", %{task: task, ada: ada} do
     attrs = %{path: "lib/a.ex", line_kind: :added, line: 1, line_text: "x", filter: :branch, body: "Name it."}
     {:ok, review} = Pipeline.update_task(task, %{stage: :review})
@@ -104,7 +103,6 @@ defmodule Rail.Pipeline.Actions.CreateDiffCommentTest do
              Pipeline.create_diff_comment(ada, task, attrs)
   end
 
-  # Every page the author has open on the task shows what Send would send.
   test "tells the author's pages on the task, and nobody else's", %{
     task: task,
     task_id: task_id,

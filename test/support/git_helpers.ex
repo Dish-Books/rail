@@ -5,7 +5,6 @@ defmodule RailTest.GitHelpers do
 
   require Logger
 
-  # Under the 60s a test gets, so a git that never returns says what it was rather than timing out.
   @git_timeout_ms 30_000
 
   @origin_glob "+refs/remotes/origin/*:refs/remotes/origin/*"
@@ -19,8 +18,6 @@ defmodule RailTest.GitHelpers do
     branch = Keyword.get(opts, :branch, "main")
     initial_commit? = Keyword.get(opts, :initial_commit, true)
 
-    # unique_integer restarts per VM, so a dir left behind by a killed run can
-    # collide; the random suffix keeps each run's repos to itself.
     unique_id = System.unique_integer([:positive])
     salt = Base.encode32(:crypto.strong_rand_bytes(5), case: :lower, padding: false)
     dir = Path.join("/tmp", "#{prefix}_#{unique_id}_#{salt}")
@@ -84,7 +81,6 @@ defmodule RailTest.GitHelpers do
     {:ok, checkout} = Rail.Git.get_or_create_checkout(project, task)
     repo = Rail.Pipeline.Schemas.Task.repo_path(task)
     branch = task.branch_name || task.id
-    # As the runner clones it: origin is the task's repository, whose remote branches are origin's.
     File.mkdir_p!(checkout)
     git!(checkout, ["init", "--quiet"])
     git!(checkout, ["remote", "add", "origin", repo])
@@ -129,7 +125,6 @@ defmodule RailTest.GitHelpers do
         raise "git #{Enum.join(args, " ")} in #{dir} failed (exit #{code}): #{err}"
 
       # coveralls-ignore-start (a git that never returns; CI has seen a plain init and commit do it,
-      # with no git left running, so the command is run once more and what held it is logged)
       nil ->
         report = hung_report(command, dir, args)
         Task.shutdown(command, :brutal_kill)
@@ -146,8 +141,6 @@ defmodule RailTest.GitHelpers do
   end
 
   # coveralls-ignore-start
-  # Where the waiting process is, whether its git is still alive, and whatever started last,
-  # which is likely what holds the hung command's output open.
   defp hung_report(command, dir, args) do
     ports =
       for port <- Port.list(), Port.info(port, :connected) == {:connected, command.pid}, do: Port.info(port, :os_pid)
@@ -170,8 +163,6 @@ defmodule RailTest.GitHelpers do
 
   # coveralls-ignore-stop
 
-  # The runner's `sync`, against a checkout on this disk: HEAD, the receipts, and the working tree committed on HEAD
-  # in an index of its own, pushed into the task's repository. A checkout that is gone has no sandbox to answer.
   defp runner_call(%Rail.Pipeline.Schemas.Task{} = task, "sync", %{"path" => path, "branch" => branch}) do
     if File.dir?(path) do
       index = Path.join(System.tmp_dir!(), "rail-test-wip-#{System.unique_integer([:positive])}.index")

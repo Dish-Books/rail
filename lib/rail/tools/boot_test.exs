@@ -1,5 +1,4 @@
 defmodule Rail.Tools.BootTest do
-  # Serial, as FollowerTest is: Boot lends a Follower the database after it starts, and a restarted one not at all.
   use Rail.DataCase, async: false
 
   alias Rail.Issues.Schemas.Issue
@@ -34,7 +33,6 @@ defmodule Rail.Tools.BootTest do
       })
       |> Repo.insert!()
 
-    # Adoption hands the row to a Follower, which reads the stream format off the run's role.
     {:ok, role} =
       Roles.create_role(system_scope(), project, %{
         cli: :claude,
@@ -44,7 +42,6 @@ defmodule Rail.Tools.BootTest do
         system_prompt: "You are the triager."
       })
 
-    # Each is a task with a sandbox whose status and pod say where it stands.
     sandbox = fn name, attrs ->
       issue =
         %Issue{}
@@ -80,7 +77,6 @@ defmodule Rail.Tools.BootTest do
       )
     end
 
-    # A process of `kind` in `sandbox`, its run on the role.
     process = fn %Sandbox{} = sandbox, kind, status ->
       {:ok, run} =
         Pipeline.create_run(%{
@@ -229,11 +225,9 @@ defmodule Rail.Tools.BootTest do
     {:ok, pid} = Boot.start_link([])
     assert is_pid(pid)
 
-    # The task finishes and exits normally, when the scheduler gets to it.
     eventually(fn -> refute Process.alive?(pid) end)
   end
 
-  # The cluster's API is answered with `Req.Test.expect/2`, one call at a time.
   describe "bringing sandboxes in line with their pods" do
     @describetag :real_spawn
 
@@ -251,7 +245,6 @@ defmodule Rail.Tools.BootTest do
       pods = [
         %{"metadata" => %{"name" => "pod-stray", "creationTimestamp" => old}},
         %{"metadata" => %{"name" => "pod-starting", "creationTimestamp" => young}},
-        # One whose age can't be read is no sandbox's starting one.
         %{"metadata" => %{"name" => "pod-unread", "creationTimestamp" => "soon"}},
         %{"metadata" => %{"name" => "pod-ageless"}}
       ]
@@ -403,7 +396,6 @@ defmodule Rail.Tools.BootTest do
       assert %Sandbox{status: :running, container_id: "pod-kept"} = Repo.reload!(kept)
     end
 
-    # A pass Oban started as Rail came back is not the one the restart cut off.
     test "as Rail boots, a pass's pod older than this BEAM is ended, and a newer one kept", %{project: project} do
       backend = Repo.get!(Backend, "bkd_test_seed")
       {up_ms, _since_last_call} = :erlang.statistics(:wall_clock)

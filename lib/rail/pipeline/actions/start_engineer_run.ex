@@ -29,7 +29,6 @@ defmodule Rail.Pipeline.Actions.StartEngineerRun do
   alias Rail.Roles.Schemas.Role
   alias Rail.Tools
 
-  # A URI ends at the first quote, closing parenthesis, whitespace or tag, which is where every base64 one ends.
   @data_uri ~r/data:([^;,"')\s<]*)[^"')\s<]*/
   @inline_limit 1_024
   @page_limit 300_000
@@ -44,7 +43,6 @@ defmodule Rail.Pipeline.Actions.StartEngineerRun do
   """
   def start_engineer_run(%Run{task: %Task{} = task, role: %Role{} = role} = run) do
     task = Repo.preload(task, [:project, issue: [comments: :replies]])
-    # The brief promises a workspace that survives between turns.
     File.mkdir_p!(task.scratch_path)
     behind = prepare_turn(%{run | task: task})
 
@@ -105,7 +103,6 @@ defmodule Rail.Pipeline.Actions.StartEngineerRun do
     """)
   end
 
-  # A later round fixes what the review found, so the findings and the human's comments come with its plan.
   defp fixes(%Task{} = task) do
     case Pipeline.read_plan(task) do
       %Round{number: number} = round when number > 1 ->
@@ -116,7 +113,6 @@ defmodule Rail.Pipeline.Actions.StartEngineerRun do
     end
   end
 
-  # Only the fix plan this round was approved from answers comments: an Update's round has none of its own.
   defp comments(%Round{plan_saved_at: saved_at}, %FixPlan{saved_at: saved_at, comments: [_first | _rest] = comments}) do
     lines = Enum.map_join(comments, "\n", &"#{&1.number}. On #{&1.place}: #{&1.text}")
     "The human's comments this round, by the numbers the plan uses:\n\n#{lines}\n\n"
@@ -124,7 +120,6 @@ defmodule Rail.Pipeline.Actions.StartEngineerRun do
 
   defp comments(%Round{}, _none_or_another), do: ""
 
-  # A task spanning more than its sandbox's platform builds and tests the others in their own sandboxes.
   defp platforms(%Task{platforms: [_only]}), do: ""
 
   defp platforms(%Task{} = task) do
@@ -167,8 +162,6 @@ defmodule Rail.Pipeline.Actions.StartEngineerRun do
     """)
   end
 
-  # The ticket carries the approved design as a screenshot, which says nothing about how the screen is
-  # built, so the page goes in too. Its large inline images would only push the brief past the model's limit.
   defp design(%Task{} = task) do
     with %{picked: key, options: options} when is_binary(key) <- Pipeline.read_design(task),
          %{title: title, html: html} = option when is_binary(html) <- Enum.find(options, &(&1.key == key)) do
@@ -216,8 +209,6 @@ defmodule Rail.Pipeline.Actions.StartEngineerRun do
     end
   end
 
-  # A task that skipped architect has no plan, and the ticket is then the whole
-  # of the specification rather than a summary of one.
   defp plan(%Task{} = task) do
     case Pipeline.read_plan(task) do
       %Round{plan: content, approved_at: %DateTime{}} when is_binary(content) ->

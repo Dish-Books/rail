@@ -20,7 +20,6 @@ defmodule Rail.Learnings.Actions.ChooseTaskProposal do
   """
   def choose_task_proposal(%Scope{} = scope, %LearningProposal{id: id, project_id: project_id}, choice)
       when choice in [:approved, :rejected] do
-    # One statement, so a merge that lands first leaves it for the merge to decide, and one after sees this choice.
     {chosen, _rows} =
       Repo.update_all(
         from(p in LearningProposal,

@@ -20,8 +20,6 @@ defmodule Rail.Repo.Migrations.CreateReviewFindings do
 
     create unique_index(:review_findings, [:task_id, :key])
 
-    # The rework budget the old gate model kept. Findings replace it, and no
-    # schema has mapped these since.
     alter table(:tasks) do
       remove :rework_cycles, :integer, default: 0, null: false
       remove :rework_budget_base, :integer, default: 0, null: false

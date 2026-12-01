@@ -13,8 +13,6 @@ defmodule Rail.Pipeline.Actions.StartCheckRunTest do
     task = learnings_task(project, "SCR-1", :review)
     on_exit(fn -> File.rm_rf(task.scratch_path) end)
 
-    # Git is only ever asked through Rail.Git, so the worktree is a plain directory, on the commit whose sha is all
-    # a's. A round's start is `base`, which a test says how HEAD came from.
     worktree = Path.join(task.scratch_path, "worktree")
     Enum.each([worktree, worktree <> ".git"], &File.mkdir_p!/1)
     {:ok, task} = Pipeline.update_task(task, %{checkout_path: worktree})
@@ -49,7 +47,6 @@ defmodule Rail.Pipeline.Actions.StartCheckRunTest do
       assert prompt =~ "There is no approved plan for this round, so the ticket below is the whole specification."
       assert prompt =~ "Keep the screen states current"
       assert prompt =~ "When the change reaches iOS or Android"
-      # The pod has no simulator, so the app is built and run on a Mac the task borrows.
       assert prompt =~ "call `mac_connect` to borrow the Mac"
       assert prompt =~ "ssh -F /tmp/rail-mac/config mac -f -N -R PORT:127.0.0.1:PORT"
       assert prompt =~ "run `adb reverse tcp:PORT tcp:PORT` on the Mac before you open the app there"
@@ -185,7 +182,6 @@ defmodule Rail.Pipeline.Actions.StartCheckRunTest do
     assert {:ok, %OsProcess{}} = Pipeline.start_check_run(runs.qa)
   end
 
-  # A rebase since the round started leaves its start out of the branch.
   test "QA walks every acceptance criterion again when the round's start is no longer in the branch", %{
     task: task,
     runs: runs,
@@ -212,8 +208,6 @@ defmodule Rail.Pipeline.Actions.StartCheckRunTest do
     assert {:ok, %OsProcess{}} = Pipeline.start_check_run(runs.qa)
   end
 
-  # The states keep their keys across rounds, so each one's pictures line up commit by commit.
-  # A state nothing has touched since its picture is left as it is, so a round off screen reshoots nothing.
   test "QA shoots every state first, then only those a commit since each one's picture can alter", %{
     task: task,
     runs: runs
@@ -243,7 +237,6 @@ defmodule Rail.Pipeline.Actions.StartCheckRunTest do
     assert {:ok, %OsProcess{}} = Pipeline.start_check_run(runs.qa)
   end
 
-  # Only the round before's states can be carried, so QA starting a round deletes any it let go of before that.
   test "QA's start deletes the states of rounds older than the newest earlier one, and keeps this round's", %{
     task: task,
     runs: runs

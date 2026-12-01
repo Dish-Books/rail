@@ -33,8 +33,6 @@ defmodule Rail.Roles.Utils.LoadPromptsTest do
     %{project: project, engineer: engineer}
   end
 
-  # Only the stage's own `.rail/prompts/<stage>.md` on the default branch is asked for, so a file
-  # anywhere else, or only on an unmerged branch, is never read.
   test "the stage's .rail/prompts file on the default branch becomes the role's prompt, named by its path, less exactly one trailing newline, and is never written to the role's row",
        %{project: %{id: project_id}, engineer: engineer} do
     expect(Git, :read_default_branch_file, fn %Project{id: ^project_id}, ".rail/prompts/engineer.md" ->
@@ -47,7 +45,6 @@ defmodule Rail.Roles.Utils.LoadPromptsTest do
     assert %Role{system_prompt: "Stored engineer prompt."} = Repo.get!(Role, engineer.id)
   end
 
-  # Git answers a file the default branch does not have, never had or has since deleted, with an error.
   test "leaves a role whose stage has no file on the default branch, or no stage at all, as stored", %{
     project: project
   } do

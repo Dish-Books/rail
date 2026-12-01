@@ -154,7 +154,6 @@ defmodule Rail.Users.Actions.SetSlackNotificationsTest do
       {:ok, tester} =
         Users.update_user(system_scope(), user, %{role: :tester, slack_user_id: "U1", slack_team_id: team_id})
 
-      # No Slack expectation is set, so a first message would fail the test.
       assert {:error, :not_authorized} = Users.set_slack_notifications(Scope.for_user(tester), :support, true)
       assert %User{slack_support_notifications: false} = Repo.reload!(user)
     end

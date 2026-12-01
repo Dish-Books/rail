@@ -15,7 +15,6 @@ defmodule Rail.Users.Utils.AdmitUser do
   def admit_user(github_id, email, register) when is_function(register, 0) do
     cond do
       existing_user?(github_id, email) -> register.()
-      # An empty instance has nobody to issue the first invite, so the first person in becomes the admin.
       Repo.aggregate(User, :count) == 0 -> promote(register.())
       blank?(email) -> Repo.rollback(:no_email)
       invite = open_invite(email) -> redeem(register, invite)
@@ -41,7 +40,6 @@ defmodule Rail.Users.Utils.AdmitUser do
       |> Ecto.Changeset.change(removed_at: nil)
       |> Repo.update!()
 
-    # Two server-side fields on a row just read, so a failure here is a bug, not a refused sign-in.
     invite
     |> Invite.changeset(%{accepted_at: DateTime.utc_now(), accepted_user_id: user.id})
     |> Repo.update!()
@@ -49,7 +47,6 @@ defmodule Rail.Users.Utils.AdmitUser do
     user
   end
 
-  # Only ever a user just created, who is not an admin yet.
   defp promote(%User{} = user), do: user |> User.changeset(%{admin: true}) |> Repo.update!()
 
   defp blank?(value), do: is_nil(value) or value == ""

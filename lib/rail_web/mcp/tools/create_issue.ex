@@ -39,7 +39,6 @@ defmodule RailWeb.Mcp.Tools.CreateIssue do
 
   @impl true
   def execute(params, %{assigns: %{current_scope: scope}} = frame) do
-    # A field sent as null is left out, so a null assignee still means the person.
     params = Map.reject(params, fn {_field, value} -> is_nil(value) end)
 
     with {:ok, project} <- Projects.find_project(scope, params.project),
@@ -90,7 +89,6 @@ defmodule RailWeb.Mcp.Tools.CreateIssue do
         with({:ok, initiative} <- Initiatives.find_initiative(scope, name, project: project), do: {:ok, initiative.id})
   end
 
-  # Someone who can't be assigned tickets, such as before they connect GitHub, files it unassigned.
   defp find_owner(scope, %Project{} = project, params) do
     assignable = Users.list_assignable_users(project_id: project.id)
 

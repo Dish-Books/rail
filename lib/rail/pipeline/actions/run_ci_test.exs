@@ -46,8 +46,6 @@ defmodule Rail.Pipeline.Actions.RunCiTest do
       })
       |> Repo.insert!()
 
-    # Git is only ever asked through Rail.Git, so the worktree is a plain directory, clean, on the commit whose sha is
-    # all a's.
     checkout_path = Path.join(System.tmp_dir!(), "run_ci_worktree_#{System.unique_integer([:positive])}")
     Enum.each([checkout_path, checkout_path <> ".git"], &File.mkdir_p!/1)
     on_exit(fn -> File.rm_rf(checkout_path) end)
@@ -86,7 +84,6 @@ defmodule Rail.Pipeline.Actions.RunCiTest do
     %{project: project, role: role, run: run, checkout_path: checkout_path}
   end
 
-  # A person asking for CI is saying the work is ready, as a commit from them does.
   test "runs CI again with the count of failures started over, and review to follow a pass", %{run: run} do
     expect(Tools, :start_command_process, fn spawned, :ci, "mise run ci", opts ->
       assert opts[:timeout_ms] == to_timeout(minute: 45)
@@ -109,7 +106,6 @@ defmodule Rail.Pipeline.Actions.RunCiTest do
     assert_received {:pipeline_changed, ^task_id}
   end
 
-  # The engineer role holds 1 CPU; CI holds the project's number, read afresh at each start.
   test "CI holds the project's CPUs, not its role's, and the next CI holds a raised number", %{
     project: project,
     run: %{id: run_id} = run

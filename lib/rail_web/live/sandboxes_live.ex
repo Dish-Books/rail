@@ -252,7 +252,6 @@ defmodule RailWeb.SandboxesLive do
     {:noreply, socket}
   end
 
-  # Only a run in a row this user can see, so a crafted id cannot stop another project's.
   def handle_event("stop", %{"run_id" => run_id}, socket) do
     %{waiting_rows: waiting_rows, running: running} = socket.assigns
 
@@ -332,8 +331,6 @@ defmodule RailWeb.SandboxesLive do
 
     ended = Tools.list_os_processes(ended_after: DateTime.shift(now, hour: -1), sandboxed: true, preload: @preload)
 
-    # A row shows only a project the user can access. One read part-way through a task's deletion,
-    # or left behind by one, has no whole row to show.
     visible? = fn
       %OsProcess{id: id, run: %{os_processes: turns, task: %{project_id: project_id, issue: %{}}}} ->
         Enum.any?(turns, &(&1.id == id)) and Scope.can_access_project?(socket.assigns.current_scope, project_id)
@@ -349,7 +346,6 @@ defmodule RailWeb.SandboxesLive do
     |> assign(:ended, Enum.filter(ended, visible?))
   end
 
-  # A turn is numbered among its run's turns, as its conversation numbers it.
   defp sandbox_for(%OsProcess{kind: :setup}), do: "Setup"
   defp sandbox_for(%OsProcess{kind: :ci}), do: "CI"
 
@@ -364,7 +360,6 @@ defmodule RailWeb.SandboxesLive do
     "Turn #{turn + 1}"
   end
 
-  # What its pod asks the cluster for when this command is the one that starts it.
   defp requests(%OsProcess{reserved_cpus: cpus, reserved_memory_gb: memory}) do
     [cpus && format_reservation(%{reserved_cpus: cpus}), memory && "#{memory} GB"]
     |> Enum.reject(&is_nil/1)

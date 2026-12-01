@@ -30,10 +30,6 @@ defmodule Rail.Pipeline.Schemas.Run do
     :failed
   ]
 
-  # Whether this run's stage has had its say. A run latches to `:done` when it
-  # states a verdict, and `enter_stage/3` puts it back to `:in_progress` when a
-  # later stage sends the work here again. A QA run is `:skipped` for a round that
-  # changed nothing a person sees, which is done for everything waiting on it.
   @stage_outcomes [:in_progress, :done, :skipped]
 
   @primary_key {:id, UXID, autogenerate: true, prefix: "run"}
@@ -43,25 +39,17 @@ defmodule Rail.Pipeline.Schemas.Run do
     field :stage_outcome, Ecto.Enum, values: @stage_outcomes, default: :in_progress
     field :started_at, :utc_datetime_usec
     field :completed_at, :utc_datetime_usec
-    # When this run's current wait began; with the run's id, it names the wait to people's own Claude.
     field :wait_started_at, :utc_datetime_usec
     field :exit_code, :integer
     field :error, :string
     field :pending_answer, :string
     field :pending_chat, :string
-    # The tree when the stage last started, or, for an engineer turn past its stage, the
-    # HEAD and content digest when that turn started.
     field :stage_fingerprint_head_sha, :string
     field :stage_fingerprint_dirty_digest, :string
-    # CI failures in a row that went back to the engineer on their own.
     field :ci_failure_streak, :integer, default: 0
-    # A human's commit or CI run asked for review once CI passes.
     field :review_on_ci_pass, :boolean, default: false
-    # The platform a QA or demo run checks, one run per platform the task spans; nil for every other run.
     field :platform, Ecto.Enum, values: [:web, :ios, :android]
 
-    # What the agent has spent getting this far, by kind of token. What that
-    # costs is a question for the backend's own billing, not for a run.
     embeds_one :usage, Usage, primary_key: false, on_replace: :delete do
       field :input_tokens, :integer, default: 0
       field :output_tokens, :integer, default: 0
@@ -157,7 +145,6 @@ defmodule Rail.Pipeline.Schemas.Run do
 
   def state(%__MODULE__{}), do: :stopped
 
-  # No run for a stage means that stage has not started.
   def state(_nothing_yet), do: :queued
 
   @doc """
@@ -230,7 +217,6 @@ defmodule Rail.Pipeline.Schemas.Run do
       issue.state != :canceled and waiting_state?(state(run), role, task)
   end
 
-  # A run read as its issue was deleted has no issue left to wait on anyone for.
   def needs_attention?(%__MODULE__{}), do: false
 
   @doc """
@@ -290,20 +276,15 @@ defmodule Rail.Pipeline.Schemas.Run do
   defp waiting_state?(:blocked, _task), do: true
   defp waiting_state?(:failed, _task), do: true
   defp waiting_state?(:stopped, _task), do: true
-  # Once a teammate marks it ready, a task at Finalize is the review queue's, not its owner's.
   defp waiting_state?(:done, %Task{stage: :finalize, marked_ready_at: marked}), do: is_nil(marked)
-  # A plan sent to the tech leads is theirs to approve, as a task marked ready is theirs to merge.
   defp waiting_state?(:done, %Task{stage: :plan} = task), do: not Task.plan_sent?(task)
-  # CodeRabbit's answer goes to the lead, whose turn on it is what the task waits for next.
+
   defp waiting_state?(:done, %Task{stage: :review, coderabbit_reviews: reviews}),
     do: not Enum.any?(reviews, &CoderabbitReview.pending?/1)
 
   defp waiting_state?(:done, %Task{stage: stage}), do: stage in [:plan, :engineer, :review]
   defp waiting_state?(_running_or_queued, _task), do: false
 
-  # A run is one conversation with one agent. Moving it to another would silently
-  # strand everything said so far, so a caller trying it is told rather than
-  # having the write dropped underneath it.
   defp validate_conversation_id_unchanged(changeset) do
     case {changeset.data.conversation_id, get_change(changeset, :conversation_id)} do
       {existing, changed} when is_binary(existing) and is_binary(changed) and existing != changed ->
@@ -314,7 +295,6 @@ defmodule Rail.Pipeline.Schemas.Run do
     end
   end
 
-  # An error on a run already done leaves it done, as `notify_owner/2` reads it, so it starts no wait.
   defp put_wait_started_at(%Ecto.Changeset{data: %__MODULE__{} = before} = changeset) do
     status = get_field(changeset, :status)
     outcome = get_field(changeset, :stage_outcome)
@@ -328,8 +308,6 @@ defmodule Rail.Pipeline.Schemas.Run do
     if starts_wait?, do: put_change(changeset, :wait_started_at, DateTime.utc_now()), else: changeset
   end
 
-  # Usage accumulates: a run spends across every OS process it spawns, so what
-  # arrives here is what the latest one reported, not a new total.
   defp handle_embed(changeset, field, attrs) do
     case Map.get(attrs, field) || Map.get(attrs, to_string(field)) do
       %__MODULE__.Usage{} = spent ->

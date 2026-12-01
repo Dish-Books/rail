@@ -5,7 +5,6 @@ defmodule Rail.Repo.Migrations.CreateOauthTables do
     create table(:oauth_clients) do
       add :name, :text, null: false
       add :client_id, :text, null: false
-      # Public clients hold no secret.
       add :client_secret_hash, :binary
       add :redirect_uris, {:array, :text}, null: false
       add :registration, :text, null: false
@@ -25,7 +24,6 @@ defmodule Rail.Repo.Migrations.CreateOauthTables do
       add :redirect_uri, :text, null: false
       add :expires_at, :utc_datetime_usec, null: false
       add :consumed_at, :utc_datetime_usec
-      # The family its tokens share, so replaying the consumed code can revoke every token minted from it.
       add :family_id, :text, null: false
       add :code_challenge, :text, null: false
 

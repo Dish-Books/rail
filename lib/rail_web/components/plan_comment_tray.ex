@@ -166,7 +166,6 @@ defmodule RailWeb.Components.PlanCommentTray do
   defp noun(1), do: " comment"
   defp noun(_count), do: " comments"
 
-  # A custom stage's file is named for its stage, which is the agent the comments go to.
   defp target_label(:output, agent), do: agent
   defp target_label(:ticket, _agent), do: "Ticket"
   defp target_label(:plan, _agent), do: "Plan"

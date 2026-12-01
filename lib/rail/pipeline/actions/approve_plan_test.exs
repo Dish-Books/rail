@@ -21,7 +21,6 @@ defmodule Rail.Pipeline.Actions.ApprovePlanTest do
   alias Rail.Tools.Schemas.OsProcess
   alias Rail.Users
 
-  # The smallest plan the structure allows: one decision, one card and one criterion, and no data changes.
   @plan """
   ## Implementation plan
 
@@ -67,7 +66,6 @@ defmodule Rail.Pipeline.Actions.ApprovePlanTest do
 
     {:ok, issue} = Issues.create_issue(system_scope(), project, %{title: "Issue", description: "The raw ask."})
     {:ok, task} = Pipeline.create_task(issue, :plan)
-    # Git is stubbed, so the worktree is only ever looked for: a plain directory stands in for it.
     checkout_path = Path.join(System.tmp_dir!(), "rail_ap_wt_#{System.unique_integer([:positive])}")
     Enum.each([checkout_path, checkout_path <> ".git"], &File.mkdir_p!/1)
     on_exit(fn -> File.rm_rf(checkout_path) end)
@@ -89,7 +87,6 @@ defmodule Rail.Pipeline.Actions.ApprovePlanTest do
 
     design_dir = Path.join(task.scratch_path, "design")
 
-    # Three options saved, the second picked, and the plan saved again for it.
     picked = fn ->
       File.mkdir_p!(design_dir)
 
@@ -109,7 +106,6 @@ defmodule Rail.Pipeline.Actions.ApprovePlanTest do
       File.write!(Path.join(design_dir, "picked"), "table")
     end
 
-    # The picked screenshot is stored on Rail, under the issue, and the test hears the key it went to.
     test_pid = self()
 
     uploaded = fn ->
@@ -133,7 +129,6 @@ defmodule Rail.Pipeline.Actions.ApprovePlanTest do
   } do
     assert {:ok, %Run{stage_outcome: :done}} = Pipeline.approve_plan(system_scope(), run)
 
-    # The engineer is started by the job committed with the move, not by whoever approved.
     assert %Task{stage: :engineer} = Repo.reload!(task)
     refute Repo.get_by(Run, task_id: task.id, role_id: roles[:engineer].id)
     assert_enqueued(worker: StartEngineer, args: %{task_id: task_id})
@@ -430,7 +425,6 @@ defmodule Rail.Pipeline.Actions.ApprovePlanTest do
       {:ok, _later} = Pipeline.create_round(task)
       Phoenix.PubSub.subscribe(Rail.PubSub, "pipeline")
 
-      # The ticket went out at the start, so it is not published again.
       reject(Issues, :update_issue, 2)
       assert {:ok, %Run{}} = Pipeline.approve_plan(lead, run)
       assert %Task{stage: :engineer} = Repo.reload!(task)

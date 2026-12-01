@@ -27,7 +27,6 @@ defmodule Rail.Triage.Actions.BackfillSlackWorkspace do
     channels = Projects.list_slack_channels(workspace)
     bound = DateTime.shift(DateTime.utc_now(), day: -@lookback_days)
 
-    # Slack's history lists thread parents, not replies, so the newest parent is how far it has been read.
     newest =
       Map.new(
         Repo.all(
@@ -40,7 +39,6 @@ defmodule Rail.Triage.Actions.BackfillSlackWorkspace do
 
     Enum.flat_map(channels, fn %SlackChannel{} = channel ->
       floor = "#{[bound, channel.inserted_at] |> Enum.max(DateTime) |> DateTime.to_unix()}.000000"
-      # Every ts is ten digits and six more, so they order as strings.
       backfill(workspace, channel, max(floor, Map.get(newest, channel.id, floor)))
     end)
   end
@@ -58,7 +56,6 @@ defmodule Rail.Triage.Actions.BackfillSlackWorkspace do
               select: m.external_id
           )
 
-        # A message already filed is not handed on: a second delivery would reopen and triage its thread again.
         for %{"ts" => ts} = message <- Enum.sort_by(messages, & &1["ts"]),
             ts not in filed,
             event = Map.put(message, "channel", channel.external_id),

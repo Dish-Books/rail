@@ -26,7 +26,6 @@ defmodule Rail.Pipeline.Actions.UpdateBranch do
   def update_branch(%Scope{} = scope, %Task{} = task) do
     result =
       Repo.transaction(fn ->
-        # Of two clicks the second waits here, then finds the task back at Engineer.
         task = Repo.one!(from t in Task, where: t.id == ^task.id, lock: "FOR UPDATE")
         task = Repo.preload(task, [:project, runs: :role])
 
@@ -49,7 +48,6 @@ defmodule Rail.Pipeline.Actions.UpdateBranch do
   defp updatable(%Task{stage: stage}) when stage not in [:review, :finalize], do: {:error, {:invalid_stage, stage}}
   defp updatable(%Task{} = task), do: if(Task.running?(task), do: {:error, :stage_running}, else: :ok)
 
-  # The round, the move and the job commit together, so an Update always has an engineer to start.
   defp start(%Scope{user: user}, %Task{project: %Project{default_branch: base}} = task) do
     {:ok, round} = Pipeline.create_round(task)
 

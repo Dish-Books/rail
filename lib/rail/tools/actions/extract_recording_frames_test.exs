@@ -3,7 +3,6 @@ defmodule Rail.Tools.Actions.ExtractRecordingFramesTest do
 
   alias Rail.Tools
 
-  # ffmpeg is the edge, reached through `Tools.run/3`, as the encode's tests have it.
   setup do
     directory = Path.join(System.tmp_dir!(), "device_take_#{System.unique_integer([:positive])}")
     File.mkdir_p!(Path.join(directory, "frames"))

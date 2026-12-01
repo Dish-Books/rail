@@ -13,7 +13,6 @@ defmodule Rail.Pipeline.Actions.UpdateBranchTest do
 
   setup %{project: project} do
     task = learnings_task(project, "UPB-1", :review)
-    # Git is stubbed, so the worktree is only looked for: a plain directory stands in for it.
     checkout_path = Path.join(System.tmp_dir!(), "rail_upb_wt_#{System.unique_integer([:positive])}")
     Enum.each([checkout_path, checkout_path <> ".git"], &File.mkdir_p!/1)
     on_exit(fn -> File.rm_rf(checkout_path) end)
@@ -39,7 +38,6 @@ defmodule Rail.Pipeline.Actions.UpdateBranchTest do
          ada_id: ada_id
        } do
     Phoenix.PubSub.subscribe(Rail.PubSub, "pipeline")
-    # The start is the job's, committed with the round, so it survives the page that clicked.
     reject(Tools, :start_os_process, 2)
     head = String.duplicate("b", 40)
     expect(Git, :branch_fingerprint, fn %{checkout_path: ^checkout_path} -> %{head_sha: head, dirty_digest: "clean"} end)
@@ -51,13 +49,11 @@ defmodule Rail.Pipeline.Actions.UpdateBranchTest do
              "Bring the branch up to date with `origin/main` by merging it in. It conflicts in `lib/a.ex`, `lib/b.ex`."
 
     assert %Round{number: 2} = Pipeline.read_plan(task)
-    # The branch moves, so a task marked ready is not ready any more.
     assert %Task{stage: :engineer, marked_ready_at: nil, base_behind: true} = Repo.reload!(task)
     assert_enqueued(worker: StartEngineer, args: %{task_id: task_id})
     assert_received {:pipeline_changed, ^task_id}
   end
 
-  # The curator reads the task and changes nothing, so it holds no Update back.
   test "a curator mid-turn does not hold Update back", %{project: project, task: task, ada: ada} do
     {:ok, curator} = Roles.get_role(project_id: project.id, stage: :curator)
 

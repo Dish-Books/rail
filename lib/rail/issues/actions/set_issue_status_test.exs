@@ -74,7 +74,6 @@ defmodule Rail.Issues.Actions.SetIssueStatusTest do
     assert {:error, :not_found} = Issues.set_issue_status(system_scope(), child, @in_review)
   end
 
-  # The seeded project has the roles a run needs.
   test "a finish tells Learnings and the pipeline, and leaves the running task's stage and run unchanged", %{
     project: project
   } do
@@ -172,7 +171,6 @@ defmodule Rail.Issues.Actions.SetIssueStatusTest do
 
   test "an issue moved to In Progress or In Review joins the running cycle from none, an upcoming or an ended one",
        %{local_project: project} do
-    # Cycle 1 ran Nov 10 to 23 and kept the issue finished in it; Cycle 2 runs now and Cycle 3 is next.
     :ok = Issues.close_cycle_day(~D[2026-11-10])
 
     [first, %{id: second_id}, third] =

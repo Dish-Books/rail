@@ -9,7 +9,6 @@ defmodule RailWeb.InitiativeLive do
   alias Rail.Issues.Schemas.Issue
   alias Rail.Scope
 
-  # What a cycle view row reads, as `IssuesLive` preloads it.
   @ticket_preload [
     :project,
     :owner_user,
@@ -26,7 +25,6 @@ defmodule RailWeb.InitiativeLive do
   on_mount {RailWeb.UserAuth, :require_github}
 
   def mount(%{"id" => id}, _session, socket) do
-    # "cycles" too: the nightly close moves tickets between cycles without a word on "issues".
     if connected?(socket) do
       Phoenix.PubSub.subscribe(Rail.PubSub, "initiatives")
       Phoenix.PubSub.subscribe(Rail.PubSub, "issues")
@@ -89,7 +87,6 @@ defmodule RailWeb.InitiativeLive do
   def handle_event("edit_notes", _params, socket),
     do: {:noreply, assign(socket, :notes_form, Initiative.changeset(socket.assigns.initiative, %{}))}
 
-  # Kept as typed, so a reload from another tab's write draws the form with it.
   def handle_event("change_notes", %{"initiative" => %{"notes" => notes}}, socket),
     do: {:noreply, assign(socket, :notes_form, Initiative.changeset(socket.assigns.initiative, %{"notes" => notes}))}
 
@@ -111,7 +108,6 @@ defmodule RailWeb.InitiativeLive do
 
   def handle_event("cancel_details", _params, socket), do: {:noreply, assign(socket, :details_form, nil)}
 
-  # Deleted in another tab meanwhile: `load/2` finds nothing and sends the person back to Initiatives.
   def handle_event("create_brief", _params, socket) do
     %{current_scope: scope, initiative: initiative} = socket.assigns
 
@@ -128,7 +124,6 @@ defmodule RailWeb.InitiativeLive do
   def handle_event("change_projects", params, socket),
     do: {:noreply, assign(socket, :projects_form, picked_project_ids(params))}
 
-  # Only the person's own projects can be picked, so an id from elsewhere names none.
   def handle_event("save_projects", params, socket) do
     %{current_scope: scope, initiative: initiative, projects: projects} = socket.assigns
     ids = picked_project_ids(params)
@@ -158,14 +153,12 @@ defmodule RailWeb.InitiativeLive do
   def handle_event("ask_delete", _params, socket), do: {:noreply, assign(socket, :show_delete, true)}
   def handle_event("cancel_delete", _params, socket), do: {:noreply, assign(socket, :show_delete, false)}
 
-  # Gone already is as good as deleted. The page lets go of it, so its own broadcast does not read it as missing.
   def handle_event("delete", _params, socket) do
     Initiatives.delete_initiative(socket.assigns.current_scope, socket.assigns.initiative)
     socket = socket |> assign(:initiative, nil) |> push_navigate(to: ~p"/initiatives")
     {:noreply, socket}
   end
 
-  # Another tab's write, a ticket joining or moving, a cycle closing: read again; an open form keeps its text.
   def handle_info({event, project_id}, %{assigns: %{initiative: %Initiative{}}} = socket)
       when event in [:initiatives_changed, :cycles_changed] do
     if Enum.any?(socket.assigns.initiative.projects, &(&1.id == project_id)),
@@ -264,7 +257,6 @@ defmodule RailWeb.InitiativeLive do
             >
               No notes yet.
             </p>
-            <%!-- A reconnect draws the form away: the hook pushes edit_notes and gives the textarea back what was typed. --%>
             <.form
               :if={@show_notes_form}
               for={@notes_form}
@@ -276,7 +268,6 @@ defmodule RailWeb.InitiativeLive do
               class="space-y-2"
             >
               <label for="initiative-notes-input" class="sr-only">Notes</label>
-              <%!-- Ignored once drawn, so a reload from another tab's write leaves what is typed. --%>
               <textarea
                 id="initiative-notes-input"
                 name="initiative[notes]"
@@ -763,7 +754,6 @@ defmodule RailWeb.InitiativeLive do
     """
   end
 
-  # Deleted, or out of the person's projects: back to the list, as `IssueLive` does for an issue.
   defp load(socket, id) do
     case Initiatives.get_initiative(socket.assigns.current_scope, id, preload: @ticket_preload) do
       {:ok, initiative} ->
@@ -783,8 +773,6 @@ defmodule RailWeb.InitiativeLive do
     end
   end
 
-  # Grouped as the cycle view groups them, from the statuses of the projects the person can open, each row with its
-  # cycle's chip. A parent the group does not hold is not drawn as context: its sub-issues stand as rows of their own.
   defp assign_groups(socket, %Initiative{projects: projects, issues: issues}) do
     readable = Enum.filter(projects, &Scope.can_access_project?(socket.assigns.current_scope, &1.id))
     tracked = for project <- readable, do: elem(Issues.get_cycles(project), 1)
@@ -815,7 +803,6 @@ defmodule RailWeb.InitiativeLive do
     end
   end
 
-  # The person's active projects, and any the initiative spans already, so a checked box is never hidden.
   defp project_options(projects, spanned) do
     for project <- Enum.uniq_by(Enum.filter(projects, & &1.active) ++ spanned, & &1.id),
         do: {"#{project.name} (#{project.key})", project.id}
@@ -830,7 +817,6 @@ defmodule RailWeb.InitiativeLive do
     end
   end
 
-  # A changeset a form opened with shows no errors until it is submitted.
   defp form_errors(%Ecto.Changeset{action: nil}), do: %{}
 
   defp form_errors(%Ecto.Changeset{errors: errors}),

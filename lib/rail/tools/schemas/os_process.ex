@@ -28,9 +28,6 @@ defmodule Rail.Tools.Schemas.OsProcess do
     :failed
   ]
 
-  # An agent's CLI writes NDJSON for its backend to read; a setup script writes
-  # plain text for a person to read, and says how it went with its exit status. A `:check` is an engineer's
-  # `run_platform_check`, which the agent waits on and which settles nothing of the run.
   @kinds [:agent, :setup, :ci, :check]
 
   @ended_reasons [:finished, :stopped, :handed_over, :timed_out, :out_of_memory, :killed, :failed_to_start]
@@ -42,33 +39,24 @@ defmodule Rail.Tools.Schemas.OsProcess do
     field :started_at, :utc_datetime_usec
     field :mcp_token_hash, :binary, redact: true
 
-    # How far into the stream the run's log has been written, in bytes, always on
-    # a line boundary. Whatever follows this process next starts reading here.
     field :stream_offset, :integer, default: 0
 
     field :kind, Ecto.Enum, values: @kinds, default: :agent
     field :command, :string
     field :exit_code, :integer
     field :deadline_at, :utc_datetime_usec
-    # The commit a CI process was run against.
     field :head_sha, :string
 
-    # What its pod asks the cluster for when it is the command that starts the task's pod.
     field :reserved_cpus, Rail.Types.Cpus
     field :reserved_memory_gb, :integer
-    # The platform it runs for: iOS and Android commands hold the Mac's simulators while they run.
     field :platform, Ecto.Enum, values: [:web, :ios, :android], default: :web
     field :queued_at, :utc_datetime_usec
-    # How to start it, kept until it starts: it carries the turn's MCP token.
     field :launch, EncryptedBinary, redact: true
     field :ended_at, :utc_datetime_usec
     field :ended_reason, Ecto.Enum, values: @ended_reasons
-    # What was using the most memory when it was last looked at before being killed for it.
     field :memory_top, {:array, :map}
     belongs_to :stopped_by, User
-    # The account an agent turn runs on, stamped when it is placed, so its conversation stays there.
     belongs_to :backend, Backend
-    # The task's sandbox it runs in, over the socket.
     belongs_to :sandbox, Sandbox
 
     belongs_to :task, Task

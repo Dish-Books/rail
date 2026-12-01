@@ -21,7 +21,6 @@ defmodule Rail.Pipeline.Utils.ReviewRunFinishedTest do
 
     {:ok, issue} = Issues.create_issue(system_scope(), project, %{title: "Issue", description: "Review Finished"})
     {:ok, task} = Pipeline.create_task(issue, :review)
-    # HEAD is asked of Rail.Git, so the worktree is a plain directory and the stub says which commit it is on.
     worktree = Path.join(task.scratch_path, "worktree")
     Enum.each([worktree, worktree <> ".git"], &File.mkdir_p!/1)
     {:ok, task} = Pipeline.update_task(task, %{checkout_path: worktree, pr_number: 42, pr_is_draft: true})
@@ -30,14 +29,12 @@ defmodule Rail.Pipeline.Utils.ReviewRunFinishedTest do
     head = String.duplicate("a", 40)
     stub(Git, :branch_fingerprint, fn _path -> %{head_sha: head, dirty_digest: "clean"} end)
 
-    # Review takes a branch the engineer's hand-over pushed, so a turn sends on only what it committed.
     stub(Git, :branch_unpushed?, fn _path -> false end)
 
     {:ok, run} =
       Pipeline.create_run(%{
         task_id: task.id,
         role_id: role.id,
-        # What `run_finished/3` hands over: the process has exited and the run is settled.
         status: :finished,
         conversation_id: "sess_review_finished",
         started_at: DateTime.utc_now()
@@ -77,7 +74,6 @@ defmodule Rail.Pipeline.Utils.ReviewRunFinishedTest do
     assert %Run{error: "The review agent left findings to fix with no plan for the next round."} =
              review_run_finished(run, [])
 
-    # With no Send waiting, the plan is the review agent's to write unasked, covering what is to fix.
     assert {:ok, _plan} = Pipeline.save_fix_plan(task, %{"plan" => @plan})
 
     assert %Run{error: nil} = review_run_finished(run, [])
@@ -111,7 +107,6 @@ defmodule Rail.Pipeline.Utils.ReviewRunFinishedTest do
     assert_received {:pipeline_changed, _changed}
   end
 
-  # A comment resumes the lead at Finalize and after the merge, and its turn ends here again.
   test "a turn resumed by a comment at Finalize or after the merge leaves the stage where it is", %{
     task: task,
     run: run
@@ -180,7 +175,6 @@ defmodule Rail.Pipeline.Utils.ReviewRunFinishedTest do
     assert %Task{stage: :finalize} = Repo.reload!(task)
   end
 
-  # Send or Finish review is theirs, so nobody's comments are left behind a review that finished itself.
   test "anyone's unsent diff or screen comment holds the review open, and it finishes once there are none", %{
     task: task,
     run: run
@@ -261,7 +255,6 @@ defmodule Rail.Pipeline.Utils.ReviewRunFinishedTest do
     assert [%{finished_at: %DateTime{}}] = Pipeline.read_review(task)
   end
 
-  # A fix round's commit owes a round, so the last pass does not stand for it.
   test "a turn that ends without saving its review, or after a fix round's commit, records that and moves nothing", %{
     task: task,
     run: run
@@ -283,7 +276,6 @@ defmodule Rail.Pipeline.Utils.ReviewRunFinishedTest do
     assert %Run{error: nil} = review_run_finished(run, [])
   end
 
-  # Only the engineer changes the branch, so a review agent's commit is held for a person to see.
   test "a turn that committed is failed, and nothing is sent on", %{task: %{checkout_path: worktree} = task, run: run} do
     {:ok, _closed} = Pipeline.save_review(task)
     expect(Git, :branch_unpushed?, fn %{checkout_path: ^worktree} -> true end)
@@ -298,7 +290,7 @@ defmodule Rail.Pipeline.Utils.ReviewRunFinishedTest do
       {:ok, _closed} = Pipeline.save_review(task)
       path = Path.join([task.scratch_path, "fix_plans", "TST-1.json"])
       File.mkdir_p!(Path.dirname(path))
-      # As a Send of one comment leaves it.
+
       File.write!(
         path,
         Jason.encode!(%{round: 1, head: head, findings: [], comments: [%{number: 1, kind: "diff", text: "Why?"}]})

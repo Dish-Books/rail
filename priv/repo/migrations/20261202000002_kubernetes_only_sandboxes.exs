@@ -1,9 +1,6 @@
 defmodule Rail.Repo.Migrations.KubernetesOnlySandboxes do
   use Ecto.Migration
 
-  # Every sandbox is a pod in Rail's cluster, one per task, on one claim; the Mac only lends its simulators. A
-  # sandbox on Docker or a Mac has no disk any more, so it ends: its next command makes a pod and checks the task out
-  # from its repository, uncommitted work and all (refs/rail/wip). Toolchains come in each project's image.
   def up do
     execute "UPDATE sandboxes SET status = 'ended', ended_at = now() WHERE status != 'ended'"
 
@@ -16,7 +13,6 @@ defmodule Rail.Repo.Migrations.KubernetesOnlySandboxes do
       remove :platform
       remove :host_id
       remove :checkout_path
-      # What its pod last said, for a person: why it waits for room, or why it failed.
       add :note, :text
     end
 
@@ -33,7 +29,6 @@ defmodule Rail.Repo.Migrations.KubernetesOnlySandboxes do
       remove :k8s
     end
 
-    # What a turn's pod asks the cluster for, beside its CPUs.
     alter table(:roles) do
       add :reserved_memory_gb, :integer, null: false, default: 4
     end

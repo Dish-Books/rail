@@ -1,15 +1,4 @@
 #!/bin/bash
-# Installs what every sandbox user on a Mac host shares, as the Mac's admin,
-# without sudo. docs/mac-host.md.
-#
-# /opt/rail must exist and be the admin's (sudo install -d -o "$USER" -m 755 /opt/rail);
-# sandbox users read it and can't write to it. Homebrew and Xcode come first.
-#
-# Homebrew reads stdin, so run it from a file, never piped into ssh:
-#   scp setup-toolchain.sh mac: && ssh mac 'bash setup-toolchain.sh < /dev/null'
-#
-# The versions are DishBooks': set ERLANG, ELIXIR, NODE, ANDROID_API or MAESTRO to change one.
-# Agents, Postgres and Chrome run in the task's pod; the Mac builds the apps and runs the devices.
 set -u
 ERLANG=${ERLANG:-29.1.2}
 ELIXIR=${ELIXIR:-1.20.5-otp-29}
@@ -29,7 +18,6 @@ xcodebuild -version 2>&1 | head -2
 xcrun simctl list runtimes 2>&1 | grep -i ios | head -3
 
 step brew formulae
-# rsync: Rail copies a task's checkout here with it, and macOS's own openrsync lacks its filters.
 brew install openjdk@21 mise rsync ffmpeg autoconf openssl@3 >/tmp/rail-brew.log 2>&1
 check $? "brew formulae, see /tmp/rail-brew.log"
 
@@ -54,7 +42,6 @@ $SDK "cmdline-tools;latest" "platform-tools" "emulator" "platforms;android-$ANDR
 check $? "the Android SDK, see /tmp/rail-sdk.log"
 
 step "Maestro into /opt/rail/maestro"
-# QA and the demo drive the simulator and the emulator with it (RAIL-231). MAESTRO pins a release, such as 2.0.10.
 if [ -n "${MAESTRO:-}" ]; then RELEASE=download/cli-$MAESTRO; else RELEASE=latest/download; fi
 URL=https://github.com/mobile-dev-inc/maestro/releases/$RELEASE/maestro.zip
 rm -rf /opt/rail/maestro /tmp/rail-maestro.zip

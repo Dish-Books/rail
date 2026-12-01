@@ -20,7 +20,6 @@ defmodule RailWeb.Live.PlanStageTest do
   alias Rail.Tools.Schemas.OsProcess
   alias Rail.Users
 
-  # The smallest plan the structure allows: one decision, one card and one criterion, and no data changes.
   @plan """
   ## Implementation plan
 
@@ -54,8 +53,6 @@ defmodule RailWeb.Live.PlanStageTest do
   """
 
   setup %{conn: conn, project: project} do
-    # What is merged is read from the project's clone, which another test may have made, so reading it here
-    # would spawn git: these pages see nothing on the default branch, as when there is no clone.
     stub(Git, :read_default_branch_file, fn _project, path -> {:error, "fatal: path '#{path}' does not exist"} end)
     stub(Git, :list_default_branch_paths, fn _project, paths -> if paths == [], do: MapSet.new() end)
 
@@ -110,7 +107,6 @@ defmodule RailWeb.Live.PlanStageTest do
     assert has_element?(view, "#plan-chat", "Split the export from the import.")
     refute has_element?(view, "#plan-chat textarea")
 
-    # A page drawn before approval can still send, and the closed conversation takes nothing.
     view |> with_target("#conversation-tab-root") |> render_hook("send_chat", %{"message" => "Use semicolons."})
     refute Enum.any?(Pipeline.list_run_events(run), &(&1.line =~ "Use semicolons."))
   end
@@ -172,7 +168,6 @@ defmodule RailWeb.Live.PlanStageTest do
     assert has_element?(view, "#plan-earlier-stage-1 code", "en.json")
     refute has_element?(view, "#plan-section-stage-4")
 
-    # Before Plan has saved its plan, the earlier stage's file is what the tab opens on.
     Repo.update_all(from(r in Round, where: r.task_id == ^task.id), set: [plan: nil])
     assert {:ok, view, _html} = live(conn, ~p"/tasks/#{task.id}?item=plan")
     assert has_element?(view, "#plan-tab-stage-1[aria-selected='true']")
@@ -253,7 +248,6 @@ defmodule RailWeb.Live.PlanStageTest do
 
     doc = view |> render() |> Floki.parse_document!()
 
-    # Only these four on every tab, so nothing goes to the server.
     for id <- ["ticket", "design", "plan"] do
       [click] = Floki.attribute(doc, "#plan-tab-#{id}", "phx-click")
       hidden = "#plan-panels-#{task.id} > [role='tabpanel']:not(#plan-section-#{id})"
@@ -357,7 +351,6 @@ defmodule RailWeb.Live.PlanStageTest do
 
   test "with four options and the run stopped, each has a tab, Design raises a hand, and picking the fourth keeps only it",
        %{conn: conn, task: task, run: run} do
-    # Picking tells the stopped run, which resumes in a checkout that is only a directory and spawns nothing.
     checkout = Path.join(task.scratch_path, "checkout")
     Enum.each([checkout, checkout <> ".git"], &File.mkdir_p!/1)
     {:ok, task} = Pipeline.update_task(task, %{checkout_path: checkout})
@@ -498,7 +491,6 @@ defmodule RailWeb.Live.PlanStageTest do
        %{conn: conn, task: task} do
     {:ok, _plan} = Pipeline.save_plan(task, %{plan: sheet_plan()})
 
-    # Once for the first render and once for the connected page; no later load asks again.
     expect(Git, :list_default_branch_paths, 2, fn %{github_repo: "example/test-seed"}, paths ->
       assert paths == [
                "lib/rail/pipeline.ex",
@@ -627,7 +619,6 @@ defmodule RailWeb.Live.PlanStageTest do
     view |> element("#plan-sheet button[aria-label='Comment on Approach, paragraph 1']") |> render_click()
     view |> form(box, %{"body" => "See the screen."}) |> render_change()
 
-    # A page that sends no words with its change, as a stale one might, leaves the box as typed.
     view |> with_target("#plan-stage") |> render_change("change_plan_comment", %{})
     assert view |> element("#{box} textarea") |> render() =~ "See the screen."
 
@@ -757,7 +748,6 @@ defmodule RailWeb.Live.PlanStageTest do
     end
   end
 
-  # A plan saved before cards had a Why was never checked for one, and may name a rule only as a placeholder.
   test "a plan written straight to its round, its cards with no Why, lays out with every card as before", %{
     conn: conn,
     task: task
@@ -805,7 +795,6 @@ defmodule RailWeb.Live.PlanStageTest do
       assert has_element?(view, "#plan-group-pipeline [data-qa='plan_group_reviewed']", "1 of 3 reviewed")
       assert has_element?(view, "#plan-group-web [data-qa='plan_group_reviewed']", "0 of 1 reviewed")
 
-      # A double click, or a second tab, asks for the state already set.
       click = fn reviewed ->
         render_click(with_target(view, "#plan-stage"), "toggle_plan_file_reviewed", %{
           "path" => path,
@@ -892,7 +881,6 @@ defmodule RailWeb.Live.PlanStageTest do
       assert has_element?(view, "#plan-reviewed-count", "1 of 5 reviewed")
       assert has_element?(view, "#plan-group-pipeline [data-qa='plan_group_reviewed']", "0 of 3 reviewed")
 
-      # Marking it again reads the revision as reviewed.
       view |> element("#plan-card-1 [data-qa='plan_card_reviewed']") |> render_click()
       assert has_element?(view, "#plan-card-1[data-state='reviewed']")
       assert has_element?(view, "#plan-reviewed-count", "2 of 5 reviewed")
@@ -916,7 +904,6 @@ defmodule RailWeb.Live.PlanStageTest do
       assert has_element?(view, "#plan-card-1 [data-qa='document_comment_form']")
       assert has_element?(view, "#plan-card-1 [data-qa='document_comment_box_line']", "File 1, signature line 1")
 
-      # Its path still takes a comment.
       view |> element("#plan-card-1 button[aria-label='Comment on File 1']") |> render_click()
       view |> form("#plan-card-1 [data-qa='document_comment_form']", %{"body" => "Rename it."}) |> render_submit()
       assert has_element?(view, "#plan-card-1 [data-qa='document_comment']", "Rename it.")

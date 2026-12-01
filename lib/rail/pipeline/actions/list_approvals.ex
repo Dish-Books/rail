@@ -21,7 +21,6 @@ defmodule Rail.Pipeline.Actions.ListApprovals do
 
     with {:ok, token} <- GitHub.installation_token(project.github_installation_id),
          {:ok, reviews} <- GitHub.list_reviews(token, project.github_repo, task.pr_number) do
-      # A comment leaves a reviewer's verdict standing, and GitHub turns a dismissed approval's state to DISMISSED.
       latest =
         for %{"user" => %{"login" => "" <> login}, "state" => state, "submitted_at" => "" <> at} <- reviews,
             state in ["APPROVED", "CHANGES_REQUESTED", "DISMISSED"],

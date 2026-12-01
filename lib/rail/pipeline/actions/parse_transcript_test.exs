@@ -31,7 +31,6 @@ defmodule Rail.Pipeline.Actions.ParseTranscriptTest do
     assert turn.content == "Line 1 of feedback.\nLine 2 of feedback.\nLine 3 of feedback."
   end
 
-  # A message sent while the agent works is logged at once, and the agent goes on talking until its turn ends.
   test "what the agent says after a message sent mid-turn is its own, not the message's" do
     logs = [
       "[human:usr_dana] oh its not a modal anymore right,",
@@ -61,7 +60,6 @@ defmodule Rail.Pipeline.Actions.ParseTranscriptTest do
     assert event.author == :event
   end
 
-  # Everyone on a task reads the same conversation, so each message says whose it is.
   test "a picture line joins its sender's message, words after pictures are the next message, and pictures alone are one of their own" do
     turns =
       Pipeline.parse_transcript([
@@ -100,8 +98,6 @@ defmodule Rail.Pipeline.Actions.ParseTranscriptTest do
            ] = Pipeline.parse_transcript(logs)
   end
 
-  # Rail's own note to the agent reads as a message to it, not as something
-  # the agent said, and the label says which of the reminders it was.
   test "consecutive reminder lines are one reminder, ending whatever came before" do
     logs = [
       "[human] Please look again",

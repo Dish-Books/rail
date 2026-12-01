@@ -22,16 +22,12 @@ defmodule Rail.Tools.Schemas.Sandbox do
   @primary_key {:id, UXID, autogenerate: true, prefix: "sbx"}
   schema "sandboxes" do
     field :kind, Ecto.Enum, values: @kinds, default: :task
-    # The project's image, as it was when the sandbox was made.
     field :image, :string
-    # Its claim's name, which its pod's name starts with; a pass has none.
     field :volume, :string
     field :status, Ecto.Enum, values: @statuses
-    # Its pod's name while it has one.
     field :container_id, :string
     field :token_hash, :binary, redact: true
     field :runner_version, :string
-    # What its pod last said, for a person: why it waits for room, or why it failed.
     field :note, :string
     field :started_at, :utc_datetime_usec
     field :connected_at, :utc_datetime_usec
@@ -39,7 +35,6 @@ defmodule Rail.Tools.Schemas.Sandbox do
     field :stopped_at, :utc_datetime_usec
     field :ended_at, :utc_datetime_usec
     belongs_to :task, Task
-    # A pass's: what no task carries for it.
     belongs_to :project, Project
     belongs_to :backend, Backend
     field :mcp_token_hash, :binary, redact: true
@@ -83,7 +78,6 @@ defmodule Rail.Tools.Schemas.Sandbox do
   @doc "True while it has a pod."
   def live?(%__MODULE__{status: status}), do: status in [:starting, :running]
 
-  # A task's pod keeps its checkout on a claim; a pass's holds nothing past its one run.
   defp common_validations(changeset) do
     {owner, disk} =
       if get_field(changeset, :kind) == :pass, do: {[:project_id, :backend_id], []}, else: {[:task_id], [:volume]}

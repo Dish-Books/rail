@@ -28,7 +28,6 @@ defmodule RailWeb.Utils.BuildFixPlanLines do
     {%{groups: groups, cards: cards}, counts} = build_plan_cards(sheet.files, counts)
     {verification, _counts} = number(blocks(sheet.verification, "Verification"), counts)
 
-    # A mark is for its round's card, so the next round's card for the same file reads unreviewed rather than revised.
     in_round = &%{&1 | digest: "#{sheet.round}-#{&1.digest}"}
     cards = Enum.map(cards, in_round)
     groups = Enum.map(groups, &%{&1 | cards: Enum.map(&1.cards, in_round)})
@@ -88,7 +87,6 @@ defmodule RailWeb.Utils.BuildFixPlanLines do
 
   defp downcase_first(<<first::utf8, rest::binary>>), do: String.downcase(<<first::utf8>>) <> rest
 
-  # Across the whole sheet, as the plan's own sheet numbers its lines.
   defp number(lines, counts) do
     Enum.map_reduce(lines, counts, fn %{kind: kind, text: text} = line, counts ->
       occurrence = Map.get(counts, {kind, text}, 0) + 1

@@ -1,27 +1,16 @@
 #!/usr/bin/env bash
-# The same gates as scripts/ci.sh, split so prek runs one pre-push hook per lane
-# and the terminal names what is in flight. ci.sh stays the single-shot entry
-# (`mise run ci`). docs/local-ci.md.
 set -euo pipefail
 
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
 
-# A push from a linked worktree hands its hooks an absolute GIT_DIR, and every git
-# the tests run in a scratch repo under /tmp followed it back here: their `git init`
-# made this repository bare, and their commits landed on the branch being pushed.
-# Run from the checkout's root, git finds the repository without them.
 unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR GIT_PREFIX
 
-# A hook inherits the pushing shell's environment, which may not carry the pinned
-# toolchain. mise supplies it.
 if [[ -z ${CI_LANES_REEXEC:-} ]] &&
   ! command -v elixir >/dev/null 2>&1 &&
   command -v mise >/dev/null 2>&1; then
   CI_LANES_REEXEC=1 exec mise exec -- bash scripts/ci-lanes.sh "$@"
 fi
 
-# Inherited by every git command below, so a hook fired by a push from inside this
-# run does nothing — the backstop if a push forgets --no-verify.
 if [[ -n ${CI_LANES_ACTIVE:-} ]]; then
   echo "already inside a local CI run — nothing to do"
   exit 0
@@ -32,20 +21,15 @@ source scripts/ci-receipt.sh
 source scripts/ci-postgres.sh
 
 TREE=$(receipt_tree)
-# Keyed on the tree, so a lane result left by an earlier run can never be counted.
 STATE="_build/ci-lanes/$TREE"
 COVERED="$STATE/covered"
 
-# One per priority-1 hook in .pre-commit-config.yaml.
 LANES=$(ci_lanes)
 
-# Decided once, by the prelude: a lane whose inputs match main's at the merge-base.
 unchanged() { [[ -e $STATE/unchanged.$1 ]]; }
 
 slug() { printf '%s' "$1" | tr -cs 'a-zA-Z0-9' '_'; }
 
-# Progress goes to stdout, which prek shows live under the hook's line; the
-# command's own output goes to a log, printed only when the lane fails.
 step() {
   local log=$1 name=$2
   shift 2
@@ -58,8 +42,6 @@ step() {
   fi
 }
 
-# Gates record their receipt id, and the receipt is built from what passed, so it
-# can never claim a gate that did not run.
 gate() {
   local id=$1
   shift
@@ -72,7 +54,6 @@ gate() {
   fi
 }
 
-# One gate, several named steps.
 staged_gate() {
   local id=$1
   shift
@@ -96,14 +77,9 @@ skip_gate() {
   : >"$STATE/$(slug "$1").log"
 }
 
-# ── lanes ───────────────────────────────────────────────────────────────────
-# The build lock is per _build/<env>, so dev and test never block each other; the
-# deps lock is shared, hence the single deps.get in the prelude.
-
 lane_dev() {
   export MIX_ENV=dev
   if [[ ${CI_FAST:-0} -eq 0 ]]; then
-    # --only, or mix cleans every environment and wipes the test lane's build.
     if ! step "$STATE/clean.log" clean mix clean --only dev; then
       cat "$STATE/clean.log"
       exit 1
@@ -118,7 +94,6 @@ lane_dev() {
   gate credo mix credo --strict
   gate deps.audit mix deps.audit
   gate sobelow mix sobelow --skip --private
-  # CI serves no page, so this is the only place a broken bundle would show.
   staged_gate assets \
     "esbuild.install" "mix esbuild.install --if-missing" \
     "esbuild" "mix esbuild rail --minify" \
@@ -136,7 +111,6 @@ lane_tests() {
     "coverage" "scripts/ci-coverage-100.sh cover/excoveralls.json app"
 }
 
-# No mix: the assets' own tests and Biome.
 lane_tooling() {
   staged_gate biome \
     "assets.test" "cd assets && pnpm test" \
@@ -154,7 +128,6 @@ lane_credo() {
     "coverage" "scripts/ci-coverage-100.sh credo/cover/excoveralls.json credo/"
 }
 
-# No mix: rail-runner's Go module.
 lane_runner() {
   staged_gate runner \
     "gofmt" "cd runner && test -z \"\$(gofmt -l .)\"" \
@@ -162,15 +135,12 @@ lane_runner() {
     "test" "cd runner && go test -race ./..."
 }
 
-# No mix: rail-host's Go module, coverage held at 100%.
 lane_host() {
   staged_gate host \
     "gofmt" "cd host && test -z \"\$(gofmt -l .)\"" \
     "vet" "cd host && go vet ./..." \
     "test" "cd host && ./coverage.sh"
 }
-
-# ── modes ───────────────────────────────────────────────────────────────────
 
 usage() {
   echo "usage: ci-lanes.sh prelude | lane <dev|tests|tooling|credo|runner|host> | receipt" >&2
@@ -180,7 +150,6 @@ usage() {
 case ${1:-} in
 prelude)
   mkdir -p "$STATE"
-  # One receipt check for the whole run; later hooks read the marker.
   if out=$(scripts/ci-verify-receipt.sh "$TREE" 2>&1); then
     touch "$COVERED"
     echo "$out"
@@ -198,7 +167,6 @@ prelude)
   rm -rf "$STATE"
   mkdir -p "$STATE"
 
-  # Without a base every lane runs, as it does when its inputs changed.
   base=$(receipt_base)
   if [[ -n $base ]]; then
     echo "$base" >"$STATE/base"
@@ -220,7 +188,6 @@ prelude)
   if ! unchanged dev || ! unchanged tests; then
     step "$log" "postgres" wait_for_postgres && step "$log" "deps.get" mix deps.get || ok=0
   fi
-  # pnpm install is here rather than in a gate, so the assets gate and the tooling lane never install at once.
   if [[ $ok -eq 1 ]] && { ! unchanged dev || ! unchanged tooling; }; then
     step "$log" "pnpm install" bash -c 'cd assets && pnpm install --frozen-lockfile' || ok=0
   fi
@@ -247,7 +214,6 @@ lane)
 
   "lane_$LANE"
 
-  # prek keeps a hook's output only when it fails, which is also when the log matters.
   results="$STATE/results.$LANE"
   [[ -f $results ]] || { echo "lane $LANE recorded nothing" >&2; exit 1; }
   if grep -q '^FAIL' "$results"; then
@@ -261,8 +227,6 @@ lane)
   ;;
 
 receipt)
-  # Already written, but the receipt may only exist locally (ci.sh writes the ref
-  # before pushing it). A tree the PR check cannot see is not covered, so publish it.
   if [[ -e $COVERED ]]; then
     ref="$RECEIPT_REF_PREFIX/$TREE"
     if [[ -n $(git ls-remote origin "$ref" 2>/dev/null) ]]; then
@@ -275,8 +239,6 @@ receipt)
     exit 0
   fi
 
-  # Named, not globbed: a lane that never ran leaves no file, and a glob would
-  # claim a shorter gate list.
   results=()
   for lane in $LANES; do
     f="$STATE/results.$lane"
@@ -297,7 +259,6 @@ receipt)
 
   IFS='|' read -r ELIXIR_V OTP_V NODE_V PNPM_V <<<"$(receipt_tool_versions)"
 
-  # jq, not a heredoc: one quote in ran_by would produce an unverifiable payload.
   jq -n \
     --argjson spec "$RECEIPT_SPEC_VERSION" \
     --arg tree "$TREE" \
@@ -331,11 +292,8 @@ receipt)
     exit 0
   fi
 
-  # --no-verify or this push fires the hook we are running inside, which runs the
-  # suite again, whose receipt push fires it again.
   echo "→ pushing the receipt"
   git push --no-verify --force origin "$RECEIPT_COMMIT:$RECEIPT_REF_PREFIX/$TREE"
-  # Re-verify the way the PR check will, so a lane that never reported is caught here.
   scripts/ci-verify-receipt.sh "$TREE"
   ;;
 

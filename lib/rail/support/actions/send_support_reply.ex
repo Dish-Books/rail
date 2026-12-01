@@ -26,7 +26,6 @@ defmodule Rail.Support.Actions.SendSupportReply do
   """
   def send_support_reply(%Scope{user: %User{id: user_id}} = scope, %Conversation{id: id}) do
     conversation = Conversation |> Repo.get!(id) |> Repo.preload([:intercom_workspace, :items])
-    # Linking or unlinking in another tab counts at once.
     {:ok, user} = Users.get_user(id: user_id)
 
     result =
@@ -34,8 +33,6 @@ defmodule Rail.Support.Actions.SendSupportReply do
            {:ok, conversation, reply} <- post_reply(user, conversation) do
         result = forward(%{scope | user: user}, conversation)
 
-        # Intercom answers with the conversation as it now stands, so the reply shows at once.
-        # An answer without it, or a retry that only forwards, waits for Intercom's notice instead.
         with %{"updated_at" => updated_at} when is_integer(updated_at) <- reply do
           workspace = conversation.intercom_workspace
           {:ok, _mirrored} = mirror_intercom_conversation(workspace, Map.put(reply, "id", conversation.external_id), [])
@@ -53,7 +50,6 @@ defmodule Rail.Support.Actions.SendSupportReply do
       not Scope.can_access_project?(scope, conversation.project_id) ->
         {:error, :not_found}
 
-      # Retrying only the forward posts nothing in Intercom, so it needs no link.
       is_struct(conversation.reply_posted_at, DateTime) ->
         :ok
 
@@ -85,7 +81,6 @@ defmodule Rail.Support.Actions.SendSupportReply do
 
   defp post_reply(_user, %Conversation{}), do: {:error, :no_reply}
 
-  # A second click or tab finds the lock taken, or the reply already posted.
   defp claim(%Conversation{id: id}) do
     now = DateTime.utc_now()
     stale = DateTime.shift(now, minute: -@stale_after_minutes)
@@ -125,7 +120,6 @@ defmodule Rail.Support.Actions.SendSupportReply do
           {locked |> Ecto.Changeset.change(send_error: nil) |> Repo.update!(), thread}
         end)
       catch
-        # A forward that crashes still reaches Sentry, and the page still says the reply is out and the items are not.
         kind, reason ->
           record_forward_failed(id)
           Phoenix.PubSub.broadcast(Rail.PubSub, "support", {:support_changed, id})
@@ -149,7 +143,6 @@ defmodule Rail.Support.Actions.SendSupportReply do
     )
   end
 
-  # Under the conversation's row lock, so two Sends never forward the same item.
   defp forward_items(%Scope{} = scope, %Conversation{id: id} = locked) do
     forwardable =
       from(i in Item,

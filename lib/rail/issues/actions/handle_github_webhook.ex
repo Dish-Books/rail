@@ -15,7 +15,6 @@ defmodule Rail.Issues.Actions.HandleGithubWebhook do
   Applies `payload` of GitHub `event` to `project`. A merged pull request moves each issue whose or whose task's pull
   request number or branch it carries forward to Done, at most once. Anything else is ignored.
   """
-  # Cleaned-up tasks count, since Rail's Merge cleans its task up before GitHub's delivery may arrive.
   def handle_github_webhook(%Project{default_branch: base} = project, "pull_request", %{
         "action" => "closed",
         "pull_request" => %{"merged" => true, "number" => number, "head" => %{"ref" => head}, "base" => %{"ref" => base}}

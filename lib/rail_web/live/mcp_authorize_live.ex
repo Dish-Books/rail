@@ -124,7 +124,6 @@ defmodule RailWeb.McpAuthorizeLive do
     """
   end
 
-  # A second click while the first redirect is on its way issues no second code.
   def handle_event("authorize", _params, %{assigns: %{authorized: true}} = socket), do: {:noreply, socket}
 
   def handle_event("authorize", _params, socket) do

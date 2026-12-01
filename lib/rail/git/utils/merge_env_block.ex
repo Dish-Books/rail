@@ -10,7 +10,6 @@ defmodule Rail.Git.Utils.MergeEnvBlock do
   """
   def merge_env_block(project_env, current) when is_binary(project_env) do
     ours = project_env |> String.split(~r/\r?\n/) |> Enum.reject(&(String.trim(&1) == ""))
-    # Comments and blank lines name no variable, so they never knock out a checkout's own.
     names = ours |> Enum.map(&variable/1) |> Enum.reject(&is_nil/1) |> MapSet.new()
 
     kept =
@@ -22,7 +21,6 @@ defmodule Rail.Git.Utils.MergeEnvBlock do
     Enum.join([@open | ours] ++ [@close | kept], "\n") <> "\n"
   end
 
-  # A setup script rerun keeps the block below its own, so it is looked for anywhere in the file.
   defp drop_block(lines) do
     {kept, _in_block} =
       Enum.flat_map_reduce(lines, false, fn

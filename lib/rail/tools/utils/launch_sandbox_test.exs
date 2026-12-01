@@ -1,6 +1,4 @@
 defmodule Rail.Tools.Utils.LaunchSandboxTest do
-  # What a command takes into its task's pod. The pod is the suite's pretend one (`Rail.DataCase.stub_agent_spawn/1`):
-  # how a pod is made is `Rail.Tools.Utils.StartSandboxTest`'s.
   use Rail.DataCase, async: true
 
   alias Rail.Issues.Schemas.Issue
@@ -13,9 +11,7 @@ defmodule Rail.Tools.Utils.LaunchSandboxTest do
   alias Rail.Tools.Schemas.OsProcess
 
   setup do
-    # A role's prompt is read from the project's clone, which here is a plain folder rather than a repository.
     stub(Rail.Git, :read_default_branch_file, fn _project, path -> {:error, "fatal: path '#{path}' does not exist"} end)
-    # An engineer turn that ends asks git whether it left uncommitted work; the checkout here is a plain directory.
     stub(Rail.Git, :checkout_dirty?, fn _checkout_path -> false end)
 
     tmp_dir = Path.join(System.tmp_dir!(), "launch_sandbox_#{System.unique_integer([:positive])}")
@@ -88,7 +84,6 @@ defmodule Rail.Tools.Utils.LaunchSandboxTest do
     assert {:ok, %OsProcess{status: :running, sandbox_id: "sbx_" <> _id, deadline_at: nil} = os_process} =
              Tools.start_os_process(run, ["-p", "Build it."])
 
-    # The prompt goes on stdin.
     assert %{
              "argv" => ["/usr/bin/true" | _args],
              "env" => env,
@@ -230,10 +225,6 @@ defmodule Rail.Tools.Utils.LaunchSandboxTest do
 
     assert %{"env" => %{"ERL_FLAGS" => "+S 4:4 +sbwt none"}} = Jason.decode!(Repo.reload!(ci).launch)
   end
-
-  # The machine has 16 CPUs, keeps 3 back and gives the shared browser 2, so the
-  # other 11 are the sandbox's to use while idle; its reservation is its weight
-  # when others want them too.
 
   test "an agent turn joins its task's busy sandbox whatever account it is on", %{run: run} do
     assert {:ok, %OsProcess{kind: :setup, status: :running, sandbox_id: sandbox_id}} =

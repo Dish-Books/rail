@@ -38,7 +38,6 @@ defmodule RailWeb.AttachmentControllerTest do
     assert ["sandbox"] = get_resp_header(conn, "content-security-policy")
   end
 
-  # Only a name in the shape a send writes is read, so the worst an invented one gets is a 404.
   test "serves nothing a send did not write", %{conn: conn, task: task, name: name} do
     assert conn |> get(~p"/tasks/#{task.id}/attachments/#{"#{Ecto.UUID.generate()}.png"}") |> response(404)
     assert conn |> get(~p"/tasks/#{task.id}/attachments/..%2F..%2Fetc") |> response(404)

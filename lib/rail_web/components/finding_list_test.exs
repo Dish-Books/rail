@@ -110,7 +110,6 @@ defmodule RailWeb.Components.FindingListTest do
     assert [] = Floki.find(doc, "[data-qa=review_finding].opacity-60")
   end
 
-  # Send lives in the conversation's tray, so the footer only counts.
   test "the footer reads the tally and holds no button" do
     doc =
       (&FindingList.finding_list/1)
@@ -166,7 +165,6 @@ defmodule RailWeb.Components.FindingListTest do
              "Fix · changed since the plan"
   end
 
-  # A finding row selects in place on a click, so a drag elsewhere needs its address on the row.
   test "each finding row drags as a link to its task with the finding open, named by its title" do
     findings = [
       %Finding{key: "F3", kind: :screen, round: 1, title: "Ruling Fix scrolls the list", screen: "Tray", severity: :major}

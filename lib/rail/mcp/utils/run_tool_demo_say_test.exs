@@ -14,7 +14,6 @@ defmodule Rail.Mcp.Utils.RunToolDemoSayTest do
     scratch = Path.join([System.tmp_dir!(), "rail_say_test", to_string(unique)])
     task = %Task{id: "tsk_say_#{unique}", scratch_path: scratch, issue: %Issue{}}
 
-    # A take films a browser browser_connect opened; which page it shows is no caption's business.
     stub(Tools, :start_browser_session, fn ^task, "demo", _opts -> {:ok, self()} end)
 
     on_exit(fn ->
@@ -33,7 +32,6 @@ defmodule Rail.Mcp.Utils.RunToolDemoSayTest do
     %{task: task, written: written}
   end
 
-  # A caption belongs to a video, so there has to be one being recorded.
   test "a caption before the camera is on belongs to no video", %{task: task} do
     assert {:refused, said} = run_tool_demo_say(task, %{"text" => "Entering a bill"}, [])
     assert said =~ "Call demo_start first"
@@ -51,8 +49,6 @@ defmodule Rail.Mcp.Utils.RunToolDemoSayTest do
     assert [%{"at_ms" => 0, "text" => "Entering a bill for Sysco", "criterion" => nil}] = written.()
   end
 
-  # The criterion is what says the walkthrough covered the ticket rather than
-  # wandering around the application, so it is carried through untouched.
   test "a beat that proves a criterion says which", %{task: task, written: written} do
     {:ok, _rolling} = run_tool_demo_start(task, %{"browser" => "demo"}, stage: :demo)
 
@@ -84,7 +80,6 @@ defmodule Rail.Mcp.Utils.RunToolDemoSayTest do
     assert_received {:output_saved, ^task_id}
   end
 
-  # The caption is spoken word for word, and a symbol has no one way to be said.
   test "a caption holding a symbol is refused naming it, and nothing is recorded", %{task: task} do
     {:ok, _rolling} = run_tool_demo_start(task, %{"browser" => "demo"}, stage: :demo)
 

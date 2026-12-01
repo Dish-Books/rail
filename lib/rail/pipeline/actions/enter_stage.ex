@@ -24,8 +24,6 @@ defmodule Rail.Pipeline.Actions.EnterStage do
   alias Rail.Roles
   alias Rail.Roles.Schemas.Role
 
-  # The stages a ticket's tracker status follows; the rest leave it where it is.
-  # Only a split parent enters `:merged`, once its last child has, and its ticket is then Done.
   @tracked_stages [:plan, :custom, :engineer, :review, :merged]
 
   @doc """
@@ -47,7 +45,6 @@ defmodule Rail.Pipeline.Actions.EnterStage do
         {:ok, task}
       end
 
-    # Outside claim_stage's transaction, so whoever reloads on it reads the new stage.
     broadcast_pipeline_changed(task)
     result
   end
@@ -55,7 +52,6 @@ defmodule Rail.Pipeline.Actions.EnterStage do
   defp stage_role(%Task{} = task, {:custom, name}), do: Roles.get_custom_stage_role(task.project_id, name)
   defp stage_role(%Task{} = task, stage), do: Roles.get_role(project_id: task.project_id, stage: Task.role_stage(stage))
 
-  # The stage and the job that moves its ticket land together or not at all.
   defp claim_stage(%Task{} = task, stage) do
     attrs =
       case stage do

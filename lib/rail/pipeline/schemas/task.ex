@@ -17,10 +17,6 @@ defmodule Rail.Pipeline.Schemas.Task do
   alias Rail.Scope
   alias Rail.Users.Schemas.User
 
-  # The linear pipeline, then stages a task can be parked in off that path.
-  # `:split` is a parent whose children carry the work, and it waits there until they merge.
-  # `:finalize` has no run of its own: the Review lead's run stays the task's while a person merges it.
-  # `:custom` is one of the custom stages its issue's workflow named, which `custom_stage` says.
   @stages [
     :plan,
     :custom,
@@ -43,24 +39,17 @@ defmodule Rail.Pipeline.Schemas.Task do
     field :merged_at, :utc_datetime_usec
     field :cleaned_up_at, :utc_datetime_usec
     field :setup_finished_at, :utc_datetime_usec
-    # What its plan expects to touch, what a person added, and those with what its diff touches.
     field :planned_platforms, {:array, Ecto.Enum}, values: @platforms, default: []
     field :added_platforms, {:array, Ecto.Enum}, values: @platforms, default: []
     field :platforms, {:array, Ecto.Enum}, values: @platforms, default: [:web]
-    # The platform the engineer's sandbox was placed for, its hardest at its first turn, kept for the task's life.
     field :sandbox_platform, Ecto.Enum, values: @platforms
-    # The pull request Rail opened, as a draft, the first time the branch was pushed.
     field :pr_number, :integer
     field :pr_url, :string
     field :pr_is_draft, :boolean
-    # Set once the curator has distilled the finished task, so it is never read twice.
     field :learnings_extracted_at, :utc_datetime_usec
-    # A child of a split: its place in it, from 1, and the earlier places it waits on to merge.
     field :split_position, :integer
     field :builds_on, {:array, :integer}, default: []
-    # Finalize: who marked it ready, a merge started and not yet answered, GitHub's refusal and the squash commit.
     field :marked_ready_at, :utc_datetime_usec
-    # How the branch stood against the default branch when Rail last looked, for the Update the page offers.
     field :base_behind, :boolean, default: false
     field :base_conflicts, {:array, :string}, default: []
     field :base_checked_at, :utc_datetime_usec
@@ -255,7 +244,6 @@ defmodule Rail.Pipeline.Schemas.Task do
     Enum.find(holding, &Run.running?/1) || List.first(holding) || latest
   end
 
-  # A merge GitHub has not answered in this long is one whose caller died, so another can be started.
   @merge_claim_seconds 60
 
   @doc """
@@ -320,7 +308,6 @@ defmodule Rail.Pipeline.Schemas.Task do
 
   def cast_stage(_other), do: :error
 
-  # A child waits only on siblings before it, so the order it is listed in is an order it can run in.
   @doc """
   Where a platform's QA or demo keeps `folder` in the task's scratch folder: web's where a task with one platform
   always kept it, and iOS's and Android's in a folder of their own under it.
@@ -354,7 +341,6 @@ defmodule Rail.Pipeline.Schemas.Task do
     end)
   end
 
-  # A custom stage names which, and no other stage keeps a name from one it left.
   defp validate_custom_stage(changeset) do
     if get_field(changeset, :stage) == :custom,
       do: validate_required(changeset, [:custom_stage]),

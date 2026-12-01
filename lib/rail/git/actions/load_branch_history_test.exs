@@ -25,9 +25,7 @@ defmodule Rail.Git.Actions.LoadBranchHistoryTest do
     git!(remote, ["commit", "-m", "Landed on main"])
     main = remote |> git!(["rev-parse", "--short", "HEAD"]) |> String.trim()
     :ok = Git.fetch_default_branch(project, task)
-    # The sandbox's checkout fetches what its repository fetched, as `git fetch` there would.
     git!(checkout, ["fetch", "--quiet", "origin"])
-    # It stops on a conflict in a.ex, which the next lines resolve.
     {_conflicted, 1} = Rail.Tools.run("git", ["merge", "--no-edit", "origin/main"], cd: checkout, stderr_to_stdout: true)
     File.write!(Path.join(checkout, "a.ex"), "engineer\nfirst\n")
     git!(checkout, ["add", "a.ex"])
@@ -79,7 +77,6 @@ defmodule Rail.Git.Actions.LoadBranchHistoryTest do
     git!(remote, ["add", "."])
     git!(remote, ["commit", "-m", "Landed on main"])
     :ok = Git.fetch_default_branch(project, task)
-    # The sandbox's checkout fetches what its repository fetched, as `git fetch` there would.
     git!(checkout, ["fetch", "--quiet", "origin"])
     git!(checkout, ["merge", "--no-edit", "origin/main"])
 
@@ -87,7 +84,6 @@ defmodule Rail.Git.Actions.LoadBranchHistoryTest do
              Git.load_branch_history(task)
   end
 
-  # Merging what someone pushed to the branch itself brings in none of main, so it is not labeled as main.
   test "a merge of the branch's own remote is labeled by that branch, with its own subject", %{
     task: task,
     checkout: checkout,
@@ -117,7 +113,6 @@ defmodule Rail.Git.Actions.LoadBranchHistoryTest do
            } = Git.load_branch_history(task)
   end
 
-  # A rebase replaces the commits a round read, so what is on the branch now came after it.
   test "a round whose commit a rebase replaced read nothing still on the branch", %{task: task, checkout: checkout} do
     git!(checkout, ["commit", "--allow-empty", "-m", "The engineer's work"])
     read = checkout |> git!(["rev-parse", "HEAD"]) |> String.trim()
@@ -127,7 +122,6 @@ defmodule Rail.Git.Actions.LoadBranchHistoryTest do
     assert %{commits: [%{label: "Fix round 1"}]} = Git.load_branch_history(task, ["0000000"])
   end
 
-  # A binary file has no lines to count, and a message holding the field mark cannot be read back apart.
   test "a binary file counts no lines, and a commit whose message Rail cannot read apart is left out", %{
     task: task,
     checkout: checkout

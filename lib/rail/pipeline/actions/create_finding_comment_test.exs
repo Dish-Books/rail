@@ -45,7 +45,6 @@ defmodule Rail.Pipeline.Actions.CreateFindingCommentTest do
     %{task: task, finding: finding, elsewhere: elsewhere, ada: user_scope(user: ada), user_id: user_id}
   end
 
-  # The label and the quote are the finding's, never the client's.
   test "saves the comment on a piece, quoting it as the finding reads, for its author", %{
     task: %{id: task_id} = task,
     finding: %{id: finding_id} = finding,

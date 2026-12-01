@@ -43,7 +43,6 @@ defmodule RailWeb.TestingLiveTest do
 
     {:ok, user} = Users.update_user(system_scope(), user, %{project_ids: [here.id, there.id]})
 
-    # Blockers are read only when a test here asks.
     stub(Issues, :get_blockers, fn _issues -> %{} end)
 
     done = fn project, title ->
@@ -372,7 +371,6 @@ defmodule RailWeb.TestingLiveTest do
     {:ok, view, _html} = live(conn, ~p"/testing/#{issue.id}")
     {:ok, _tested} = Issues.mark_issue_tested(system_scope(), issue)
 
-    # The finished ticket's page drops the button, so this is a click sent before it did.
     render_click(view, "remove_testing_image", %{"issue_id" => issue.id, "url" => "https://x/a.png"})
 
     assert has_element?(view, "#testing-notice", "was already marked tested")
@@ -563,7 +561,6 @@ defmodule RailWeb.TestingLiveTest do
     view |> element("#testing-row-#{third.id}") |> render_click()
     assert_patch(view, ~p"/testing/#{third.id}")
 
-    # Past the loading screen's own wait, so its move would have been sent by now.
     Process.sleep(600)
     assert has_element?(view, "#testing-bar", third.identifier)
     refute_patched(view)
@@ -586,7 +583,6 @@ defmodule RailWeb.TestingLiveTest do
   end
 
   test "a ticket shows its cycle with no cycle menu", %{conn: conn, done: done, here: here} do
-    # Cycle 1 runs Nov 10 to 23.
     :ok = Issues.close_cycle_day(~D[2026-11-10])
     stub(Date, :utc_today, fn -> ~D[2026-11-12] end)
     {:ok, %{cycles: [cycle | _later]}} = Issues.get_cycles(here)

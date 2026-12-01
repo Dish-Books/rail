@@ -47,7 +47,6 @@ defmodule Rail.Mcp.Utils.RunToolDeviceConnect do
   defp app(%{"app" => _other}), do: {:refused, "`app` is the absolute path of the app you built. Nothing was opened."}
   defp app(%{}), do: {:ok, nil}
 
-  # The seed signs the app in only with an app to open the link in, and once a session has one.
   defp seed(%Task{project: %Project{account_seed_command: seed}}, os_process, "" <> _app) when seed not in [nil, ""],
     do: account_seed(seed, os_process)
 

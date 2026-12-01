@@ -23,23 +23,18 @@ defmodule Rail.Pipeline.Utils.SetupRunFinished do
     {:ok, task} = task |> Task.changeset(%{setup_finished_at: DateTime.utc_now()}) |> Repo.update()
     run = %{run | task: task}
 
-    # Marked set up first, so a save from here on writes it too and the later of the two wins.
     %Task{project: %Project{} = project} = Repo.preload(task, :project)
 
     case Git.copy_env_file(project, task) do
       :ok ->
-        # A message queued on a conversation already under way is drained once this
-        # returns; anything else was held up on its way into the stage.
         cond do
           resuming_chat?(run) ->
             run
 
-          # A check's setup at Review held back the others, since they share the checkout.
           task.stage == :review and role.stage in Task.check_stages() ->
             :ok = start_checks(task)
             %{Repo.get!(Run, run.id) | task: task, role: role}
 
-          # The curator works no stage, so it starts here as a stage's agent does.
           role.stage == :curator ->
             {:ok, curator} = Roles.get_role(id: role.id)
 
@@ -57,7 +52,6 @@ defmodule Rail.Pipeline.Utils.SetupRunFinished do
             run
         end
 
-      # Not set up after all, so Retry runs the script again and copies once the file can be written.
       {:error, message} ->
         {:ok, task} = task |> Task.changeset(%{setup_finished_at: nil}) |> Repo.update()
 

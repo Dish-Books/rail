@@ -27,8 +27,6 @@ defmodule RailWeb.Live.QuestionCard do
     {:ok, socket}
   end
 
-  # The page redraws around the card while the agent works, so what is in the box is only
-  # dropped once the question it was for has left the round.
   @impl true
   def update(assigns, socket) do
     socket =
@@ -39,7 +37,6 @@ defmodule RailWeb.Live.QuestionCard do
 
     %{questions: questions, selected_id: selected_id} = socket.assigns
 
-    # A card opened afresh starts where the person left off, as saving moves on to the next open question.
     if Enum.any?(questions, &(&1.id == selected_id)),
       do: {:ok, socket},
       else: {:ok, open(cancel_answer_images(socket), Enum.find(questions, hd(questions), &(&1.status == :pending)))}
@@ -86,7 +83,6 @@ defmodule RailWeb.Live.QuestionCard do
   def handle_event("answer_form_change", params, socket) do
     socket = assign(socket, :answer_text, Map.get(params, "answer") || socket.assigns.answer_text)
 
-    # A picture the box cannot take comes straight back out, with why, so what is left is what saves.
     socket =
       if params["_target"] == ["answer_images"] do
         {socket, error} = refuse_images(socket, :answer_images)
@@ -143,7 +139,6 @@ defmodule RailWeb.Live.QuestionCard do
     {:noreply, socket}
   end
 
-  # The box opens on what the question already has: its saved answer, or while it is open the likely one.
   defp open(socket, %Question{} = question) do
     text =
       case question do
@@ -161,19 +156,16 @@ defmodule RailWeb.Live.QuestionCard do
     |> assign(:image_error, nil)
   end
 
-  # Pictures waiting in the box were for the question it was open on. Not after a save, whose pictures it consumed.
   defp cancel_answer_images(socket) do
     Enum.reduce(socket.assigns.uploads.answer_images.entries, socket, &cancel_upload(&2, :answer_images, &1.ref))
   end
 
-  # A chip picked from a card drawn before the round moved may name a question that has left it.
   defp selected_question(%{questions: questions, selected_id: selected_id}) do
     Enum.find(questions, hd(questions), &(&1.id == selected_id))
   end
 
   defp question_id(socket, params), do: Map.get(params, "question_id") || socket.assigns.selected_id
 
-  # Only a question of this card's round, so a crafted id cannot reach another task's.
   defp round_question(socket, question_id) do
     if Enum.any?(socket.assigns.questions, &(&1.id == question_id)),
       do: Pipeline.get_question(question_id),
@@ -189,8 +181,6 @@ defmodule RailWeb.Live.QuestionCard do
     end
   end
 
-  # The saved question is folded in at once, so the card moves on to the next open
-  # question without waiting for the page to read the round again.
   defp saved(socket, question_id, result) do
     questions =
       case result do

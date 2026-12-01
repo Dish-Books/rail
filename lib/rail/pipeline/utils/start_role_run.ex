@@ -22,8 +22,6 @@ defmodule Rail.Pipeline.Utils.StartRoleRun do
   as each round does, and `new_pass: true` tells the curator its task was marked ready again.
   """
   def start_role_run(%Task{} = task, %Role{} = role, opts \\ []) do
-    # The run is started before the spawn is attempted, since starting it is what unlatches it, and every way
-    # out settles it: a run left running with no process behind it is one nothing recovers.
     {task, checkout_path} = checkout(task)
     task = if role.stage == :engineer and checkout_path, do: place_engineer(task), else: task
     {:ok, %Run{} = run} = Pipeline.start_or_resume_run(task, role, checkout_path, opts)
@@ -31,7 +29,6 @@ defmodule Rail.Pipeline.Utils.StartRoleRun do
     {:ok, settled} =
       if checkout_path do
         case start_setup(run) do
-          # The run's own role is the stored row; this one carries the prompt the repo merged.
           :not_needed -> start_agent(%{run | role: role}, opts)
           {:ok, os_process} -> {:ok, os_process.run}
           {:error, %Run{} = failed} -> {:ok, failed}
@@ -43,8 +40,6 @@ defmodule Rail.Pipeline.Utils.StartRoleRun do
     {:ok, broadcast_pipeline_changed(settled)}
   end
 
-  # The engineer works in its task's hardest platform's sandbox, chosen at its first turn and kept: one placed on the Mac
-  # is a new sandbox, which the setup has not run in yet.
   defp place_engineer(%Task{} = task) do
     case refresh_task_platforms(task) do
       %Task{sandbox_platform: nil, platforms: platforms} = task ->
@@ -84,12 +79,9 @@ defmodule Rail.Pipeline.Utils.StartRoleRun do
     run
   end
 
-  # Only the curator's brief depends on why it starts.
   defp start_process(%Run{role: %Role{stage: :curator}} = run, opts), do: Pipeline.start_curator_run(run, opts)
   defp start_process(%Run{} = run, _opts), do: start_process(run)
 
-  # Each stage spawns itself on a brief of its own.
-  # The run carries its task and its role, so it is the whole of what a spawn needs.
   defp start_process(%Run{role: %Role{stage: :plan}} = run), do: Pipeline.start_plan_run(run)
   defp start_process(%Run{role: %Role{stage: :engineer}} = run), do: Pipeline.start_engineer_run(run)
   defp start_process(%Run{role: %Role{stage: :review_lead}} = run), do: Pipeline.start_review_run(run)

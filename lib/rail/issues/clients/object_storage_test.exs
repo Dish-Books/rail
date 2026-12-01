@@ -1,5 +1,4 @@
 defmodule Rail.Issues.Clients.ObjectStorageTest do
-  # Not async: the keyless cases change the app's storage config, which every other test's uploads read.
   use Rail.DataCase, async: false
 
   alias Rail.Issues.Clients.ObjectStorage

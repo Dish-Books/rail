@@ -41,7 +41,6 @@ defmodule Rail.Tools.Utils.StartSandbox do
     |> Repo.insert!()
   end
 
-  # The pod's runner dials Rail's socket; its checkout comes from the task's repo, its image's checkout seeding it.
   defp start(%Sandbox{} = sandbox, %OsProcess{} = os_process, %Task{} = task, image) do
     token = 32 |> :crypto.strong_rand_bytes() |> Base.url_encode64(padding: false)
     requests = %{cpus: os_process.reserved_cpus || 1, memory_gb: os_process.reserved_memory_gb || 4}

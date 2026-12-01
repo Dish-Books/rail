@@ -29,7 +29,6 @@ defmodule Rail.Pipeline.Actions.StartCustomStageRunTest do
       })
 
     {:ok, task} = Pipeline.create_task(issue, {:custom, "License check"})
-    # HEAD is asked of Rail.Git, so the worktree is a plain directory on a branch with nothing changed.
     checkout_path = Path.join(task.scratch_path, "worktree")
     Enum.each([checkout_path, checkout_path <> ".git"], &File.mkdir_p!/1)
     {:ok, task} = Pipeline.update_task(task, %{checkout_path: checkout_path})

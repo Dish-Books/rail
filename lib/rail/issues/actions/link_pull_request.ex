@@ -11,7 +11,6 @@ defmodule Rail.Issues.Actions.LinkPullRequest do
   alias Rail.Repo
   alias Rail.Scope
 
-  # Open pull requests come newest first, and one started for an issue still open is rarely older than these.
   @per_page 100
 
   @doc """
@@ -47,7 +46,6 @@ defmodule Rail.Issues.Actions.LinkPullRequest do
 
   defp search(token, %Project{} = project, %Issue{} = issue) do
     with {:ok, open} <- GitHub.list_pull_requests(token, project.github_repo, state: "open", per_page: @per_page) do
-      # A branch such as `key-12-title` starts with the identifier, `#` read as `-`.
       named = ~r/(?<![a-z0-9])#{Regex.escape(String.replace(issue.identifier, "#", "-"))}(?![0-9])/i
 
       {:ok,

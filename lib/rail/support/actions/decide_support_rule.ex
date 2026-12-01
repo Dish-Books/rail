@@ -29,7 +29,6 @@ defmodule Rail.Support.Actions.DecideSupportRule do
         {:error, reason} -> {:error, reason}
       end
 
-    # Every open tab reloads, so one that lost the race shows the decision that won it.
     Phoenix.PubSub.broadcast(Rail.PubSub, "support", {:support_changed, id})
     result
   end

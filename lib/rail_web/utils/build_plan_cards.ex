@@ -38,8 +38,6 @@ defmodule RailWeb.Utils.BuildPlanCards do
     {%{groups: groups, cards: cards}, counts}
   end
 
-  # Each context of `lib/<app>` is a group, whatever the repo calls its app, as are the web, migrations, prompts and
-  # assets; anything else goes by the first directory in its path.
   defp group(%{path: path}) do
     case Path.split(path) do
       ["lib", app, context | _rest] -> lib_group(app, Path.rootname(context))
@@ -55,7 +53,6 @@ defmodule RailWeb.Utils.BuildPlanCards do
     if String.ends_with?(app, "_web"), do: {"web", "lib/#{app}"}, else: {context, "lib/#{app}/#{context}"}
   end
 
-  # In the order each group first appears in the plan, and each group's cards in the plan's order.
   defp order_groups(cards, grouped) do
     cards
     |> Enum.map(&group/1)
@@ -85,11 +82,8 @@ defmodule RailWeb.Utils.BuildPlanCards do
     {signatures, counts} = code_lines(card.signatures, card.path, :signature, "#{file}, signature line", counts)
     {sketch, counts} = code_lines(card.sketch, card.path, :code, "#{file}, sketch line", counts)
 
-    # Keyed on the path, as a slug could fold two paths into one, so a sketch left open stays with its file.
     id = :erlang.phash2(card.path)
 
-    # Of the card's own text alone, so a reviewed mark lapses only when a revision changes this card. A card with no
-    # Why hashes as it always has, so a mark made before Whys existed still holds.
     text =
       if card.why,
         do: {card.path, card.deleted?, card.prose, card.why, card.signatures, card.sketch},
@@ -114,7 +108,6 @@ defmodule RailWeb.Utils.BuildPlanCards do
 
   defp code_lines(nil, _path, _kind, _label, counts), do: {[], counts}
 
-  # Highlighted as the file's own language when the fence names none.
   defp code_lines(fenced, path, kind, label, counts) do
     fenced
     |> build_document_blocks(path)
@@ -123,7 +116,6 @@ defmodule RailWeb.Utils.BuildPlanCards do
 
   defp within(title, label), do: "#{title}, #{String.downcase(String.first(label))}#{String.slice(label, 1..-1//1)}"
 
-  # Numbered across the whole sheet, as the sheet around the cards numbers its own lines.
   defp number(%{kind: kind, text: text} = line, counts) do
     occurrence = Map.get(counts, {kind, text}, 0) + 1
     key = "#{kind}-#{:erlang.phash2({text, occurrence})}"

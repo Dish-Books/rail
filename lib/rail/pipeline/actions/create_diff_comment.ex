@@ -19,7 +19,6 @@ defmodule Rail.Pipeline.Actions.CreateDiffComment do
   any, the body may be blank.
   """
   def create_diff_comment(%Scope{user: %{id: user_id}}, %Task{id: task_id}, attrs, images \\ []) do
-    # Read again, so a page drawn before the cleanup cannot write after it.
     with %Task{cleaned_up_at: nil} = task <- Repo.get!(Task, task_id),
          {:ok, changeset} <-
            %DiffComment{task_id: task_id, user_id: user_id}

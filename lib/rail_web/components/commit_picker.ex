@@ -173,8 +173,6 @@ defmodule RailWeb.Components.CommitPicker do
     """
   end
 
-  # The listbox closes however it is left: a pick, a click elsewhere, or Escape, which LiveView hears only on
-  # the element that has the focus, so the button and each option listen for it.
   defp close do
     [to: "#diff-commit-listbox"]
     |> JS.hide()

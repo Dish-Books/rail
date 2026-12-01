@@ -35,7 +35,6 @@ defmodule Rail.Pipeline.Actions.ListScreens do
     end
   end
 
-  # A retake leaves an earlier record only when it failed partway, and the newest one is still the state.
   defp states(shots, findings) do
     shots
     |> Enum.group_by(& &1.key)
@@ -59,7 +58,6 @@ defmodule Rail.Pipeline.Actions.ListScreens do
     Enum.filter(states, &(&1.round == newest))
   end
 
-  # Saving a finding copies a cited picture into its own folder under a prefix, keeping its name.
   defp cites?(%Finding{evidence: evidence}, file) do
     names = for %{path: path} when is_binary(path) <- evidence, do: Path.basename(path)
 
@@ -70,7 +68,6 @@ defmodule Rail.Pipeline.Actions.ListScreens do
     key = record |> Path.dirname() |> Path.basename()
     file = "screens/#{key}/#{Path.basename(record, ".json")}.jpg"
 
-    # `lstat` all the way down, so a link an agent left never takes the read out of the folder.
     with true <- key =~ @key,
          true <-
            Enum.all?(
@@ -90,7 +87,6 @@ defmodule Rail.Pipeline.Actions.ListScreens do
           commit: text(shot["commit"]),
           browser: text(shot["browser"]),
           taken_at: taken_at,
-          # A shot from before rounds were stamped counts as older than any round's.
           round: if(is_integer(shot["round"]), do: shot["round"], else: 0)
         }
       ]

@@ -58,7 +58,6 @@ defmodule Rail.Issues.Actions.GetCycleProgressTest do
 
     cycle = %{id: cycle_p.id, default_estimate: 2, scope_history: [8.0, 9.0]}
 
-    # Scope 3 + 2 + 2 + 2 + 1, against 8 on the first day.
     assert %{
              scope: 10,
              started: 7,
@@ -66,7 +65,6 @@ defmodule Rail.Issues.Actions.GetCycleProgressTest do
              scope_change: 25,
              owners: [
                %{user: %{id: ^ana_id}, points: 5, completed: 3},
-               # Bo and Cy tie on points, so the name decides.
                %{user: %{id: ^bo_id}, points: 2, completed: 0},
                %{user: %{id: ^cy_id}, points: 2, completed: 0}
              ]
@@ -92,7 +90,6 @@ defmodule Rail.Issues.Actions.GetCycleProgressTest do
           clone_path: "/tmp/#{key}"
         })
 
-      # Cycle 1 runs Nov 10 to 23 and closes with 3 points In Progress, which roll over, and 2 Done.
       :ok = Issues.close_cycle_day(~D[2026-11-10])
       stub(Date, :utc_today, fn -> ~D[2026-11-12] end)
       {:ok, %{cycles: [first, second | _later]}} = Issues.get_cycles(local)

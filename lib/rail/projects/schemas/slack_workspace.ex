@@ -21,7 +21,6 @@ defmodule Rail.Projects.Schemas.SlackWorkspace do
     timestamps()
   end
 
-  # The form never shows a stored secret, so leaving one blank keeps it.
   def changeset(slack_workspace, attrs) do
     attrs = Map.reject(attrs, fn {key, value} -> to_string(key) in ["token", "app_token"] and value in ["", nil] end)
 

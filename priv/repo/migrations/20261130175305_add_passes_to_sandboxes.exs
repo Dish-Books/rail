@@ -1,8 +1,6 @@
 defmodule Rail.Repo.Migrations.AddPassesToSandboxes do
   use Ecto.Migration
 
-  # A triage, support, issue chat or curator pass runs in a sandbox of its own too, which no task owns: it reads its
-  # project's default branch, runs on one account and hands in its result through Rail's MCP server.
   def change do
     execute "ALTER TABLE sandboxes ALTER COLUMN task_id DROP NOT NULL",
             "ALTER TABLE sandboxes ALTER COLUMN task_id SET NOT NULL"

@@ -28,7 +28,6 @@ defmodule Rail.Pipeline.Schemas.Finding do
   @decisions [:fix, :skip, :new_issue]
   @statuses [:open, :fixed, :not_fixed]
   @key ~r/\A[a-z0-9][a-z0-9-]*\z/
-  # What a model's own tool calls look like when they leak into the text it writes.
   @markup ~r/<\/?(?:[\w-]+:)?(?:function_calls|invoke|parameter|tool_use|tool_result|tool_call)\b/i
 
   @primary_key {:id, UXID, autogenerate: true, prefix: "fnd"}
@@ -37,7 +36,6 @@ defmodule Rail.Pipeline.Schemas.Finding do
     field :kind, Ecto.Enum, values: @kinds
     field :raised_by, Ecto.Enum, values: @raised_by
     field :round, :integer
-    # The round a Fix finding a pass found still failing was carried into.
     field :carried_round, :integer
     field :title, :string
     field :problem, :string
@@ -46,7 +44,6 @@ defmodule Rail.Pipeline.Schemas.Finding do
     field :end_line, :integer
     field :screen, :string
     field :steps, {:array, :string}, default: []
-    # The QA checklist row a screen finding came out of.
     field :check, :string
     field :fix, :string
     field :why, :string
@@ -72,7 +69,6 @@ defmodule Rail.Pipeline.Schemas.Finding do
     timestamps()
   end
 
-  # What the lead says when it raises a finding; the round, the commit and the links are Rail's.
   @raised [
     :key,
     :kind,
@@ -100,7 +96,6 @@ defmodule Rail.Pipeline.Schemas.Finding do
   required, every field is held to its limit, and nothing it says may hold tool-call markup.
   """
   def raise_changeset(finding, attrs) do
-    # An agent's null is a field left out, so `steps` keeps its default and never reaches its NOT NULL column.
     finding
     |> cast(attrs, @raised, empty_values: [nil | empty_values()])
     |> cast_embed(:places, with: &FindingPlace.changeset/2)
@@ -135,7 +130,6 @@ defmodule Rail.Pipeline.Schemas.Finding do
 
     changeset = put_embed(changeset, :notes, List.insert_at(get_field(changeset, :notes), -1, note))
 
-    # Put only when there is something to add: put_embed takes the fields as applied, losing a raise's errors.
     changeset =
       if added == [], do: changeset, else: put_embed(changeset, :evidence, get_field(changeset, :evidence) ++ added)
 
@@ -267,7 +261,6 @@ defmodule Rail.Pipeline.Schemas.Finding do
     "#{where(finding)}\n\n#{numbered}"
   end
 
-  # A finding's own Where names one place, so one with several lists them all, as the note to the lead does.
   defp places_markdown(%__MODULE__{places: [_first, _second | _rest] = places}) do
     listed = places |> Enum.with_index(1) |> Enum.map_join("\n", fn {place, n} -> "#{n}. #{place_markdown(place)}" end)
     "\n\nApplies in #{length(places)} places:\n\n#{listed}"
@@ -285,7 +278,6 @@ defmodule Rail.Pipeline.Schemas.Finding do
   defp issue_priority(:major), do: :medium
   defp issue_priority(_minor_or_nit), do: :low
 
-  # A code finding is read off its range, and a screen finding is reproduced from its steps.
   defp validate_where(changeset) do
     case get_field(changeset, :kind) do
       :code ->
@@ -317,7 +309,6 @@ defmodule Rail.Pipeline.Schemas.Finding do
     end)
   end
 
-  # Said here rather than inside the history, so a refusal names the `note` the agent wrote.
   defp validate_note(changeset, %Ecto.Changeset{} = note) do
     text = get_field(note, :text)
 

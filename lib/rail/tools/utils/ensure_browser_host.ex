@@ -42,7 +42,6 @@ defmodule Rail.Tools.Utils.EnsureBrowserHost do
     end
   end
 
-  # Chrome says its browser websocket's path over HTTP, which the bridge carries like the websocket itself.
   defp browser_path(port, deadline, start?) do
     request = [url: "http://127.0.0.1:#{port}/json/version", retry: false, receive_timeout: 2_000]
 

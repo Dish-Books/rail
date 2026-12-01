@@ -1,7 +1,6 @@
 defmodule RailWeb.WellKnownController do
   use RailWeb, :controller
 
-  # RFC 8414: where a person's Claude finds the consent page, the token endpoint and registration.
   def oauth_authorization_server(conn, _params) do
     issuer = RailWeb.Endpoint.url()
 
@@ -19,7 +18,6 @@ defmodule RailWeb.WellKnownController do
     })
   end
 
-  # RFC 9728, served at the root and at the path-suffixed URL for `/mcp`.
   def oauth_protected_resource(conn, _params) do
     json(conn, %{
       resource: RailWeb.Endpoint.url() <> "/mcp",

@@ -57,7 +57,6 @@ defmodule Rail.Pipeline.Actions.MarkReadyTest do
     {:ok, _marked} = Pipeline.mark_ready(Scope.for_user(dan), task)
     assert [%Oban.Job{args: %{"task_id" => ^task_id}}] = all_enqueued(worker: StartCurator)
 
-    # The first pass ran, and a fix round took the mark off, so the next Ready for review is the task coming back.
     Repo.update_all(Oban.Job, set: [state: "completed", completed_at: DateTime.utc_now()])
     {:ok, unmarked} = task |> Repo.reload!() |> Pipeline.update_task(%{marked_ready_at: nil})
     {:ok, _marked} = Pipeline.mark_ready(Scope.for_user(dan), unmarked)

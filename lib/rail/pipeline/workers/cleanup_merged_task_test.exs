@@ -14,7 +14,6 @@ defmodule Rail.Pipeline.Workers.CleanupMergedTaskTest do
   alias Rail.Roles
   alias Rail.Users
 
-  # Git is faked at its boundary: reading the default branch for real is for `Rail.Git`'s own tests.
   setup %{project: project} do
     stub(Git, :read_default_branch_file, fn _project, path -> {:error, "fatal: path '#{path}' does not exist"} end)
 
@@ -68,7 +67,6 @@ defmodule Rail.Pipeline.Workers.CleanupMergedTaskTest do
       assert File.dir?(task.scratch_path)
     end
 
-    # The run finished since, so the next try cleans it up.
     {:ok, _finished} = Pipeline.update_run(run, %{status: :finished, stage_outcome: :done})
     assert :ok = perform_job(CleanupMergedTask, %{task_id: task.id})
     assert %Task{cleaned_up_at: %DateTime{}} = Repo.reload!(task)
@@ -112,7 +110,6 @@ defmodule Rail.Pipeline.Workers.CleanupMergedTaskTest do
       %{parent: parent, children: children}
     end
 
-    # One child merged and was cleaned up with its merge; the other was canceled and never ran.
     test "takes its remaining children with it, the canceled one included", %{
       parent: parent,
       children: [merged, canceled]
@@ -143,7 +140,6 @@ defmodule Rail.Pipeline.Workers.CleanupMergedTaskTest do
     end
   end
 
-  # A cleanup that won the race while the job waited leaves nothing for it to do.
   test "a task already cleaned up keeps its time and is left alone", %{task: task} do
     {:ok, %Task{cleaned_up_at: %DateTime{} = cleaned_at}} = Pipeline.cleanup_task(task)
     File.mkdir_p!(task.scratch_path)

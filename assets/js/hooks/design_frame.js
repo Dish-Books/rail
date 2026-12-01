@@ -1,7 +1,3 @@
-// The design element, in one file built twice: into Rail's bundle for the hooks, and as a classic script the
-// design page loads, where it starts the overlay that outlines and marks elements inside the mockup.
-// The two halves speak only by postMessage, and everything one hears from the other is untrusted.
-// The same caps the changeset holds a comment to.
 export const LIMITS = { selector: 1000, text: 200, tag: 64, html: 20000, missing: 500 };
 export const CUT_MARK = "<!-- Rail cut the element's HTML here, at 20,000 characters. -->";
 
@@ -11,25 +7,20 @@ const PLAIN_ID = /^[A-Za-z][A-Za-z0-9_-]*$/;
 const SEGMENT = /^([A-Za-z][A-Za-z0-9-]*):nth-child\((\d+)\)$/;
 const TAG = /^[A-Za-z][A-Za-z0-9-]*$/;
 
-// --- Pure functions, shared by both halves and the tests ---
 
 export function fitScale(available, size) {
   return available / size;
 }
 
-// Every phone on the tab shares one scale: full size while a row of the option's platforms fits, all smaller together
-// when it does not, so the phones never wrap.
 export function rowScale(available, widths, gap) {
   const total = widths.reduce((sum, width) => sum + width, 0) + gap * Math.max(0, widths.length - 1);
   return total > 0 ? Math.min(1, Math.max(0, available) / total) : 1;
 }
 
-// Every frame holds the whole page, so an element this frame hides is not this frame's to mark.
 export function shown(element, view) {
   return element.getClientRects().length > 0 && view.getComputedStyle(element).visibility === "visible";
 }
 
-// A preview shrinks to fit the detail's width and never grows past the element's own size.
 export function previewScale(available, width) {
   return Math.min(1, available / width);
 }
@@ -40,8 +31,6 @@ function countId(node, id) {
   return count;
 }
 
-// An element's own id when it is plain and unique, otherwise tags and positions from the nearest such id, or from
-// the root. resolveSelector walks the same grammar, so the browser's selector engine never reads what the page wrote.
 export function buildSelector(element, doc) {
   const segments = [];
   let node = element;
@@ -103,22 +92,17 @@ function seenText(node) {
   return Array.from(node.childNodes, seenText).join("");
 }
 
-// What a person sees the element say: never the source of a script or style inside it.
 export function elementText(element) {
-  // biome-ignore lint/performance/useDomNodeTextContent: textContent would read hidden text a person never sees.
   const text = typeof element.innerText === "string" ? element.innerText : seenText(element);
   return text.split(/\s+/).filter(Boolean).join(" ").slice(0, LIMITS.text);
 }
 
-// A marker drawn in the mockup's own pixels shrinks with the frame, so it is drawn larger by as much, to stay about
-// 20px and readable on screen.
 export function markerBox(scale) {
   const fit = typeof scale === "number" && Number.isFinite(scale) && scale > 0 ? Math.min(4, Math.max(0.05, scale)) : 1;
   const size = 20 / fit;
   return { size, font: 11 / fit, ring: 2 / fit, offset: size * 0.75 };
 }
 
-// What a comment keeps of its element: the element's own HTML and its box, and nothing else of the page.
 export function captureElement(element) {
   const box = element.getBoundingClientRect();
 
@@ -140,7 +124,6 @@ export function describeElement(element, doc) {
   };
 }
 
-// C and Esc, read the way the global shortcuts read keys: never from something being typed in, never with a modifier.
 export function keyAction(event) {
   if (event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return null;
 
@@ -163,8 +146,6 @@ function whole(value, least) {
   return typeof value === "number" && Number.isFinite(value) ? Math.max(least, Math.round(value)) : null;
 }
 
-// A report from the frame, checked and capped, or null for anything not from this frame, for another page version,
-// of an unknown kind, or with a field of the wrong type.
 export function checkMessage(event, source, version) {
   const data = event.data;
   if (event.source !== source || !data || data.channel !== CHANNEL || data.version !== version) return null;
@@ -203,13 +184,11 @@ export function storageKey(taskId, userId) {
   return `rail:design-comments:${taskId}:${userId}`;
 }
 
-// One tab's work in progress: whether commenting is on and the comment box open on an element, if any.
 export function keepDraft(storage, key, state) {
   try {
     if (!state.commenting && !state.draft) storage.removeItem(key);
     else storage.setItem(key, JSON.stringify({ commenting: state.commenting, draft: state.draft }));
   } catch (_unavailable) {
-    // A browser with no room or no storage keeps nothing; the comments themselves are rows.
   }
 }
 
@@ -224,8 +203,6 @@ export function readDraft(storage, key) {
   }
 }
 
-// Safari on iPad sends no click for a tap on a plain element, so a finger or pen picks on pointerup, and the click
-// that may follow its press picks nothing. A click with no press before it came from a keyboard.
 export function picksElement(event, press) {
   if (event.type === "pointerup") {
     return (
@@ -236,7 +213,6 @@ export function picksElement(event, press) {
   return false;
 }
 
-// Cancelling a pointer event cancels the click it leads to, and cancelling a touch stops a finger scrolling the design.
 export function cancelsEvent(type) {
   return !type.startsWith("pointer") && !type.startsWith("touch");
 }
@@ -249,7 +225,6 @@ export function shouldStartOverlay(script) {
   return Boolean(script && typeof script.hasAttribute === "function" && script.hasAttribute(OVERLAY_MARK));
 }
 
-// --- Rail's page ---
 
 function frameState(el, scale) {
   let markers = [];
@@ -273,11 +248,8 @@ function frameState(el, scale) {
 const PHONE_GAP = 32;
 const ROW_PADDING = 48;
 
-// Shows a design mockup at its real 1920x1080 viewport, or each phone screen at device size, scaled down to fit the
-// width it is given; with comments on, it carries the mode, the clicks and the markers to every frame.
 export const DesignFrame = {
   mounted() {
-    // A new width is a new scale, which the markers are drawn for.
     this.observer = new ResizeObserver(() => {
       this.fit();
       this.postState();
@@ -339,7 +311,6 @@ export const DesignFrame = {
     if (this.el.dataset.comments !== "true") return;
     const commenting = this.el.dataset.commenting === "true";
 
-    // The Plan item's other tabs hide this one, and a key pressed there is not meant for it.
     if (action === "c" && !commenting && this.el.checkVisibility?.() !== false)
       this.pushEventTo(this.el, "toggle_commenting", {});
     if (action === "escape" && commenting) this.pushEventTo(this.el, "stop_commenting", {});
@@ -392,7 +363,6 @@ export const DesignFrame = {
 
   fit() {
     const screens = this.screens();
-    // A hidden tab has no width, and a frame scaled to nothing is fitted again when it shows.
     if (screens.length === 0 || this.el.clientWidth === 0) return;
 
     const row = this.el.querySelector("[data-phone-row]");
@@ -413,7 +383,6 @@ export const DesignFrame = {
   }
 };
 
-// A captured element on the Learnings page, drawn at its own size and scaled down to the width there is.
 export const ElementPreview = {
   mounted() {
     this.observer = new ResizeObserver(() => this.fit());
@@ -445,7 +414,6 @@ export const ElementPreview = {
   }
 };
 
-// --- Inside the mockup ---
 
 const OVERLAY_STYLE = `
   :host { all: initial; }
@@ -488,13 +456,9 @@ function startOverlay(win) {
   const draw = () => {
     scheduled = false;
 
-    // A page that zooms its root zooms the overlay inside it too, so every box would be drawn that much larger and
-    // further out than the viewport pixels it is measured in; the layer undoes it.
     const zoom = host.currentCSSZoom;
     layer.style.zoom = typeof zoom === "number" && zoom > 0 ? String(1 / zoom) : "";
 
-    // Whatever is under the pointer now: a scroll, a tooltip that hides or a page that moves changes it with no
-    // pointer move, and the outline follows the pointer, not the element it last moved over.
     const under = state.commenting && pointer ? doc.elementFromPoint(pointer.x, pointer.y) : null;
     const hovered = under && !isOurs(under) ? under : null;
 
@@ -540,7 +504,6 @@ function startOverlay(win) {
       markerLayer.append(dot);
     }
 
-    // Nothing is reported before Rail's page has said which page version it is showing.
     const key = missing.join(",");
     if (state.version !== null && key !== lastMissing) {
       lastMissing = key;
@@ -591,7 +554,6 @@ function startOverlay(win) {
     schedule();
   });
 
-  // While commenting, a click or a tap picks the element and the mockup never hears of it.
   let press = null;
   const pick = (event) => {
     if (!isOurs(event.target)) post({ kind: "select", ...describeElement(event.target, doc) });
@@ -637,7 +599,6 @@ function startOverlay(win) {
   });
 
   win.addEventListener("scroll", schedule, true);
-  // A transition or animation moves the page with no mutation to hear.
   win.addEventListener("transitionend", schedule, true);
   win.addEventListener("animationend", schedule, true);
   win.addEventListener("resize", schedule);

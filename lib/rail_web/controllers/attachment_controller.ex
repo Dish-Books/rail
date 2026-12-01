@@ -5,7 +5,6 @@ defmodule RailWeb.AttachmentController do
   alias Rail.Pipeline.Schemas.Task
   alias Rail.Scope
 
-  # Only a name in the shape a sent message writes, so no path reaches outside the task's attachments folder.
   @name ~r/\A[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.(png|jpg|jpeg|gif|webp)\z/
   @types %{
     "png" => "image/png",

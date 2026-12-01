@@ -1,4 +1,3 @@
-// Rail's phone frames for a design page, and one phone alone when the address names it after #.
 export const SCREENS = { ios: [417, 876], android: [432, 935] };
 
 export function screenFromHash(hash) {
@@ -6,8 +5,6 @@ export function screenFromHash(hash) {
   return match ? { name: match[1], index: Number(match[2]) } : null;
 }
 
-// Tailwind's preflight makes every box border-box, and the bezel sits outside the device's screen. The rim keeps the
-// phone's edge visible on a background as dark as the bezel, and stays visible when the tab shrinks the phone.
 const FRAMES = `
 [data-screen="ios"]{position:relative;box-sizing:content-box!important;width:393px;height:852px;border:12px solid #0b0b0f;border-radius:58px;overflow:hidden;outline:2px solid #4a4a52;outline-offset:-2px}
 [data-screen="ios"]::before{content:"";position:absolute;top:11px;left:50%;translate:-50%;width:126px;height:37px;border-radius:999px;background:#000;z-index:2147483646}
@@ -17,8 +14,6 @@ const FRAMES = `
 [data-screen="android"]::after{content:"";position:absolute;bottom:6px;left:50%;translate:-50%;width:108px;height:4px;border-radius:999px;background:#191c1b;z-index:2147483646}
 `;
 
-// Visibility inherits, so the shown phone is visible and whatever the mockup hid inside it stays hidden. A transformed
-// ancestor would become the fixed phone's reference box, so its ancestors lose theirs.
 const ALONE = `
 html{overflow:hidden!important}
 html,body{background:transparent!important}

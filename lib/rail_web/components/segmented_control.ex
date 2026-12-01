@@ -19,8 +19,6 @@ defmodule RailWeb.Components.SegmentedControl do
   attr :class, :any, default: nil
   attr :rest, :global
 
-  # An icon stands in for its label in a container narrower than the toolbar's
-  # `@3xl`, and the label stays the option's name.
   def segmented_control(assigns) do
     assigns = assign(assigns, :options, Enum.map(assigns.options, &with_icon/1))
 

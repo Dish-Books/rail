@@ -16,7 +16,6 @@ defmodule Rail.Learnings.Workers.EmbedLearning do
       :ok
     else
       {:error, :not_found} -> :ok
-      # Retrying cannot help a node that has no way to reach Google.
       {:error, :goth_disabled} -> {:cancel, :goth_disabled}
       {:error, reason} -> {:error, reason}
     end

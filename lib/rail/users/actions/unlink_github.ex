@@ -10,9 +10,7 @@ defmodule Rail.Users.Actions.UnlinkGitHub do
   Forgets the scope's user's GitHub account, tokens and signing key, leaving them signed in to Rail.
   """
   def unlink_github(%Scope{user: %User{id: id}}) do
-    # Read afresh, since another tab may have set up a signing key since this page's scope was built.
     user = Repo.get!(User, id)
-    # Disconnect never waits on GitHub: a key it could not delete is unusable once Rail forgets the private half.
     _deleted_or_not = Users.delete_signing_key(Scope.for_user(user))
 
     with {:ok, user} <-

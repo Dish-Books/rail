@@ -29,7 +29,6 @@ defmodule Rail.Learnings.Schemas.Learning do
     field :embedding, Pgvector.Ecto.Vector
     field :embedding_model, :string
 
-    # The per-card figures and a search's score, filled in by `list_learnings/1`.
     field :run_count, :integer, virtual: true, default: 0
     field :suppressed_count, :integer, virtual: true, default: 0
     field :broken_count, :integer, virtual: true, default: 0

@@ -20,7 +20,6 @@ defmodule Rail.Pipeline.Workers.RecheckBase do
          true <- Task.checkout_present?(task) do
       project = Repo.get!(Project, task.project_id)
 
-      # A fetch that fails still leaves the copy fetched last to check against, which may already show the move.
       with {:error, reason} <- Git.fetch_default_branch(project, task) do
         Logger.warning("Could not fetch #{project.name}'s default branch after a refused merge: #{inspect(reason)}")
       end

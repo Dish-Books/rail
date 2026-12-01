@@ -6,8 +6,6 @@ defmodule Rail.Users.Actions.SignInOAuthUser do
   alias Rail.Repo
   alias Rail.Users
 
-  # GitHub vouches for any account on the internet, so a first-time sign-in has to redeem an invite for
-  # the address GitHub reports. A returning user's profile refreshes and no invite is consumed.
   def sign_in_oauth_user(%Ueberauth.Auth{} = auth) do
     email = auth.info && auth.info.email && String.trim(auth.info.email)
     github_id = auth.uid && to_string(auth.uid)

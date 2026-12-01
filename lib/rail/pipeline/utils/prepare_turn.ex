@@ -33,8 +33,6 @@ defmodule Rail.Pipeline.Utils.PrepareTurn do
     end
   end
 
-  # Rail never pushes over the remote branch, so what was pushed to it that the branch lacks is merged in first,
-  # rather than found when Rail goes to push at the end of the turn.
   defp pushed(%Task{branch_name: branch} = task) do
     case Git.check_push(task) do
       :ok ->
@@ -50,7 +48,6 @@ defmodule Rail.Pipeline.Utils.PrepareTurn do
     end
   end
 
-  # One line, since a log line that wraps reads its tail as the agent's words.
   defp say(%Run{id: run_id}, text) do
     _logged = Pipeline.append_run_events(run_id, nil, ["[rail] " <> (text |> String.split() |> Enum.join(" "))])
     :ok

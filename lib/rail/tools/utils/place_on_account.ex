@@ -69,7 +69,6 @@ defmodule Rail.Tools.Utils.PlaceOnAccount do
     end
   end
 
-  # A conversation lives on the account its latest placed turn ran on.
   defp pinned(%Run{id: run_id} = run) do
     if Run.resumable?(run) do
       Repo.one(
@@ -83,8 +82,6 @@ defmodule Rail.Tools.Utils.PlaceOnAccount do
     end
   end
 
-  # A turn pinned to its account keeps that account on the row while it waits; one
-  # that could go anywhere has no account yet.
   defp park(%OsProcess{} = os_process, %Run{} = run, pinned, kept, resets_at) do
     parked =
       os_process
@@ -132,7 +129,6 @@ defmodule Rail.Tools.Utils.PlaceOnAccount do
     {:error, error}
   end
 
-  # The project's clone is trusted along with the task's checkout.
   defp launch_spec(backend, argv, stream_path, %Task{project: %Project{} = project} = task, token) do
     trust_workspace(backend, [project.clone_path, task.checkout_path])
     {args, stdin_path} = prompt_on_stdin(argv, stream_path)
@@ -149,13 +145,6 @@ defmodule Rail.Tools.Utils.PlaceOnAccount do
     }
   end
 
-  # Claude's prompt goes in on stdin rather than in argv. Linux refuses to exec
-  # with any one argument over 128KB (E2BIG), and a brief carrying an approved
-  # design's whole page runs past that, so the CLI never started and the run
-  # ended "Exited with code 7" with nothing in either stream. `-p` is Claude's
-  # --print flag, and with no prompt argument it reads the prompt from stdin.
-  # The file sits beside the run's stream, so what the agent was sent can be read
-  # back later.
   defp prompt_on_stdin(["-p", prompt | rest], stream_path) when is_binary(prompt) do
     prompt_path = "#{stream_path}.prompt"
     File.write!(prompt_path, prompt)
@@ -164,11 +153,6 @@ defmodule Rail.Tools.Utils.PlaceOnAccount do
 
   defp prompt_on_stdin(argv, _stream_path), do: {argv, nil}
 
-  # The role's prompt goes in a file for the same reason, and for one more: in
-  # argv it is in the agent's command line, where `pgrep -f` reads it. A demo
-  # prompt that says `mix phx.server` made the agent's own process match the
-  # `pgrep -f "mix phx.server"` it ran to stop its server in the checkout, so it
-  # killed itself and the run ended "Exited with code 143".
   defp system_prompt_in_file(args, stream_path) do
     case Enum.split_while(args, &(&1 != "--append-system-prompt")) do
       {before, ["--append-system-prompt", system_prompt | rest]} ->

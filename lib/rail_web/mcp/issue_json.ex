@@ -6,7 +6,6 @@ defmodule RailWeb.Mcp.IssueJSON do
   alias Rail.Issues.Schemas.Issue
   alias Rail.Users.Schemas.User
 
-  # A list line leaves out the description, comments and relations; get_issue reads them.
   def index(%{issues: issues} = assigns) do
     Map.merge(%{issues: Enum.map(issues, &line/1)}, Map.take(assigns, [:total]))
   end
@@ -57,7 +56,6 @@ defmodule RailWeb.Mcp.IssueJSON do
     )
   end
 
-  # A search reads tickets without their owners, so its lines name none.
   defp put_assignee(data, %User{} = user), do: Map.put(data, :assignee, user.login)
   defp put_assignee(data, nil), do: Map.put(data, :assignee, nil)
   defp put_assignee(data, %Ecto.Association.NotLoaded{}), do: data

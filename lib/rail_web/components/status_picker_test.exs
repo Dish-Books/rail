@@ -149,7 +149,6 @@ defmodule RailWeb.Components.StatusPickerTest do
       view |> element("#status-picker-#{id}-trigger") |> render_click()
       render_async(view)
 
-      # The empty binding keeps a click on the menu's padding off the row, without stopping it.
       assert has_element?(view, "#status-picker-#{id}-menu[phx-click='[]']")
 
       view |> element("#status-picker-#{id}") |> render_keydown(%{"key" => "Escape"})

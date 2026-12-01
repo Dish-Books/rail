@@ -16,7 +16,6 @@ defmodule Rail.Tools.Schemas.MacGrant do
     belongs_to :task, Task
     belongs_to :os_process, OsProcess
     belongs_to :host, SandboxHost
-    # The task's sandbox, whose id names its user on the Mac.
     field :sandbox_id, :string
     field :mac_user, :string
     field :serial, :integer

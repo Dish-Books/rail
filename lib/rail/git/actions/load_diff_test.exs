@@ -28,7 +28,6 @@ defmodule Rail.Git.Actions.LoadDiffTest do
     assert files |> Enum.map(& &1.path) |> Enum.sort() == ["shipped.ex", "wip.ex"]
   end
 
-  # The clone's own main stays where the branch forked; only origin's moves on.
   test "a branch with a newer main merged in shows only what the branch did", %{
     scope: scope,
     project: project,
@@ -40,7 +39,6 @@ defmodule Rail.Git.Actions.LoadDiffTest do
     git!(remote, ["add", "."])
     git!(remote, ["commit", "-m", "upstream change"])
     :ok = Git.fetch_default_branch(project, task)
-    # The sandbox's checkout fetches what its repository fetched, as `git fetch` there would.
     git!(checkout, ["fetch", "--quiet", "origin"])
     git!(checkout, ["merge", "--no-edit", "origin/main"])
 
@@ -72,7 +70,6 @@ defmodule Rail.Git.Actions.LoadDiffTest do
     assert %{path: "shipped.ex", additions: 1, rows: [_header, %{line_kind: :context}, %{text: "again"}]} = shipped
   end
 
-  # A merge's first parent is the branch before it, so its view is what main brought in.
   test "a merge's view is what the default branch brought in", %{
     scope: scope,
     project: project,
@@ -84,7 +81,6 @@ defmodule Rail.Git.Actions.LoadDiffTest do
     git!(remote, ["add", "."])
     git!(remote, ["commit", "-m", "upstream change"])
     :ok = Git.fetch_default_branch(project, task)
-    # The sandbox's checkout fetches what its repository fetched, as `git fetch` there would.
     git!(checkout, ["fetch", "--quiet", "origin"])
     git!(checkout, ["merge", "--no-edit", "origin/main"])
     sha = checkout |> git!(["rev-parse", "HEAD"]) |> String.trim()
@@ -117,8 +113,6 @@ defmodule Rail.Git.Actions.LoadDiffTest do
     assert [%{kind: :hunk_header}, %{kind: :line, line_kind: :added, text: "committed"}] = shipped.rows
   end
 
-  # Deleted lines are highlighted against the old file and added ones against the
-  # new, because the two sides interleaved are not code anything can parse.
   test "the rows come back highlighted, each side as its own code", %{scope: scope, task: task, checkout: checkout} do
     File.write!(Path.join(checkout, "thing.ex"), "defmodule Thing do\n  :was\nend\n")
     git!(checkout, ["add", "."])
@@ -135,8 +129,6 @@ defmodule Rail.Git.Actions.LoadDiffTest do
     assert is =~ "l-string-special-symbol"
   end
 
-  # The highlighter reads a whole file, so a hunk that opens partway through a
-  # heredoc must be handed the lines above it.
   test "a hunk that begins inside a heredoc colors its tail as the heredoc and what follows as code", %{
     scope: scope,
     task: task,
@@ -193,8 +185,6 @@ defmodule Rail.Git.Actions.LoadDiffTest do
     end
   end
 
-  # The old side is the file at the diff's base, read at its old name, and the
-  # base is the merge base rather than HEAD once a newer main is merged in.
   test "a deleted line is colored against the file as it was and an added one against the file as it is", %{
     scope: scope,
     project: project,
@@ -217,7 +207,6 @@ defmodule Rail.Git.Actions.LoadDiffTest do
     git!(remote, ["add", "."])
     git!(remote, ["commit", "-m", "upstream change"])
     :ok = Git.fetch_default_branch(project, task)
-    # The sandbox's checkout fetches what its repository fetched, as `git fetch` there would.
     git!(checkout, ["fetch", "--quiet", "origin"])
     git!(checkout, ["merge", "--no-edit", "origin/main"])
     git!(checkout, ["mv", "was.ex", "renamed.ex"])
@@ -251,7 +240,6 @@ defmodule Rail.Git.Actions.LoadDiffTest do
     refute outside_is =~ "l-comment"
   end
 
-  # Context rows take the new side's colors, so an old file read for them is thrown away.
   test "a file with nothing deleted never reads its old side", %{scope: scope, task: task, checkout: checkout} do
     File.write!(Path.join(checkout, "grown.ex"), "defmodule Grown do\n  def one, do: 1\nend\n")
     git!(checkout, ["add", "."])
@@ -291,7 +279,6 @@ defmodule Rail.Git.Actions.LoadDiffTest do
     git!(remote, ["add", "."])
     git!(remote, ["commit", "-m", "upstream change"])
     :ok = Git.fetch_default_branch(project, task)
-    # The sandbox's checkout fetches what its repository fetched, as `git fetch` there would.
     git!(checkout, ["fetch", "--quiet", "origin"])
     git!(checkout, ["merge", "--no-edit", "origin/main"])
     committed = List.replace_at(was, 5, "  def f6, do: :six")
@@ -319,8 +306,6 @@ defmodule Rail.Git.Actions.LoadDiffTest do
     end
   end
 
-  # A file the highlighter cannot take whole is colored from its hunk lines, as
-  # though nothing else were in it.
   test "a file that is not text outside its hunks still comes back colored", %{
     scope: scope,
     task: task,
@@ -343,7 +328,6 @@ defmodule Rail.Git.Actions.LoadDiffTest do
     assert html =~ "l-keyword-function"
   end
 
-  # A symlink's diff is the path it points at, which is not what reading it gives.
   test "a file that does not read as the diff shows it is colored from the diff's own lines", %{
     scope: scope,
     task: task,
@@ -397,8 +381,6 @@ defmodule Rail.Git.Actions.LoadDiffTest do
     assert %{binary?: true, rows: [%{kind: :binary}]} = Enum.find(files, &(&1.path == "logo.png"))
   end
 
-  # Bytes that are not text cannot be sent to the browser as lines, so a file
-  # with no NUL in it is still binary when it is not valid UTF-8.
   test "an untracked file that is not text is named rather than drawn", %{scope: scope, task: task, checkout: checkout} do
     File.write!(Path.join(checkout, "blob.bin"), <<0x82, 0xFF, 0x41, ?\n>>)
 
@@ -407,8 +389,6 @@ defmodule Rail.Git.Actions.LoadDiffTest do
     assert %{binary?: true, status: :added, rows: [%{kind: :binary}]} = Enum.find(files, &(&1.path == "blob.bin"))
   end
 
-  # git prints a text file's bytes as they are, and bytes that are not UTF-8
-  # cannot be sent to the browser as lines.
   test "a committed file that is not text is named rather than drawn", %{scope: scope, task: task, checkout: checkout} do
     File.write!(Path.join(checkout, "menu.csv"), <<"caf", 0xE9, "\n">>)
     git!(checkout, ["add", "menu.csv"])
@@ -437,7 +417,6 @@ defmodule Rail.Git.Actions.LoadDiffTest do
     assert Enum.any?(files, &(&1.path == ".rail/notes.md"))
   end
 
-  # Nothing has forked from the base yet, so there is no merge base to diff from.
   test "a branch with no merge base falls back to what is uncommitted", %{scope: scope, task: task, checkout: checkout} do
     git!(checkout, ["checkout", "--quiet", "--orphan", "unrelated"])
     git!(checkout, ["commit", "--quiet", "-m", "unrelated"])
@@ -465,8 +444,6 @@ defmodule Rail.Git.Actions.LoadDiffTest do
     refute Enum.any?(files, &(&1.path == "locked.ex"))
   end
 
-  # A link is drawn by where it points, as git draws a tracked one, so one an agent
-  # aims outside the worktree never shows what it reaches.
   test "an untracked link is drawn as its target, never what the target holds", %{
     scope: scope,
     task: task,

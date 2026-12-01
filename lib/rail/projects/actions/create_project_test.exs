@@ -43,7 +43,6 @@ defmodule Rail.Projects.Actions.CreateProjectTest do
   test "a project saves with its key, which is fixed once it has issues" do
     key = "Trk#{System.unique_integer([:positive])}"
 
-    # The default Req adapter raises on any request, so nothing outside Rail is asked about the key.
     assert {:ok, %Project{key: ^key} = project} =
              Projects.create_project(Scope.for_system(), %{
                name: "Rail-tracked",

@@ -54,7 +54,6 @@ defmodule Rail.Mcp.Utils.RunToolMacConnectTest do
                "mac:/srv/rail/checkouts/mac-1/` copies your checkout there first, leaving what git ignores"
   end
 
-  # QA and the demo on Android work on the platform they check, so they need not say it.
   test "lends a Mac for the agent's own platform when it names none, quoting its environment for the shell", %{
     task: task,
     files: files
@@ -80,7 +79,6 @@ defmodule Rail.Mcp.Utils.RunToolMacConnectTest do
     end
   end
 
-  # A Mac serves one task at a time, so one another task holds is asked for again until it is free.
   test "waits while every Mac is lent to another task", %{task: task, engineer: engineer, files: files} do
     expect(Tools, :grant_mac, fn ^engineer, [platform: :android] -> {:error, :busy} end)
     expect(Tools, :grant_mac, fn ^engineer, [platform: :android] -> {:ok, %MacGrant{}, files} end)

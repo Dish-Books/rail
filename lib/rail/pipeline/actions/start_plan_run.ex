@@ -45,7 +45,6 @@ defmodule Rail.Pipeline.Actions.StartPlanRun do
     {:ok, %Role{} = role} = Roles.get_role(project_id: project.id, stage: :plan)
 
     with {:ok, {run, checkout_path}} <- record_run(scope, issue, project, role) do
-      # Pages showing whether an issue has a task, such as Triage, learn of it here.
       broadcast_pipeline_changed(run)
       Phoenix.PubSub.broadcast(Rail.PubSub, "issues", {:issue_changed, issue.id})
       spawn_os_process(%{run | role: role}, checkout_path)
@@ -61,8 +60,6 @@ defmodule Rail.Pipeline.Actions.StartPlanRun do
     spawn_os_process(run, task.checkout_path)
   end
 
-  # The checkout comes first, as no transaction may wait on a git fetch. The spawn reads the run from another
-  # process, so it has to wait for the commit; everything before it rolls back together.
   defp record_run(%Scope{} = scope, %Issue{} = issue, %Project{} = project, %Role{} = role) do
     with {:ok, checkout_path} <- make_issue_checkout(project, issue) do
       Repo.transaction(fn ->
@@ -80,7 +77,6 @@ defmodule Rail.Pipeline.Actions.StartPlanRun do
     end
   end
 
-  # With Product off nobody writes a ticket, so round 1 starts out holding the issue as it.
   defp issue_as_ticket(%Task{issue: %Issue{} = issue} = task) do
     if Issue.skips_step?(issue, :product) and Pipeline.read_plan(task) == nil do
       {:ok, round} = Pipeline.create_round(task)
@@ -92,7 +88,6 @@ defmodule Rail.Pipeline.Actions.StartPlanRun do
 
   defp spawn_os_process(%Run{task: %Task{} = task, role: %Role{} = role} = run, checkout_path) do
     task = Repo.preload(task, [issue: [comments: :replies]], force: true)
-    # A retry, or a task back at Plan, starts on the default branch as it is now, not as it was when the task began.
     :ok = update_plan_branch(%{run | task: task})
     File.mkdir_p!(Path.join(task.scratch_path, "design"))
 
@@ -114,7 +109,6 @@ defmodule Rail.Pipeline.Actions.StartPlanRun do
         work_dir: checkout_path
       )
 
-    # The agent joins the line first, so a setup waiting for room never holds up the plan.
     with {:ok, os_process} <- Tools.start_os_process(run, args) do
       _setup = start_setup_beside(%{run | task: task})
       {:ok, os_process}
@@ -123,8 +117,6 @@ defmodule Rail.Pipeline.Actions.StartPlanRun do
 
   defp brief(%Task{issue: %Issue{} = issue} = task, %Run{} = run) do
     dir = Path.join(task.scratch_path, "design")
-    # A pod reaches nothing of Rail's, so its turn brings a copy of the kit into the scratch folder, which Rail serves as
-    # its own address when it shows a page.
     kit = "file://#{Path.join(task.scratch_path, "design-kit")}"
 
     on? = &(not Issue.skips_step?(issue, &1))
@@ -157,7 +149,6 @@ defmodule Rail.Pipeline.Actions.StartPlanRun do
     """)
   end
 
-  # The steps of a Plan turn, numbered once the ones the workflow turned off are left out.
   defp steps(on?) do
     [
       on?.(:product) &&
@@ -173,7 +164,6 @@ defmodule Rail.Pipeline.Actions.StartPlanRun do
       "End the turn by saying what is saved#{if on?.(:architect), do: "#{if on?.(:design), do: ",", else: " and"} what the check changed, when one ran"} in a line each#{if on?.(:design), do: ", and, when there are options, which one you recommend and why, in a sentence or two. The human picks in Rail, not in the chat"}."
     ]
     |> Enum.filter(&is_binary/1)
-    # The first step listed reads as the start, not as following another.
     |> List.update_at(0, &String.replace_prefix(&1, "Then t", "T"))
   end
 
@@ -208,7 +198,6 @@ defmodule Rail.Pipeline.Actions.StartPlanRun do
     )
   end
 
-  # What stands in for each step this task's workflow turned off, so the agent reads the brief over its habit.
   defp skipped(%Issue{skipped_steps: []}), do: ""
 
   defp skipped(%Issue{} = issue) do
@@ -251,7 +240,6 @@ defmodule Rail.Pipeline.Actions.StartPlanRun do
     end
   end
 
-  # Bash has no background tasks here, and a server run in the foreground holds the command until its timeout.
   defp design_brief(%Task{scratch_path: scratch_path}, kit, on?) do
     dir = Path.join(scratch_path, "design")
     reference = Path.join(dir, "reference")
@@ -301,13 +289,11 @@ defmodule Rail.Pipeline.Actions.StartPlanRun do
     """
   end
 
-  # Joins the parts a sentence names, fewer when the workflow turned steps off.
   defp listing(parts, conjunction \\ "and") do
     {last, rest} = parts |> Enum.filter(&is_binary/1) |> List.pop_at(-1)
     if rest == [], do: last, else: "#{Enum.join(rest, ", ")} #{conjunction} #{last}"
   end
 
-  # A turn after a deploy or a retry picks up from whatever is saved, not from the start.
   defp saved(%Task{} = task, on?) do
     design = Pipeline.read_design(task, pages: false)
     round = Pipeline.read_plan(task)

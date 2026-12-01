@@ -23,7 +23,6 @@ defmodule Rail.Pipeline.Actions.CarryScreenTest do
     %{task: task}
   end
 
-  # The picture is of the commit it was taken on, whichever round carries it.
   test "carries a state into the current round as it is, so Screens shows it beside this round's", %{
     task: %{id: task_id} = task
   } do
@@ -43,7 +42,6 @@ defmodule Rail.Pipeline.Actions.CarryScreenTest do
     assert {:error, :not_found} = Pipeline.carry_screen(task, "activity")
   end
 
-  # Before a task has a round, every shot is round 0's, which is the round it is on.
   test "a task with no round yet has nothing earlier to carry", %{project: project} do
     task = learnings_task(project, "CSC-2", :review)
     on_exit(fn -> File.rm_rf(task.scratch_path) end)

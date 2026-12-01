@@ -44,7 +44,6 @@ defmodule Rail.Pipeline.Actions.CleanupTask do
     mark_cleaned_up(task)
   end
 
-  # Nothing can send them once the checkout and branch are gone.
   defp delete_unsent_comments(%Task{id: task_id}) do
     {_deleted, nil} = Repo.delete_all(from c in DiffComment, where: c.task_id == ^task_id and c.status == :unsent)
 
@@ -60,7 +59,6 @@ defmodule Rail.Pipeline.Actions.CleanupTask do
   end
 
   defp mark_cleaned_up(%Task{cleaned_up_at: nil} = task) do
-    # The checkout is gone, so a new one would need setting up.
     {:ok, cleaned} =
       task
       |> Task.changeset(%{cleaned_up_at: DateTime.utc_now(), setup_finished_at: nil})

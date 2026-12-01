@@ -8,17 +8,14 @@ defmodule Rail.Git.Actions.LoadDiffHunksTest do
   setup do
     %{checkout: repo, remote: remote} = context = create_task_checkout()
 
-    # Two edits far enough apart to land in hunks of their own, beside a file the branch leaves alone.
     lines = Enum.map_join(1..80, "", &"line #{&1}\n")
     File.mkdir_p!(Path.join(repo, "lib"))
     File.write!(Path.join(repo, "lib/example.ex"), lines)
     File.write!(Path.join(repo, "lib/other.ex"), Enum.map_join(1..20, "", &"other #{&1}\n"))
     git!(repo, ["add", "."])
     git!(repo, ["commit", "-m", "the file before"])
-    # The diff forks from `origin/main`, so the file goes there first.
     git!(repo, ["push", "--quiet", remote, "HEAD:main"])
     :ok = Git.fetch_default_branch(context.project, context.task)
-    # The sandbox's checkout fetches what its repository fetched, as `git fetch` there would.
     git!(context.checkout, ["fetch", "--quiet", "origin"])
 
     changed =
@@ -64,14 +61,12 @@ defmodule Rail.Git.Actions.LoadDiffHunksTest do
     assert [%{changed?: true, other_changes: 0, rows: rows} = excerpt] =
              Git.load_diff_hunks(scope, task, [{"lib/example.ex", 55, nil}])
 
-    # The 11 lines added and 11 deleted, less what the window around line 55 shows.
     hidden = 22 - Enum.count(rows, &(&1.line_kind != :context))
     assert %{hidden_lines: ^hidden} = excerpt
     assert hidden > 0
     assert [%{new_line: 55, line_kind: :added}] = Enum.filter(rows, &(&1[:named?] == true and is_integer(&1.new_line)))
   end
 
-  # The decision the plan names: never the file's first change in place of the lines asked for.
   test "a range on lines the branch did not change comes back as those lines, unchanged", %{scope: scope, task: task} do
     assert [%{changed?: false, in_diff?: true, other_changes: 2, hidden_lines: 0, rows: rows}] =
              Git.load_diff_hunks(scope, task, [{"lib/example.ex", 40, 42}])
@@ -142,7 +137,6 @@ defmodule Rail.Git.Actions.LoadDiffHunksTest do
     refute Enum.any?(rows, & &1[:named?])
   end
 
-  # A reviewer quotes the path it read, which is not always the one git prints.
   test "a path the reviewer wrote as a suffix still finds its file", %{scope: scope, task: task} do
     assert [%{path: "lib/example.ex"}] = Git.load_diff_hunks(scope, task, [{"example.ex", 5, nil}])
   end
@@ -154,7 +148,6 @@ defmodule Rail.Git.Actions.LoadDiffHunksTest do
     assert [nil, nil] = Git.load_diff_hunks(scope, task, [{"lib/untouched.ex", 1, nil}, {"lib/other.ex", 30, 31}])
   end
 
-  # The plan's rule: no rows from elsewhere in the file, only why there are none, with the file still in the diff.
   test "a range past the end of a file in the diff names the file's length and no rows", %{scope: scope, task: task} do
     File.write!(Path.join(task.checkout_path, "lib/other.ex"), "")
 
@@ -171,7 +164,6 @@ defmodule Rail.Git.Actions.LoadDiffHunksTest do
     assert [nil, nil] = Git.load_diff_hunks(scope, task, [{"lib/example.ex", 5, nil}, {"lib/other.ex", 1, nil}])
   end
 
-  # A picture has no lines to show, and the pane is handed the fact of it rather than nothing at all.
   test "a file with no lines still says it is there", %{scope: scope, project: project, task: task, remote: remote} do
     File.write!(Path.join(task.checkout_path, "logo.png"), <<0x89, 0x50, 0x4E, 0x47, 0, 1, 2, 3>>)
     File.write!(Path.join(task.checkout_path, "kept.bin"), <<1, 0, 2>>)
@@ -193,7 +185,6 @@ defmodule Rail.Git.Actions.LoadDiffHunksTest do
              Git.load_diff_hunks(scope, task, [{"logo.png", 1, nil}, {"logo.png", nil, nil}])
   end
 
-  # Bytes that are not UTF-8 cannot be sent to a browser, so a line holding them is drawn with them replaced.
   test "a line that is not UTF-8 outside the change is drawn with its bad bytes replaced", %{
     scope: scope,
     project: project,
@@ -216,7 +207,6 @@ defmodule Rail.Git.Actions.LoadDiffHunksTest do
     assert String.valid?(text)
   end
 
-  # A file the branch changed without changing a line of it - here made executable - shows its lines as they are.
   test "a file with no content change shows its lines unchanged", %{
     scope: scope,
     project: project,
@@ -230,7 +220,6 @@ defmodule Rail.Git.Actions.LoadDiffHunksTest do
     git!(checkout, ["commit", "-m", "the script"])
     git!(checkout, ["push", "--quiet", remote, "HEAD:main"])
     :ok = Git.fetch_default_branch(project, task)
-    # The sandbox's checkout fetches what its repository fetched, as `git fetch` there would.
     git!(checkout, ["fetch", "--quiet", "origin"])
     File.chmod!(script, 0o755)
     git!(checkout, ["add", "."])
@@ -247,7 +236,6 @@ defmodule Rail.Git.Actions.LoadDiffHunksTest do
              Git.load_diff_hunks(scope, task, [{"lib/other.ex", 1, 2}])
   end
 
-  # A link is read as git holds it, by where it points, never by what it reaches.
   test "a link the branch adds reads as the path it points at", %{scope: scope, task: task} do
     File.ln_s!("lib/example.ex", Path.join(task.checkout_path, "linked.ex"))
 

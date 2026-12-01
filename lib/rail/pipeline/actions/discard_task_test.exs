@@ -25,13 +25,11 @@ defmodule Rail.Pipeline.Actions.DiscardTaskTest do
   alias Rail.Tools.Schemas.OsProcess
   alias Rail.Users
 
-  # Git is faked at its boundary: deleting a branch or a checkout for real is for `Rail.Git`'s own tests.
   setup %{project: %{id: project_id, github_repo: repo, github_installation_id: installation_id} = project} do
     stub(Git, :read_default_branch_file, fn _project, path -> {:error, "fatal: path '#{path}' does not exist"} end)
     stub(Git, :delete_remote_branch, fn _project, _branch -> :ok end)
     stub(Git, :remove_task_checkout, fn _project, _task -> :ok end)
 
-    # Named per test, since a login two open sandboxes both insert waits on the other's.
     n = System.unique_integer([:positive])
     pull_path = "/repos/#{repo}/pulls/212"
     token_path = "/app/installations/#{installation_id}/access_tokens"
@@ -180,7 +178,6 @@ defmodule Rail.Pipeline.Actions.DiscardTaskTest do
     assert Repo.get(Observation, observation_id) == nil
     assert %Learning{id: ^rule_id} = Repo.get(Learning, rule_id)
 
-    # Its proposals are rejected rather than left pending with no task, where the Learnings queue would show them.
     for proposal <- [chosen, unchosen] do
       assert %LearningProposal{status: :rejected, task_id: nil, decided_by_id: nil} = Repo.reload!(proposal)
       assert %Learning{status: :proposed} = Repo.get!(Learning, proposal.learning_id)

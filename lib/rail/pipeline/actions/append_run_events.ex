@@ -16,7 +16,6 @@ defmodule Rail.Pipeline.Actions.AppendRunEvents do
   at most 65,535 parameters a query, so it is written in chunks inside one
   transaction: the batch lands whole or not at all.
   """
-  # Six fields a row keeps a chunk well under Postgres' parameter limit.
   @chunk_size 5_000
 
   def append_run_events(_run_id, _os_process_id, []), do: []

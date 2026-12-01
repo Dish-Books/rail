@@ -50,15 +50,12 @@ defmodule Rail.Tools.Actions.RunDevice do
     end
   end
 
-  # The device dials the app's server on its own localhost, which the forward carries to the pod's.
   defp forward(nil), do: ""
 
   defp forward(port) do
-    # One already up holds the port, so another fails at once and the first carries on.
     "#{@mac} -f -N -o ExitOnForwardFailure=yes -R #{port}:127.0.0.1:#{port} 2>/dev/null || true\n"
   end
 
-  # A picture or recording made on the Mac comes to the same path in the pod, where Rail fetches it from.
   defp fetch_back(action, "/" <> _path = file) when action in ["shot", "record-stop"] do
     "if [ $status -eq 0 ]; then mkdir -p #{quote_shell(Path.dirname(file))} && " <>
       "scp -q -F /tmp/rail-mac/config mac:#{quote_shell(file)} #{quote_shell(file)} || status=1; fi\n"

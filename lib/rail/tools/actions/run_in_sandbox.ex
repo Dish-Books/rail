@@ -39,7 +39,6 @@ defmodule Rail.Tools.Actions.RunInSandbox do
     end
   end
 
-  # Not a process of the run, so it has no row: its output comes straight here, and is let go once read.
   defp run(%OsProcess{sandbox_id: sandbox_id}, task, command, timeout_ms) when is_binary(sandbox_id) do
     with conn when is_pid(conn) <- RunnerSocket.whereis(sandbox_id) || {:error, :not_running} do
       id = UXID.generate!(prefix: "exec")

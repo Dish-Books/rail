@@ -18,7 +18,7 @@ func TestDevtoolsChannelBridgesToTheSandboxsBrowser(t *testing.T) {
 			return
 		}
 		defer c.Close()
-		_, _ = io.Copy(c, c) // an echo stands in for Chrome
+		_, _ = io.Copy(c, c)
 	}()
 
 	r := newFakeRail(t)
@@ -44,7 +44,6 @@ func TestDevtoolsChannelBridgesToTheSandboxsBrowser(t *testing.T) {
 		t.Fatalf("echo %q", got)
 	}
 
-	// Rail closing the channel closes the connection to the browser.
 	fc.send(msg{"t": "close", "ch": 1})
 }
 

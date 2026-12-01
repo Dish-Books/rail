@@ -25,7 +25,6 @@ defmodule Rail.Pipeline.Actions.StartEngineerRunTest do
     {:ok, task} = Pipeline.create_task(issue, :engineer)
     on_exit(fn -> File.rm_rf(task.scratch_path) end)
 
-    # Git is only ever asked through Rail.Git, so the worktree is a plain directory, on the commit whose sha is all a's.
     checkout_path = Path.join(task.scratch_path, "worktree")
     Enum.each([checkout_path, checkout_path <> ".git"], &File.mkdir_p!/1)
     {:ok, task} = Pipeline.update_task(task, %{checkout_path: checkout_path})
@@ -55,8 +54,6 @@ defmodule Rail.Pipeline.Actions.StartEngineerRunTest do
     {:ok, issue} = Issues.get_issue(task.issue_id)
     test_pid = self()
 
-    # Each turn starts on a fresh default branch, committing as the ticket's owner, and opens on whether the
-    # branch is behind it.
     expect(Rail.Pipeline.Utils.PrepareTurn, :prepare_turn, fn %Run{task: %Task{checkout_path: ^checkout_path}} ->
       send(test_pid, :prepared)
       "The branch is behind origin/main.\n\n"
@@ -104,7 +101,6 @@ defmodule Rail.Pipeline.Actions.StartEngineerRunTest do
     refute File.exists?(commits_dir)
   end
 
-  # Each round starts on a clean conversation, so a later round's brief carries what it fixes with its plan.
   test "a later round carries the findings already on the task and the human's comments with its plan", %{
     task: task,
     run: run
@@ -163,7 +159,6 @@ defmodule Rail.Pipeline.Actions.StartEngineerRunTest do
 
     assert {:ok, %OsProcess{}} = Pipeline.start_engineer_run(run)
 
-    # An Update's round was approved from no fix plan, so the last one's comments are not its to answer.
     Repo.insert!(%Round{
       task_id: task.id,
       number: 3,
@@ -182,7 +177,6 @@ defmodule Rail.Pipeline.Actions.StartEngineerRunTest do
     assert {:ok, %OsProcess{}} = Pipeline.start_engineer_run(run)
   end
 
-  # A task sent straight to Engineer has no plan.
   test "says the ticket is the whole specification when there is no plan", %{run: run} do
     expect(Tools, :start_os_process, fn %Run{} = spawned, argv ->
       assert ["-p", prompt | _rest] = argv
@@ -204,7 +198,6 @@ defmodule Rail.Pipeline.Actions.StartEngineerRunTest do
       ~s({"options": [{"key": "cards", "title": "Cards"}, {"key": "table", "title": "Table"}]})
     )
 
-    # A phone screen is part of the page, so it goes wherever the page does.
     page = ~s(<h1>Invoices</h1>\n<div data-screen="ios" data-state="No invoices"><p>Nothing due</p></div>)
     File.write!(Path.join(design_dir, "cards.html"), page)
     File.write!(Path.join(design_dir, "table.html"), "<table>Rejected</table>")
@@ -217,7 +210,6 @@ defmodule Rail.Pipeline.Actions.StartEngineerRunTest do
       assert prompt =~ "#{design_dir}/cards.html"
       refute prompt =~ "Rejected"
 
-      # The design is read against the ticket, so it comes before it.
       assert :binary.match(prompt, "</design>") < :binary.match(prompt, "The ticket it was planned from")
 
       {:ok, %OsProcess{run: spawned}}
@@ -333,7 +325,6 @@ defmodule Rail.Pipeline.Actions.StartEngineerRunTest do
     assert {:ok, %OsProcess{run: %Run{}}} = Pipeline.start_engineer_run(run)
   end
 
-  # Product can approve straight past design, which leaves nothing on disk to read.
   test "says nothing about a design when there is none", %{task: task, run: run} do
     expect(Tools, :start_os_process, fn %Run{} = spawned, argv ->
       assert ["-p", prompt | _rest] = argv
@@ -346,7 +337,6 @@ defmodule Rail.Pipeline.Actions.StartEngineerRunTest do
     assert {:ok, %OsProcess{run: %Run{}}} = Pipeline.start_engineer_run(run)
   end
 
-  # A design nobody picked is not the approved one, so it is not what gets built.
   test "says nothing about options the human never picked between", %{task: task, run: run} do
     design_dir = Path.join(task.scratch_path, "design")
     File.mkdir_p!(design_dir)
@@ -364,7 +354,6 @@ defmodule Rail.Pipeline.Actions.StartEngineerRunTest do
     assert {:ok, %OsProcess{run: %Run{}}} = Pipeline.start_engineer_run(run)
   end
 
-  # An option whose page was never written has nothing to hand over.
   test "says nothing about a design whose page is missing", %{task: task, run: run} do
     design_dir = Path.join(task.scratch_path, "design")
     File.mkdir_p!(design_dir)
