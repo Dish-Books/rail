@@ -38,7 +38,8 @@ defmodule Rail do
   - `storage_class`, the claims' class, or nil for the cluster's default
   - `disk_gb`, each task's claim
   - `node_selector` and `tolerations`, which nodes a pod may run on
-  - `browser_image`, the Chrome each task's pod runs beside it
+  - `browser_image`, the Chrome each task's pod runs beside it, and `browser_command`, its Chrome binary, run as is
+    so DevTools listens on the pod's loopback alone
   - `seed_checkout`, where a project's image keeps its checkout of the default branch
   - `shm_size_gb`, the memory-backed `/dev/shm` each pod gets, which Chrome renders through
   """
@@ -52,6 +53,7 @@ defmodule Rail do
       node_selector: Keyword.get(config, :node_selector, %{}),
       tolerations: Keyword.get(config, :tolerations, []),
       browser_image: Keyword.get(config, :browser_image, "chromedp/headless-shell:latest"),
+      browser_command: Keyword.get(config, :browser_command, "/headless-shell/headless-shell"),
       seed_checkout: Keyword.get(config, :seed_checkout, "/workspace"),
       shm_size_gb: Keyword.get(config, :shm_size_gb, 2)
     }

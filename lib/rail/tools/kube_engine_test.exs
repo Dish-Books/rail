@@ -25,6 +25,7 @@ defmodule Rail.Tools.KubeEngineTest do
         node_selector: %{"cloud.google.com/gke-nodepool" => "sandboxes"},
         tolerations: [%{"key" => "railai.dev/sandboxes", "operator" => "Exists", "effect" => "NoSchedule"}],
         browser_image: "chromedp/headless-shell:140",
+        browser_command: "/headless-shell/headless-shell",
         seed_checkout: "/workspace",
         shm_size_gb: 2
       }
@@ -139,6 +140,7 @@ defmodule Rail.Tools.KubeEngineTest do
     assert %{
              "name" => "browser",
              "image" => "chromedp/headless-shell:140",
+             "command" => ["/headless-shell/headless-shell"],
              "restartPolicy" => "Always",
              "securityContext" => ^restricted,
              "resources" => %{"requests" => %{"cpu" => "250m", "memory" => "512Mi"}},
@@ -247,6 +249,7 @@ defmodule Rail.Tools.KubeEngineTest do
         node_selector: %{},
         tolerations: [],
         browser_image: "chromedp/headless-shell:140",
+        browser_command: "/headless-shell/headless-shell",
         seed_checkout: "/workspace",
         shm_size_gb: 1
       }

@@ -204,6 +204,7 @@ defmodule Rail.Tools.KubeEngine do
       "name" => "browser",
       "image" => k8s.browser_image,
       "restartPolicy" => "Always",
+      "command" => [k8s.browser_command],
       "args" => browser_args(),
       "securityContext" => restricted(),
       "terminationMessagePolicy" => "FallbackToLogsOnError",
@@ -320,6 +321,8 @@ defmodule Rail.Tools.KubeEngine do
       "--disable-renderer-backgrounding",
       "--disable-backgrounding-occluded-windows",
       "--disable-gpu",
+      "--use-gl=angle",
+      "--use-angle=swiftshader",
       "--no-sandbox",
       "about:blank"
     ]

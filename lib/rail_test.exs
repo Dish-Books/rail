@@ -40,6 +40,7 @@ defmodule RailTest do
              node_selector: %{},
              tolerations: [],
              browser_image: "chromedp/headless-shell:latest",
+             browser_command: "/headless-shell/headless-shell",
              seed_checkout: "/workspace",
              shm_size_gb: 2
            }
@@ -55,6 +56,7 @@ defmodule RailTest do
       node_selector: %{"pool" => "sandboxes"},
       tolerations: [toleration],
       browser_image: "chrome:1",
+      browser_command: "/opt/chrome/chrome",
       seed_checkout: "/src",
       shm_size_gb: 4
     )
@@ -66,6 +68,7 @@ defmodule RailTest do
              node_selector: %{"pool" => "sandboxes"},
              tolerations: [toleration],
              browser_image: "chrome:1",
+             browser_command: "/opt/chrome/chrome",
              seed_checkout: "/src",
              shm_size_gb: 4
            }

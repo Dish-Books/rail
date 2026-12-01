@@ -106,6 +106,7 @@ if config_env() != :test do
         %{"key" => key, "operator" => "Equal", "value" => value, "effect" => effect}
       end),
     browser_image: System.get_env("RAIL_K8S_BROWSER_IMAGE", "chromedp/headless-shell:latest"),
+    browser_command: System.get_env("RAIL_K8S_BROWSER_COMMAND", "/headless-shell/headless-shell"),
     seed_checkout: System.get_env("RAIL_K8S_SEED_CHECKOUT", "/workspace")
 
   if proxy = System.get_env("RAIL_K8S_PROXY"), do: config(:rail, :kube, proxy: proxy)
