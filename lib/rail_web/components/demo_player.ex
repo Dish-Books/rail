@@ -45,7 +45,7 @@ defmodule RailWeb.Components.DemoPlayer do
         data-qa="review_demo_none"
         class="p-5 text-sm text-slate-500 dark:text-slate-400"
       >
-        No demo was recorded. A change with nothing on screen gets none, and the demo recorder's take appears here once it is saved.
+        No demo was recorded: this round's plan did not ask for one. The demo recorder's take appears here once it is saved.
       </p>
       <p
         :if={not @recorded and not @recording and @off}
