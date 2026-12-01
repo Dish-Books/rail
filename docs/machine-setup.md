@@ -59,7 +59,7 @@ Dev loads `.env` from the checkout root (and mise loads it into the shell). None
 | `CF_ACCESS_TEAM_DOMAIN`, `CF_ACCESS_AUD` | the Access team's bare host, such as `team.cloudflareaccess.com`, and the Access application's audience tag | signing in through Cloudflare Access; both or neither |
 | `LINEAR_CLIENT_ID`, `LINEAR_CLIENT_SECRET` | Linear OAuth | Linear-tracked projects only |
 | `SLACK_CLIENT_ID`, `SLACK_CLIENT_SECRET` | Slack OAuth | triage from Slack only |
-| `STORAGE_ENDPOINT`, `STORAGE_BUCKET`, `STORAGE_ACCESS_KEY_ID`, `STORAGE_SECRET_ACCESS_KEY`, `STORAGE_REGION` | a private bucket over the S3 API and keys that read and write it: `https://<account id>.r2.cloudflarestorage.com` for R2, `https://storage.googleapis.com` with HMAC keys for GCS, `https://s3.<region>.amazonaws.com` for S3; the region is `auto` unless S3 needs its own | screenshots, demo videos and attached files on Rail-tracked projects |
+| `STORAGE_ENDPOINT`, `STORAGE_BUCKET`, `STORAGE_ACCESS_KEY_ID`, `STORAGE_SECRET_ACCESS_KEY`, `STORAGE_REGION` | a private bucket over the S3 API: `https://<account id>.r2.cloudflarestorage.com` for R2, `https://storage.googleapis.com` for GCS, `https://s3.<region>.amazonaws.com` for S3. R2 and S3 need keys that read and write it. On GCS leave the keys unset, and Rail uses its own Google identity (the VM's service account, with Storage Object Admin on the bucket). The region is `auto` unless S3 needs its own | screenshots, demo videos and attached files on Rail-tracked projects |
 | `ENABLE_GOTH=true` plus Google credentials | Vertex embeddings | learnings search |
 
 `docs/org-setup.md` says how to get the GitHub values.
