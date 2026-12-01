@@ -233,4 +233,34 @@ defmodule Rail.Mcp.Utils.RunToolSaveScreenTest do
     assert {:error, {:refused, "Refused, nothing saved. The worktree has uncommitted changes" <> _rest}} =
              Mcp.call_run_tool(context, "save_screen", %{"key" => "toolbar", "label" => "Toolbar", "browser" => "x"})
   end
+
+  # A device's states are keyed by their platform, so iOS's and web's of the same name stay apart.
+  test "on iOS the state is the simulator's screen, keyed and kept as iOS's", %{task: task, context: context} do
+    ios = %{context | os_process: %OsProcess{task_id: task.id, platform: :ios}}
+
+    expect(Tools, :capture_device_evidence, 2, fn %OsProcess{platform: :ios}, "Bill list", [key: "ios-bill-list"] ->
+      file = "ios/screens/ios-bill-list/#{System.os_time(:microsecond)}.jpg"
+      File.mkdir_p!(Path.dirname(Path.join([task.scratch_path, "qa", file])))
+      File.write!(Path.join([task.scratch_path, "qa", file]), "jpeg")
+      {:ok, file, "jpeg"}
+    end)
+
+    assert {:ok, %{"content" => [%{"text" => "Saved as ios/screens/ios-bill-list/" <> _said}, _picture]}} =
+             Mcp.call_run_tool(ios, "save_screen", %{"key" => "bill-list", "label" => "Bill list"})
+
+    # A key the agent read back from the brief already names its platform.
+    assert {:ok, _again} = Mcp.call_run_tool(ios, "save_screen", %{"key" => "ios-bill-list", "label" => "Bill list"})
+
+    assert [%{key: "ios-bill-list", file: "ios/screens/ios-bill-list/" <> _name}] =
+             Pipeline.list_screens(task, platform: :ios)
+
+    assert Pipeline.list_screens(task) == []
+
+    expect(Tools, :capture_device_evidence, fn _os_process, _label, _opts -> {:error, {:failed, "no booted device"}} end)
+
+    assert {:error, {:refused, said}} =
+             Mcp.call_run_tool(ios, "save_screen", %{"key" => "bill-list", "label" => "Bill list"})
+
+    assert said =~ "Call device_connect first"
+  end
 end

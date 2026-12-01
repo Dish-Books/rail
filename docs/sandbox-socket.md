@@ -112,7 +112,7 @@ Rail to runner:
 | `t` | Fields | |
 |---|---|---|
 | `welcome` | `window`, `ping_ms` | after `hello` |
-| `exec` | `id`, `ch`, `argv`, `env`, `cwd`, `files: [{path, data, mode}]`, `stdin`, `stderr: "merge" \| "separate"`, `claude` | `data` and `stdin` base64; `files` are written, as the command's user, before it starts; `claude: true` gives the command a token for the Claude proxy; known ids are ignored |
+| `exec` | `id`, `ch`, `argv`, `env`, `cwd`, `files: [{path, data, mode}]`, `stdin`, `stderr: "merge" \| "separate"`, `claude`, `checkout` | `data` and `stdin` base64; `files` are written, as the command's user, before it starts; `claude: true` gives the command a token for the Claude proxy; `checkout: {path, branch, head}`, in a sandbox that follows the branch (RAIL-231), resets the checkout to `head`, or to the branch as Rail has it, before the command starts, keeping ignored files; known ids are ignored |
 | `head` | `ch`, `status`, `headers: {name: [values]}` | the answer to an HTTP channel's request, before its body |
 | `resume` | `id`, `ch`, `out`, `err` | send process `id` on `ch` again from these offsets |
 | `done` | `id` | settled: its spool may go |
@@ -132,7 +132,7 @@ Either way:
 
 | `method` | `params` | Does, in the sandbox |
 |---|---|---|
-| `checkout` | `path`, `branch`, `config`, `files` | Clones `rail::task` into `path` if it holds no `.git`, with `origin` as that URL and `+refs/remotes/origin/*:refs/remotes/origin/*` as its fetch refspec, and checks out `branch`, restoring `refs/rail/wip` over it when Rail has one. Writes `files` only then, so a later connection never undoes a change to them; sets each `config` key with `git config` every time. Returns `{created}`. |
+| `checkout` | `path`, `branch`, `config`, `files`, `follow` | Clones `rail::task` into `path` if it holds no `.git`, with `origin` as that URL and `+refs/remotes/origin/*:refs/remotes/origin/*` as its fetch refspec, and checks out `branch`, restoring `refs/rail/wip` over it when Rail has one, unless `follow` says the sandbox is not the engineer's. Writes `files` only then, so a later connection never undoes a change to them; sets each `config` key with `git config` every time. Returns `{created}`. |
 | `sync` | `path`, `branch` | Pushes `HEAD` to `refs/heads/<branch>`, `refs/ci-receipts/*`, and a snapshot of uncommitted work (tracked and untracked, ignored left out, built with a temporary index) to `refs/rail/wip`, all forced. Returns `{head, wip}`. |
 | `write` | `files` | Writes files, as the command's user, making their folders. |
 | `read` | `path` | Returns `{data}` (base64), or `{missing: true}` when there is no such file. |

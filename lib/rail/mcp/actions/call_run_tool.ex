@@ -38,11 +38,13 @@ defmodule Rail.Mcp.Actions.CallRunTool do
   import Rail.Mcp.Utils.RunToolDemoCut
   import Rail.Mcp.Utils.RunToolDemoSay
   import Rail.Mcp.Utils.RunToolDemoStart
+  import Rail.Mcp.Utils.RunToolDeviceConnect
   import Rail.Mcp.Utils.RunToolGetIssue
   import Rail.Mcp.Utils.RunToolKnowledgeSearch
   import Rail.Mcp.Utils.RunToolQaCheck
   import Rail.Mcp.Utils.RunToolQaPlan
   import Rail.Mcp.Utils.RunToolQaShot
+  import Rail.Mcp.Utils.RunToolRunPlatformCheck
   import Rail.Mcp.Utils.RunToolSaveDemo
   import Rail.Mcp.Utils.RunToolSaveDesignOption
   import Rail.Mcp.Utils.RunToolSaveFinding
@@ -239,6 +241,7 @@ defmodule Rail.Mcp.Actions.CallRunTool do
   defp asked("demo_say", %{"text" => text}), do: "say #{inspect(text)}"
   defp asked("demo_say", _arguments), do: "say"
   defp asked("demo_cut", _arguments), do: "cut"
+  defp asked("run_platform_check", %{"platform" => platform, "command" => command}), do: "check #{platform}: #{command}"
   defp asked("knowledge_search", %{"query" => query}), do: "search #{inspect(query)}"
   defp asked("search_issues", %{"query" => query}), do: "search #{inspect(query)}"
   defp asked("search_issues", _arguments), do: "search"
@@ -290,6 +293,8 @@ defmodule Rail.Mcp.Actions.CallRunTool do
   defp run("save_demo", task, arguments, opts), do: run_tool_save_demo(task, arguments, opts)
   defp run("ask_questions", task, arguments, opts), do: run_tool_ask_questions(task, arguments, opts)
   defp run("support_read", task, arguments, opts), do: run_tool_support_read(task, arguments, opts)
+  defp run("run_platform_check", task, arguments, opts), do: run_tool_run_platform_check(task, arguments, opts)
+  defp run("device_connect", task, arguments, opts), do: run_tool_device_connect(task, arguments, opts)
 
   defp task(%RunContext{os_process: %{task_id: task_id}}) when is_binary(task_id) do
     case Pipeline.get_task(task_id) do

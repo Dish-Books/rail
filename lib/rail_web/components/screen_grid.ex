@@ -73,6 +73,13 @@ defmodule RailWeb.Components.ScreenGrid do
                 class="block w-full aspect-[16/10] object-cover object-top rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-100 dark:bg-slate-800"
               />
               <span
+                :if={device(screen.key)}
+                data-qa="screen_card_platform"
+                class="absolute top-2 right-2 rounded-full bg-slate-900/80 px-2 py-0.5 text-[11px] font-semibold text-white"
+              >
+                {device(screen.key)}
+              </span>
+              <span
                 :if={@unsent[screen.key]}
                 data-qa="screen_card_unsent"
                 class="absolute top-2 left-2 inline-flex items-center gap-1 rounded-full bg-amber-100 dark:bg-amber-950 px-2 py-0.5 text-[11px] font-semibold text-amber-800 dark:text-amber-300 ring-1 ring-amber-300/40"
@@ -93,4 +100,9 @@ defmodule RailWeb.Components.ScreenGrid do
     </div>
     """
   end
+
+  # An iOS or Android state's key starts with its platform; web's carries none.
+  defp device("ios-" <> _key), do: "iOS"
+  defp device("android-" <> _key), do: "Android"
+  defp device(_web), do: nil
 end

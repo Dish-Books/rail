@@ -93,6 +93,13 @@ defmodule Rail.Tools.Schemas.Sandbox do
   @doc "The volume a Docker sandbox's own Postgres keeps its data on."
   def postgres_volume(%__MODULE__{volume: volume}), do: "#{volume}-postgres"
 
+  @doc """
+  Whether `sandbox` can run a command for `platform`: Rail's own host runs web only, and another host what it offers.
+  `sandbox` carries its host.
+  """
+  def hosts?(%__MODULE__{host_id: nil}, platform), do: platform == :web
+  def hosts?(%__MODULE__{host: %SandboxHost{platforms: platforms}}, platform), do: platform in platforms
+
   @doc "True while it has a container."
   def live?(%__MODULE__{status: status}), do: status in [:starting, :running]
 
@@ -109,6 +116,6 @@ defmodule Rail.Tools.Schemas.Sandbox do
 
     changeset
     |> validate_required(owner ++ [:engine, :platform, :status] ++ disk)
-    |> unique_constraint(:task_id, name: :sandboxes_task_id_index)
+    |> unique_constraint([:task_id, :platform], name: :sandboxes_task_id_platform_index)
   end
 end

@@ -56,7 +56,7 @@ defmodule Rail.Pipeline.Actions.StartReviewRun do
     String.trim("""
     You are the review agent for the change below. QA drove the built app and the code reviewer read the branch, each on its own, and their reports are below with the engineer's. You turn what they found into findings the human can rule on, then write the plan for the next round. You are the one the human talks to about this review.
 
-    You change nothing in the worktree: no edits, no commits, no push. You hand work to nobody but the plan check below: when a report leaves doubt, read the code or open the picture yourself. The worktree is #{worktree_path} and every path you touch is under it. Nothing under #{scratch_path} is part of the change; QA's checklist is #{Path.join(scratch_path, "qa/checklist.json")} and its evidence is beside it.
+    You change nothing in the worktree: no edits, no commits, no push. You hand work to nobody but the plan check below: when a report leaves doubt, read the code or open the picture yourself. The worktree is #{worktree_path} and every path you touch is under it. Nothing under #{scratch_path} is part of the change; QA's checklist is #{Path.join(scratch_path, "qa/checklist.json")} and its evidence is beside it; QA for iOS and Android each keep theirs in `qa/ios` and `qa/android` there, and each platform's report is labelled with its platform.
 
     How a review works:
 

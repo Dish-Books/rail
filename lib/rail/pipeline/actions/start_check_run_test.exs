@@ -59,6 +59,43 @@ defmodule Rail.Pipeline.Actions.StartCheckRunTest do
     assert File.dir?(Path.join(task.scratch_path, "demo"))
   end
 
+  test "QA and the demo on iOS or Android drive their device, and each platform's QA report is labelled", %{
+    task: task,
+    project: project,
+    worktree: worktree
+  } do
+    {:ok, _saved} = Pipeline.save_report(task, :qa, "The web page saves.")
+    {:ok, _saved} = Pipeline.save_report(task, :qa, "The iPhone app saves.", :ios)
+    {:ok, _saved} = Pipeline.save_report(task, :qa, "The Android app saves.", :android)
+
+    {:ok, qa} = Roles.get_role(project_id: project.id, stage: :qa)
+    {:ok, demo} = Roles.get_role(project_id: project.id, stage: :demo)
+    {:ok, ios} = Pipeline.start_or_resume_run(task, qa, worktree, fresh: true, platform: :ios)
+    {:ok, android} = Pipeline.start_or_resume_run(task, demo, worktree, fresh: true, platform: :android)
+
+    expect(Tools, :start_os_process, 2, fn %Run{platform: platform} = spawned, ["-p", prompt | _rest] ->
+      case platform do
+        :ios ->
+          assert prompt =~ "You check the iOS app; other agents check the change's other platforms."
+          assert prompt =~ "the `.app` bundle you built: Rail boots the iOS simulator"
+          assert prompt =~ "Drive taps and flows with Maestro, `maestro test <flow>.yaml`"
+          refute prompt =~ "drive the app in your browser"
+
+        :android ->
+          assert prompt =~ "the `.apk` you built: Rail boots the Android emulator"
+      end
+
+      assert prompt =~ "<report from=\"qa\">\nThe web page saves.\n</report>"
+      assert prompt =~ ~s(The report QA on iOS saved this round:\n\n<report from="qa" platform="ios">)
+      assert prompt =~ ~s(The report QA on Android saved this round:\n\n<report from="qa" platform="android">)
+      {:ok, %OsProcess{run: spawned}}
+    end)
+
+    assert {:ok, %OsProcess{}} = Pipeline.start_check_run(%{ios | role: qa})
+    assert {:ok, %OsProcess{}} = Pipeline.start_check_run(%{android | role: demo})
+    assert %Run{platform: :ios} = ios
+  end
+
   test "the code reviewer reads the branch against the round's approved plan, and drives no browser", %{
     task: task,
     runs: runs

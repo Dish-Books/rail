@@ -18,7 +18,7 @@ defmodule Rail.Tools.Actions.RefreshHostCachesTest do
         key: key,
         default_branch: "main",
         clone_path: clone,
-        mac_setup_command: "bin/setup"
+        platform_settings: [%{platform: :ios, toolchain_command: "bin/setup"}]
       })
 
     %{project: project, project_id: project_id, clone: clone, head: String.trim(head)}
@@ -46,7 +46,7 @@ defmodule Rail.Tools.Actions.RefreshHostCachesTest do
     {host, _token} = mac_host()
     connect_host(host.id, self())
 
-    assert :ok = Tools.refresh_host_caches(%{project | mac_setup_command: ""})
+    assert :ok = Tools.refresh_host_caches(%{project | platform_settings: []})
     assert :ok = Tools.refresh_host_caches(%{project | default_branch: "unfetched"})
     refute_receive {:host_got, _message}
   end

@@ -17,14 +17,15 @@ defmodule Rail.Pipeline.Actions.ListDemoBeats do
   alias Rail.Pipeline.Schemas.Task
 
   @doc """
-  Lists `task`'s demo beats as `%DemoBeat{}`, earliest first.
+  Lists `task`'s demo beats for `platform`, web's by default, as `%DemoBeat{}`, earliest first.
 
   `at_ms` is where each plays in the video once one has been encoded, and where
   it was said until then. `recorded_ms` is always where it was said.
   """
-  def list_demo_beats(%Task{scratch_path: scratch_path}) do
-    [scratch_path, "demo", "captions.jsonl"]
-    |> Path.join()
+  def list_demo_beats(%Task{} = task, platform \\ nil) do
+    task
+    |> Task.platform_folder("demo", platform)
+    |> Path.join("captions.jsonl")
     |> File.read()
     |> case do
       {:ok, written} -> written

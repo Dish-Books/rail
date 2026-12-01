@@ -4,6 +4,7 @@ defmodule Rail.Pipeline.Actions.HandOverWork do
   stage: Review, where Rail starts the agents that check the round, or a custom stage placed before it.
   """
 
+  import Rail.Pipeline.Utils.CiPlatforms
   import Rail.Pipeline.Utils.OpenPullRequest
   import Rail.Pipeline.Utils.PassingCi
   import Rail.Pipeline.Utils.StartCi
@@ -12,7 +13,6 @@ defmodule Rail.Pipeline.Actions.HandOverWork do
   alias Rail.Pipeline
   alias Rail.Pipeline.Schemas.Run
   alias Rail.Pipeline.Schemas.Task
-  alias Rail.Projects.Schemas.Project
   alias Rail.Repo
   alias Rail.Roles.Schemas.Role
   alias Rail.Scope
@@ -24,7 +24,7 @@ defmodule Rail.Pipeline.Actions.HandOverWork do
   git, GitHub, CI or review refused. Safe to run again after a push that failed.
   """
   def hand_over_work(%Scope{} = scope, %Run{} = run) do
-    %Run{task: %Task{project: %Project{ci_command: command}} = task} =
+    %Run{task: %Task{} = task} =
       run = Run |> Repo.get!(run.id) |> Repo.preload([:role, task: [:issue, :project]], force: true)
 
     with :ok <- handable(task, run),
@@ -33,7 +33,7 @@ defmodule Rail.Pipeline.Actions.HandOverWork do
       flagged = update(run, %{review_on_ci_pass: true})
 
       cond do
-        command in [nil, ""] -> push(scope, flagged, Git.branch_fingerprint(task)[:head_sha])
+        ci_platforms(task) == [] -> push(scope, flagged, Git.branch_fingerprint(task)[:head_sha])
         passed = passing_ci(task) -> push(scope, flagged, passed)
         true -> run_ci(flagged)
       end

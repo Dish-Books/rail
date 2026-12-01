@@ -57,6 +57,8 @@ defmodule Rail.Pipeline.Schemas.Run do
     field :ci_failure_streak, :integer, default: 0
     # A human's commit or CI run asked for review once CI passes.
     field :review_on_ci_pass, :boolean, default: false
+    # The platform a QA or demo run checks, one run per platform the task spans; nil for every other run.
+    field :platform, Ecto.Enum, values: [:web, :ios, :android]
 
     # What the agent has spent getting this far, by kind of token. What that
     # costs is a question for the backend's own billing, not for a run.
@@ -92,7 +94,8 @@ defmodule Rail.Pipeline.Schemas.Run do
     :stage_fingerprint_head_sha,
     :stage_fingerprint_dirty_digest,
     :ci_failure_streak,
-    :review_on_ci_pass
+    :review_on_ci_pass,
+    :platform
   ]
 
   @in_flight [:waiting_for_resources, :waiting_for_usage, :starting, :running]

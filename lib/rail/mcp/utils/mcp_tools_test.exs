@@ -30,6 +30,7 @@ defmodule Rail.Mcp.Utils.McpToolsTest do
                "browser_connect",
                "browser_problems",
                "browser_close",
+               "run_platform_check",
                "save_report",
                "ask_questions",
                "knowledge_search",
@@ -80,9 +81,13 @@ defmodule Rail.Mcp.Utils.McpToolsTest do
     assert Enum.sort(for({stage, tools} <- names, "browser_connect" in tools, do: stage)) ==
              [:demo, :engineer, :plan, :qa]
 
+    # QA and the demo on iOS or Android drive a device instead.
+    assert Enum.sort(for({stage, tools} <- names, "device_connect" in tools, do: stage)) == [:demo, :qa]
+
     assert names[:qa] ==
              browser ++
                [
+                 "device_connect",
                  "qa_plan",
                  "qa_check",
                  "qa_shot",
@@ -98,7 +103,16 @@ defmodule Rail.Mcp.Utils.McpToolsTest do
 
     assert names[:demo] ==
              browser ++
-               ["demo_start", "demo_say", "demo_cut", "save_demo", "knowledge_search", "search_issues", "get_issue"]
+               [
+                 "device_connect",
+                 "demo_start",
+                 "demo_say",
+                 "demo_cut",
+                 "save_demo",
+                 "knowledge_search",
+                 "search_issues",
+                 "get_issue"
+               ]
   end
 
   # A person can ask for the picked design to change, which the review agent saves as Plan did.

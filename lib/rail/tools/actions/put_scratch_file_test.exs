@@ -17,19 +17,20 @@ defmodule Rail.Tools.Actions.PutScratchFileTest do
 
     expect(Tools, :call_sandbox, fn ^task,
                                     "write",
-                                    %{"files" => [%{"path" => ^path, "data" => ^data, "mode" => 0o644}]} ->
+                                    %{"files" => [%{"path" => ^path, "data" => ^data, "mode" => 0o644}]},
+                                    [platform: :ios] ->
       {:ok, %{}}
     end)
 
-    assert :ok = Tools.put_scratch_file(task, path, "export {}")
+    assert :ok = Tools.put_scratch_file(task, path, "export {}", platform: :ios)
     assert File.read!(path) == "export {}"
 
-    expect(Tools, :call_sandbox, fn ^task, "write", _params -> {:error, :not_running} end)
+    expect(Tools, :call_sandbox, fn ^task, "write", _params, [] -> {:error, :not_running} end)
     assert {:error, :not_running} = Tools.put_scratch_file(task, path, "export {}")
   end
 
   test "beside Rail writes the one folder there is, and nothing outside it", %{task: task} do
-    reject(Tools, :call_sandbox, 3)
+    reject(Tools, :call_sandbox, 4)
     path = Path.join(task.scratch_path, "browser/driver.mjs")
     assert :ok = Tools.put_scratch_file(task, path, "x")
     assert File.read!(path) == "x"

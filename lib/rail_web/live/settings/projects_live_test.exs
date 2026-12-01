@@ -274,7 +274,18 @@ defmodule RailWeb.Settings.ProjectsLiveTest do
       "project" => %{
         "worktree_setup_script" => "scripts/setup-worktree.sh",
         "toolchain_command" => "mise install",
-        "mac_setup_command" => "bin/setup --ci"
+        "ci_reserved_memory_gb" => "4",
+        "platform_paths" => "mobile/ios/** ios\nmobile/android/** -> android",
+        "platform_settings" => %{
+          "0" => %{
+            "platform" => "ios",
+            "toolchain_command" => "bin/setup --ci",
+            "ci_command" => "bin/ios-ci",
+            "reserved_memory_gb" => "6",
+            "env" => "DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer"
+          },
+          "1" => %{"platform" => "android", "ci_command" => "bin/android-ci"}
+        }
       }
     })
     |> render_submit()
@@ -284,8 +295,36 @@ defmodule RailWeb.Settings.ProjectsLiveTest do
     assert %Project{
              worktree_setup_script: "scripts/setup-worktree.sh",
              toolchain_command: "mise install",
-             mac_setup_command: "bin/setup --ci"
+             ci_reserved_memory_gb: 4,
+             platform_paths: [%{glob: "mobile/ios/**", platform: :ios}, %{glob: "mobile/android/**", platform: :android}],
+             platform_settings: [
+               %{
+                 platform: :ios,
+                 toolchain_command: "bin/setup --ci",
+                 reserved_memory_gb: 6,
+                 env: %{"DEVELOPER_DIR" => "/Applications/Xcode.app/Contents/Developer"}
+               },
+               %{platform: :android, ci_command: "bin/android-ci"}
+             ]
            } = Repo.get!(Project, project_id)
+
+    view |> element("#edit-project-#{project_id}") |> render_click()
+    assert has_element?(view, "#project-platform-paths-input", "mobile/ios/** ios")
+    assert has_element?(view, "#project-ios-env-input", "DEVELOPER_DIR=")
+
+    html =
+      view
+      |> form("#project-form", %{
+        "project" => %{
+          "platform_paths" => "nowhere",
+          "platform_settings" => %{"0" => %{"platform" => "ios", "reserved_cpus" => "0", "env" => "not a variable"}}
+        }
+      })
+      |> render_change()
+
+    assert html =~ "Each line needs a glob"
+    assert html =~ "Reserved cpus must be at least 1 CPU"
+    assert html =~ "each line is NAME=value"
   end
 
   test "sets the image a project's sandboxes run, and refuses one that is no image reference", %{
@@ -313,6 +352,24 @@ defmodule RailWeb.Settings.ProjectsLiveTest do
     view |> form("#project-form", %{"project" => %{"sandbox_image" => image}}) |> render_submit()
 
     assert %Project{sandbox_image: ^image} = Repo.get!(Project, project_id)
+  end
+
+  test "refuses web's memory reservation below a gigabyte", %{admin_conn: conn, admin_user: admin} do
+    assert {:ok, %Project{id: project_id}} =
+             Projects.create_project(Scope.for_user(admin), %{
+               name: "Memory App",
+               github_repo: "example/memory-#{System.unique_integer([:positive])}",
+               github_installation_id: 336,
+               key: "MEMPRJ",
+               default_branch: "main",
+               clone_path: "/tmp/memory"
+             })
+
+    assert {:ok, view, _html} = live(conn, ~p"/settings/projects")
+    view |> element("#edit-project-#{project_id}") |> render_click()
+    view |> form("#project-form", %{"project" => %{"ci_reserved_memory_gb" => "0"}}) |> render_change()
+
+    assert has_element?(view, "#project-ci-memory-error", "must be at least 1 GB")
   end
 
   test "sets the command a project's CI runs, and how long it may take", %{admin_conn: conn, admin_user: admin} do

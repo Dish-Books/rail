@@ -13,7 +13,8 @@ defmodule Rail.Tools.Utils.ReadSandboxHosts do
 
   @doc """
   Every host as placement and the Hosts tab see it now, Rail's own first, then the rest not removed by name. Each is
-  `%{host, platforms, online?, placeable?, cpus, reserved_cpus, memory_gb, used_memory_gb, slots, live, error}`:
+  `%{host, platforms, online?, placeable?, cpus, reserved_cpus, memory_gb, reserved_memory_gb, used_memory_gb, slots,
+  live, error}`:
   `host` is nil for Rail's own; `cpus` and `memory_gb` are what sandboxes there may use, nil when unknown; `slots`
   how many may run at once, nil for no cap; `live` its sandboxes that have compute now.
   """
@@ -24,7 +25,7 @@ defmodule Rail.Tools.Utils.ReadSandboxHosts do
         on: s.id == p.sandbox_id,
         where: p.status in [:starting, :running],
         group_by: s.host_id,
-        select: {s.host_id, type(coalesce(sum(p.reserved_cpus), 0), Cpus)}
+        select: {s.host_id, {type(coalesce(sum(p.reserved_cpus), 0), Cpus), coalesce(sum(p.reserved_memory_gb), 0)}}
       )
       |> Repo.all()
       |> Map.new()
@@ -44,7 +45,8 @@ defmodule Rail.Tools.Utils.ReadSandboxHosts do
       host: nil,
       platforms: [:web],
       placeable?: true,
-      reserved_cpus: Map.get(reserved, nil, 0),
+      reserved_cpus: reserved |> Map.get(nil, {0, 0}) |> elem(0),
+      reserved_memory_gb: reserved |> Map.get(nil, {0, 0}) |> elem(1),
       slots: Rail.max_sandboxes(),
       live: Map.get(live, nil, [])
     }
@@ -71,8 +73,9 @@ defmodule Rail.Tools.Utils.ReadSandboxHosts do
       online?: is_pid(HostSocket.whereis(id)),
       placeable?: SandboxHost.placeable?(host),
       cpus: reported["cpus"],
-      reserved_cpus: Map.get(reserved, id, 0),
+      reserved_cpus: reserved |> Map.get(id, {0, 0}) |> elem(0),
       memory_gb: reported["memory_gb"],
+      reserved_memory_gb: reserved |> Map.get(id, {0, 0}) |> elem(1),
       used_memory_gb: nil,
       slots: reported["slots"],
       live: Map.get(live, id, []),

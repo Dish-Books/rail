@@ -8,7 +8,7 @@ defmodule Rail.Tools.Actions.HostArchiveClone do
 
   @doc """
   The clone a Mac host's archive of `project_id` at `commit` is made from, as `{:ok, clone_path}`, when `commit` is the
-  one the project's fetched default branch is at and the project has a Mac setup command: the archive is for building
+  one the project's fetched default branch is at and the project has an iOS or Android toolchain command: the archive is for building
   its cache, and serves nothing else. nil otherwise.
   """
   def host_archive_clone(project_id, commit) when is_binary(project_id) and is_binary(commit) do

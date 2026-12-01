@@ -31,6 +31,7 @@ defmodule Rail.Git do
   defdelegate branch_unpushed?(task), to: Actions.BranchUnpushed
   defdelegate commits_since(task, sha), to: Actions.CommitsSince
   defdelegate list_round_paths(task, round_change), to: Actions.ListRoundPaths
+  defdelegate list_diff_paths(task, from, to \\ nil), to: Actions.ListDiffPaths
   defdelegate base_status(task, base_branch), to: Actions.BaseStatus
   defdelegate branch_changed?(task), to: Actions.BranchChanged
   defdelegate push_branch(scope, task, commit), to: Actions.PushBranch

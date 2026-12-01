@@ -180,7 +180,7 @@ defmodule RailWeb.SandboxSocketControllerTest do
           key: key,
           default_branch: "main",
           clone_path: clone,
-          mac_setup_command: "bin/setup"
+          platform_settings: [%{platform: :ios, toolchain_command: "bin/setup"}]
         })
 
       archived = get(conn, ~p"/sandbox/socket/host/archive?project=#{project.id}&commit=#{head}")

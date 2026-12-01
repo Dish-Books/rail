@@ -180,6 +180,72 @@ defmodule Rail.Pipeline.Workers.EncodeDemoTest do
     assert pull_request == "Opened by Rail.\n\n## Demo\n\n[Watch the demo](#{url})"
   end
 
+  # Each platform's demo is its own video, in its own folder, with a section of its own on the pull request.
+  test "an iOS demo is encoded from its folder and linked beside web's on the pull request", %{
+    task: %{issue_id: issue_id} = task,
+    run: run,
+    demo_dir: demo_dir
+  } do
+    {:ok, task} = Pipeline.update_task(task, %{pr_number: 7})
+    ios_dir = Path.join(demo_dir, "ios")
+    File.mkdir_p!(Path.join(ios_dir, "frames"))
+    File.write!(Path.join(ios_dir, "TST-1.json"), ~s({"title": "Bills", "summary": "On the phone."}))
+    File.write!(Path.join(ios_dir, "demo.webm"), "ios webm")
+    File.write!(Path.join(ios_dir, "captions.jsonl"), ~s({"at_ms": 0, "text": "Here"}\n))
+
+    expect(Tools, :record_voice_over, fn ^ios_dir, ["Here"] -> {:error, :goth_disabled} end)
+    expect(Tools, :encode_recording, fn ^ios_dir, [_mark], :reading -> {:ok, Path.join(ios_dir, "demo.webm"), [0]} end)
+
+    Req.Test.expect(ObjectStorage, fn conn ->
+      assert {:ok, "ios webm", conn} = Plug.Conn.read_body(conn)
+      send(self(), {:stored, conn.request_path})
+      Plug.Conn.send_resp(conn, 200, "")
+    end)
+
+    Req.Test.expect(Client, 3, fn conn ->
+      case {conn.method, conn.request_path} do
+        {"POST", "/app/installations/" <> _id} ->
+          Req.Test.json(conn, %{"token" => "ghs_token"})
+
+        {"GET", _pull} ->
+          Req.Test.json(conn, %{"number" => 7, "body" => "Opened by Rail.\n\n## Demo\n\n[Watch the demo](web)"})
+
+        {"PATCH", _pull} ->
+          {:ok, body, conn} = Plug.Conn.read_body(conn)
+          send(self(), {:pull_request, Jason.decode!(body)["body"]})
+          Req.Test.json(conn, %{"number" => 7})
+      end
+    end)
+
+    assert :ok = perform_job(EncodeDemo, %{task_id: task.id, platform: "ios"})
+    assert [] = Pipeline.list_run_events(run)
+    assert_received {:stored, path}
+    assert path =~ ~r/-TST-1-ios-demo\.webm\z/
+
+    assert [%Comment{body: "## iOS demo: Bills\n\nOn the phone.\n\n[Watch the demo](" <> _url}] =
+             Repo.all(from c in Comment, where: c.issue_id == ^issue_id)
+
+    assert_received {:pull_request,
+                     "Opened by Rail.\n\n## Demo\n\n[Watch the demo](web)\n\n## iOS demo\n\n[Watch the demo](" <> _url}
+
+    assert File.read!(Path.join(ios_dir, "captions.jsonl")) =~ ~s("video_ms":0)
+  end
+
+  test "an Android demo goes on the ticket under its own heading", %{task: task, demo_dir: demo_dir} do
+    android_dir = Path.join(demo_dir, "android")
+    File.mkdir_p!(Path.join(android_dir, "frames"))
+    File.write!(Path.join(android_dir, "TST-1.json"), ~s({"title": "Bills", "summary": "On Android."}))
+    File.write!(Path.join(android_dir, "demo.webm"), "android webm")
+
+    expect(Tools, :encode_recording, fn ^android_dir, [], :reading -> {:ok, Path.join(android_dir, "demo.webm"), []} end)
+    Req.Test.expect(ObjectStorage, &Plug.Conn.send_resp(&1, 200, ""))
+
+    assert :ok = perform_job(EncodeDemo, %{task_id: task.id, platform: "android"})
+
+    assert [%Comment{body: "## Android demo: Bills" <> _rest}] =
+             Repo.all(from c in Comment, where: c.issue_id == ^task.issue_id)
+  end
+
   test "a recorded demo on a task with no pull request goes on the ticket alone", %{
     task: task,
     run: run,

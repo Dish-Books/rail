@@ -17,9 +17,9 @@ defmodule Rail.Tools.Utils.AdmitSandboxes do
   require Logger
 
   @doc """
-  Starts waiting sandboxes, oldest first, each on a host where it fits in what is unreserved. A command whose task has
-  a sandbox goes to that sandbox's host; any other to the first host, Rail's own first, that is online, offers the
-  sandbox's platform, has a slot and has its CPUs free. One that fits nowhere waits, and a younger one never starts
+  Starts waiting sandboxes, oldest first, each on a host where it fits in what is unreserved. A command goes to the
+  host of its task's sandbox that runs its platform; any other to the first host, Rail's own first, that is online,
+  offers its platform, has a slot and has its CPUs and memory free. One that fits nowhere waits, and a younger one never starts
   ahead of it on a host it could have used, even when it would fit; a command for another host still does. An agent
   turn on an account that is signed out is passed over and keeps its place: it would only start to fail, so it waits
   for someone to sign the account in, and holds nobody behind it up meanwhile.
@@ -57,12 +57,11 @@ defmodule Rail.Tools.Utils.AdmitSandboxes do
       )
 
     sandboxes =
-      Map.new(
-        Repo.all(from s in Sandbox, where: s.kind == :task and s.status != :ended, preload: :host),
-        &{&1.task_id, &1}
-      )
+      from(s in Sandbox, where: s.kind == :task and s.status != :ended, preload: :host)
+      |> Repo.all()
+      |> Enum.group_by(& &1.task_id)
 
-    free = Map.new(hosts, &{key(&1), &1.cpus - &1.reserved_cpus})
+    free = Map.new(hosts, &{key(&1), %{cpus: &1.cpus - &1.reserved_cpus, memory_gb: free_memory(&1)}})
     online = hosts |> Enum.filter(& &1.online?) |> MapSet.new(&key/1)
     line = %{free: free, blocked: MapSet.new(), online: online}
 
@@ -73,17 +72,13 @@ defmodule Rail.Tools.Utils.AdmitSandboxes do
     results
   end
 
-  # Where a command may go: its task's sandbox's host while that is not removed, else every host offering its platform.
-  defp candidates(%OsProcess{} = os_process, hosts, sandboxes, :docker) do
-    case sandboxes[os_process.task_id] do
-      %Sandbox{host: %SandboxHost{removed_at: %DateTime{}}, platform: platform} ->
-        Enum.filter(hosts, &(platform in &1.platforms))
-
-      %Sandbox{host_id: host_id} ->
-        Enum.filter(hosts, &(key(&1) == (host_id || :rail)))
-
-      nil ->
-        Enum.filter(hosts, &(:web in &1.platforms))
+  # Where a command may go: the host of its task's sandbox that runs its platform while that host is not removed, else
+  # every host offering its platform.
+  defp candidates(%OsProcess{platform: platform} = os_process, hosts, sandboxes, :docker) do
+    case Enum.find(Map.get(sandboxes, os_process.task_id, []), &Sandbox.hosts?(&1, platform)) do
+      %Sandbox{host: %SandboxHost{removed_at: nil}, host_id: host_id} -> Enum.filter(hosts, &(key(&1) == host_id))
+      %Sandbox{host_id: nil} -> Enum.filter(hosts, &(key(&1) == :rail))
+      _none_or_removed -> Enum.filter(hosts, &(platform in &1.platforms))
     end
   end
 
@@ -91,14 +86,13 @@ defmodule Rail.Tools.Utils.AdmitSandboxes do
 
   defp admit_next(%OsProcess{} = os_process, {line, results}, candidates, own) do
     open = Enum.filter(candidates, &(MapSet.member?(line.online, key(&1)) and not MapSet.member?(line.blocked, key(&1))))
-    largest = candidates |> Enum.map(& &1.cpus) |> Enum.max(fn -> nil end)
 
     cond do
       held?(os_process) or candidates == [] ->
         {:cont, {line, results}}
 
-      os_process.reserved_cpus > largest ->
-        {:cont, {line, Map.put(results, os_process.id, refuse(os_process, largest, own))}}
+      refusal = never_fits(os_process, candidates, own) ->
+        {:cont, {line, Map.put(results, os_process.id, refusal)}}
 
       true ->
         case place(os_process, open, line.free) do
@@ -114,10 +108,25 @@ defmodule Rail.Tools.Utils.AdmitSandboxes do
     end
   end
 
-  # The first host it fits on, with a slot for its sandbox.
+  # A reservation larger than every host it could go to would hold the line forever.
+  defp never_fits(%OsProcess{} = os_process, candidates, own) do
+    largest = candidates |> Enum.map(& &1.cpus) |> Enum.max()
+    roomiest = candidates |> Enum.map(& &1.memory_gb) |> Enum.reject(&is_nil/1) |> Enum.max(fn -> nil end)
+
+    cond do
+      os_process.reserved_cpus > largest -> refuse(os_process, largest, own)
+      is_number(roomiest) and (os_process.reserved_memory_gb || 0) > roomiest -> refuse_memory(os_process, roomiest, own)
+      true -> nil
+    end
+  end
+
+  # The first host it fits on, with a slot for its sandbox. A host that does not say its memory is not held to it.
   defp place(%OsProcess{} = os_process, open, free) do
     Enum.reduce_while(open, :wait, fn host, :wait ->
-      if OsProcess.short_of(os_process, %{cpus: free[key(host)]}) == 0 and
+      %{cpus: cpus, memory_gb: memory_gb} = free[key(host)]
+
+      if OsProcess.short_of(os_process, %{cpus: cpus}) == 0 and
+           (is_nil(memory_gb) or (os_process.reserved_memory_gb || 0) <= memory_gb) and
            slot(Rail.sandbox_runtime(), os_process, host) == :ok,
          do: {:halt, {:ok, host}},
          else: {:cont, :wait}
@@ -212,6 +221,10 @@ defmodule Rail.Tools.Utils.AdmitSandboxes do
       "It needs #{os_process.reserved_cpus} CPUs, and no host it could run on has more than #{largest} CPUs to reserve, " <>
         "so it could never start."
 
+    fail_refused(os_process, error, own)
+  end
+
+  defp fail_refused(%OsProcess{} = os_process, error, own) do
     failed =
       os_process
       |> OsProcess.changeset(%{
@@ -228,6 +241,14 @@ defmodule Rail.Tools.Utils.AdmitSandboxes do
     {:error, error}
   end
 
+  defp refuse_memory(%OsProcess{} = os_process, roomiest, own) do
+    error =
+      "It needs #{os_process.reserved_memory_gb} GB of memory, and no host it could run on has more than " <>
+        "#{roomiest} GB, so it could never start."
+
+    fail_refused(os_process, error, own)
+  end
+
   defp settle(%OsProcess{run_id: run_id} = os_process, error) do
     {:ok, _run} = Pipeline.run_finished(%{os_process | status: :failed}, %{exit_code: -1, error: error})
     Phoenix.PubSub.broadcast(Rail.PubSub, "run:#{run_id}", {:run_changed, run_id})
@@ -236,9 +257,21 @@ defmodule Rail.Tools.Utils.AdmitSandboxes do
   # A process that started, or failed after starting, holds its reservation.
   defp taken(free, key, %OsProcess{id: id} = os_process, result) do
     if match?({:ok, _started}, result) or Repo.get!(OsProcess, id).status == :running,
-      do: Map.update!(free, key, &(&1 - os_process.reserved_cpus)),
+      do: Map.update!(free, key, &take(&1, os_process)),
       else: free
   end
+
+  defp take(%{cpus: cpus, memory_gb: memory_gb}, %OsProcess{} = os_process) do
+    %{
+      cpus: cpus - os_process.reserved_cpus,
+      memory_gb: memory_gb && memory_gb - (os_process.reserved_memory_gb || 0)
+    }
+  end
+
+  defp free_memory(%{memory_gb: memory_gb, reserved_memory_gb: reserved}) when is_number(memory_gb),
+    do: memory_gb - reserved
+
+  defp free_memory(%{}), do: nil
 
   defp key(%{host: nil}), do: :rail
   defp key(%{host: %SandboxHost{id: id}}), do: id

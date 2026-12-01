@@ -314,7 +314,11 @@ defmodule Rail.Tools.HostSocketTest do
         "git", ["rev-parse", "--verify", "--quiet", "refs/remotes/origin/main"], _opts -> {head <> "\n", 0}
       end)
 
-      {:ok, %{id: project_id}} = Projects.update_project(system_scope(), project, %{mac_setup_command: "bin/setup"})
+      {:ok, %{id: project_id}} =
+        Projects.update_project(system_scope(), project, %{
+          platform_settings: [%{platform: :ios, toolchain_command: "bin/setup"}]
+        })
+
       %{project_id: project_id, head: head}
     end
 

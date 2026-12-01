@@ -12,15 +12,17 @@ defmodule Rail.Pipeline.Actions.SaveReport do
   @roles [:engineer, :qa, :review]
 
   @doc """
-  Saves `report` as `role`'s on `task`. Returns `{:ok, report}` trimmed, or `{:error, :empty_report}`.
+  Saves `report` as `role`'s on `task`, QA's for `platform` when it checks iOS or Android. Returns `{:ok, report}`
+  trimmed, or `{:error, :empty_report}`.
   """
-  def save_report(%Task{} = task, role, report) when role in @roles and is_binary(report) do
+  def save_report(%Task{} = task, role, report, platform \\ nil) when role in @roles and is_binary(report) do
     case String.trim(report) do
       "" ->
         {:error, :empty_report}
 
       trimmed ->
-        write_scratch_file(Path.join([task.scratch_path, "reports", "#{role}.md"]), trimmed <> "\n")
+        name = if role == :qa and platform in [:ios, :android], do: "qa-#{platform}", else: "#{role}"
+        write_scratch_file(Path.join([task.scratch_path, "reports", "#{name}.md"]), trimmed <> "\n")
         Pipeline.broadcast_output_saved(task)
         {:ok, trimmed}
     end

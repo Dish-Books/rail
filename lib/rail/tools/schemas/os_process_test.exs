@@ -2,6 +2,7 @@ defmodule Rail.Tools.Schemas.OsProcessTest do
   use Rail.DataCase, async: true
 
   alias Rail.Pipeline.Schemas.Run
+  alias Rail.Roles.Schemas.Role
   alias Rail.Tools.Schemas.OsProcess
 
   test "describe_memory_top/1 names what was using the most, with what each ran under" do
@@ -124,5 +125,11 @@ defmodule Rail.Tools.Schemas.OsProcessTest do
     assert OsProcess.short_of(sandbox, %{cpus: 3}) == 0
     assert OsProcess.sandboxed?(sandbox)
     refute OsProcess.sandboxed?(%OsProcess{})
+  end
+
+  test "a platform check, like Plan's setup, runs beside its agent and says nothing about the run" do
+    assert OsProcess.beside_agent?(%OsProcess{kind: :check})
+    assert OsProcess.beside_agent?(%OsProcess{kind: :setup, run: %Run{role: %Role{stage: :plan}}})
+    refute OsProcess.beside_agent?(%OsProcess{kind: :ci})
   end
 end

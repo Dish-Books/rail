@@ -88,6 +88,9 @@ defmodule RailWeb.CoreComponents do
   defdelegate sandbox_usage_meter(assigns), to: Components.SandboxUsageMeter
   defdelegate screen_comment(assigns), to: Components.ScreenComment
   defdelegate screen_grid(assigns), to: Components.ScreenGrid
+  defdelegate task_platforms(assigns), to: Components.TaskPlatforms
+  defdelegate qa_verdicts(assigns), to: Components.QaVerdicts
+  defdelegate demo_platforms(assigns), to: Components.DemoPlatforms
   defdelegate screen_view(assigns), to: Components.ScreenView
   defdelegate segmented_control(assigns), to: Components.SegmentedControl
   defdelegate settings_nav(assigns), to: Components.SettingsNav

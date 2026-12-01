@@ -463,6 +463,19 @@ defmodule Rail.Tools.Utils.LaunchSandboxTest do
     assert %{"stderr" => "merge", "argv" => ["/bin/sh", "-c", _script]} = Jason.decode!(Repo.reload!(ci).launch)
   end
 
+  test "a sandbox other than the engineer's resets its checkout to the commit each command is for", %{
+    run: run,
+    worktree_path: worktree_path
+  } do
+    {:ok, _task} = Task |> Repo.get!(run.task_id) |> Task.changeset(%{sandbox_platform: :ios}) |> Repo.update()
+
+    assert {:ok, %OsProcess{kind: :ci, platform: :web} = ci} =
+             Tools.start_command_process(run, :ci, "mix test", platform: :web, head_sha: "abc123")
+
+    assert %{"checkout" => %{"path" => ^worktree_path, "branch" => "launch-1", "head" => "abc123"}} =
+             Jason.decode!(Repo.reload!(ci).launch)
+  end
+
   test "a command gets no way to Claude", %{run: run} do
     assert {:ok, %OsProcess{kind: :setup} = setup} = Tools.start_command_process(run, :setup, "./setup.sh")
 

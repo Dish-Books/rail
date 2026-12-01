@@ -45,6 +45,15 @@ defmodule Rail.Pipeline.Actions.RecordDemoTest do
     assert {:ok, %Run{role_id: ^demo_id, status: :running}} = Pipeline.record_demo(scope, task)
   end
 
+  test "records the iOS demo as the iOS demo recorder's own run", %{task: task, demo: %{id: demo_id}, scope: scope} do
+    expect(Tools, :start_os_process, fn %Run{role_id: ^demo_id, platform: :ios} = run, ["-p", prompt | _rest] ->
+      assert prompt =~ "You check the iOS app"
+      {:ok, %OsProcess{run: run, task: run.task}}
+    end)
+
+    assert {:ok, %Run{role_id: ^demo_id, platform: :ios}} = Pipeline.record_demo(scope, task, :ios)
+  end
+
   test "is refused while anything works on the task, so two clicks record once", %{task: task, demo: demo, scope: scope} do
     {:ok, _working} =
       Pipeline.create_run(%{task_id: task.id, role_id: demo.id, status: :running, started_at: DateTime.utc_now()})

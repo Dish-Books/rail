@@ -13,17 +13,17 @@ defmodule Rail.Pipeline.Actions.RecordDemo do
   alias Rail.Scope
 
   @doc """
-  Starts the demo recorder on `task` for the scope's user. Returns `{:ok, run}` as it now stands, or
+  Starts the demo recorder on `task` for the scope's user, on `platform` for iOS's or Android's demo. Returns `{:ok, run}` as it now stands, or
   `{:error, reason}` for a project the scope cannot open, a task not at Review, one something works on, one whose
   workflow turned the demo off, or a project with no demo role.
   """
-  def record_demo(%Scope{} = scope, %Task{} = task) do
+  def record_demo(%Scope{} = scope, %Task{} = task, platform \\ nil) do
     task = Task |> Repo.get!(task.id) |> Repo.preload([:issue, runs: :role])
 
     with true <- Scope.can_access_project?(scope, task.project_id) || {:error, :not_found},
          :ok <- recordable(task),
          {:ok, role} <- Roles.get_role(project_id: task.project_id, stage: :demo) do
-      start_role_run(task, role, fresh: true)
+      start_role_run(task, role, fresh: true, platform: platform)
     else
       {:error, :role_not_found} -> {:error, :not_found}
       {:error, _reason} = refused -> refused

@@ -7,12 +7,14 @@ defmodule Rail.Pipeline.Actions.StartEngineerRun do
   worktree; this is the part only engineer knows about.
   """
 
+  import Rail.Pipeline.Utils.CiPlatforms
   import Rail.Pipeline.Utils.FormatComments
   import Rail.Pipeline.Utils.FormatFindings
   import Rail.Pipeline.Utils.FormatStageOutputs
   import Rail.Pipeline.Utils.FormatTicket
   import Rail.Pipeline.Utils.LearningsBrief
   import Rail.Pipeline.Utils.MobileAppBrief
+  import Rail.Pipeline.Utils.PlatformName
   import Rail.Pipeline.Utils.PrepareTurn
   import Rail.Pipeline.Utils.TicketTrailer
 
@@ -84,7 +86,7 @@ defmodule Rail.Pipeline.Actions.StartEngineerRun do
 
     Your last message is what the human reads, not the commit body: what you changed, how you checked it, and anything you could not do or disagreed with. A turn whose last words are "Running the tests now:" tells them nothing.
 
-    - A test that fails only where your change does not touch is not a reason to hold the work back: name the test in the commit body and finish. If you stop part way, for a question or anything else, do not commit half a change, and the task waits for you.#{ci(task)}
+    - A test that fails only where your change does not touch is not a reason to hold the work back: name the test in the commit body and finish. If you stop part way, for a question or anything else, do not commit half a change, and the task waits for you.#{ci(task)}#{platforms(task)}
     - Run every command in the foreground and wait for it, test runs included. Never start one in the background meaning to read it when it finishes: your turn ends the moment you stop writing, the CLI carrying you exits, and it kills whatever you left running. Nothing wakes you when it is done, so "I have started X and will check it shortly" is the end of the round with X unread and the work unfinished. A single command is cut off at ten minutes, so give a long one a `timeout` under that, or run it in parts, rather than backgrounding it.
     - When your change alters a screen that a picture committed in the repository shows, such as a help center's screenshot, retake that picture and commit it with the change. Call `browser_connect`: yours is named `engineer`, signed in as its own fresh account. Check whether the app already answers at its address, and if not start its server from the worktree detached from your shell, in a foreground command such as `nohup pnpm dev > #{Path.join(scratch_path, "server.log")} 2>&1 &`, so the command returns while it keeps running. In one script, bring the screen to the state the picture shows, `resize` to the picture's own size, and write it over the committed file with the driver's `shot(path)`, which writes PNG: a picture committed in another format is one to name in your last message rather than overwrite. Open the new picture and check it shows that screen in that state before you commit it. Rail closes your browser when your turn ends.
     - #{mobile_app_brief()}
@@ -122,11 +124,36 @@ defmodule Rail.Pipeline.Actions.StartEngineerRun do
 
   defp comments(%Round{}, _none_or_another), do: ""
 
-  defp ci(%Task{project: %Project{ci_command: command}}) when command in [nil, ""],
-    do: "\n- This project has no CI command for Rail to run, so run its own checks yourself before you finish."
+  # A task spanning more than its sandbox's platform builds and tests the others in their own sandboxes.
+  defp platforms(%Task{platforms: [_only]}), do: ""
 
-  defp ci(%Task{project: %Project{ci_command: command, default_branch: default_branch}}) do
-    "\n- Once your turn hands your commits over, Rail runs `#{command}` on them before anything else sees them. If that fails, its output comes back to you as the next turn of this conversation. So never run `#{command}` or the whole test suite yourself: it would only run twice. Run the tests for the files you changed." <>
+  defp platforms(%Task{} = task) do
+    names = task |> Task.ordered_platforms() |> Enum.map_join(", ", &platform_name/1)
+
+    "\n- This change spans #{names}, and your sandbox is #{platform_name(Task.sandbox_platform(task))}'s. To build or test another platform's code, commit what it should see and call `run_platform_check` with the platform and the command: it runs in that platform's sandbox against your last commit and returns the output and the exit status."
+  end
+
+  defp ci(%Task{} = task) do
+    case ci_platforms(task) do
+      [] ->
+        "\n- This project has no CI command for Rail to run, so run its own checks yourself before you finish."
+
+      [%{ci_command: command}] ->
+        ci(
+          task,
+          "Rail runs `#{command}` on them before anything else sees them. If that fails, its output comes back to you as the next turn of this conversation. So never run `#{command}` or the whole test suite yourself: it would only run twice."
+        )
+
+      platforms ->
+        ci(
+          task,
+          "Rail runs CI on them before anything else sees them, each platform in a sandbox of its own: #{Enum.map_join(platforms, ", ", &"`#{&1.ci_command}` for #{platform_name(&1.platform)}")}. If one fails, its output comes back to you as the next turn of this conversation, and the next run repeats only the platforms that failed or that your fix touches. So never run a whole CI command or the whole test suite yourself: it would only run twice."
+        )
+    end
+  end
+
+  defp ci(%Task{project: %Project{default_branch: default_branch}}, runs) do
+    "\n- Once your turn hands your commits over, #{runs} Run the tests for the files you changed." <>
       "\n- Nothing reaches Review until CI passes, so a failure is yours to clear even when your change did not cause it. " <>
       "Fetch `origin/#{default_branch}`: when it has the fix, merge it in. When it does not, fix the failing test or " <>
       "code on this branch, outside the plan if that is where it is, and name the fix and why in your commit body " <>

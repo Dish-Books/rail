@@ -11,6 +11,7 @@ defmodule Rail.Pipeline.Actions.SendToNextStage do
   pane's Push sends it. Work left uncommitted is not the engineer's to hand over, so it stays behind in the worktree.
   """
 
+  import Rail.Pipeline.Utils.CiPlatforms
   import Rail.Pipeline.Utils.PassingCi
   import Rail.Pipeline.Utils.StartChecks
 
@@ -19,7 +20,6 @@ defmodule Rail.Pipeline.Actions.SendToNextStage do
   alias Rail.Pipeline
   alias Rail.Pipeline.Schemas.Run
   alias Rail.Pipeline.Schemas.Task
-  alias Rail.Projects.Schemas.Project
   alias Rail.Repo
   alias Rail.Roles.Schemas.Role
 
@@ -71,5 +71,5 @@ defmodule Rail.Pipeline.Actions.SendToNextStage do
     |> List.first()
   end
 
-  defp ci_required?(%Task{project: %Project{ci_command: command}}), do: command not in [nil, ""]
+  defp ci_required?(%Task{} = task), do: ci_platforms(task) != []
 end

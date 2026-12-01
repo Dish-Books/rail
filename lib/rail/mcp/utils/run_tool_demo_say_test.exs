@@ -7,6 +7,7 @@ defmodule Rail.Mcp.Utils.RunToolDemoSayTest do
   alias Rail.Issues.Schemas.Issue
   alias Rail.Pipeline.Schemas.Task
   alias Rail.Tools
+  alias Rail.Tools.Schemas.OsProcess
 
   setup do
     unique = System.unique_integer([:positive])
@@ -117,5 +118,35 @@ defmodule Rail.Mcp.Utils.RunToolDemoSayTest do
     assert {:refused, "demo_say needs a `text`. Nothing was recorded."} = run_tool_demo_say(task, %{}, [])
 
     refute File.exists?(Path.join([task.scratch_path, "demo", "captions.jsonl"]))
+  end
+
+  test "on a device a caption lands on the device take's clock, in its platform's folder", %{task: task} do
+    ios = %OsProcess{platform: :ios}
+    folder = Path.join([task.scratch_path, "demo", "ios"])
+    assert {:refused, said} = run_tool_demo_say(task, %{"text" => "Here is the bill"}, os_process: ios)
+    assert said =~ "Call demo_start first"
+
+    File.mkdir_p!(folder)
+    File.write!(Path.join(folder, "take.json"), Jason.encode!(%{started_ms: System.system_time(:millisecond) - 2_000}))
+
+    assert {:ok, "Said at 0:0" <> _rest} = run_tool_demo_say(task, %{"text" => "Here is the bill"}, os_process: ios)
+
+    assert [%{"text" => "Here is the bill", "at_ms" => at_ms}] =
+             folder
+             |> Path.join("captions.jsonl")
+             |> File.read!()
+             |> String.split("\n", trim: true)
+             |> Enum.map(&Jason.decode!/1)
+
+    assert at_ms >= 2_000
+    refute File.exists?(Path.join([task.scratch_path, "demo", "captions.jsonl"]))
+  end
+
+  test "a device take whose clock is unreadable is no take", %{task: task} do
+    folder = Path.join([task.scratch_path, "demo", "android"])
+    File.mkdir_p!(folder)
+    File.write!(Path.join(folder, "take.json"), "{}")
+
+    assert {:refused, _said} = run_tool_demo_say(task, %{"text" => "Here"}, os_process: %OsProcess{platform: :android})
   end
 end

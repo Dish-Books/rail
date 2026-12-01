@@ -310,7 +310,13 @@ func (d *daemon) handle(s *session, m inMsg) {
 	case "welcome":
 		// A second welcome changes nothing.
 	case "exec":
-		d.exec(s, m)
+		// Resetting a following checkout fetches over this socket, so it can't
+		// hold up the reader.
+		if m.Checkout != nil {
+			go d.exec(s, m)
+		} else {
+			d.exec(s, m)
+		}
 	case "resume":
 		d.resume(s, m)
 	case "done":

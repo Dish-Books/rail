@@ -31,6 +31,7 @@ defmodule Rail.Pipeline.Actions.RunFinished do
   import Rail.Pipeline.Utils.EngineerRunFinished
   import Rail.Pipeline.Utils.PlanRunFinished
   import Rail.Pipeline.Utils.QuestionQueue
+  import Rail.Pipeline.Utils.RefreshTaskPlatforms
   import Rail.Pipeline.Utils.RegisterAskedQuestions
   import Rail.Pipeline.Utils.ReviewRunFinished
   import Rail.Pipeline.Utils.SetupRunFinished
@@ -71,6 +72,12 @@ defmodule Rail.Pipeline.Actions.RunFinished do
       _unresolved ->
         {:error, :invalid_state}
     end
+  end
+
+  # A platform check is its agent's to read, which waits on it.
+  defp finish_beside(%Run{} = run, %OsProcess{kind: :check} = os_process, _outcome) do
+    os_process |> OsProcess.changeset(%{status: :finished}) |> Repo.update!()
+    run
   end
 
   # A setup beside Plan's agent says nothing about the run, which is the agent's: it only sets the worktree up, so
@@ -152,9 +159,10 @@ defmodule Rail.Pipeline.Actions.RunFinished do
     run
   end
 
+  # What the turn changed may reach another platform, which its CI, QA and demo then cover.
   defp end_turn(%Run{role: %Role{stage: :engineer}, task: %Task{} = task} = run, %OsProcess{kind: :agent}) do
     :ok = Tools.stop_browser_session(task, "engineer")
-    say_uncommitted(run)
+    say_uncommitted(%{run | task: refresh_task_platforms(task)})
   end
 
   defp end_turn(%Run{} = run, %OsProcess{}), do: run

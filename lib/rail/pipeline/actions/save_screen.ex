@@ -13,8 +13,8 @@ defmodule Rail.Pipeline.Actions.SaveScreen do
   alias Rail.Pipeline.Schemas.Task
 
   @doc """
-  Saves `file`, a picture under `screens/<key>/` in `task`'s QA folder, as the shot of the screen state `key`
-  reading `label`, taken in `browser`. Returns `{:ok, shot}` with the commit and round it was taken on.
+  Saves `file`, a picture under `screens/<key>/` in `task`'s QA folder, or its `platform`'s folder there for iOS and
+  Android, as the shot of the screen state `key` reading `label`, taken in `browser`. Returns `{:ok, shot}` with the commit and round it was taken on.
   """
   def save_screen(%Task{} = task, %{key: key, label: label, file: file} = attrs) do
     head = if Task.worktree_present?(task), do: Git.branch_fingerprint(task)[:head_sha]
@@ -30,6 +30,7 @@ defmodule Rail.Pipeline.Actions.SaveScreen do
       label: label,
       file: file,
       browser: attrs[:browser],
+      platform: attrs[:platform],
       commit: head,
       taken_at: DateTime.utc_now(),
       round: round
@@ -38,7 +39,7 @@ defmodule Rail.Pipeline.Actions.SaveScreen do
     record = Path.rootname(file) <> ".json"
 
     write_scratch_file(Path.join([task.scratch_path, "qa", record]), Jason.encode!(shot))
-    remove_earlier(Path.join([task.scratch_path, "qa", "screens", key]), [Path.basename(file), Path.basename(record)])
+    remove_earlier(Path.join([task.scratch_path, "qa", Path.dirname(file)]), [Path.basename(file), Path.basename(record)])
     Pipeline.broadcast_output_saved(task)
 
     {:ok, shot}

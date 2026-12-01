@@ -1,7 +1,8 @@
 defmodule Rail.Pipeline.Workers.EncodeDemo do
   @moduledoc """
   Encodes the take the demo recorder just saved, and publishes it as the video on the issue and the pull
-  request. One job per task while one is queued or running, so a write-up saved twice encodes once.
+  request. One job per task and platform while one is queued or running, so a write-up saved twice encodes once; a
+  demo on iOS or Android is encoded from its own folder, as the frames its device recording became.
 
   Each caption is spoken first, with Gemini's text-to-speech, and the voice-over is mixed into the video once it
   is encoded. A voiced take is timed by how long each line takes to say, each starting as its action lands, and a
@@ -13,7 +14,7 @@ defmodule Rail.Pipeline.Workers.EncodeDemo do
     queue: :issues,
     # A second attempt is what Oban's lifeline rescues an encode a deploy cut off into.
     max_attempts: 2,
-    unique: [keys: [:task_id], states: [:available, :scheduled, :executing, :retryable], period: :infinity]
+    unique: [keys: [:task_id, :platform], states: [:available, :scheduled, :executing, :retryable], period: :infinity]
 
   alias Rail.GitHub.Client, as: GitHub
   alias Rail.Issues
@@ -31,18 +32,20 @@ defmodule Rail.Pipeline.Workers.EncodeDemo do
   alias Rail.Tools
 
   @impl Oban.Worker
-  def perform(%Oban.Job{args: %{"task_id" => task_id}}) do
+  def perform(%Oban.Job{args: %{"task_id" => task_id} = args}) do
+    platform = Map.get(%{"ios" => :ios, "android" => :android}, args["platform"])
+
     case Repo.get(Task, task_id) do
-      %Task{} = task -> encode(Repo.preload(task, :issue))
+      %Task{} = task -> encode(Repo.preload(task, :issue), platform)
       nil -> :ok
     end
   end
 
-  defp encode(%Task{} = task) do
-    directory = Path.join(task.scratch_path, "demo")
+  defp encode(%Task{} = task, platform) do
+    directory = Task.platform_folder(task, "demo", platform)
 
     if File.dir?(Path.join(directory, "frames")) do
-      encoded(task, directory)
+      encoded(task, directory, platform)
     else
       say(task, "The demo recorder never called demo_start, so nothing was recorded.")
     end
@@ -51,8 +54,8 @@ defmodule Rail.Pipeline.Workers.EncodeDemo do
     :ok
   end
 
-  defp encoded(%Task{} = task, directory) do
-    beats = Pipeline.list_demo_beats(task)
+  defp encoded(%Task{} = task, directory, platform) do
+    beats = Pipeline.list_demo_beats(task, platform)
     voice = voice_over(task, directory, beats)
 
     encoded =
@@ -64,7 +67,7 @@ defmodule Rail.Pipeline.Workers.EncodeDemo do
       {:ok, _video, video_times} ->
         timed(directory, beats, video_times)
         if voice, do: voiced(task, directory, video_times)
-        published(task)
+        published(task, platform)
 
       {:error, :nothing_recorded} ->
         say(task, "The browser painted no frames, so there is no demo to watch.")
@@ -125,48 +128,58 @@ defmodule Rail.Pipeline.Workers.EncodeDemo do
     File.write!(Path.join(directory, "captions.jsonl"), lines)
   end
 
-  defp published(%Task{} = task) do
-    case Pipeline.read_demo(task) do
-      %Demo{} = demo -> publish(task, demo)
+  defp published(%Task{} = task, platform) do
+    case Pipeline.read_demo(task, platform) do
+      %Demo{} = demo -> publish(task, demo, platform)
       nil -> say(task, "The demo recorder did not save a write-up, so the demo was not published.")
     end
   end
 
   # The tracker keeps the video, since the scratch directory goes when the task is
   # cleaned up; the pull request links to it for whoever reviews it there.
-  defp publish(%Task{issue: %Issue{} = issue} = task, %Demo{} = demo) do
+  defp publish(%Task{issue: %Issue{} = issue} = task, %Demo{} = demo, platform) do
     %Project{} = project = Repo.get!(Project, task.project_id)
+    name = if platform, do: "#{issue.identifier}-#{platform}-demo.webm", else: "#{issue.identifier}-demo.webm"
 
-    with {:ok, video} <- File.read(Path.join([task.scratch_path, "demo", "demo.webm"])),
-         {:ok, asset_url} <-
-           Issues.upload_asset(%{issue | project: project}, "#{issue.identifier}-demo.webm", "video/webm", video),
-         {:ok, _comment} <- Issues.comment(Scope.for_system(), issue, %{body: comment(demo, asset_url)}),
-         :ok <- link_from_pull_request(project, task, asset_url) do
+    with {:ok, video} <- File.read(Path.join(Task.platform_folder(task, "demo", platform), "demo.webm")),
+         {:ok, asset_url} <- Issues.upload_asset(%{issue | project: project}, name, "video/webm", video),
+         {:ok, _comment} <- Issues.comment(Scope.for_system(), issue, %{body: comment(demo, asset_url, platform)}),
+         :ok <- link_from_pull_request(project, task, asset_url, platform) do
       :ok
     else
       {:error, reason} -> say(task, "Could not publish the demo: #{inspect(reason)}")
     end
   end
 
-  defp comment(%Demo{title: title, summary: summary}, asset_url) do
-    String.trim("## Demo: #{title}\n\n#{summary}") <> "\n\n[Watch the demo](#{asset_url})"
+  defp comment(%Demo{title: title, summary: summary}, asset_url, platform) do
+    String.trim("## #{heading(platform)}: #{title}\n\n#{summary}") <> "\n\n[Watch the demo](#{asset_url})"
   end
 
-  defp link_from_pull_request(%Project{}, %Task{pr_number: nil}, _asset_url), do: :ok
+  defp heading(nil), do: "Demo"
+  defp heading(:ios), do: "iOS demo"
+  defp heading(:android), do: "Android demo"
 
-  defp link_from_pull_request(%Project{} = project, %Task{pr_number: number}, asset_url) do
+  defp link_from_pull_request(%Project{}, %Task{pr_number: nil}, _asset_url, _platform), do: :ok
+
+  defp link_from_pull_request(%Project{} = project, %Task{pr_number: number}, asset_url, platform) do
     with {:ok, token} <- GitHub.installation_token(project.github_installation_id),
          {:ok, %{"body" => body}} <- GitHub.get_pull_request(token, project.github_repo, number),
          {:ok, _updated} <-
-           GitHub.update_pull_request(token, project.github_repo, number, %{body: with_demo(body, asset_url)}) do
+           GitHub.update_pull_request(token, project.github_repo, number, %{
+             body: with_demo(body, asset_url, heading(platform))
+           }) do
       :ok
     end
   end
 
-  # A re-recorded demo replaces the link rather than adding another under it.
-  defp with_demo(body, asset_url) do
-    kept = (body || "") |> String.split("\n\n## Demo\n") |> List.first() |> String.trim_trailing()
-    "#{kept}\n\n## Demo\n\n[Watch the demo](#{asset_url})"
+  # A re-recorded demo replaces its platform's link rather than adding another, and keeps the other platforms'.
+  defp with_demo(body, asset_url, heading) do
+    section = "\n\n## #{heading}\n\n[Watch the demo](#{asset_url})"
+    pattern = ~r/\n\n## #{heading}\n\n\[Watch the demo\]\([^)]*\)/
+
+    if Regex.match?(pattern, body || ""),
+      do: Regex.replace(pattern, body, section),
+      else: String.trim_trailing(body || "") <> section
   end
 
   # ffmpeg says what went wrong in its last few lines and spends everything above

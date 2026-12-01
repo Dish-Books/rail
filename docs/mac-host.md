@@ -45,7 +45,7 @@ sudo xcodebuild -license accept
 xcodebuild -runFirstLaunch && xcodebuild -downloadPlatform iOS
 ```
 
-**Everything sandbox users share** lives under `/opt/rail`, owned by `dishbooks`, so sandbox users read it and can't change it: mise with DishBooks' Erlang, Elixir and Node in `/opt/rail/mise`, Claude Code pinned in `/opt/rail/bin`, and the Android SDK, emulator and an arm64 system image in `/opt/rail/android`. Postgres 17, Chrome, ffmpeg, a JDK and `cloudflared` come from Homebrew. `host/mac/setup-toolchain.sh` installs all of it and checks the emulator boots; it needs no sudo. Homebrew reads stdin, so copy it over and run it from the file:
+**Everything sandbox users share** lives under `/opt/rail`, owned by `dishbooks`, so sandbox users read it and can't change it: mise with DishBooks' Erlang, Elixir and Node in `/opt/rail/mise`, Claude Code pinned in `/opt/rail/bin`, and the Android SDK, emulator and an arm64 system image in `/opt/rail/android`. Postgres 17, Chrome, ffmpeg, a JDK and `cloudflared` come from Homebrew, and Maestro, which QA and the demo drive the apps with, goes in `/opt/rail/maestro`, linked as `/opt/rail/bin/maestro` (`MAESTRO` pins a release). `host/mac/setup-toolchain.sh` installs all of it and checks the emulator boots; it needs no sudo. Homebrew reads stdin, so copy it over and run it from the file:
 
 ```bash
 sudo install -d -o dishbooks -m 755 /opt/rail
@@ -129,7 +129,7 @@ The log says `pf anchor com.apple/rail loaded`, `made sandbox user rail700` (the
 
 ## 5. Project caches
 
-A project names its **Mac setup command** on Settings › Projects, such as `bin/setup`. Each time its default branch moves, Rail tells every Mac host to build its cache at that commit (and tells a host that connects of every project's):
+A project names **iOS's and Android's toolchain commands** on Settings › Projects › Platforms, such as `bin/setup` (they replaced RAIL-230's Mac setup command, which the migration copied into both). Rail runs iOS's, then Android's when it differs, as one command. Each time its default branch moves, Rail tells every Mac host to build its cache at that commit (and tells a host that connects of every project's):
 
 1. `rail-host` waits until no sandbox runs, since the Mac is the task's. A sandbox that needs the Mac while a build runs stops it, and it goes back in line.
 2. It makes a user for the build, fetches the default branch at that commit from Rail (`/sandbox/socket/host/archive`, a `git archive`; Rail serves only the commit it asked for), and unpacks it into the user's `~/checkout`, as the user.
@@ -155,7 +155,20 @@ Then point `developer_dir` in `/etc/rail-host/config.json` at it. `rail-host` re
 
 The other toolchains update the same way: run `setup-toolchain.sh` with the new versions, then change the paths in `env` if they moved.
 
-## Not here yet
+## Tasks on the Mac (RAIL-231)
 
-- Tasks naming iOS or Android, and QA driving the simulator and the emulator: RAIL-231. Until then nothing asks for those platforms, so a Mac offering only them runs no task.
-- Chrome for a Mac sandbox's web QA: the Docker sandbox's browser sidecar has no Mac counterpart yet, which is why the Mac doesn't offer web.
+- **Which tasks come here.** A project maps paths to platforms on Settings › Projects › Platforms, one `glob platform` to a line, such as `mobile/ios/** ios` and `mobile/android/** android`; a path no rule matches is web's. A task spans the platforms its plan's cards and its diff touch, recomputed after each engineer turn, and any a person adds on the task page. The engineer works in the sandbox of the task's hardest platform, chosen at its first turn and kept: iOS or Android puts it here.
+- **More than one sandbox per task.** A task has a sandbox per host it needs: its web one on Rail's Docker host, its iOS and Android one here. The engineer's sandbox is the only one Rail syncs the branch from. The others follow the branch: each command first resets the checkout to the commit it is for (the exec's `checkout`, docs/sandbox-socket.md), keeping ignored files, and runs the platform's setup script once, marked in the sandbox's scratch folder.
+- **Per-platform settings.** iOS and Android each have a setup script, a toolchain command, a CI command and timeout, CPUs and memory to reserve, and env added to every command in their sandbox (`DEVELOPER_DIR`, `JAVA_HOME`, `ANDROID_HOME`), which Rail also sends with `start`. Web's are the project's own fields.
+- **CI, QA and demos.** CI runs each platform's command in its own sandbox at once, and passes only when every platform passes; a fix re-runs only the platforms that failed or whose paths it touched. QA and the demo are one run per platform. The engineer has `run_platform_check(platform, command)` for a platform its sandbox can't build.
+- **Devices.** Each sandbox user has a simulator and an emulator of its own, made the first time it's asked for (`priv/device/ios.sh` and `android.sh`, run through the runner as that user). `device_connect` boots it, installs the app the agent built, launches it and opens the account seed's sign-in link (`simctl openurl`, `adb shell am start -a VIEW`, with `adb reverse` for the server's port). `qa_shot` and `save_screen` use `simctl io screenshot` and `adb exec-out screencap`; the demo records with `simctl io recordVideo` or `adb screenrecord`, and the take is cut into frames that go through the same encode to WebM as a browser's. Agents drive taps and flows with Maestro.
+
+## What the end-to-end setup needs (RAIL-231)
+
+On top of sections 1 to 4:
+
+- Run `setup-toolchain.sh` again, or just its Maestro step, so `/opt/rail/bin/maestro` exists; `/opt/rail/bin` is already first on the example config's `PATH`.
+- In Settings › Projects for DishBooks: the platform paths, and iOS's and Android's CI commands, toolchain commands and env. `DEVELOPER_DIR` can stay in `rail-host`'s config, since a platform's env only adds to it.
+- The DishBooks apps must handle the seed's sign-in link as a deep link (a universal link or an intent filter for its host), since that is how a device is signed in.
+- On Settings › Hosts the Mac offers iOS and Android only: a Mac sandbox still has no browser for web QA, so a task's web QA and web CI stay on Rail's host.
+- Not checked on the Mac yet, only against fakes: the device scripts end to end (the simulator's "Recording started" line, `apkanalyzer`, `sips`), Maestro's own needs on a never-logged-in user, and an app's deep link.

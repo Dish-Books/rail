@@ -102,6 +102,7 @@ defmodule RailWeb.Live.TaskDetail do
       |> open_url_file(assigns)
       |> assign(assigns)
       |> assign_new(:error, fn -> nil end)
+      |> assign_new(:demo_platform, fn -> nil end)
       |> assign_new(:selected_key, fn -> assigns[:url_finding] end)
       |> assign_new(:plan_round, fn -> assigns[:url_round] end)
       |> assign_new(:advanced_to, fn -> nil end)
@@ -477,6 +478,13 @@ defmodule RailWeb.Live.TaskDetail do
                   />
                 </div>
 
+                <.task_platforms
+                  :if={@item in [:findings, :diff, :screens, :demo]}
+                  platforms={Task.ordered_platforms(@task)}
+                  ci={(@ci && Map.get(@ci, :platforms)) || []}
+                  target={@myself}
+                />
+                <.qa_verdicts :if={@item == :screens} checklists={@checklists} />
                 <.screen_grid
                   :if={@item == :screens}
                   task_id={@task.id}
@@ -497,9 +505,16 @@ defmodule RailWeb.Live.TaskDetail do
                   target={@myself}
                 />
 
+                <.demo_platforms
+                  :if={@item == :demo}
+                  platforms={Task.ordered_platforms(@task)}
+                  picked={@demo_platform}
+                  target={@myself}
+                />
                 <.demo_player
                   :if={@item == :demo}
                   task={@task}
+                  platform={@demo_platform}
                   demo={@demo}
                   beats={@beats}
                   recorded={@recorded}
@@ -754,8 +769,22 @@ defmodule RailWeb.Live.TaskDetail do
     end
   end
 
+  def handle_event("add_platform", %{"platform" => platform}, socket) when platform in ["web", "ios", "android"] do
+    {:ok, _task} =
+      Pipeline.add_task_platform(socket.assigns.current_scope, socket.assigns.task, String.to_existing_atom(platform))
+
+    send(self(), :task_changed)
+    {:noreply, socket}
+  end
+
+  def handle_event("pick_demo_platform", %{"platform" => platform}, socket) when platform in ["web", "ios", "android"] do
+    picked = if platform == "web", do: nil, else: String.to_existing_atom(platform)
+    socket = socket |> assign(:demo_platform, picked) |> load()
+    {:noreply, socket}
+  end
+
   def handle_event("record_demo", _params, socket) do
-    case Pipeline.record_demo(socket.assigns.current_scope, socket.assigns.task) do
+    case Pipeline.record_demo(socket.assigns.current_scope, socket.assigns.task, socket.assigns.demo_platform) do
       {:ok, _run} ->
         send(self(), :task_changed)
         {:noreply, assign(socket, :error, nil)}
@@ -992,13 +1021,16 @@ defmodule RailWeb.Live.TaskDetail do
     browser = picked_browser(sessions, socket.assigns.browser)
 
     socket
-    |> assign(:beats, Pipeline.list_demo_beats(task))
-    |> assign(:recorded, Task.demo_recorded?(task))
+    |> assign(:beats, Pipeline.list_demo_beats(task, socket.assigns.demo_platform))
+    |> assign(:recorded, Task.demo_recorded?(task, socket.assigns.demo_platform))
     |> assign(:recording, recording)
     |> assign(:sessions, sessions)
     |> assign(:browser, browser)
     |> assign(:url, browser && socket.assigns.item == :browser && Tools.get_browser_url(task, browser))
   end
+
+  # Where CI stands, each platform's included, and the commit it is on.
+  defp assign_ci(socket, ci), do: socket |> assign(:ci, ci) |> assign(:sha, ci_sha(ci))
 
   # Everything the open item shows is read off the rows and the disk again; what only one item needs is
   # read only while it is the one open.
@@ -1031,7 +1063,7 @@ defmodule RailWeb.Live.TaskDetail do
     |> assign(:round, round(phase, passes, fix_plan, latest))
     |> assign(:work, work(latest, fix_plan))
     |> assign(:engineer, engineer(runs[:engineer]))
-    |> assign(:sha, ci_sha(ci))
+    |> assign_ci(ci)
     |> assign(:counts, counts)
     |> assign(
       :agents,
@@ -1423,13 +1455,21 @@ defmodule RailWeb.Live.TaskDetail do
   # The commits each round read are what tell the engineer's apart from each fix round's.
   defp assign_branch(%{assigns: %{task: task}} = socket, passes) do
     history = Git.load_branch_history(task, for(%{head: head} <- passes, is_binary(head), do: head))
-    demo = Pipeline.read_demo(task)
+    demo = Pipeline.read_demo(task, socket.assigns.demo_platform)
+    # iOS's and Android's states follow web's, each platform's together.
+    screens = for platform <- [nil, :ios, :android], screen <- Pipeline.list_screens(task, platform: platform), do: screen
+
+    checklists =
+      for platform <- Task.ordered_platforms(task),
+          {:ok, checklist} <- [Pipeline.read_qa_checklist(task, platform)],
+          do: {platform, checklist}
 
     socket
     |> assign(:demo, demo)
     |> assign(:history, history)
     |> assign(:labels, Map.new(history.commits, &{&1.sha, &1.label}))
-    |> assign(:screens, Pipeline.list_screens(task))
+    |> assign(:screens, screens)
+    |> assign(:checklists, checklists)
     |> assign(:stale, stale(demo, history))
   end
 

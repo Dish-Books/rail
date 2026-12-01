@@ -577,9 +577,13 @@ defmodule Rail.Tools.RunnerSocket do
     {:ok, %{"path" => path, "branch" => branch, "config" => %{}, "files" => []}}
   end
 
-  defp checkout_params(%__MODULE__{task_id: task_id}, %Sandbox{}) do
+  # A sandbox other than the engineer's follows the branch: it never restores the engineer's uncommitted work.
+  defp checkout_params(%__MODULE__{task_id: task_id}, %Sandbox{} = sandbox) do
     %Task{} = task = Repo.preload(Repo.get!(Task, task_id), :project)
-    Git.checkout_params(task.project, task)
+
+    with {:ok, params} <- Git.checkout_params(task.project, task) do
+      {:ok, Map.put(params, "follow", not Sandbox.hosts?(Repo.preload(sandbox, :host), Task.sandbox_platform(task)))}
+    end
   end
 
   # The environment is the whole of it: whatever of Rail's own it leaves out is unset, not inherited.

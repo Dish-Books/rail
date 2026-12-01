@@ -35,4 +35,16 @@ defmodule RailWeb.Components.DemoPlayerTest do
     assert "Recorded" = doc |> Floki.find("[data-qa=review_demo_header]") |> Floki.text() |> String.trim()
     assert doc |> Floki.find("[data-qa=demo_not_shown]") |> Floki.text() =~ "Not shown: The Slack post"
   end
+
+  test "an iOS demo plays its own video" do
+    demo = %Demo{title: "Send once", summary: "Sends once.", not_shown: nil, commit: nil}
+
+    doc =
+      (&DemoPlayer.demo_player/1)
+      |> render_component(task: @task, demo: demo, beats: [@beat], recorded: true, recording: false, platform: :ios)
+      |> Floki.parse_fragment!()
+
+    assert ["/tasks/tsk_demo_player/demo/video?platform=ios"] =
+             doc |> Floki.find("[data-src]") |> Floki.attribute("data-src")
+  end
 end

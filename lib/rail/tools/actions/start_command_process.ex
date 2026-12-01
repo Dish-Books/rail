@@ -19,8 +19,9 @@ defmodule Rail.Tools.Actions.StartCommandProcess do
 
   Takes `:timeout_ms`, after which it is stopped, counted from when it starts
   rather than from when it joined the line, `:env`, `:head_sha`, the commit it is
-  being run against, and `:reserved_cpus`, which defaults to what the run's role
-  reserves, as worktree setup holds. Returns `{:ok, os_process}` with `:run` and
+  being run against, `:reserved_cpus`, which defaults to what the run's role
+  reserves, as worktree setup holds, `:reserved_memory_gb`, and `:platform`, whose sandbox it runs in, the engineer's
+  by default. Returns `{:ok, os_process}` with `:run` and
   `:task` loaded, running or waiting, or `{:error, reason}`.
   """
   def start_command_process(%Run{} = run, kind, command, opts \\ []) when is_binary(command) do
@@ -66,6 +67,8 @@ defmodule Rail.Tools.Actions.StartCommandProcess do
     |> OsProcess.changeset(%{
       run_id: run.id,
       task_id: run.task_id,
+      platform: Keyword.get(opts, :platform, Task.sandbox_platform(run.task)),
+      reserved_memory_gb: Keyword.get(opts, :reserved_memory_gb),
       kind: kind,
       command: command,
       stream_path: stream_path,

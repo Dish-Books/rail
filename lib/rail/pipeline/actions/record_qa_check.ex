@@ -18,17 +18,18 @@ defmodule Rail.Pipeline.Actions.RecordQaCheck do
   alias Rail.Pipeline.Schemas.Task
 
   @doc """
-  Records `outcome` against the check `key` on `task`, with an optional `note`.
+  Records `outcome` against the check `key` on `task`'s checklist for `platform`, web's by default, with an optional
+  `note`.
 
   Returns the row as it now stands, `{:error, :qa_checklist_not_found}` when the
   pass never wrote one, or `{:error, :qa_check_not_found}` for a key it does not
   name.
   """
-  def record_qa_check(%Task{} = task, key, outcome, note \\ nil) do
-    with {:ok, %QaChecklist{checks: checks}} <- Pipeline.read_qa_checklist(task),
+  def record_qa_check(%Task{} = task, key, outcome, note \\ nil, platform \\ nil) do
+    with {:ok, %QaChecklist{checks: checks}} <- Pipeline.read_qa_checklist(task, platform),
          {:ok, %QaCheck{}} <- named(checks, key),
          {:ok, %QaChecklist{} = written} <-
-           Pipeline.write_qa_checklist(task, Enum.map(checks, &mark(&1, key, outcome, note))) do
+           Pipeline.write_qa_checklist(task, Enum.map(checks, &mark(&1, key, outcome, note)), platform) do
       {:ok, Enum.find(written.checks, &(&1.key == key))}
     else
       {:error, %Ecto.Changeset{}} -> {:error, :unusable_outcome}

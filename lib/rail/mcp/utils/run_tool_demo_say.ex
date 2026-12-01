@@ -21,6 +21,8 @@ defmodule Rail.Mcp.Utils.RunToolDemoSay do
   else.
   """
 
+  import Rail.Mcp.Utils.DeviceTake
+
   alias Rail.Pipeline
   alias Rail.Pipeline.Schemas.DemoBeat
   alias Rail.Pipeline.Schemas.Task
@@ -31,8 +33,14 @@ defmodule Rail.Mcp.Utils.RunToolDemoSay do
   Stamps `arguments["text"]` at the recording's current position and says where
   it landed.
   """
-  def run_tool_demo_say(%Task{} = task, %{"text" => text} = arguments, _opts) when is_binary(text) do
-    recorder = Tools.get_browser_recording(task)
+  def run_tool_demo_say(%Task{} = task, %{"text" => text} = arguments, opts) when is_binary(text) do
+    recorder =
+      case device_take(task, opts[:os_process]) do
+        {:recording, folder, elapsed_ms} -> {folder, elapsed_ms}
+        {:idle, _folder} -> nil
+        nil -> Tools.get_browser_recording(task)
+      end
+
     # The caption is spoken word for word, and a symbol such as the hyphen in "Cash - Main" has no one spoken form.
     symbols = ~r/[^\p{L}\p{M}\p{Nd}\s.,;:?!'’]/u |> Regex.scan(text) |> List.flatten() |> Enum.uniq()
 
@@ -54,16 +62,20 @@ defmodule Rail.Mcp.Utils.RunToolDemoSay do
   def run_tool_demo_say(%Task{}, _arguments, _opts), do: {:refused, "demo_say needs a `text`. Nothing was recorded."}
 
   defp said(%Task{} = task, recorder, text, criterion) do
-    at_ms = BrowserRecorder.elapsed_ms(recorder)
+    {folder, at_ms} =
+      case recorder do
+        {folder, elapsed_ms} -> {folder, elapsed_ms}
+        pid -> {Path.join(task.scratch_path, "demo"), BrowserRecorder.elapsed_ms(pid)}
+      end
 
-    append(task, %{at_ms: at_ms, text: text, criterion: criterion})
+    append(folder, %{at_ms: at_ms, text: text, criterion: criterion})
     Pipeline.broadcast_output_saved(task)
 
     {:ok, "Said at #{DemoBeat.stamp(at_ms)}. Do the thing you just described now, while the caption is up."}
   end
 
-  defp append(%Task{scratch_path: scratch_path}, beat) do
-    path = Path.join([scratch_path, "demo", "captions.jsonl"])
+  defp append(folder, beat) do
+    path = Path.join(folder, "captions.jsonl")
 
     File.mkdir_p!(Path.dirname(path))
     File.write!(path, [Jason.encode_to_iodata!(beat), "\n"], [:append])

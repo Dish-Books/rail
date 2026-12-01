@@ -13,8 +13,8 @@ defmodule Rail.Mcp.Utils.RunToolSaveDemo do
   Saves the write-up in `arguments` on `task`, or hands back the changeset that
   refused it.
   """
-  def run_tool_save_demo(%Task{} = task, arguments, _opts) do
-    with {:ok, %Demo{title: title}} <- Pipeline.save_demo(task, Map.take(arguments, @fields)) do
+  def run_tool_save_demo(%Task{} = task, arguments, opts) do
+    with {:ok, %Demo{title: title}} <- Pipeline.save_demo(task, Map.take(arguments, @fields), opts[:os_process]) do
       {:ok, "Write-up saved: #{title}."}
     end
   end

@@ -411,6 +411,29 @@ defmodule Rail.Pipeline.Actions.StartEngineerRunTest do
     assert {:ok, %OsProcess{}} = Pipeline.start_engineer_run(run)
   end
 
+  test "an engineer on a task spanning platforms hears each platform's CI and how to check another platform",
+       %{project: project, task: task, run: run} do
+    {:ok, _project} =
+      Projects.update_project(system_scope(), project, %{
+        ci_command: "mise run ci",
+        platform_settings: [%{platform: :ios, ci_command: "bin/ios-ci"}]
+      })
+
+    {:ok, task} = Pipeline.update_task(task, %{platforms: [:web, :ios], sandbox_platform: :ios})
+
+    expect(Tools, :start_os_process, fn %Run{} = spawned, ["-p", prompt | _rest] ->
+      assert prompt =~
+               "each platform in a sandbox of its own: `mise run ci` for web, `bin/ios-ci` for iOS. If one fails"
+
+      assert prompt =~ "the next run repeats only the platforms that failed or that your fix touches"
+      assert prompt =~ "This change spans web, iOS, and your sandbox is iOS's."
+      assert prompt =~ "call `run_platform_check` with the platform and the command"
+      {:ok, %OsProcess{run: spawned}}
+    end)
+
+    assert {:ok, %OsProcess{}} = Pipeline.start_engineer_run(%{run | task: task})
+  end
+
   describe "what the project has learned" do
     test "the brief carries the rules retrieved with the ticket and the plan, and the run's retrievals are logged", %{
       project: project,

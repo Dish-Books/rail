@@ -9,6 +9,7 @@ defmodule Rail.Pipeline.Actions.StartCheckRun do
   import Rail.Pipeline.Utils.ChangeContext
   import Rail.Pipeline.Utils.LearningsBrief
   import Rail.Pipeline.Utils.MobileAppBrief
+  import Rail.Pipeline.Utils.PlatformName
   import Rail.Pipeline.Utils.RoundChange
 
   alias Rail.Issues.Schemas.Issue
@@ -28,7 +29,7 @@ defmodule Rail.Pipeline.Actions.StartCheckRun do
     task = Repo.preload(task, [:project, issue: [comments: :replies]], force: true)
     File.mkdir_p!(Path.join([task.scratch_path, "qa", "evidence"]))
     File.mkdir_p!(Path.join(task.scratch_path, "demo"))
-    if stage == :qa, do: prune_screens(task)
+    if stage == :qa, do: prune_screens(task, run.platform)
 
     prompt =
       Pipeline.build_prompt(
@@ -58,9 +59,9 @@ defmodule Rail.Pipeline.Actions.StartCheckRun do
     How your part works:
 
     1. #{checklist(task)}
-    2. Start the app server from the worktree and drive the app in your browser. #{browser("qa", scratch_path)} #{mobile_app_brief()}
+    2. #{drive(run, "qa", scratch_path)}
     3. Run each check and mark it with `qa_check` as soon as you have run it, with one line on what you saw. Take a picture with `qa_shot` at the point a check asserts something on screen. `qa_shot` saves it under #{Path.join(scratch_path, "qa")} and returns its path. Write a log, query output or any other file that proves a check there yourself.
-    4. #{screens(task)}
+    4. #{screens(task, run.platform)}
     5. Re-check every finding below that is not ruled Don't fix or New issue and can be seen in the app, and say for each whether it still fails.
     6. Save your report with `save_report` before you end your turn. For each thing that looks wrong: what goes wrong in one line, as the person using the screen would notice it, the steps that reach it, what you saw against what should happen, the path of every file that shows it with a line saying what it shows, and how bad you think it is. Write it the way you would tell a teammate who was not watching, in short sentences and everyday words, with the real values you saw. Then one line for each finding you re-checked, and the screen states you saved and any you could not reach, and why. Something you could not confirm is not left out: say what you saw and what you would check. A pass that found nothing says so.
     7. Call `browser_close` as your last tool call, then end your turn in a sentence or two.
@@ -95,7 +96,7 @@ defmodule Rail.Pipeline.Actions.StartCheckRun do
     How your part works:
 
     1. Write your shot list from the ticket's acceptance criteria: the fewest beats that show each one, in the order a person would meet them.
-    2. Start the app server from the worktree and drive the app in your browser. #{browser("demo", scratch_path)}
+    2. #{drive(run, "demo", scratch_path)}
     3. Drive the whole walkthrough once off camera to find out how it behaves, and put any data you changed back.
     4. Call `demo_start`, then follow the shot list in order. Say each beat with `demo_say` straight before you do it: one line, written as the bullets below say, naming the acceptance criterion in `criterion` when the beat proves one. Rail speaks each sentence aloud as the demo's voice-over, word for word, starting it as the action after it lands and cutting the wait between beats, so write it in words only: no hyphens, slashes or other symbols, and no markup or paths. Scroll with the driver's `scroll`, never `evaluate`: a scroll the page makes itself is not seen as the action its line describes. Before you seed data, switch user, reload or wait for the next beat, call `demo_cut`: the video leaves out what the page does from it to your next caption. Never call it between a caption and its action. Record at the tab's own size: never call `resize` once `demo_start` has answered, since the tab then paints at two sizes and the picture jumps.
     5. Call `save_demo` straight after the last beat: saving is what stops the recording and has Rail encode it, so nothing after it is filmed, and a demo never saved is never seen. A shot you could not get goes in `not_shown`. Write `summary` plainly, saying what the demo shows in the words of someone who has never seen the codebase: it is read as text, not spoken.
@@ -107,6 +108,25 @@ defmodule Rail.Pipeline.Actions.StartCheckRun do
     - Keep the scripts that set up your starting state under #{scratch_path}, which survives between turns, so a retake is one command.
     #{learnings_brief(run, [query(task)])}
     """
+  end
+
+  # A platform's run drives its app on a device; web's, the browser.
+  defp drive(%Run{platform: platform}, _name, scratch_path) when platform in [:ios, :android] do
+    {device, app} =
+      if platform == :ios, do: {"iOS simulator", "the `.app` bundle"}, else: {"Android emulator", "the `.apk`"}
+
+    "You check the #{platform_name(platform)} app; other agents check the change's other platforms. Start the project's API server from the worktree, detached as below, then build the #{platform_name(platform)} app pointed at it and call `device_connect` with the path of #{app} you built: Rail boots the #{device}, installs it, signs it in with the account seed's test sign-in link, and says how to reach it. Drive taps and flows with Maestro, `maestro test <flow>.yaml`, keeping each flow under #{scratch_path} so a retake is one command. #{server(scratch_path)}"
+  end
+
+  defp drive(%Run{}, "qa" = name, scratch_path),
+    do:
+      "Start the app server from the worktree and drive the app in your browser. #{browser(name, scratch_path)} #{mobile_app_brief()}"
+
+  defp drive(%Run{}, name, scratch_path),
+    do: "Start the app server from the worktree and drive the app in your browser. #{browser(name, scratch_path)}"
+
+  defp server(scratch_path) do
+    "Start a server detached from your shell, in a foreground command such as `nohup pnpm dev > #{Path.join(scratch_path, "server.log")} 2>&1 &`, so the command returns while it keeps running."
   end
 
   defp rules(%Task{worktree_path: worktree_path, scratch_path: scratch_path}) do
@@ -144,13 +164,13 @@ defmodule Rail.Pipeline.Actions.StartCheckRun do
 
   # A state is shot again only when a commit since its picture can have changed it, and one nothing touched is
   # carried forward instead, so a round that leaves the screens alone reshoots nothing.
-  defp screens(%Task{} = task) do
-    "Keep the screen states current, so the human sees each one as the latest commit leaves it, and only this round's. A state is one screen as a person meets it, the primary one or an empty, error or edge state the acceptance criteria name, with a lowercase hyphenated `key` and a `label` saying what it shows, such as `file-list-after-send`, \"File list just after Send\". #{known_screens(task)} Take `save_screen` of each state you shoot once you have reached it: one state, whole, at the width a person would meet it, with realistic content. Each shot replaces the state's last picture. A change with nothing on screen has no states: take none and say so."
+  defp screens(%Task{} = task, platform) do
+    "Keep the screen states current, so the human sees each one as the latest commit leaves it, and only this round's. A state is one screen as a person meets it, the primary one or an empty, error or edge state the acceptance criteria name, with a lowercase hyphenated `key` and a `label` saying what it shows, such as `file-list-after-send`, \"File list just after Send\". #{known_screens(task, platform)} Take `save_screen` of each state you shoot once you have reached it: one state, whole, at the width a person would meet it, with realistic content. Each shot replaces the state's last picture. A change with nothing on screen has no states: take none and say so."
   end
 
   # The states an earlier round shot keep their keys, so each one's pictures line up across commits.
-  defp known_screens(%Task{} = task) do
-    case Pipeline.list_screens(task) do
+  defp known_screens(%Task{} = task, platform) do
+    case Pipeline.list_screens(task, platform: platform) do
       [] ->
         "No state has been shot yet: shoot every state the change affects. The keys are yours to choose; later rounds keep them."
 
@@ -162,21 +182,24 @@ defmodule Rail.Pipeline.Actions.StartCheckRun do
   end
 
   # Only the states of the newest round before this one can still be carried forward, so older ones are deleted.
-  defp prune_screens(%Task{} = task) do
+  defp prune_screens(%Task{} = task, platform) do
     current =
       case Pipeline.read_plan(task) do
         %Round{number: number} -> number
         nil -> 0
       end
 
-    earlier = for %{round: round} = state <- Pipeline.list_screens(task, all_rounds: true), round < current, do: state
+    earlier =
+      for %{round: round} = state <- Pipeline.list_screens(task, all_rounds: true, platform: platform),
+          round < current,
+          do: state
 
     if earlier != [] do
       newest = earlier |> Enum.map(& &1.round) |> Enum.max()
 
       for %{round: round, key: key} <- earlier,
           round < newest,
-          do: File.rm_rf!(Path.join([task.scratch_path, "qa", "screens", key]))
+          do: File.rm_rf!(Path.join([Task.platform_folder(task, "qa", platform), "screens", key]))
     end
   end
 

@@ -57,6 +57,9 @@ type inMsg struct {
 	Stderr string            `json:"stderr"`
 	// The command may reach Rail's Claude proxy, as a process of its own.
 	Claude bool `json:"claude"`
+	// In a sandbox that follows the task's branch, the checkout to reset to
+	// before the command starts.
+	Checkout *followSpec `json:"checkout"`
 
 	// resume
 	Out uint64 `json:"out"`

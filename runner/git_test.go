@@ -254,3 +254,80 @@ func TestSignedCommit(t *testing.T) {
 		t.Fatalf("verified with the wrong key:\n%s", out)
 	}
 }
+
+func TestFollowingSandbox(t *testing.T) {
+	r := newFakeRail(t)
+	bare, seedHead := seedTaskRepo(t)
+	r.bare = bare
+	startDaemon(t, r, "")
+	fc := r.next(t)
+
+	// The engineer's sandbox: a commit and uncommitted work, synced.
+	work := filepath.Join(t.TempDir(), "engineer")
+	fc.callOK(t, "checkout", map[string]any{"path": work, "branch": "feature"})
+	writeT(t, filepath.Join(work, "b.txt"), "committed\n")
+	gitT(t, work, "add", "b.txt")
+	gitT(t, work, "commit", "-q", "-m", "b")
+	head := gitT(t, work, "rev-parse", "HEAD")
+	writeT(t, filepath.Join(work, "a.txt"), "uncommitted\n")
+	res := fc.callOK(t, "sync", map[string]any{"path": work, "branch": "feature"})
+	wip, _ := res["wip"].(string)
+
+	// A following sandbox takes the branch without the engineer's work.
+	follow := filepath.Join(t.TempDir(), "follower")
+	fc.callOK(t, "checkout", map[string]any{"path": follow, "branch": "feature", "follow": true})
+	if got := readT(t, filepath.Join(follow, "a.txt")); got != "one\n" {
+		t.Fatalf("follower took the engineer's work: %q", got)
+	}
+
+	// Each command first resets to the commit it is for, keeping ignored files.
+	writeT(t, filepath.Join(follow, "stray.txt"), "left by the last command\n")
+	writeT(t, filepath.Join(follow, "build.log"), "ignored\n")
+	writeT(t, filepath.Join(follow, "b.txt"), "changed\n")
+	fc.send(msg{
+		"t": "exec", "id": 201, "ch": 1, "argv": []string{"sh", "-c", "git rev-parse HEAD; cat a.txt"}, "cwd": follow,
+		"checkout": map[string]any{"path": follow, "branch": "feature", "head": seedHead},
+	})
+	out := fc.collect(t, 1, collectOpts{})
+	if string(out.out) != seedHead+"\none\n" || out.exit.num("code") != 0 {
+		t.Fatalf("at head: out %q err %q", out.out, out.err)
+	}
+	if _, err := os.Stat(filepath.Join(follow, "stray.txt")); err == nil {
+		t.Fatal("stray.txt survived the reset")
+	}
+	if got := readT(t, filepath.Join(follow, "build.log")); got != "ignored\n" {
+		t.Fatalf("build.log %q", got)
+	}
+
+	// With no head, the branch as Rail has it; a wip commit brings the engineer's tree.
+	fc.send(msg{"t": "exec", "id": 202, "ch": 3, "argv": []string{"git", "rev-parse", "HEAD"}, "cwd": follow,
+		"checkout": map[string]any{"path": follow, "branch": "feature"}})
+	if out = fc.collect(t, 3, collectOpts{}); string(out.out) != head+"\n" {
+		t.Fatalf("branch tip: out %q err %q", out.out, out.err)
+	}
+	fc.send(msg{"t": "exec", "id": 203, "ch": 5, "argv": []string{"cat", "a.txt"}, "cwd": follow,
+		"checkout": map[string]any{"path": follow, "branch": "feature", "head": wip}})
+	if out = fc.collect(t, 5, collectOpts{}); string(out.out) != "uncommitted\n" {
+		t.Fatalf("wip: out %q err %q", out.out, out.err)
+	}
+
+	// A fresh disk is cloned first; a branch Rail lacks never starts the command.
+	fresh := filepath.Join(t.TempDir(), "fresh")
+	fc.send(msg{"t": "exec", "id": 204, "ch": 7, "argv": []string{"cat", "b.txt"}, "cwd": fresh,
+		"checkout": map[string]any{"path": fresh, "branch": "feature"}})
+	if out = fc.collect(t, 7, collectOpts{}); string(out.out) != "committed\n" {
+		t.Fatalf("fresh: out %q err %q", out.out, out.err)
+	}
+	for id, spec := range map[int]map[string]any{
+		205: {"path": follow, "branch": "nope"},
+		206: {"path": "relative", "branch": "feature"},
+		207: {"path": follow, "branch": "-x"},
+		208: {"path": follow, "branch": "feature", "head": "0000000000000000000000000000000000000000"},
+	} {
+		ch := uint32(id)*2 + 1
+		fc.send(msg{"t": "exec", "id": id, "ch": ch, "argv": []string{"true"}, "cwd": follow, "checkout": spec})
+		if out = fc.collect(t, ch, collectOpts{}); out.exit.num("code") != 127 {
+			t.Fatalf("%v: exit %v", spec, out.exit)
+		}
+	}
+}

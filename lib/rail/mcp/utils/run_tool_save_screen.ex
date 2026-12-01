@@ -11,6 +11,7 @@ defmodule Rail.Mcp.Utils.RunToolSaveScreen do
   alias Rail.Pipeline
   alias Rail.Pipeline.Schemas.Task
   alias Rail.Tools
+  alias Rail.Tools.Schemas.OsProcess
 
   @key ~r/\A[a-z0-9][a-z0-9-]{0,59}\z/
 
@@ -55,9 +56,17 @@ defmodule Rail.Mcp.Utils.RunToolSaveScreen do
   end
 
   defp save(%Task{} = task, key, label, width, arguments, opts) do
-    with {:ok, browser, session} <- named_browser(task, arguments, opts),
-         {:ok, file, picture} <- Tools.capture_browser_evidence(session, task, label, key: key, width: width),
-         {:ok, %{commit: commit}} <- Pipeline.save_screen(task, %{key: key, label: label, file: file, browser: browser}) do
+    platform = opts[:os_process] && opts[:os_process].platform
+
+    # A device's states are keyed by their platform too, so iOS's and web's of the same name stay apart.
+    key =
+      if platform in [:ios, :android] and not String.starts_with?(key, "#{platform}-"),
+        do: "#{platform}-#{key}",
+        else: key
+
+    with {:ok, browser, file, picture} <- capture(task, key, label, width, arguments, opts),
+         {:ok, %{commit: commit}} <-
+           Pipeline.save_screen(task, %{key: key, label: label, file: file, browser: browser, platform: platform}) do
       {:ok,
        "Saved as #{file}, the image of #{key} on #{String.slice(commit || "no commit", 0, 7)}, and the picture " <>
          "is attached. Check now that it shows the state its label says, and save it again if it does not. Cite " <>
@@ -69,11 +78,28 @@ defmodule Rail.Mcp.Utils.RunToolSaveScreen do
            "is still blank. Wait for the state to show, then save it again. If the page really renders blank, " <>
            "report that with its URL and the steps that reach it, as text."}
 
+      {:error, {:failed, output}} ->
+        {:refused, "Nothing saved: the device's screen could not be read. Call device_connect first. It said: #{output}"}
+
       {:refused, said} ->
         {:refused, said}
 
       {:error, reason} ->
         {:error, reason}
+    end
+  end
+
+  # On iOS and Android the state is the device's screen.
+  defp capture(%Task{} = task, key, label, width, arguments, opts) do
+    case opts[:os_process] do
+      %OsProcess{platform: platform} = os_process when platform in [:ios, :android] ->
+        with {:ok, file, picture} <- Tools.capture_device_evidence(os_process, label, key: key),
+             do: {:ok, nil, file, picture}
+
+      _web ->
+        with {:ok, browser, session} <- named_browser(task, arguments, opts),
+             {:ok, file, picture} <- Tools.capture_browser_evidence(session, task, label, key: key, width: width),
+             do: {:ok, browser, file, picture}
     end
   end
 
