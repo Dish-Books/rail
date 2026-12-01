@@ -27,8 +27,12 @@ defmodule Rail.Tools.Schemas.Sandbox do
     field :kind, Ecto.Enum, values: @kinds, default: :task
     field :engine, Ecto.Enum, values: @engines
     field :platform, Ecto.Enum, values: @platforms, default: :web
-    # Docker's only: a Mac sandbox runs on the Mac itself, with the project's cache.
+    # Docker's only: a Mac sandbox runs on the Mac itself, with the project's cache. A project's own image is pinned by
+    # its digest when the sandbox is made, so a task keeps one toolchain for life.
     field :image, :string
+    # Whether `image` is the project's own, which carries its toolchains: no shared toolchain volume is mounted, and
+    # Rail's own MISE_*_DIR settings don't reach its commands.
+    field :project_image, :boolean, default: false
     # Where the task's checkout lives between containers: a Docker volume's name, or the Mac user's home.
     field :volume, :string
     field :status, Ecto.Enum, values: @statuses
@@ -57,6 +61,7 @@ defmodule Rail.Tools.Schemas.Sandbox do
     :engine,
     :platform,
     :image,
+    :project_image,
     :volume,
     :status,
     :container_id,

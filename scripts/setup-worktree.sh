@@ -19,12 +19,13 @@
 # A fresh worktree made by hand inherits the developer's own vars (secrets, the vault
 # key, ...) from the primary checkout's `.env`. A task Rail made inherits nothing: Rail
 # writes the project's `.env` into it, under markers of its own, once this succeeds.
-# A task Rail made has no primary beside it: its sandbox's image carries the build cache.
+# A task Rail made has no primary beside it: its sandbox's image carries the build cache
+# in $RAIL_SANDBOX_CACHE (.github/workflows/sandbox-images.yaml), which it copies instead.
 # Every worktree still reads DB_HOST/DB_PORT from the primary's. Only the managed
 # block is rewritten on rerun.
 #
-# `deps` and `_build` are copied from the primary checkout (copy-on-write where
-# supported) so the first compile is incremental. `rail_dev<suffix>` is created as
+# `deps` and `_build` are copied from the primary checkout, or the sandbox image's
+# cache (copy-on-write where supported), so the first compile is incremental. `rail_dev<suffix>` is created as
 # a copy of `rail_dev`; anything that stops the copy exits non-zero rather than
 # leaving an empty database. The one exception is a task Rail made whose Postgres
 # has no `rail_dev`: each task sandbox has a Postgres of its own, which starts
@@ -232,14 +233,21 @@ trap - EXIT INT TERM
 
 # Copies land in a temp dir and are moved in, so an interrupt can't leave a partial
 # cache. `-c` is macOS clonefile, `--reflink=auto` GNU's; each rejects the other.
+cache_root="$primary_root"
+cache_name="primary checkout"
+if [ "$is_primary" -eq 0 ] && [ -n "${RAIL_SANDBOX_CACHE:-}" ] && [ -d "$RAIL_SANDBOX_CACHE" ]; then
+  cache_root="$RAIL_SANDBOX_CACHE"
+  cache_name="sandbox image"
+fi
+
 copy_cache_dir() {
   cache_dir="$1"
-  source_dir="$primary_root/$cache_dir"
+  source_dir="$cache_root/$cache_dir"
   target_dir="$worktree_root/$cache_dir"
-  temp_dir="$worktree_root/.${cache_dir}.setup-worktree-tmp"
+  temp_dir="$(dirname "$target_dir")/.$(basename "$cache_dir").setup-worktree-tmp"
 
   if [ ! -d "$source_dir" ]; then
-    echo "  ${cache_dir}: primary checkout has none, skipped"
+    echo "  ${cache_dir}: ${cache_name} has none, skipped"
     return 0
   elif [ -d "$target_dir" ] && [ "$FORCE_CACHE_COPY" -eq 0 ]; then
     echo "  ${cache_dir}: already present, kept (recopy with --force-cache-copy)"
@@ -266,6 +274,12 @@ if [ "$is_primary" -eq 0 ]; then
   echo "Warming compile caches..."
   copy_cache_dir deps
   copy_cache_dir _build
+  # Only the sandbox image's cache has these; a primary checkout's are left to mix setup.
+  if [ "$cache_root" != "$primary_root" ]; then
+    copy_cache_dir assets/node_modules
+    copy_cache_dir credo/deps
+    copy_cache_dir credo/_build
+  fi
 fi
 
 # A worktree is a new directory to mise, so its mise.toml starts untrusted.

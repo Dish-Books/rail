@@ -66,9 +66,44 @@ Outside Rail none of these is set, so nothing changes for people.
 
 Each sandbox has a Postgres of its own on its loopback, `localhost:5432`, user `postgres`, password `postgres`, so a config that names those works as it is. It is the sandbox's alone, and goes with its checkout. A sandbox reaches nothing else on Rail's host: a service the project needs besides Postgres is started in the sandbox by the setup script, or reached over the internet.
 
-**A setup script.** It runs once in each new task's checkout, from its root, before any agent starts there, except Plan's, which starts beside it. It should leave a checkout that can compile, test and serve: fetch dependencies, install assets, create and migrate the databases. The checkout stays on the sandbox's disk between turns, so it runs once per task. There is no project clone beside it to copy a build cache from: a project that wants a fast first compile names a **sandbox image** with its toolchain and warmed `deps` and `_build`, which its own CI builds from the default branch and pushes. Never treat a checkout as the main one while `RAIL_WORKTREE_SLOT` is set. Commit it executable (`chmod +x`); Rail runs it as `./<path>`.
+**A setup script.** It runs once in each new task's checkout, from its root, before any agent starts there, except Plan's, which starts beside it. It should leave a checkout that can compile, test and serve: fetch dependencies, install assets, create and migrate the databases. The checkout stays on the sandbox's disk between turns, so it runs once per task. There is no project clone beside it to copy a build cache from: a project that wants a fast first compile has a **sandbox image** (below) and copies its dependencies from `$RAIL_SANDBOX_CACHE` when that is set. Never treat a checkout as the main one while `RAIL_WORKTREE_SLOT` is set. Commit it executable (`chmod +x`); Rail runs it as `./<path>`.
 
-The script, CI and the agents run in the task's sandbox, which sees its checkout and the installed toolchain, read only, from the project's image or Rail's. Nothing in the sandbox can install a tool or write into the toolchain: a tool the branch adds fails with a read-only error until the Toolchain Command has installed it from the default branch, or the project's image has it, and so does a global install such as `npm install -g`, `gem install` or `pip install` outside a virtualenv. Install packages into the checkout instead.
+The script, CI and the agents run in the task's sandbox, which sees its checkout and the installed toolchain, read only, from the project's image or Rail's. Nothing in the sandbox can install a tool or write into the toolchain: a tool the branch adds fails with a read-only error until the project's image has it (or, with no image, the Toolchain Command has installed it from the default branch), and so does a global install such as `npm install -g`, `gem install` or `pip install` outside a virtualenv. Install packages into the checkout instead.
+
+**A sandbox image.** The project's own image, which its repo builds on every push to the default branch: Rail's sandbox image with the project's mise toolchains installed and its dependencies fetched and compiled. A task's sandbox starts from it with no shared toolchain volume, which is what a k8s host needs, and its setup copies the dependencies rather than fetching and compiling them. Without one, sandboxes use Rail's image and the toolchains the Toolchain Command installed on Rail's host. Rail's own repo is the first to have one (`.github/workflows/sandbox-images.yaml`).
+
+1. **Let the repo push.** Add it to `rail_sandbox_images` in DishBooks' `.devops/terraform/shared/rail-sandbox-images.tf` (from `docs/terraform/rail-sandbox-images.tf` here), mapped to the image's name: the repo's name in lowercase, at most 21 characters. Applying it makes the account the repo pushes as, `rail-sbx-<name>@dishbooks-shared.iam.gserviceaccount.com`, which Google lets the repo use only from `refs/heads/main` and only in a job of one of Rail's workflows.
+2. **Commit a workflow** that calls Rail's, such as `.github/workflows/sandbox-image.yaml`:
+
+   ```yaml
+   name: Sandbox image
+   on:
+     push:
+       branches: [main]
+     # Rail's sandbox image changed, or a run failed: run it again from the Actions tab.
+     workflow_dispatch:
+   jobs:
+     sandbox-image:
+       permissions:
+         contents: read
+         id-token: write
+       uses: Dish-Books/rail/.github/workflows/project-sandbox-image.yaml@main
+       with:
+         # Run as root under `mise exec` after `mise install`: what belongs with the toolchains.
+         toolchain-command: mix local.hex --force && mix local.rebar --force
+         # Run under `mise exec` in a copy of the repo, as the user sandbox commands run as.
+         cache-command: mix deps.get && mix deps.compile && MIX_ENV=test mix deps.compile
+         # What the image keeps of that run, in $RAIL_SANDBOX_CACHE.
+         cache-paths: deps _build
+   ```
+
+   It installs the tools in the repo's mise config (`mise.toml`, `.tool-versions` and the like). `cache-files` limits the dependency step to the files it needs (`mix.exs mix.lock config`, say), so a push that changes none of them reuses its layer; by default it has the whole repo. The step summary of each run names the image, `us-central1-docker.pkg.dev/dishbooks-shared/rail-sandboxes/<name>:main`, also tagged with the commit.
+3. **Copy the cache in setup.** When `RAIL_SANDBOX_CACHE` is set and is a folder, the setup script copies each cached path from it into the checkout before it fetches anything, keeping a path the checkout already has (`cp -R "$RAIL_SANDBOX_CACHE/deps" deps`). Rail's `scripts/setup-worktree.sh` does.
+4. **Name the image** in Settings > Projects > Sandbox image: `us-central1-docker.pkg.dev/dishbooks-shared/rail-sandboxes/<name>:main`.
+
+Each new sandbox pulls the image `main` names then and keeps its digest for life, so a task keeps one toolchain while `main` moves on and only new tasks get the new one. A project's image builds on whatever Rail's sandbox image `main` is when it builds, so after Rail's changes (a new Claude Code, say) run the project's workflow again, by hand from the Actions tab, or add a `schedule:` to it.
+
+Check: the workflow's run on `main` pushed `<name>:main`; then, with the image named, a new task's setup, an agent turn and CI all run, and `docker inspect rail-<sandbox id>` on Rail's host shows its `Image` as `…/<name>@sha256:…` and no `rail-mise` mount.
 
 The checkout is the sandbox's own, `.git` and all: Rail never runs git in it. Its `origin` is Rail, which takes pushes to the task's branch only, and fetches `origin/*` as GitHub has them. Commits are signed with the ticket owner's key, which stays with Rail: the sandbox asks Rail to sign each one. Rail pushes to GitHub itself.
 
@@ -112,6 +147,7 @@ Settings > Projects > New Project:
 | Linear Workspace | Linear only |
 | Clone Path | the clone from step 5 |
 | Worktree Setup Script | the script from step 4, relative to the repo root |
+| Sandbox image | the project's image from step 4, if it has one: `us-central1-docker.pkg.dev/dishbooks-shared/rail-sandboxes/<name>:main` |
 | CI command | from step 4 |
 
 Check, for a GitHub-tracked project: the repository has the nine `rail:` labels within a minute of saving, Sync on the Issues page lists the repository's open issues, and an issue edited on GitHub changes in Rail within seconds. The App's Advanced tab lists each delivery with Rail's response, which is the place to look when one does not.

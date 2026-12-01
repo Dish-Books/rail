@@ -95,6 +95,31 @@ defmodule Rail.Tools.Clients.Docker do
   @doc "A named volume, or `{:error, {:docker_api_error, 404, body}}` when there is none."
   def inspect_volume(name), do: request(method: :get, url: "/volumes/#{name}")
 
+  @doc "An image this host has, by name, digest or id, or `{:error, {:docker_api_error, 404, body}}` when it has none."
+  def inspect_image(ref), do: request(method: :get, url: "/images/#{ref}/json")
+
+  @doc """
+  Pulls `ref` (`name:tag` or `name@digest`) from its registry, signed in with `auth`, Docker's `X-Registry-Auth`
+  (nil for none). Docker answers 200 as soon as it starts and says how the pull ended in the last line of its
+  progress, so a pull that failed part way is `{:error, {:pull_failed, message}}`.
+  """
+  def pull_image(ref, auth) do
+    headers = if auth, do: [{"x-registry-auth", auth}], else: []
+
+    # A pull streams its progress while it runs, however long that is.
+    case request(
+           method: :post,
+           url: "/images/create",
+           params: [fromImage: ref],
+           headers: headers,
+           decode_body: false,
+           receive_timeout: to_timeout(minute: 2)
+         ) do
+      {:ok, progress} -> pulled(progress)
+      {:error, reason} -> {:error, reason}
+    end
+  end
+
   @doc "Unpacks the tar archive `tar` into `path` in container `id`, which must exist and may not yet be started."
   def put_archive(id, path, tar) when is_binary(tar) do
     request(
@@ -172,6 +197,18 @@ defmodule Rail.Tools.Clients.Docker do
     do: demultiplex(rest, [acc, payload])
 
   defp demultiplex(_end_or_partial, acc), do: IO.iodata_to_binary(acc)
+
+  # A pull's progress is a JSON object a line; one with an error is how it ended.
+  defp pulled(progress) do
+    progress
+    |> String.split("\n", trim: true)
+    |> Enum.find_value(:ok, fn line ->
+      case Jason.decode(line) do
+        {:ok, %{"error" => message}} -> {:error, {:pull_failed, message}}
+        _progress -> nil
+      end
+    end)
+  end
 
   defp request(options) do
     [base_url: "http://docker", unix_socket: Keyword.get(config(), :socket_path, "/var/run/docker.sock")]

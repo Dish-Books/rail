@@ -45,6 +45,18 @@ defmodule Rail.Tools.Utils.LaunchSandboxTest do
         {"GET", "/info"} ->
           Req.Test.json(conn, %{"NCPU" => 16, "MemTotal" => 64 * @gib, "Architecture" => "aarch64"})
 
+        # A project's own image: a registry that has no "missing" one, whose "launch" is at one digest.
+        {"POST", "/images/create"} ->
+          %{"fromImage" => ref} = URI.decode_query(conn.query_string)
+          send(test_pid, {:pulled, ref})
+
+          if ref =~ "missing",
+            do: Plug.Conn.send_resp(conn, 200, ~s({"status":"Pulling"}\n{"error":"manifest unknown"})),
+            else: Plug.Conn.send_resp(conn, 200, ~s({"status":"Downloaded newer image"}))
+
+        {"GET", "/images/" <> _ref} ->
+          Req.Test.json(conn, %{"Id" => "sha256:local", "RepoDigests" => ["registry.example/launch@sha256:feed"]})
+
         {"POST", "/volumes/create"} ->
           {:ok, body, conn} = Plug.Conn.read_body(conn)
           send(test_pid, {:volume, Jason.decode!(body)})
@@ -782,6 +794,60 @@ defmodule Rail.Tools.Utils.LaunchSandboxTest do
     assert {:ok, %OsProcess{}} = Tools.start_os_process(run, ["-p", "Build it."])
     assert_received {:created, _name, %{"HostConfig" => %{"Mounts" => [_checkout, _scratch, toolchain]}}}
     assert toolchain == %{"Type" => "volume", "Source" => "rail-mise", "Target" => mise_dir, "ReadOnly" => true}
+  end
+
+  test "a project's own image is pinned by its digest, and carries its toolchains: no volume, none of Rail's mise folders",
+       %{project: project, run: run} do
+    stub(Rail, :toolchain_volume, fn -> "rail-mise" end)
+    Repo.update!(Ecto.Changeset.change(project, sandbox_image: "registry.example/launch:main"))
+    rail_mise = %{"MISE_DATA_DIR" => "/srv/rail/mise", "MISE_TRUSTED_CONFIG_PATHS" => "/srv/rail/tasks"}
+
+    assert {:ok, %OsProcess{sandbox_id: sandbox_id} = ci} =
+             Tools.start_command_process(run, :ci, "mix test", env: rail_mise, reserved_cpus: 2)
+
+    assert_received {:pulled, "registry.example/launch:main"}
+
+    assert_received {:created, "name=rail-sbx_" <> _name,
+                     %{"Image" => "registry.example/launch@sha256:feed", "HostConfig" => %{"Mounts" => mounts}}}
+
+    assert [%{"Target" => _checkout}, %{"Target" => _scratch}] = mounts
+    assert %Sandbox{project_image: true, image: "registry.example/launch@sha256:feed"} = Repo.get!(Sandbox, sandbox_id)
+
+    assert %{"env" => env} = Jason.decode!(Repo.reload!(ci).launch)
+    refute Map.has_key?(env, "MISE_DATA_DIR")
+    assert env["MISE_TRUSTED_CONFIG_PATHS"] == "/srv/rail/tasks"
+  end
+
+  test "a task keeps the image its sandbox was pinned to however its project's moves on, as long as the sandbox lives",
+       %{project: project, run: run} do
+    Repo.update!(Ecto.Changeset.change(project, sandbox_image: "registry.example/launch:main"))
+    assert {:ok, %OsProcess{sandbox_id: sandbox_id}} = Tools.start_os_process(run, ["-p", "Build it."])
+    assert_received {:pulled, "registry.example/launch:main"}
+    assert_received {:created, "name=rail-sbx_" <> _name, %{"Image" => "registry.example/launch@sha256:feed"}}
+
+    Repo.update!(Ecto.Changeset.change(project, sandbox_image: "registry.example/launch:other"))
+
+    # Its next container, after the last one stopped, comes from the same digest, which the host still has.
+    sandbox_id
+    |> then(&Repo.get!(Sandbox, &1))
+    |> Sandbox.changeset(%{status: :stopped, container_id: nil})
+    |> Repo.update!()
+
+    assert {:ok, %OsProcess{sandbox_id: ^sandbox_id}} =
+             Tools.start_command_process(run, :ci, "mix test", reserved_cpus: 2)
+
+    refute_received {:pulled, _ref}
+    assert_received {:created, "name=rail-sbx_" <> _name, %{"Image" => "registry.example/launch@sha256:feed"}}
+  end
+
+  test "a project's own image that can't be pulled starts nothing, and says why", %{project: project, run: run} do
+    Repo.update!(Ecto.Changeset.change(project, sandbox_image: "registry.example/missing:main"))
+
+    assert {:error, {:spawn_failed, {:pull_failed, "manifest unknown"}, _run}} =
+             Tools.start_os_process(run, ["-p", "Build it."])
+
+    refute_received {:created, _name, _body}
+    assert Repo.all(Sandbox) == []
   end
 
   # ExUnit runs twice as many cases as the BEAM has schedulers, so CI's are held

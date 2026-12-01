@@ -93,6 +93,7 @@ defmodule Rail.Tools.Utils.LaunchSandbox do
           |> Map.merge(Project.platform_settings(project, os_process.platform).env)
           |> claude_env(os_process)
           |> env()
+          |> toolchain_env(sandbox)
           |> schedulers(os_process),
         "cwd" => spec["cwd"],
         "files" => claude_files(os_process, spec) ++ turn_files(os_process, spec),
@@ -118,6 +119,13 @@ defmodule Rail.Tools.Utils.LaunchSandbox do
       %{"checkout" => %{"path" => task.worktree_path, "branch" => branch, "head" => os_process.head_sha}}
     end
   end
+
+  # A project's own image says where its toolchains are (its MISE_DATA_DIR), and Rail's settings for where its own mise
+  # keeps things would point the project's mise away from them.
+  defp toolchain_env(env, %Sandbox{project_image: true}),
+    do: Map.reject(env, fn {key, _value} -> String.starts_with?(key, "MISE_") and String.ends_with?(key, "_DIR") end)
+
+  defp toolchain_env(env, %Sandbox{}), do: env
 
   # An agent's Claude keeps no login: the runner points it at Rail's proxy, and it sends nothing past it.
   defp claude_env(env, %OsProcess{kind: :agent}) do

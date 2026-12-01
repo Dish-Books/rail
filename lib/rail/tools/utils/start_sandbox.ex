@@ -3,6 +3,7 @@ defmodule Rail.Tools.Utils.StartSandbox do
 
   import Ecto.Query
   import Rail.Tools.Utils.RunnerArchive
+  import Rail.Tools.Utils.SandboxImage
 
   alias Rail.Pipeline.Schemas.Task
   alias Rail.Projects.Schemas.Project
@@ -28,42 +29,54 @@ defmodule Rail.Tools.Utils.StartSandbox do
   container gets one. It carries no account's login: Claude reaches its account through Rail's proxy, whatever account
   each turn is on. `os_process` carries its task down to the project. `capacity` carries the `host` admission placed
   it on, nil for Rail's own, where a task with no sandbox gets its first; a sandbox whose host was removed is ended and
-  replaced the same way.
+  replaced the same way. A new sandbox on Rail's own host takes the project's own image, when it names one, pinned by
+  the digest it pulls now, and Rail's otherwise.
   """
   def start_sandbox(%OsProcess{task: %Task{} = task, platform: platform} = os_process, %{cpus: cpus} = capacity) do
     host = Map.get(capacity, :host)
     host_id = host && host.id
     sandboxes = Repo.all(from s in Sandbox, where: s.task_id == ^task.id and s.status != :ended, preload: :host)
 
-    {sandbox, new?} =
+    found =
       case {Enum.find(sandboxes, &(&1.host_id == host_id)), Enum.find(sandboxes, &Sandbox.hosts?(&1, platform))} do
-        {%Sandbox{} = sandbox, _hosting} -> {sandbox, false}
+        {%Sandbox{} = sandbox, _hosting} -> {:ok, sandbox, false}
         # Its disk went with its host; the checkout comes back from the task's repo.
-        {nil, %Sandbox{host: %SandboxHost{removed_at: %DateTime{}}} = gone} -> {replace(gone, task, host, platform), true}
-        {nil, _none} -> {insert(task, host, platform), true}
+        {nil, %Sandbox{host: %SandboxHost{removed_at: %DateTime{}}} = gone} -> replace(gone, task, host, platform)
+        {nil, _none} -> insert(task, host, platform)
       end
 
-    if Sandbox.live?(sandbox) do
-      share(sandbox, os_process)
-      {:ok, sandbox}
-    else
-      start(sandbox, os_process, cpus, new?)
+    with {:ok, sandbox, new?} <- found do
+      if Sandbox.live?(sandbox) do
+        share(sandbox, os_process)
+        {:ok, sandbox}
+      else
+        start(sandbox, os_process, cpus, new?)
+      end
     end
   end
 
   defp insert(%Task{project: %Project{} = project} = task, host, platform) do
     id = UXID.generate!(prefix: "sbx")
 
-    attrs =
-      case host do
-        %SandboxHost{engine: :mac, id: host_id} -> %{engine: :mac, host_id: host_id}
-        nil -> %{engine: :docker, image: project.sandbox_image || Rail.sandbox_image(), volume: "rail-#{id}"}
-      end
+    with {:ok, attrs} <- engine(host, project, id) do
+      sandbox =
+        %Sandbox{id: id, task_id: task.id}
+        |> Sandbox.changeset(Map.merge(attrs, %{status: :stopped, platform: platform}))
+        |> Repo.insert!()
+        |> Repo.preload(:host)
 
-    %Sandbox{id: id, task_id: task.id}
-    |> Sandbox.changeset(Map.merge(attrs, %{status: :stopped, platform: platform}))
-    |> Repo.insert!()
-    |> Repo.preload(:host)
+      {:ok, sandbox, true}
+    end
+  end
+
+  defp engine(%SandboxHost{engine: :mac, id: host_id}, _project, _id), do: {:ok, %{engine: :mac, host_id: host_id}}
+
+  defp engine(nil, %Project{sandbox_image: nil}, id),
+    do: {:ok, %{engine: :docker, image: Rail.sandbox_image(), volume: "rail-#{id}"}}
+
+  defp engine(nil, %Project{sandbox_image: ref}, id) do
+    with {:ok, pinned} <- pin_image(ref),
+         do: {:ok, %{engine: :docker, image: pinned, project_image: true, volume: "rail-#{id}"}}
   end
 
   defp replace(%Sandbox{} = gone, %Task{} = task, host, platform) do
@@ -111,6 +124,7 @@ defmodule Rail.Tools.Utils.StartSandbox do
     File.mkdir_p!(task.scratch_path)
 
     with {:ok, tar} <- runner_archive(),
+         :ok <- if(sandbox.project_image, do: ensure_image(sandbox.image), else: :ok),
          {:ok, _volume} <- Docker.create_volume(sandbox.volume, sandbox.id),
          :ok <- if(new?, do: seed(sandbox, task), else: :ok),
          :ok <- scratch(sandbox, task),
@@ -132,10 +146,11 @@ defmodule Rail.Tools.Utils.StartSandbox do
     end
   end
 
+  # A project's own image carries its toolchains; Rail's reads them from the host's volume, where it has one.
   defp body(%Sandbox{} = sandbox, %OsProcess{} = os_process, %Task{} = task, token, cpus) do
     toolchain =
-      case {Rail.toolchain_volume(), Rail.mise_data_dir()} do
-        {volume, dir} when is_binary(volume) and is_binary(dir) ->
+      case {sandbox.project_image, Rail.toolchain_volume(), Rail.mise_data_dir()} do
+        {false, volume, dir} when is_binary(volume) and is_binary(dir) ->
           [%{"Type" => "volume", "Source" => volume, "Target" => dir, "ReadOnly" => true}]
 
         _none ->

@@ -1,0 +1,236 @@
+name: Project sandbox image
+
+# A project's Rail sandbox image: Rail's sandbox image with the project's mise toolchains installed and its
+# dependencies fetched and compiled into $RAIL_SANDBOX_CACHE, which the project's setup script copies into a task's
+# checkout. Rail starts the project's sandboxes from it, so they need no shared toolchain volume and a k8s host can
+# pull it like any image. A project's repo calls this on every push to main (docs/org-setup.md, step 4):
+#
+#   on:
+#     push:
+#       branches: [main]
+#     workflow_dispatch:
+#   jobs:
+#     sandbox-image:
+#       permissions:
+#         contents: read
+#         id-token: write
+#       uses: Dish-Books/rail/.github/workflows/project-sandbox-image.yaml@main
+#       with:
+#         toolchain-command: mix local.hex --force && mix local.rebar --force
+#         cache-command: mix do deps.get + deps.compile
+#
+# It pushes <registry>/<image>:<commit sha> and :main, signing in to Google through Workload Identity Federation as
+# the project's own service account, with no key. Google lets a repo in only from refs/heads/main, so anywhere else
+# this builds and pushes nothing.
+
+on:
+  workflow_call:
+    inputs:
+      image:
+        description: The image's name in the registry. The calling repo's name when empty.
+        type: string
+        default: ""
+      toolchain-command:
+        description: >-
+          A shell script, run with `sh -e` under `mise exec` as root right after `mise install`, for what belongs
+          with the toolchains, such as Hex and Rebar: mise points MIX_HOME into Elixir's own install, which sandbox
+          commands can't write.
+        type: string
+        default: ""
+      cache-command:
+        description: >-
+          A shell script, run with `sh -e` under `mise exec` in a copy of the repo at the commit, as the user sandbox
+          commands run as. It fetches and compiles dependencies; what it leaves at `cache-paths` goes in the image,
+          and so does what it leaves in that user's home, such as package caches.
+        type: string
+        required: true
+      cache-paths:
+        description: Paths in the repo, space-separated, kept from the cache command's run in $RAIL_SANDBOX_CACHE.
+        type: string
+        default: deps _build
+      cache-files:
+        description: >-
+          Paths in the repo, space-separated, the cache command runs with. Fewer files keep the dependency layer
+          cached across more pushes; the default is the whole repo.
+        type: string
+        default: .
+      toolchain-files:
+        description: The mise config files `mise install` reads, those of them the repo has.
+        type: string
+        default: mise.toml .mise.toml mise.lock .tool-versions .config/mise.toml .config/mise/config.toml
+      base-image:
+        description: Rail's sandbox image, which this builds on.
+        type: string
+        default: us-central1-docker.pkg.dev/dishbooks-shared/rail-sandboxes/rail-sandbox:main
+      registry:
+        type: string
+        default: us-central1-docker.pkg.dev/dishbooks-shared/rail-sandboxes
+      workload-identity-provider:
+        type: string
+        default: projects/1038316889091/locations/global/workloadIdentityPools/rail-sandbox-images/providers/github
+      service-account:
+        description: The account it pushes as. `rail-sbx-<image>@dishbooks-shared.iam.gserviceaccount.com` when empty.
+        type: string
+        default: ""
+      platforms:
+        type: string
+        default: linux/amd64
+      push:
+        description: False builds the image and pushes nothing, even on main.
+        type: boolean
+        default: true
+    outputs:
+      image:
+        description: The image pushed, by digest; empty when nothing was pushed.
+        value: ${{ jobs.build.outputs.image }}
+
+permissions:
+  contents: read
+  id-token: write
+
+jobs:
+  build:
+    name: Build sandbox image
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    outputs:
+      image: ${{ steps.pushed.outputs.image }}
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Name the image
+        id: name
+        env:
+          IMAGE: ${{ inputs.image }}
+          REGISTRY: ${{ inputs.registry }}
+          SERVICE_ACCOUNT: ${{ inputs.service-account }}
+          PUSH: ${{ inputs.push && github.ref == 'refs/heads/main' }}
+        run: |
+          image="${IMAGE:-${GITHUB_REPOSITORY#*/}}"
+          image="$(printf '%s' "$image" | tr '[:upper:]_' '[:lower:]-')"
+          {
+            echo "image=$image"
+            echo "host=${REGISTRY%%/*}"
+            echo "repository=$REGISTRY/$image"
+            echo "service-account=${SERVICE_ACCOUNT:-rail-sbx-$image@dishbooks-shared.iam.gserviceaccount.com}"
+            echo "push=$PUSH"
+          } >> "$GITHUB_OUTPUT"
+
+      # Only the files each layer reads go in its context, so a push that changes no toolchain file reuses the
+      # toolchain layer, and the source is tracked files only: nothing ignored, no .git.
+      - name: Assemble the build context
+        env:
+          TOOLCHAIN_FILES: ${{ inputs.toolchain-files }}
+          CACHE_FILES: ${{ inputs.cache-files }}
+          CACHE_COMMAND: ${{ inputs.cache-command }}
+          TOOLCHAIN_COMMAND: ${{ inputs.toolchain-command }}
+        run: |
+          ctx="$RUNNER_TEMP/sandbox-image"
+          mkdir -p "$ctx/toolchain" "$ctx/src"
+          found=0
+          for f in $TOOLCHAIN_FILES; do
+            if [ -f "$f" ]; then cp --parents "$f" "$ctx/toolchain/"; found=1; fi
+          done
+          if [ "$found" -eq 0 ]; then
+            echo "::error::None of the toolchain files ($TOOLCHAIN_FILES) is in the repo, so there is nothing for mise to install."
+            exit 1
+          fi
+          # shellcheck disable=SC2086 # a list of paths
+          git archive --format=tar HEAD -- $CACHE_FILES | tar -x -C "$ctx/src"
+          printf '%s\n' "$TOOLCHAIN_COMMAND" > "$ctx/toolchain-command"
+          printf '%s\n' "$CACHE_COMMAND" > "$ctx/cache-command"
+          cat > "$ctx/Dockerfile" <<'DOCKERFILE'
+          # syntax=docker/dockerfile:1
+          ARG BASE_IMAGE=us-central1-docker.pkg.dev/dishbooks-shared/rail-sandboxes/rail-sandbox:main
+          FROM ${BASE_IMAGE} AS toolchain
+
+          # The toolchains, owned by root, so the user sandbox commands run as reads them and can't change them, as it
+          # reads rail-mise's. Rail passes a sandbox from this image no MISE_DATA_DIR of its own.
+          USER root
+          ENV MISE_DATA_DIR=/opt/mise
+          COPY toolchain/ /opt/rail-toolchain/
+          COPY toolchain-command /opt/rail-toolchain-command
+          RUN cd /opt/rail-toolchain \
+            && export MISE_TRUSTED_CONFIG_PATHS=/opt/rail-toolchain \
+            && mise install --yes \
+            && mise exec -- sh -e /opt/rail-toolchain-command \
+            && chmod -R a+rX "$MISE_DATA_DIR" \
+            && rm -rf /root/.cache /root/.local/state
+
+          # The dependencies, fetched and compiled in a copy of the repo that stays in this stage.
+          FROM toolchain AS cache
+          USER rail
+          COPY --chown=rail:rail src/ /tmp/rail-project/
+          COPY cache-command /tmp/rail-cache-command
+          WORKDIR /tmp/rail-project
+          ARG CACHE_PATHS
+          RUN MISE_TRUSTED_CONFIG_PATHS=/tmp/rail-project mise exec -- sh -e /tmp/rail-cache-command
+          RUN mkdir -p /tmp/rail-cache \
+            && for path in $CACHE_PATHS; do \
+                 if [ -e "$path" ]; then cp -a --parents "$path" /tmp/rail-cache/; fi; \
+               done
+
+          FROM toolchain
+          ENV RAIL_SANDBOX_CACHE=/opt/rail-cache
+          COPY --from=cache --chown=rail:rail /home/rail/ /home/rail/
+          COPY --from=cache --chown=rail:rail /tmp/rail-cache/ /opt/rail-cache/
+          ARG COMMIT
+          LABEL dev.railai.sandbox-image.commit=${COMMIT}
+          USER rail
+          WORKDIR /home/rail
+          DOCKERFILE
+          echo "context=$ctx" >> "$GITHUB_ENV"
+
+      - uses: docker/setup-buildx-action@v4
+
+      - name: Google Auth
+        id: auth
+        if: steps.name.outputs.push == 'true'
+        uses: google-github-actions/auth@v3
+        with:
+          token_format: access_token
+          workload_identity_provider: ${{ inputs.workload-identity-provider }}
+          service_account: ${{ steps.name.outputs.service-account }}
+
+      # Rail's sandbox image is in the same registry.
+      - name: Docker Auth
+        if: steps.name.outputs.push == 'true'
+        uses: docker/login-action@v4
+        with:
+          registry: ${{ steps.name.outputs.host }}
+          username: oauth2accesstoken
+          password: ${{ steps.auth.outputs.access_token }}
+
+      - name: Build and push
+        id: build
+        uses: docker/build-push-action@v7
+        with:
+          context: ${{ env.context }}
+          platforms: ${{ inputs.platforms }}
+          pull: true
+          push: ${{ steps.name.outputs.push == 'true' }}
+          build-args: |
+            BASE_IMAGE=${{ inputs.base-image }}
+            CACHE_PATHS=${{ inputs.cache-paths }}
+            COMMIT=${{ github.sha }}
+          tags: |
+            ${{ steps.name.outputs.repository }}:${{ github.sha }}
+            ${{ steps.name.outputs.repository }}:main
+          # The toolchain layer is in the image, so the smallest cache keeps it.
+          cache-from: type=gha,scope=rail-sandbox-image-${{ steps.name.outputs.image }}
+          cache-to: type=gha,mode=min,scope=rail-sandbox-image-${{ steps.name.outputs.image }}
+
+      - name: Say what was pushed
+        id: pushed
+        if: steps.name.outputs.push == 'true'
+        env:
+          REPOSITORY: ${{ steps.name.outputs.repository }}
+          DIGEST: ${{ steps.build.outputs.digest }}
+        run: |
+          echo "image=$REPOSITORY@$DIGEST" >> "$GITHUB_OUTPUT"
+          {
+            echo "Pushed \`$REPOSITORY:main\` ($DIGEST)."
+            echo
+            echo "Its Rail project's **Sandbox image** is \`$REPOSITORY:main\`: each new sandbox takes the digest \`main\` names then, and keeps it."
+          } >> "$GITHUB_STEP_SUMMARY"
