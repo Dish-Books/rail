@@ -45,7 +45,6 @@ defmodule Rail.Git.Utils.FileLinesTest do
     assert file_lines(repo, "empty.txt", "HEAD") == []
   end
 
-  # The same split a diff makes, so line numbers agree with the diff's.
   test "splits CRLF and a missing final newline the way a diff does", %{repo: repo} do
     File.write!(Path.join(repo, "crlf.txt"), "one\r\ntwo\r\nthree")
     git!(repo, ["add", "."])

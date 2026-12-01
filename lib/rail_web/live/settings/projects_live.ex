@@ -90,7 +90,6 @@ defmodule RailWeb.Settings.ProjectsLive do
           </button>
         </div>
 
-        <!-- Projects List -->
         <section
           class="bg-slate-50 dark:bg-slate-800 shadow rounded-lg border border-slate-200 dark:border-slate-700 overflow-hidden"
           id="projects-list-section"
@@ -188,7 +187,6 @@ defmodule RailWeb.Settings.ProjectsLive do
           </ul>
         </section>
 
-        <!-- Project Modal -->
         <div
           :if={@show_modal}
           class="fixed inset-0 z-50 flex items-center justify-center bg-zinc-900/50 p-4"
@@ -342,51 +340,30 @@ defmodule RailWeb.Settings.ProjectsLive do
 
               <div>
                 <label
-                  for="project-worktree-setup-script-input"
+                  for="project-setup-script-input"
                   class="block text-sm font-medium text-slate-900 dark:text-slate-100"
                 >
-                  Worktree Setup Script
+                  Setup Script
                 </label>
                 <input
                   type="text"
-                  name="project[worktree_setup_script]"
-                  id="project-worktree-setup-script-input"
-                  value={Ecto.Changeset.get_field(@changeset, :worktree_setup_script)}
-                  placeholder="scripts/setup-worktree.sh"
+                  name="project[setup_script]"
+                  id="project-setup-script-input"
+                  value={Ecto.Changeset.get_field(@changeset, :setup_script)}
+                  placeholder="bin/setup"
                   class="mt-1 block w-full rounded-md border-slate-200 dark:border-slate-700 shadow-sm focus:border-indigo-500 focus:ring-indigo-500 sm:text-sm"
                 />
                 <p class="mt-1 text-xs text-slate-500 dark:text-slate-400">
                   Runs once in each new task's checkout, from its root, before any agent starts there except Plan's, which starts beside it.
-                  RAIL_WORKTREE_SLOT and RAIL_PORT_BASE say which ports are its own. The checkout stays on the task's sandbox's disk between turns, so it runs once per task.
+                  The checkout stays on the task's sandbox's disk between turns, so it runs once per task.
                 </p>
                 <span
-                  :if={@changeset.errors[:worktree_setup_script]}
+                  :if={@changeset.errors[:setup_script]}
                   class="text-xs text-red-600"
-                  id="project-worktree-setup-script-error"
+                  id="project-setup-script-error"
                 >
-                  {elem(@changeset.errors[:worktree_setup_script], 0)}
+                  {elem(@changeset.errors[:setup_script], 0)}
                 </span>
-              </div>
-
-              <div>
-                <label
-                  for="project-toolchain-command-input"
-                  class="block text-sm font-medium text-slate-900 dark:text-slate-100"
-                >
-                  Toolchain Command
-                </label>
-                <input
-                  type="text"
-                  name="project[toolchain_command]"
-                  id="project-toolchain-command-input"
-                  value={Ecto.Changeset.get_field(@changeset, :toolchain_command)}
-                  placeholder="mise install"
-                  class="mt-1 block w-full rounded-md border-slate-200 dark:border-slate-700 shadow-sm font-mono focus:border-indigo-500 focus:ring-indigo-500 sm:text-sm"
-                />
-                <p class="mt-1 text-xs text-slate-500 dark:text-slate-400">
-                  Runs beside Rail, outside any sandbox, in a checkout of the default branch each time it moves.
-                  Sandboxes never install a missing tool themselves, so one fails there until this has run.
-                </p>
               </div>
 
               <div>
@@ -401,11 +378,11 @@ defmodule RailWeb.Settings.ProjectsLive do
                   name="project[sandbox_image]"
                   id="project-sandbox-image-input"
                   value={Ecto.Changeset.get_field(@changeset, :sandbox_image)}
-                  placeholder={Rail.sandbox_image()}
+                  placeholder="ghcr.io/dish-books/rail-sandbox:main"
                   class="mt-1 block w-full rounded-md border-slate-200 dark:border-slate-700 shadow-sm font-mono focus:border-indigo-500 focus:ring-indigo-500 sm:text-sm"
                 />
                 <p class="mt-1 text-xs text-slate-500 dark:text-slate-400">
-                  The image this project's sandboxes run, which its own CI builds with its toolchain and build cache and pushes. Rail adds its runner when a sandbox starts. Empty for Rail's own.
+                  The image every task's pod and every pass runs, which the project's own CI builds and pushes: its toolchain, rail-runner and claude copied from ghcr.io/dish-books/rail-runner, and a checkout of the default branch at /workspace with its dependencies built. Nothing runs for the project without one. Other containers its pods need, such as its database, go in .rail/sandbox.yml.
                 </p>
                 <span
                   :if={@changeset.errors[:sandbox_image]}
@@ -485,7 +462,7 @@ defmodule RailWeb.Settings.ProjectsLive do
                     class="mt-1 block w-full rounded-md border-slate-200 dark:border-slate-700 shadow-sm font-mono focus:border-indigo-500 focus:ring-indigo-500 sm:text-sm"
                   />
                   <p class="mt-1 text-xs text-slate-500 dark:text-slate-400">
-                    Runs in the worktree on every commit the engineer finishes. A failure goes back to the engineer,
+                    Runs in the task's checkout on every commit the engineer finishes. A failure goes back to the engineer,
                     and a change goes to review only once it passes.
                   </p>
                 </div>
@@ -577,7 +554,7 @@ defmodule RailWeb.Settings.ProjectsLive do
                   </div>
                 </div>
                 <p id="project-ci-cpus-help" class="mt-1 text-xs text-slate-500 dark:text-slate-400">
-                  Each CI run waits for, holds and runs its suite on this many. A change applies from the next CI run.
+                  Each CI run's pod asks Kubernetes for this many and runs its suite on them. A change applies from the next CI run.
                 </p>
                 <p
                   :if={@changeset.errors[:ci_timeout_minutes]}
@@ -611,7 +588,7 @@ defmodule RailWeb.Settings.ProjectsLive do
                   class="mt-1 block w-full rounded-md border-slate-200 dark:border-slate-700 shadow-sm font-mono focus:border-indigo-500 focus:ring-indigo-500 sm:text-sm"
                 />
                 <p class="mt-1 text-xs text-slate-500 dark:text-slate-400">
-                  Runs from the worktree's root once for each agent that opens a browser, in that agent's sandbox.
+                  Runs from the checkout's root once for each agent that opens a browser, in that agent's sandbox.
                   It creates a user and an organization and prints the magic link to sign in with. Leave empty to
                   sign in as the QA and Demo prompts say.
                 </p>
@@ -934,7 +911,7 @@ defmodule RailWeb.Settings.ProjectsLive do
             <p class="mt-1 break-words">
               Rail writes them to
               <code class="font-mono text-[13px] text-slate-700 dark:text-slate-300 break-all">{@env_path}</code>
-              and every worktree of {@env_project.name} once you save.
+              and every task checkout of {@env_project.name} once you save.
             </p>
           </div>
 
@@ -1022,7 +999,6 @@ defmodule RailWeb.Settings.ProjectsLive do
                         }
                         class="h-8 w-8 rounded-md flex items-center justify-center text-slate-400 hover:bg-slate-200 dark:hover:bg-slate-700 focus-visible:outline-2 focus-visible:outline-indigo-500 cursor-pointer"
                       >
-                        <%!-- Keyed by the row, so a row removed above never hands its toggled icon to this one. --%>
                         <.icon id={"env-eye-#{variable[:id].value}"} name="pi-eye" class="size-4" />
                         <.icon
                           id={"env-eye-slash-#{variable[:id].value}"}
@@ -1062,8 +1038,8 @@ defmodule RailWeb.Settings.ProjectsLive do
             <.icon name="pi-plus" class="size-4" />Add variable
           </button>
           <p class="text-xs text-slate-500 dark:text-slate-400">
-            Saved into the clone and every worktree of this project, and into each new worktree once it is set up.
-            A variable here replaces a worktree's own line for the same name, so leave its ports to its setup script.
+            Saved into the clone and every task checkout of this project, and into each new checkout once it is set up.
+            A variable here replaces a checkout's own line for the same name.
             Git ignores the file.
           </p>
           <p
@@ -1169,7 +1145,6 @@ defmodule RailWeb.Settings.ProjectsLive do
         }
       end
 
-    # Unchecking a channel deletes its triage threads with it, so that waits for a yes.
     case channel_removals(socket.assigns, entries) do
       [] ->
         {:noreply, save_channels(socket, entries, selection)}
@@ -1270,7 +1245,6 @@ defmodule RailWeb.Settings.ProjectsLive do
         {:ok, %EnvFile{} = env_file} ->
           assign_env_file(socket, project, env_file, EnvFile.changeset(env_file, %{}))
 
-        # No form, since Save on one that opened empty would overwrite a file nobody could see.
         {:error, reason} when reason != :not_authorized ->
           socket
           |> assign_env_file(project, nil, nil)
@@ -1280,7 +1254,6 @@ defmodule RailWeb.Settings.ProjectsLive do
     {:noreply, socket}
   end
 
-  # Each change is cast from the file as it was read, so the rows the form sends are the whole list.
   def handle_event("validate_env_file", %{"env_file" => params}, socket) do
     changeset = socket.assigns.env_file |> EnvFile.changeset(params) |> Map.put(:action, :validate)
 
@@ -1316,7 +1289,6 @@ defmodule RailWeb.Settings.ProjectsLive do
     {:noreply, socket}
   end
 
-  # An edit from anywhere, such as a learnings channel picked on the Learnings page, shows here too.
   def handle_info({:project_changed, project_id}, socket) do
     socket =
       if Enum.any?(socket.assigns.projects, &(&1.id == project_id)),
@@ -1326,12 +1298,9 @@ defmodule RailWeb.Settings.ProjectsLive do
     {:noreply, socket}
   end
 
-  # The navigation hook subscribes this view to pipeline events it does not use.
   def handle_info(_message, socket), do: {:noreply, socket}
 
-  # Opening, closing and every change clear the last save's result, so it only ever speaks for the rows shown.
   defp assign_env_file(socket, project, env_file, changeset) do
-    # Closing hands focus back to the button that opened it, as the modal leaves the page with it.
     close = project && JS.push(JS.focus(to: "#env-file-project-#{project.id}"), "close_env_file")
 
     socket
@@ -1347,7 +1316,6 @@ defmodule RailWeb.Settings.ProjectsLive do
     |> assign(:env_read_error, nil)
   end
 
-  # A row just added shows no error until its name has been touched or the form is saved.
   defp name_error(variable, %Ecto.Changeset{action: action}) do
     with true <- action == :save or Phoenix.Component.used_input?(variable[:name]),
          [{message, _opts} | _others] <- variable[:name].errors do
@@ -1361,12 +1329,11 @@ defmodule RailWeb.Settings.ProjectsLive do
   defp labelled(prefix, name), do: "#{prefix} #{name}"
 
   defp saved_message(0), do: "Saved to the clone"
-  defp saved_message(1), do: "Saved to the clone and 1 worktree"
-  defp saved_message(worktrees), do: "Saved to the clone and #{worktrees} worktrees"
+  defp saved_message(1), do: "Saved to the clone and 1 task checkout"
+  defp saved_message(checkouts), do: "Saved to the clone and #{checkouts} task checkouts"
 
   defp assign_changeset(socket, changeset), do: assign(socket, :changeset, changeset)
 
-  # The rules one to a line, as the form edits them.
   defp platform_paths_text(changeset) do
     changeset |> Ecto.Changeset.get_field(:platform_paths) |> Enum.map_join("\n", &"#{&1.glob} #{&1.platform}")
   end
@@ -1379,7 +1346,6 @@ defmodule RailWeb.Settings.ProjectsLive do
   attr :index, :integer, required: true
   attr :changeset, :any, required: true
 
-  # iOS's or Android's own settings, each field named for its place in the embedded list.
   defp platform_fields(assigns) do
     settings =
       Enum.find(Ecto.Changeset.get_field(assigns.changeset, :platform_settings), &(&1.platform == assigns.platform)) ||
@@ -1491,8 +1457,8 @@ defmodule RailWeb.Settings.ProjectsLive do
         </label>
       </div>
       <p class="text-xs text-slate-500 dark:text-slate-400">
-        The toolchain command runs on each Mac host in a copy of the default branch each time it moves, to build the cache {@label} sandboxes start from.
-        The setup script runs once in a sandbox of this platform's, and CI runs in it on every commit, beside the other platforms'.
+        The toolchain command runs on each Mac host in a copy of the default branch each time it moves, to build the cache a task's {@label} work starts from.
+        The setup script runs once per task on the Mac, and CI runs there on every commit, beside the other platforms', with this env.
       </p>
       <p
         :for={{error, i} <- Enum.with_index(@errors)}
@@ -1525,9 +1491,6 @@ defmodule RailWeb.Settings.ProjectsLive do
     end
   end
 
-  # Each workspace is asked for its channels; one Slack cannot answer for adds nothing to pick.
-  # A channel the project has that Slack did not list stays on the form, checked, so saving
-  # never removes it, or its threads, without an admin unchecking it.
   defp slack_channel_options(stored) do
     listed =
       Enum.flat_map(Projects.list_slack_workspaces(), fn workspace ->
@@ -1567,7 +1530,6 @@ defmodule RailWeb.Settings.ProjectsLive do
     end
   end
 
-  # Each channel the project has that the save leaves out, with how many triage threads go with it.
   defp channel_removals(assigns, entries) do
     kept = MapSet.new(entries, & &1["external_id"])
     names = Map.new(assigns.slack_channel_options, &{&1.id, &1.name})

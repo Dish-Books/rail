@@ -61,7 +61,6 @@ describe("CommandOutput", () => {
     CommandOutput.updated.call(hook);
     assert.equal(el.scrollTop, 1400);
 
-    // Moving the block's own box must not move the conversation around it.
     assert.deepEqual(touched, []);
 
     CommandOutput.destroyed.call(hook);

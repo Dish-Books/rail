@@ -10,7 +10,6 @@ defmodule Rail.Mcp.Utils.McpToolsTest do
     %{names: Map.new(stages, fn stage -> {stage, %Role{stage: stage} |> mcp_tools() |> Enum.map(& &1["name"])} end)}
   end
 
-  # The engineer commits with git itself, and its turn ending is what hands the commits over.
   test "each stage that writes something is offered exactly its own save tool", %{names: names} do
     assert names[:plan] == [
              "browser_connect",
@@ -30,6 +29,8 @@ defmodule Rail.Mcp.Utils.McpToolsTest do
                "browser_connect",
                "browser_problems",
                "browser_close",
+               "mac_connect",
+               "mac_release",
                "run_platform_check",
                "save_report",
                "ask_questions",
@@ -72,8 +73,6 @@ defmodule Rail.Mcp.Utils.McpToolsTest do
     end
   end
 
-  # The engineer drives it only to retake the screenshots the repository commits, such as a help center's, and Plan
-  # only to see the screens it designs for as they render.
   test "each agent that checks a round is offered its own tools, and the four that drive the app a browser",
        %{names: names} do
     browser = ["browser_connect", "browser_problems", "browser_close"]
@@ -81,13 +80,14 @@ defmodule Rail.Mcp.Utils.McpToolsTest do
     assert Enum.sort(for({stage, tools} <- names, "browser_connect" in tools, do: stage)) ==
              [:demo, :engineer, :plan, :qa]
 
-    # QA and the demo on iOS or Android drive a device instead.
     assert Enum.sort(for({stage, tools} <- names, "device_connect" in tools, do: stage)) == [:demo, :qa]
 
     assert names[:qa] ==
              browser ++
                [
                  "device_connect",
+                 "mac_connect",
+                 "mac_release",
                  "qa_plan",
                  "qa_check",
                  "qa_shot",
@@ -105,6 +105,8 @@ defmodule Rail.Mcp.Utils.McpToolsTest do
              browser ++
                [
                  "device_connect",
+                 "mac_connect",
+                 "mac_release",
                  "demo_start",
                  "demo_say",
                  "demo_cut",
@@ -115,7 +117,14 @@ defmodule Rail.Mcp.Utils.McpToolsTest do
                ]
   end
 
-  # A person can ask for the picked design to change, which the review agent saves as Plan did.
+  test "only the engineer, QA and the demo are offered a Mac, which they say the platform of", %{names: names} do
+    assert Enum.sort(for({stage, tools} <- names, "mac_connect" in tools, do: stage)) == [:demo, :engineer, :qa]
+    assert Enum.sort(for({stage, tools} <- names, "mac_release" in tools, do: stage)) == [:demo, :engineer, :qa]
+
+    assert %{"inputSchema" => %{"properties" => %{"platform" => %{"enum" => ["ios", "android"]}}}} =
+             %Role{stage: :engineer} |> mcp_tools() |> Enum.find(&(&1["name"] == "mac_connect"))
+  end
+
   test "the review agent is offered the tools it saves findings, the review, the next plan and the design with",
        %{names: names} do
     assert names[:review_lead] ==
@@ -143,7 +152,6 @@ defmodule Rail.Mcp.Utils.McpToolsTest do
     assert for({stage, tools} <- names, "save_fix_plan" in tools, do: stage) == [:review_lead]
   end
 
-  # One save_finding holds both kinds and a fix round's report, so it takes a code range, evidence and a fix alike.
   test "save_finding takes a code finding's range, a screen finding's steps, evidence and a fix's report" do
     assert %{
              "inputSchema" => %{
@@ -168,7 +176,6 @@ defmodule Rail.Mcp.Utils.McpToolsTest do
            } = %Role{stage: :review_lead} |> mcp_tools() |> Enum.find(&(&1["name"] == "save_finding"))
   end
 
-  # Rail names the file, so a shot takes a caption and a browser and never a path.
   test "qa_shot takes what the picture shows, which browser and at what width, and nothing else" do
     assert %{"inputSchema" => %{"properties" => properties, "required" => ["name"]}} =
              %Role{stage: :qa} |> mcp_tools() |> Enum.find(&(&1["name"] == "qa_shot"))
@@ -182,7 +189,6 @@ defmodule Rail.Mcp.Utils.McpToolsTest do
     assert map_size(properties) == 3
   end
 
-  # The key is what pairs a state's pictures across rounds, and Rail names the file.
   test "save_screen takes the state's key, what it shows, which browser and at what width, and never a path" do
     assert %{
              "inputSchema" => %{
@@ -194,7 +200,6 @@ defmodule Rail.Mcp.Utils.McpToolsTest do
     assert Map.keys(properties) == ["browser", "key", "label", "width"]
   end
 
-  # A carried state keeps its picture, so there is nothing to photograph or label.
   test "carry_screen takes only the state's key" do
     assert %{"inputSchema" => %{"properties" => properties, "required" => ["key"]}} =
              %Role{stage: :qa} |> mcp_tools() |> Enum.find(&(&1["name"] == "carry_screen"))
@@ -204,11 +209,8 @@ defmodule Rail.Mcp.Utils.McpToolsTest do
 
   test "a stage with no output of its own is offered only the knowledge base and the project's tickets", %{names: names} do
     assert names[:triage] == ["knowledge_search", "search_issues", "get_issue"]
-
-    # Product, design and architect run inside Plan, on its tools; no run holds those roles now.
   end
 
-  # The one-shot curator passes reach no MCP tools, so only the curator's run on a task can save a proposal.
   test "only the curator is offered save_learning_proposal, which takes a rule's own fields", %{names: names} do
     assert %Role{stage: :curator} |> mcp_tools() |> Enum.map(& &1["name"]) ==
              ["save_learning_proposal", "knowledge_search", "search_issues", "get_issue"]

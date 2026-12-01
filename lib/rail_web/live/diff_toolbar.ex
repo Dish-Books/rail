@@ -46,7 +46,6 @@ defmodule RailWeb.Live.DiffToolbar do
         <span class="font-mono">{@picker.parent.parent}</span>
       </span>
 
-      <%!-- Wrap is this browser's choice, which the hook applies and tells the stage. --%>
       <.segmented_control
         id="diff-wrap"
         data-qa="diff_wrap"
@@ -62,7 +61,6 @@ defmodule RailWeb.Live.DiffToolbar do
         option_qa="diff_wrap_option"
       />
 
-      <%!-- Wrapped, since the stat's own display would beat a hidden class on it. --%>
       <span class="hidden @2xl:inline-flex shrink-0">
         <.diff_stat additions={@additions} deletions={@deletions} />
       </span>

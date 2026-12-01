@@ -4,16 +4,13 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"io"
 	"log"
 	"math/rand/v2"
 	"net"
 	"net/http"
 	"os"
-	"os/user"
 	"path/filepath"
-	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -27,33 +24,28 @@ type config struct {
 	AccessID     string
 	AccessSecret string
 	State        string
-	UID, GID     int
-	// Exe is the binary the shims in State/bin link to.
+
 	Exe        string
 	Version    string
 	MinBackoff time.Duration
 	MaxBackoff time.Duration
 	Log        *log.Logger
-	// A unix socket to reach URL through, as rail-host offers on the Mac; empty to dial URL itself.
-	Socket string
-	// Where commands reach Rail's Claude proxy and MCP server; a free loopback port by default.
+
 	HTTPAddr string
+
+	Seed string
 }
 
 const defaultPath = "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
 
-// stateDir is $RAIL_RUNNER_STATE, or a folder of the runner's own: /var/lib for
-// root in a container, the home folder for an ordinary user, as on the Mac.
 func stateDir() string {
 	if dir := os.Getenv("RAIL_RUNNER_STATE"); dir != "" {
 		return dir
 	}
-	if os.Geteuid() != 0 {
-		if home, err := os.UserHomeDir(); err == nil {
-			return filepath.Join(home, ".rail-runner")
-		}
+	if home, err := os.UserHomeDir(); err == nil {
+		return filepath.Join(home, ".rail-runner")
 	}
-	return "/var/lib/rail-runner"
+	return filepath.Join(os.TempDir(), "rail-runner")
 }
 
 func configFromEnv() (config, error) {
@@ -62,27 +54,13 @@ func configFromEnv() (config, error) {
 		Token:        os.Getenv("RAIL_SANDBOX_TOKEN"),
 		AccessID:     os.Getenv("RAIL_ACCESS_CLIENT_ID"),
 		AccessSecret: os.Getenv("RAIL_ACCESS_CLIENT_SECRET"),
-		Socket:       os.Getenv("RAIL_SANDBOX_UNIX_SOCKET"),
 		HTTPAddr:     os.Getenv("RAIL_RUNNER_HTTP"),
+		Seed:         os.Getenv("RAIL_SEED_CHECKOUT"),
 		State:        stateDir(),
-		UID:          1000,
-		GID:          1000,
 		Version:      version,
 	}
 	if cfg.URL == "" {
 		return cfg, errors.New("RAIL_SANDBOX_URL is not set")
-	}
-	for _, v := range []struct {
-		name string
-		dst  *int
-	}{{"RAIL_RUNNER_UID", &cfg.UID}, {"RAIL_RUNNER_GID", &cfg.GID}} {
-		if s := os.Getenv(v.name); s != "" {
-			n, err := strconv.Atoi(s)
-			if err != nil || n < 0 {
-				return cfg, fmt.Errorf("%s=%q is not a user id", v.name, s)
-			}
-			*v.dst = n
-		}
 	}
 	exe, err := os.Executable()
 	if err != nil {
@@ -101,14 +79,14 @@ type daemon struct {
 
 	mu    sync.Mutex
 	procs map[string]*proc
-	sess  *session // the welcomed session, or nil
-	// sessChanged is closed and replaced whenever sess changes.
+	sess  *session
+
 	sessChanged chan struct{}
 
-	gitMu sync.Mutex // serializes checkout and sync
+	gitMu sync.Mutex
 
-	httpURL string                     // the HTTP listener, once listening
-	tokens  map[string]json.RawMessage // a Claude token to the process it was made for
+	httpURL string
+	tokens  map[string]json.RawMessage
 }
 
 func newDaemon(cfg config) *daemon {
@@ -132,9 +110,6 @@ func (d *daemon) procsDir() string { return filepath.Join(d.cfg.State, "procs") 
 func (d *daemon) binDir() string   { return filepath.Join(d.cfg.State, "bin") }
 func (d *daemon) sockPath() string { return filepath.Join(d.cfg.State, "runner.sock") }
 
-// Run sets up the state folder and the unix socket, takes back the processes
-// a previous run left, and keeps a connection to Rail until ctx ends.
-// Commands keep running after it returns.
 func (d *daemon) Run(ctx context.Context) error {
 	if err := d.setup(); err != nil {
 		return err
@@ -166,7 +141,7 @@ func (d *daemon) Run(ctx context.Context) error {
 			backoff = d.cfg.MinBackoff
 		}
 		d.log.Printf("connection to Rail: %v", err)
-		// Jitter: somewhere between half and all of the backoff.
+
 		wait := backoff/2 + rand.N(backoff/2+1)
 		select {
 		case <-ctx.Done():
@@ -181,10 +156,6 @@ func (d *daemon) setup() error {
 	if err := os.MkdirAll(d.cfg.State, 0o755); err != nil {
 		return err
 	}
-	// Commands must reach the socket and the shims in State, but not the spool.
-	if err := os.Chmod(d.cfg.State, 0o755); err != nil {
-		return err
-	}
 	if err := os.MkdirAll(d.procsDir(), 0o700); err != nil {
 		return err
 	}
@@ -194,7 +165,7 @@ func (d *daemon) setup() error {
 	if err := os.MkdirAll(d.binDir(), 0o755); err != nil {
 		return err
 	}
-	for _, name := range []string{remoteHelperName, signName} {
+	for _, name := range []string{daemonName, remoteHelperName, signName} {
 		link := filepath.Join(d.binDir(), name)
 		tmp := link + ".tmp"
 		_ = os.Remove(tmp)
@@ -214,7 +185,7 @@ func (d *daemon) listen() (net.Listener, error) {
 	if err != nil {
 		return nil, err
 	}
-	// Any user in the sandbox may use it.
+
 	if err := os.Chmod(d.sockPath(), 0o666); err != nil {
 		ln.Close()
 		return nil, err
@@ -222,15 +193,12 @@ func (d *daemon) listen() (net.Listener, error) {
 	return ln, nil
 }
 
-// cmdEnv is the environment for a command or the runner's own git: the
-// daemon's own, less Rail's secrets, with extra applied and State/bin first on
-// PATH.
 func (d *daemon) cmdEnv(extra map[string]string) []string {
 	var env []string
 	for _, kv := range os.Environ() {
 		k, _, _ := strings.Cut(kv, "=")
 		switch k {
-		case "RAIL_SANDBOX_TOKEN", "RAIL_SANDBOX_URL", "RAIL_SANDBOX_UNIX_SOCKET", "RAIL_ACCESS_CLIENT_ID", "RAIL_ACCESS_CLIENT_SECRET", "RAIL_RUNNER_HTTP", childEnv:
+		case "RAIL_SANDBOX_TOKEN", "RAIL_SANDBOX_URL", "RAIL_ACCESS_CLIENT_ID", "RAIL_ACCESS_CLIENT_SECRET", "RAIL_RUNNER_HTTP", childEnv:
 			continue
 		}
 		env = append(env, kv)
@@ -238,13 +206,6 @@ func (d *daemon) cmdEnv(extra map[string]string) []string {
 	env = envSet(env, "RAIL_RUNNER_STATE", d.cfg.State)
 	if u := d.localURL(); u != "" {
 		env = envSet(env, "RAIL_MCP_URL", u+"/mcp")
-	}
-	if c := d.cred(); c != nil {
-		if u, err := user.LookupId(strconv.Itoa(int(c.Uid))); err == nil {
-			env = envSet(env, "HOME", u.HomeDir)
-			env = envSet(env, "USER", u.Username)
-			env = envSet(env, "LOGNAME", u.Username)
-		}
 	}
 	for k, v := range extra {
 		env = envSet(env, k, v)
@@ -274,8 +235,6 @@ func (d *daemon) clearSession(s *session) {
 	d.mu.Unlock()
 }
 
-// waitSession returns the welcomed session, waiting up to timeout for one
-// while the runner reconnects.
 func (d *daemon) waitSession(timeout time.Duration) *session {
 	deadline := time.After(timeout)
 	for {
@@ -293,8 +252,6 @@ func (d *daemon) waitSession(timeout time.Duration) *session {
 	}
 }
 
-// connectOnce dials Rail and serves one connection until it ends. welcomed
-// reports whether Rail answered hello.
 func (d *daemon) connectOnce(ctx context.Context) (welcomed bool, err error) {
 	h := http.Header{}
 	h.Set("X-Rail-Sandbox-Token", d.cfg.Token)
@@ -306,16 +263,7 @@ func (d *daemon) connectOnce(ctx context.Context) (welcomed bool, err error) {
 		h.Set("CF-Access-Client-Secret", d.cfg.AccessSecret)
 	}
 	dialCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
-	opts := &websocket.DialOptions{HTTPHeader: h}
-	if d.cfg.Socket != "" {
-		// On the Mac, rail-host relays the socket and adds what Cloudflare asks for.
-		opts.HTTPClient = &http.Client{Transport: &http.Transport{
-			DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
-				return (&net.Dialer{}).DialContext(ctx, "unix", d.cfg.Socket)
-			},
-		}}
-	}
-	c, resp, err := websocket.Dial(dialCtx, d.cfg.URL, opts)
+	c, resp, err := websocket.Dial(dialCtx, d.cfg.URL, &websocket.DialOptions{HTTPHeader: h})
 	cancel()
 	if err != nil {
 		if resp != nil && resp.Body != nil {
@@ -324,8 +272,7 @@ func (d *daemon) connectOnce(ctx context.Context) (welcomed bool, err error) {
 		}
 		return false, err
 	}
-	// Control messages (exec with files, sign) can be larger than a frame.
-	c.SetReadLimit(256 << 20)
+	c.SetReadLimit(maxReadMsg)
 	s := newSession(ctx, d, c)
 	return s.run()
 }

@@ -4,7 +4,6 @@ defmodule Rail.Pipeline.Actions.ListScreensTest do
   alias Rail.Pipeline
 
   setup %{project: project} do
-    # The task has no worktree, so a finding saved here is on no commit: which one is not what is listed.
     task = learnings_task(project, "LSC-1", :review)
     qa = Path.join(task.scratch_path, "qa")
     on_exit(fn -> File.rm_rf(task.scratch_path) end)
@@ -12,7 +11,6 @@ defmodule Rail.Pipeline.Actions.ListScreensTest do
     %{task: task, qa: qa}
   end
 
-  # Each shot is a picture and the record beside it, as save_screen writes them.
   test "lists each state once by its newest shot, by label then key, with what cites that picture", %{
     task: task,
     qa: qa
@@ -64,7 +62,6 @@ defmodule Rail.Pipeline.Actions.ListScreensTest do
            ] = Pipeline.list_screens(task)
   end
 
-  # A finding that cited only a replaced picture drops off until it cites the new one.
   test "a finding citing a state's earlier picture is not listed with it", %{task: task, qa: qa} do
     File.mkdir_p!(Path.join([qa, "screens", "toolbar"]))
 
@@ -98,7 +95,6 @@ defmodule Rail.Pipeline.Actions.ListScreensTest do
     assert [%{key: "toolbar", file: "screens/toolbar/2.jpg", findings: []}] = Pipeline.list_screens(task)
   end
 
-  # Mixing rounds shows states beside each other that no one commit left together.
   test "lists only the newest round's states, or every round's when asked", %{task: task, qa: qa} do
     for {key, round} <- [{"toolbar", 2}, {"file-list", 3}, {"activity", nil}] do
       File.mkdir_p!(Path.join([qa, "screens", key]))
@@ -117,7 +113,6 @@ defmodule Rail.Pipeline.Actions.ListScreensTest do
     assert [] = Pipeline.list_screens(task)
   end
 
-  # Anything under scratch may have been written by an agent, so only Rail's own shape is read.
   test "passes over a record that is not the shape Rail writes, or whose picture is missing or a link", %{
     task: task,
     qa: qa

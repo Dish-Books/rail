@@ -9,7 +9,6 @@ let chips;
 let control;
 let rowOf;
 let focusCalls;
-// #main-content, under the 44px app bar.
 const viewport = () => ({ top: 44, bottom: 1080 });
 const onScreen = { top: 400, bottom: 424 };
 const offScreen = { top: -1757, bottom: -1733 };
@@ -24,7 +23,6 @@ beforeEach(() => {
     addEventListener: (type, listener, options) => listeners.push({ type, listener, signal: options.signal })
   };
   doc.activeElement = doc.body;
-  // A chip, a Start or any control: what focus can land on, with where it sits.
   chip = (name, box = onScreen) => ({
     name,
     getBoundingClientRect: () => box,
@@ -39,7 +37,6 @@ beforeEach(() => {
       if (entry.type === type && !entry.signal.aborted) entry.listener();
     }
   };
-  // A control in a row: whether the browser shows its focus ring, and whether it sits in the status picker.
   control = (name, { visible = true, picker = false } = {}) => ({
     name,
     matches: (selector) => selector === ":focus-visible" && visible,
@@ -197,7 +194,6 @@ test("a Start already removed leaves focus to handFocus, even with its link stil
   assert.deepEqual(focusCalls, []);
 });
 
-// A guard beside the two tests above: it fails if restoreFocus stops checking where focus is or whose row it was.
 test("focus still on something, or a row the person left, is not touched", () => {
   const start = chip("start");
   start.isConnected = true;

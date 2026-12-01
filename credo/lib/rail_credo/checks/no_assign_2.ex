@@ -67,17 +67,14 @@ defmodule RailCredo.Checks.NoAssign2 do
     set
   end
 
-  # Unqualified call: assign(arg1, arg2)
   defp traverse({:assign, meta, [_socket, second_arg]} = ast, ctx, piped) do
     if MapSet.member?(piped, meta_key(meta)) do
-      # Right-hand side of a pipe with two explicit args = effective arity 3, OK.
       {ast, ctx}
     else
       if variable_ref?(second_arg), do: {ast, ctx}, else: {ast, add_issue(ctx, meta)}
     end
   end
 
-  # Piped call with one explicit arg = effective arity 2.
   defp traverse({:assign, meta, [only_arg]} = ast, ctx, piped) do
     if MapSet.member?(piped, meta_key(meta)) do
       if variable_ref?(only_arg), do: {ast, ctx}, else: {ast, add_issue(ctx, meta)}
@@ -86,7 +83,6 @@ defmodule RailCredo.Checks.NoAssign2 do
     end
   end
 
-  # Qualified call: Mod.assign(arg1, arg2) - e.g. Phoenix.Component.assign/2
   defp traverse(
          {{:., _dot_meta, [_module, :assign]}, meta, [_socket, second_arg]} = ast,
          ctx,
@@ -109,7 +105,6 @@ defmodule RailCredo.Checks.NoAssign2 do
 
   defp traverse(ast, ctx, _piped), do: {ast, ctx}
 
-  # A plain variable reference: {name, meta, nil | atom} where context is not a list.
   defp variable_ref?({name, _meta, context}) when is_atom(name) and not is_list(context), do: true
   defp variable_ref?(_term), do: false
 

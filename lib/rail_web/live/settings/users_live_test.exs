@@ -202,7 +202,6 @@ defmodule RailWeb.Settings.UsersLiveTest do
     assert has_element?(view, "#user-projects-#{regular_user.id}", "All projects")
     assert has_element?(view, "#user-role-badge-#{regular_user.id}", "Admin")
 
-    # Disabled boxes are not sent, so only the flag comes back.
     render_change(view, "update_access", %{"user_id" => regular_user.id, "user" => %{"admin" => "false"}})
 
     assert %User{admin: false, project_ids: [^granted]} = Repo.get!(User, regular_user.id)
@@ -406,7 +405,6 @@ defmodule RailWeb.Settings.UsersLiveTest do
     view |> form("#invite-form", %{"email" => "helper@example.com", "role" => "tester"}) |> render_change()
     assert has_element?(view, "#invite-role-tester-input[checked]")
 
-    # A half-filled invite keeps its role along with its email.
     view |> element("#invite-sheet-close") |> render_click()
     view |> element("#invite-button") |> render_click()
     assert has_element?(view, "#invite-role-tester-input[checked]")
@@ -531,7 +529,6 @@ defmodule RailWeb.Settings.UsersLiveTest do
     assert has_element?(view, "#invite-admin-checkbox[checked]")
     assert has_element?(view, "#invite-sheet-project-#{second_project.id}[checked][disabled]")
 
-    # Disabled boxes are not sent, so unticking Admin sends only the blank.
     render_change(view, "invite_form_change", %{"email" => "typing@example.com", "project_ids" => [""]})
 
     assert has_element?(view, "#invite-sheet-project-#{project.id}[checked]")
@@ -559,8 +556,6 @@ defmodule RailWeb.Settings.UsersLiveTest do
     view |> form("#invite-form", %{"email" => "nope@example.com"}) |> render_submit()
     assert has_element?(view, "#users-error-text", "Failed to send the invite.")
 
-    # A changeset that failed on something other than the address has no email error
-    # to quote back.
     expect(Users, :invite_user, fn _scope, _attrs ->
       {:error, Ecto.Changeset.add_error(Invite.changeset(%Invite{}, %{email: "ok@example.com"}), :admin, "is bad")}
     end)

@@ -16,10 +16,6 @@ defmodule Rail.Triage.Actions.SendTriageReplyTest do
   alias Rail.Users
 
   setup context do
-    # A pass checks the default branch out and reads the Triage prompt from it, both through Rail.Git.
-    # The project has no clone, so these answer as git would for a default branch with no .rail/prompts.
-    stub(Git, :checkout_detached_worktree, fn _project, worktree_path -> {:ok, worktree_path} end)
-    stub(Git, :remove_worktree, fn _clone_path, _worktree_path -> :ok end)
     stub(Git, :read_default_branch_file, fn _project, path -> {:error, "fatal: path '#{path}' does not exist"} end)
 
     %{project: project} = triage_project()
@@ -226,7 +222,6 @@ defmodule Rail.Triage.Actions.SendTriageReplyTest do
       followup_text: "And on BILL-9."
     })
 
-    # A Send that outlived its lock claims the second follow-up and a ticket while this one adds the first.
     expect(Issues, :comment, fn scope, issue, attrs ->
       Repo.update_all(from(i in Item, where: i.key == "export-gone"), set: [followup_posted_at: DateTime.utc_now()])
       Repo.update_all(from(i in Item, where: i.key == "slot-held"), set: [issue_created_by_id: scope.user.id])

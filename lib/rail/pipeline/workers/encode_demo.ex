@@ -12,7 +12,6 @@ defmodule Rail.Pipeline.Workers.EncodeDemo do
   """
   use Oban.Worker,
     queue: :issues,
-    # A second attempt is what Oban's lifeline rescues an encode a deploy cut off into.
     max_attempts: 2,
     unique: [keys: [:task_id, :platform], states: [:available, :scheduled, :executing, :retryable], period: :infinity]
 
@@ -80,8 +79,6 @@ defmodule Rail.Pipeline.Workers.EncodeDemo do
     end
   end
 
-  # Spoken before the encode, so the encode knows how long each line takes. A machine with no Google credentials
-  # makes silent demos, which is nothing to say; a voice that failed is said, and the demo goes out silent.
   defp voice_over(%Task{}, _directory, []), do: nil
 
   defp voice_over(%Task{} = task, directory, beats) do
@@ -106,9 +103,6 @@ defmodule Rail.Pipeline.Workers.EncodeDemo do
     end
   end
 
-  # The whole file every time, because it is a statement of the take rather than
-  # a journal of it: the moment each caption was said is kept exactly as it was,
-  # so the next encode starts from the recording's clock and not from this one's.
   defp timed(directory, beats, video_times) do
     lines =
       beats
@@ -135,8 +129,6 @@ defmodule Rail.Pipeline.Workers.EncodeDemo do
     end
   end
 
-  # The tracker keeps the video, since the scratch directory goes when the task is
-  # cleaned up; the pull request links to it for whoever reviews it there.
   defp publish(%Task{issue: %Issue{} = issue} = task, %Demo{} = demo, platform) do
     %Project{} = project = Repo.get!(Project, task.project_id)
     name = if platform, do: "#{issue.identifier}-#{platform}-demo.webm", else: "#{issue.identifier}-demo.webm"
@@ -172,7 +164,6 @@ defmodule Rail.Pipeline.Workers.EncodeDemo do
     end
   end
 
-  # A re-recorded demo replaces its platform's link rather than adding another, and keeps the other platforms'.
   defp with_demo(body, asset_url, heading) do
     section = "\n\n## #{heading}\n\n[Watch the demo](#{asset_url})"
     pattern = ~r/\n\n## #{heading}\n\n\[Watch the demo\]\([^)]*\)/
@@ -182,11 +173,8 @@ defmodule Rail.Pipeline.Workers.EncodeDemo do
       else: String.trim_trailing(body || "") <> section
   end
 
-  # ffmpeg says what went wrong in its last few lines and spends everything above
-  # them listing how it was built.
   defp tail(output), do: String.slice(output, -500, 500)
 
-  # One line, since a log line that wraps reads its tail as the agent's words.
   defp say(%Task{} = task, text) do
     {:ok, %Role{id: role_id}} = Roles.get_role(project_id: task.project_id, stage: :demo)
 

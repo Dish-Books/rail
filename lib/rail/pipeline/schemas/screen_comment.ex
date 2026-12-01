@@ -15,13 +15,10 @@ defmodule Rail.Pipeline.Schemas.ScreenComment do
   @primary_key {:id, UXID, autogenerate: true, prefix: "scm"}
   schema "screen_comments" do
     field :key, :string
-    # The state's label and the commit of its shot when the comment was written, set from the shot, never the client.
     field :label, :string
     field :commit, :string
     field :body, :string
-    # The pictures sent with it, by their names in the task's attachments folder.
     field :images, {:array, :string}, default: []
-    # Left out of the changeset, so only sending moves it.
     field :status, Ecto.Enum, values: [:unsent, :sent], default: :unsent
 
     belongs_to :task, Task
@@ -50,7 +47,6 @@ defmodule Rail.Pipeline.Schemas.ScreenComment do
   def edit_changeset(%__MODULE__{} = comment, attrs) do
     comment
     |> cast(attrs, [:body])
-    # A blank text casts to nil, which is refused below.
     |> update_change(:body, &(&1 && String.trim(&1)))
     |> validate_comment_body()
   end
@@ -75,7 +71,6 @@ defmodule Rail.Pipeline.Schemas.ScreenComment do
 
   defp picture(%__MODULE__{}, nil, _scratch_path), do: nil
 
-  # A retake since the comment was written moved the picture on, so the lead is told which commit it shows now.
   defp picture(%__MODULE__{commit: commit}, %{file: file, commit: now}, scratch_path) do
     retaken = if is_binary(now) and now != commit, do: ", retaken on #{short(now)}", else: ""
     "Picture: #{Path.join([scratch_path, "qa", file])}#{retaken}"

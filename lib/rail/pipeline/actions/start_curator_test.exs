@@ -13,15 +13,14 @@ defmodule Rail.Pipeline.Actions.StartCuratorTest do
 
   setup %{project: project} do
     task = learnings_task(project, "SCU-1", :finalize)
-    # Git is only ever asked through Rail.Git, so the worktree is a plain directory on a clean branch.
     worktree = Path.join(task.scratch_path, "worktree")
     Enum.each([worktree, worktree <> ".git"], &File.mkdir_p!/1)
     on_exit(fn -> File.rm_rf(task.scratch_path) end)
-    stub(Git, :get_or_create_worktree, fn _project, task -> {:ok, task.worktree_path} end)
+    stub(Git, :get_or_create_checkout, fn _project, task -> {:ok, task.checkout_path} end)
     stub(Git, :branch_fingerprint, fn _path -> %{head_sha: String.duplicate("a", 40), dirty_digest: "clean"} end)
 
     {:ok, task} =
-      Pipeline.update_task(task, %{worktree_path: worktree, pr_number: 41, marked_ready_at: DateTime.utc_now()})
+      Pipeline.update_task(task, %{checkout_path: worktree, pr_number: 41, marked_ready_at: DateTime.utc_now()})
 
     {:ok, curator} = Roles.get_role(project_id: project.id, stage: :curator)
     %{task: task, curator: curator, dir: Path.join(task.scratch_path, "learnings")}
@@ -117,7 +116,6 @@ defmodule Rail.Pipeline.Actions.StartCuratorTest do
   test "a task merged while its files were written starts nothing", %{task: task} do
     reject(Tools, :start_os_process, 2)
 
-    # The files are written before the lock is taken, so a merge can land between the two.
     expect(Learnings, :write_task_files, fn written, dir ->
       {:ok, _merged} = Pipeline.update_task(written, %{merged_at: DateTime.utc_now()})
       Mimic.call_original(Learnings, :write_task_files, [written, dir])
@@ -140,7 +138,6 @@ defmodule Rail.Pipeline.Actions.StartCuratorTest do
 
     reject(Tools, :start_os_process, 2)
 
-    # A chat message can start a turn between the first check and the lock, which the check under the lock refuses.
     expect(Learnings, :write_task_files, fn written, dir ->
       {:ok, _chatting} = Pipeline.update_run(run, %{status: :running})
       Mimic.call_original(Learnings, :write_task_files, [written, dir])

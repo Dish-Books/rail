@@ -32,7 +32,6 @@ defmodule Rail.Git.Actions.CiEnvTest do
     assert config =~ "user.name=Ada Lovelace\nuser.email=ada-ci-env@example.com\n"
   end
 
-  # CI runs scripts an agent wrote, so it gets nothing to push with: Rail pushes the receipt it leaves.
   test "gives CI no credential to push with, and says Rail pushes its receipt", %{project: project, task: task} do
     reject(&Git.credential_env/1)
 

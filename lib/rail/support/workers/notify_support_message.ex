@@ -45,7 +45,6 @@ defmodule Rail.Support.Workers.NotifySupportMessage do
     :ok
   end
 
-  # Read when each job runs, so turning it off, unlinking Slack, a role change or losing the project stops what was queued.
   defp subscribed?(%User{} = user, project_id) do
     scope = Scope.for_user(user)
 
@@ -55,7 +54,6 @@ defmodule Rail.Support.Workers.NotifySupportMessage do
   end
 
   defp text(%Conversation{} = conversation, %Message{} = message) do
-    # The first message, as the Support queue preloads it, so an untitled conversation reads the same in both places.
     first = from(m in Message, order_by: [asc: m.posted_at, asc: m.id], limit: 1)
     title = conversation |> Repo.preload(messages: first) |> Conversation.title_or_preview()
     link = "<#{RailWeb.Endpoint.url()}/support/#{conversation.id}|#{escape(title)}>"
@@ -70,7 +68,6 @@ defmodule Rail.Support.Workers.NotifySupportMessage do
     if String.length(said) > @excerpt_length, do: String.slice(said, 0, @excerpt_length) <> "…", else: said
   end
 
-  # Slack reads these three as markup in a message's text.
   defp escape(text),
     do: text |> String.replace("&", "&amp;") |> String.replace("<", "&lt;") |> String.replace(">", "&gt;")
 end

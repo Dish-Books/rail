@@ -10,14 +10,6 @@ import (
 	"time"
 )
 
-// When rail-runner is a container's entrypoint it is PID 1, which inherits
-// every orphaned process (an agent's backgrounded server, say) and must reap
-// them, or they stay zombies. The daemon can't reap with wait4(-1) without
-// stealing its own commands' exit statuses from os/exec, so PID 1 runs as a
-// minimal init instead: it starts the daemon as its child, forwards signals
-// to it, reaps everything, and restarts the daemon if it dies after running
-// a while (the commands keep running, and the new daemon takes them back from
-// procs/).
 const childEnv = "RAIL_RUNNER_CHILD"
 
 func shouldRunInit() bool {
@@ -78,7 +70,7 @@ func initMain(args []string) int {
 			continue
 		}
 		if err != nil {
-			// No children at all: nothing left to look after.
+
 			return 1
 		}
 		mu.Lock()
@@ -87,7 +79,7 @@ func initMain(args []string) int {
 		if !isDaemon {
 			continue
 		}
-		// Stopping, or failing at once (bad configuration): give up.
+
 		if stop || time.Since(started) < 10*time.Second {
 			if ws.Signaled() {
 				return 128 + int(ws.Signal())

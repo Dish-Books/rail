@@ -3,9 +3,6 @@ defmodule RailWeb.Settings.BackendsLiveTest do
 
   import Phoenix.LiveViewTest
 
-  # The backend lib/test_helper.exs seeds for the shared project's roles is the oldest, so
-  # it heads every list as `_seeded`.
-
   alias Rail.Repo
   alias Rail.Scope
   alias Rail.Tools
@@ -17,7 +14,6 @@ defmodule RailWeb.Settings.BackendsLiveTest do
   end
 
   test "redirects non-admin user to /", %{conn: conn} do
-    # The first registered user is promoted to admin, so seed one before the regular user
     {:ok, admin} =
       Users.register_oauth_user(%{
         github_id: "gh_backends_live_1",
@@ -42,7 +38,6 @@ defmodule RailWeb.Settings.BackendsLiveTest do
   end
 
   test "starts empty and adds an unsaved card per kind", %{conn: conn} do
-    # The backend lib/test_helper.exs seeds would otherwise fill the empty page.
     stub(Tools, :list_backends, fn -> [] end)
 
     {:ok, user} =
@@ -69,7 +64,6 @@ defmodule RailWeb.Settings.BackendsLiveTest do
     assert has_element?(view, "[id^='account-label-new-']", "Not saved yet")
     refute has_element?(view, "[id^='status-badge-new-']")
 
-    # A backend is signed in once it is saved, so a draft offers no sign-in.
     refute has_element?(view, "[id^='login-new-']")
   end
 
@@ -90,7 +84,6 @@ defmodule RailWeb.Settings.BackendsLiveTest do
     view |> element("[id^='add-model-new-']") |> render_click()
     refute has_element?(view, "[id^='no-models-new-']")
 
-    # An id is what makes a model; a row without one adds nothing.
     view |> element("[id^='confirm-add-model-new-']") |> render_click()
     refute has_element?(view, "[id^='model-row-new-']")
 
@@ -124,11 +117,9 @@ defmodule RailWeb.Settings.BackendsLiveTest do
     assert has_element?(view, "#saved-#{id}", "Saved")
     refute has_element?(view, "[id^='backend-card-new-']")
 
-    # The saved values are rendered back on reload
     assert {:ok, reloaded, _html} = live(authed_conn, ~p"/settings/backends")
     assert has_element?(reloaded, "#backend-label-#{id}", "work")
 
-    # Saved backends start folded; their settings open from the header.
     refute has_element?(reloaded, "#backend-body-#{id}")
     reloaded |> element("#backend-header-#{id}") |> render_click()
     assert has_element?(reloaded, "#executable-path-#{id}[value='/usr/local/bin/claude']")
@@ -186,21 +177,14 @@ defmodule RailWeb.Settings.BackendsLiveTest do
 
     assert {:ok, %{pid: view_pid} = view, _html} = live(authed_conn, ~p"/settings/backends")
 
-    # Only a CLI Rail can sign in gets the controls.
-
     view |> element("#start-login-#{backend.id}") |> render_click()
     render_async(view)
 
-    # The session belongs to the page, so leaving it ends the sign-in.
     assert_received {:owner, ^view_pid}
     assert has_element?(view, "#login-url-#{backend.id}[href='#{url}']")
 
-    # Signing in is followed by reading the account's usage, which is what the
-    # card then shows.
     expect(Tools, :submit_backend_login_code, fn _scope, ^session, "the-code" -> :ok end)
 
-    # The card says it is signing in only while the read is still running, so the
-    # read waits here until the assertion below has seen it.
     expect(Tools, :refresh_usage, fn ->
       send(test_pid, {:reading_usage, self()})
       assert_receive :finish_reading
@@ -268,7 +252,6 @@ defmodule RailWeb.Settings.BackendsLiveTest do
     render_async(view)
     refute has_element?(view, "#login-error-#{backend.id}")
 
-    # A rejected code says so, and a fresh sign-in can be started.
     expect(Tools, :submit_backend_login_code, fn _scope, ^session, "bad" -> {:error, "Invalid code"} end)
     view |> element("#login-code-form-#{backend.id}") |> render_submit(%{"code" => "bad"})
     render_async(view)
@@ -307,7 +290,6 @@ defmodule RailWeb.Settings.BackendsLiveTest do
     view |> element("#logout-#{backend.id}") |> render_click()
     assert has_element?(view, "#login-error-#{backend.id}", "Not logged in")
 
-    # The card changes as soon as the CLI signs out, without waiting on a refresh.
     expect(Tools, :logout_backend, fn _scope, %Backend{} ->
       {:ok, Repo.update!(Backend.usage_changeset(backend, %{status: :signed_out}))}
     end)
@@ -447,8 +429,6 @@ defmodule RailWeb.Settings.BackendsLiveTest do
 
     authed_conn = log_in_user(conn, user)
     now = DateTime.utc_now()
-    # Anchored to the day rather than to an offset, so a run near midnight still
-    # reads as today.
     reset_today = DateTime.to_iso8601(DateTime.new!(DateTime.to_date(now), ~T[23:00:00], "Etc/UTC"))
 
     reset_tomorrow =
@@ -509,8 +489,6 @@ defmodule RailWeb.Settings.BackendsLiveTest do
     assert has_element?(view, "#window-reset-#{claude.id}-0-2", "reset time unknown")
     refute has_element?(view, "#progress-bar-#{claude.id}-0-2")
 
-    # The wording the server renders is UTC; the instant is what lets the
-    # client rewrite it on the viewer's own clock.
     assert [utc_instant] =
              view
              |> element("#window-reset-#{claude.id}-0-0")
@@ -562,7 +540,6 @@ defmodule RailWeb.Settings.BackendsLiveTest do
 
     assert {:ok, view, _html} = live(authed_conn, ~p"/settings/backends")
 
-    # Signed out is said in the header rather than as a badge or a banner.
     refute has_element?(view, "#status-badge-#{claude.id}")
     assert has_element?(view, "#quotas-unavailable-#{claude.id}")
     view |> element("#backend-header-#{claude.id}") |> render_click()
@@ -572,11 +549,9 @@ defmodule RailWeb.Settings.BackendsLiveTest do
     view |> element("#backend-header-#{other.id}") |> render_click()
     assert has_element?(view, "#banner-#{other.id}", "Failed to fetch usage data")
 
-    # Folding a card hides its settings again.
     view |> element("#backend-header-#{other.id}") |> render_click()
     refute has_element?(view, "#backend-body-#{other.id}")
 
-    # The view re-reads after a refresh, so the probe result is what lands in the row.
     Repo.update!(Backend.usage_changeset(claude, %{status: :ready, usage: []}))
     expect(Tools, :refresh_usage, fn -> {:ok, []} end)
     view |> element("#refresh-quotas-button") |> render_click()
@@ -598,7 +573,6 @@ defmodule RailWeb.Settings.BackendsLiveTest do
     now = DateTime.utc_now()
     test = self()
 
-    # Held until the test lets it go, so the second press lands while the first is still reading.
     expect(Tools, :refresh_usage, fn ->
       send(test, {:refreshing, self()})
 
@@ -613,7 +587,6 @@ defmodule RailWeb.Settings.BackendsLiveTest do
     assert_receive {:refreshing, refresh}
     assert has_element?(view, "#refresh-quotas-button[disabled]")
 
-    # The button is disabled by then, so the press is sent as the event itself; it starts no second read.
     render_click(view, "refresh_quotas", %{})
     send(refresh, :go)
     _done = render_async(view)
@@ -644,7 +617,6 @@ defmodule RailWeb.Settings.BackendsLiveTest do
         })
       )
 
-    # Refreshing is what pulls new usage; the tick only moves the clock.
     expect(Tools, :refresh_usage, fn -> {:ok, []} end)
     view |> element("#refresh-quotas-button") |> render_click()
     _done = render_async(view)
@@ -778,7 +750,6 @@ defmodule RailWeb.Settings.BackendsLiveTest do
     view |> element("#refresh-quotas-button") |> render_click()
     _done = render_async(view)
 
-    # The most recent read is the one the page reports.
     assert has_element?(view, "#quotas-read-at", "quotas read 2h")
     refute has_element?(view, "#quotas-read-at", "2d")
     assert other.fetched_at
@@ -876,7 +847,6 @@ defmodule RailWeb.Settings.BackendsLiveTest do
     view |> element("#remove-model-#{claude.id}-0") |> render_click()
     assert has_element?(view, "#no-models-#{claude.id}")
 
-    # Discarding puts back what was saved.
     view |> element("#discard-backend-#{claude.id}") |> render_click()
     assert has_element?(view, "#executable-found-#{claude.id}", "✓ found")
     assert has_element?(view, "#model-row-#{claude.id}-0", "Opus 5")
@@ -884,7 +854,6 @@ defmodule RailWeb.Settings.BackendsLiveTest do
   end
 
   test "discards a backend that was never saved", %{conn: conn} do
-    # The backend lib/test_helper.exs seeds would otherwise fill the empty page.
     stub(Tools, :list_backends, fn -> [] end)
 
     {:ok, user} =
@@ -929,7 +898,6 @@ defmodule RailWeb.Settings.BackendsLiveTest do
     assert has_element?(view, "#start-login-#{ready_cli.id}", "Sign in")
     refute has_element?(view, "#status-badge-#{ready_cli.id}")
 
-    # A CLI that is not there is a configuration problem before it is a sign-in one.
     refute has_element?(view, "#quotas-unavailable-#{missing_cli.id}")
     assert has_element?(view, "#status-badge-#{missing_cli.id}", "Not configured")
   end
@@ -957,7 +925,6 @@ defmodule RailWeb.Settings.BackendsLiveTest do
     view |> element("#start-login-#{backend.id}") |> render_click()
     render_async(view)
 
-    # A session this page no longer holds is none of its business.
     send(view.pid, {:backend_login_exited, spawn(fn -> :ok end), :ok})
     assert has_element?(view, "#login-code-form-#{backend.id}")
 

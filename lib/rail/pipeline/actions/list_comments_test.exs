@@ -14,7 +14,7 @@ defmodule Rail.Pipeline.Actions.ListCommentsTest do
 
   setup %{project: project} do
     stub(Git, :read_default_branch_file, fn _project, path -> {:error, "fatal: path '#{path}' does not exist"} end)
-    stub(Git, :get_or_create_worktree, fn _project, task -> {:ok, task.worktree_path} end)
+    stub(Git, :get_or_create_checkout, fn _project, task -> {:ok, task.checkout_path} end)
 
     task = learnings_task(project, "LCM-1", :review)
     on_exit(fn -> File.rm_rf(task.scratch_path) end)
@@ -66,8 +66,6 @@ defmodule Rail.Pipeline.Actions.ListCommentsTest do
     {:ok, _pass} = Pipeline.save_review(task)
     test_pid = self()
 
-    # A message to an idle run resumes it in the background, which each test that sends one waits for, so it never
-    # outlives the test's stubs; what is sent after it waits on the run.
     stub(Tools, :start_os_process, fn spawned, _argv ->
       send(test_pid, {:resumed, spawned.id})
       {:ok, %OsProcess{run: spawned}}

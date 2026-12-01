@@ -5,8 +5,9 @@ defmodule RailTest.GitHelpers do
 
   require Logger
 
-  # Under the 60s a test gets, so a git that never returns says what it was rather than timing out.
   @git_timeout_ms 30_000
+
+  @origin_glob "+refs/remotes/origin/*:refs/remotes/origin/*"
 
   @doc """
   Creates a real temporary git repository on disk with initial commits.
@@ -17,8 +18,6 @@ defmodule RailTest.GitHelpers do
     branch = Keyword.get(opts, :branch, "main")
     initial_commit? = Keyword.get(opts, :initial_commit, true)
 
-    # unique_integer restarts per VM, so a dir left behind by a killed run can
-    # collide; the random suffix keeps each run's repos to itself.
     unique_id = System.unique_integer([:positive])
     salt = Base.encode32(:crypto.strong_rand_bytes(5), case: :lower, padding: false)
     dir = Path.join("/tmp", "#{prefix}_#{unique_id}_#{salt}")
@@ -44,9 +43,12 @@ defmodule RailTest.GitHelpers do
   end
 
   @doc """
-  Lays a task out as Rail does under the `:local` runtime: `origin` (`remote`), the project's clone of it (`clone`),
-  and a task of a ticket in that project with its repository (`repo`) and its checkout (`checkout`), made by
-  `Rail.Git.get_or_create_worktree/2`. `:project` and `:task` take attributes for each. Needs the test's database.
+  Lays a task out as Rail and its sandbox do: `origin` (`remote`), the project's clone of it (`clone`), and a task of a
+  ticket in that project with its repository (`repo`), made by `Rail.Git.get_or_create_checkout/2`, and its checkout
+  (`checkout`), cloned from the repository at the task's `checkout_path` as the sandbox's runner would. The runner's
+  `sync` call is played here too (`Rail.Tools.call_sandbox/3`): it pushes the checkout's branch, its CI receipts and a
+  snapshot of its uncommitted work into the repository; any other call goes on as it would. `:project` and `:task`
+  take attributes for each. Needs the test's database.
   """
   def create_task_checkout(opts \\ []) do
     unique = System.unique_integer([:positive])
@@ -74,9 +76,21 @@ defmodule RailTest.GitHelpers do
     {:ok, issue} = Rail.Issues.create_issue(scope, project, %{title: "Issue", description: "A task's checkout"})
     {:ok, task} = Rail.Pipeline.create_task(issue, :engineer)
     {:ok, task} = Rail.Pipeline.update_task(task, Map.new(Keyword.get(opts, :task, [])))
-    ExUnit.Callbacks.on_exit(fn -> Enum.each([Path.dirname(task.worktree_path), task.scratch_path], &File.rm_rf/1) end)
+    ExUnit.Callbacks.on_exit(fn -> Enum.each([Path.dirname(task.checkout_path), task.scratch_path], &File.rm_rf/1) end)
     Req.Test.stub(Rail.GitHub.Client, &Req.Test.json(&1, %{"token" => "ghs_installation_token"}))
-    {:ok, checkout} = Rail.Git.get_or_create_worktree(project, task)
+    {:ok, checkout} = Rail.Git.get_or_create_checkout(project, task)
+    repo = Rail.Pipeline.Schemas.Task.repo_path(task)
+    branch = task.branch_name || task.id
+    File.mkdir_p!(checkout)
+    git!(checkout, ["init", "--quiet"])
+    git!(checkout, ["remote", "add", "origin", repo])
+    git!(checkout, ["config", "remote.origin.fetch", @origin_glob])
+    git!(checkout, ["fetch", "--quiet", "--no-tags", "origin", "refs/heads/#{branch}", @origin_glob])
+    git!(checkout, ["checkout", "--quiet", "-B", branch, "FETCH_HEAD"])
+    git!(checkout, ["config", "user.name", "Rail Test"])
+    git!(checkout, ["config", "user.email", "test@rail.local"])
+    git!(checkout, ["config", "commit.gpgsign", "false"])
+    stub_runner_sync()
 
     %{
       remote: remote,
@@ -84,10 +98,16 @@ defmodule RailTest.GitHelpers do
       project: project,
       issue: issue,
       task: task,
-      repo: Rail.Pipeline.Schemas.Task.repo_path(task),
+      repo: repo,
       checkout: checkout
     }
   end
+
+  @doc """
+  Plays the task's runner for `Tools.call_sandbox/3`: its `sync` pushes a checkout on this disk into the task's
+  repository, as the runner would; anything else goes to the real call.
+  """
+  def stub_runner_sync, do: Mimic.stub(Tools, :call_sandbox, &runner_call/3)
 
   @doc """
   Executes a git command in the given directory and raises if it fails.
@@ -105,7 +125,6 @@ defmodule RailTest.GitHelpers do
         raise "git #{Enum.join(args, " ")} in #{dir} failed (exit #{code}): #{err}"
 
       # coveralls-ignore-start (a git that never returns; CI has seen a plain init and commit do it,
-      # with no git left running, so the command is run once more and what held it is logged)
       nil ->
         report = hung_report(command, dir, args)
         Task.shutdown(command, :brutal_kill)
@@ -122,8 +141,6 @@ defmodule RailTest.GitHelpers do
   end
 
   # coveralls-ignore-start
-  # Where the waiting process is, whether its git is still alive, and whatever started last,
-  # which is likely what holds the hung command's output open.
   defp hung_report(command, dir, args) do
     ports =
       for port <- Port.list(), Port.info(port, :connected) == {:connected, command.pid}, do: Port.info(port, :os_pid)
@@ -145,4 +162,58 @@ defmodule RailTest.GitHelpers do
   end
 
   # coveralls-ignore-stop
+
+  defp runner_call(%Rail.Pipeline.Schemas.Task{} = task, "sync", %{"path" => path, "branch" => branch}) do
+    if File.dir?(path) do
+      index = Path.join(System.tmp_dir!(), "rail-test-wip-#{System.unique_integer([:positive])}.index")
+      env = %{"GIT_INDEX_FILE" => index}
+
+      try do
+        with {:ok, head} <- run_git(path, ["rev-parse", "--verify", "HEAD"]),
+             {:ok, _read} <- run_git(path, ["read-tree", "HEAD"], env),
+             {:ok, _added} <- run_git(path, ["add", "-A"], env),
+             {:ok, tree} <- run_git(path, ["write-tree"], env),
+             {:ok, wip} <-
+               run_git(path, [
+                 "-c",
+                 "user.name=Rail Test",
+                 "-c",
+                 "user.email=test@rail.local",
+                 "commit-tree",
+                 "--no-gpg-sign",
+                 "-p",
+                 "HEAD",
+                 "-m",
+                 "Rail: uncommitted work",
+                 tree
+               ]),
+             {:ok, _pushed} <-
+               run_git(path, [
+                 "push",
+                 "--quiet",
+                 "--force",
+                 "--no-verify",
+                 Rail.Pipeline.Schemas.Task.repo_path(task),
+                 "HEAD:refs/heads/#{branch}",
+                 "refs/ci-receipts/*:refs/ci-receipts/*",
+                 "#{wip}:refs/rail/wip"
+               ]) do
+          {:ok, %{"head" => head, "wip" => wip}}
+        end
+      after
+        File.rm(index)
+      end
+    else
+      {:error, :not_running}
+    end
+  end
+
+  defp runner_call(task, method, params), do: Mimic.call_original(Tools, :call_sandbox, [task, method, params])
+
+  defp run_git(path, args, env \\ %{}) do
+    case Tools.run("git", args, cd: path, env: env, stderr_to_stdout: true) do
+      {output, 0} -> {:ok, String.trim(output)}
+      {output, _code} -> {:error, String.trim(output)}
+    end
+  end
 end

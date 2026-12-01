@@ -140,7 +140,6 @@ defmodule RailWeb.InitiativesLiveTest do
     {:ok, view, _html} = live(conn, ~p"/initiatives")
     assert has_element?(view, "#initiative-#{credo_id}", "1 of 3 tickets")
 
-    # 2 of 3 reads 67%, the ticket's number.
     fn -> Issues.set_issue_status(system_scope(), second, @done) end |> Task.async() |> Task.await()
     assert has_element?(view, "#initiative-#{credo_id} [role='progressbar'][aria-valuenow='67']")
     assert has_element?(view, "#initiative-#{credo_id}", "2 of 3 tickets")

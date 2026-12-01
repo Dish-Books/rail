@@ -7,15 +7,11 @@ defmodule RailWeb.SandboxesLive do
   alias Rail.Scope
   alias Rail.Tools
   alias Rail.Tools.Schemas.OsProcess
-  alias Rail.Tools.Schemas.ToolchainInstall
   alias Rail.Users.Schemas.User
 
   on_mount {RailWeb.UserAuth, {:require_tab, :sandboxes}}
 
-  # Usage is read from Docker, which takes a moment per container, so it is
-  # re-read on its own clock rather than with everything else.
-  @usage_interval_ms 5_000
-  @preload [:stopped_by, run: [:role, :os_processes, task: :issue]]
+  @preload [:stopped_by, :sandbox, run: [:role, :os_processes, task: :issue]]
 
   def mount(_params, _session, socket) do
     if connected?(socket), do: Phoenix.PubSub.subscribe(Rail.PubSub, "sandboxes")
@@ -24,9 +20,7 @@ defmodule RailWeb.SandboxesLive do
       socket
       |> assign(:page_title, "Sandboxes")
       |> assign(:current_section, :sandboxes)
-      |> assign(:usage, %{})
       |> load_sandboxes()
-      |> read_usage()
 
     {:ok, socket}
   end
@@ -54,96 +48,40 @@ defmodule RailWeb.SandboxesLive do
             Sandboxes
           </h1>
           <p id="sandboxes-intro" class="mt-1 text-sm text-slate-500 dark:text-slate-400">
-            Every agent turn, worktree setup and CI command runs in its own sandbox on this machine.
+            Every agent turn, setup and CI command runs in its task's pod in Rail's cluster, which asks for what the command that started it needs.
           </p>
         </div>
-
-        <.sandbox_stats :if={@stats} stats={@stats} />
-        <p
-          :if={!@stats}
-          id="sandbox-capacity-unknown"
-          class="rounded-xl border border-dashed border-slate-300 dark:border-slate-700 px-5 py-4 text-sm text-slate-500 dark:text-slate-400"
-        >
-          Rail could not read what this machine has, so nothing new starts until it can.
-        </p>
-
-        <section :if={@toolchains != []} id="toolchain-installs">
-          <h2 class="mb-3 text-xs font-medium uppercase tracking-[0.14em] text-slate-500 dark:text-slate-400">
-            Toolchains
-          </h2>
-          <div class="rounded-xl border border-slate-200 dark:border-slate-700/70 divide-y divide-slate-200 dark:divide-slate-700/70">
-            <div :for={install <- @toolchains} id={"toolchain-#{install.id}"} class="px-4 py-3">
-              <div class="flex items-center gap-3">
-                <span class="text-sm text-slate-800 dark:text-slate-200">{install.project.name}</span>
-                <span data-qa="command" class="font-mono text-xs text-slate-700 dark:text-slate-300">
-                  {install.command}
-                </span>
-                <span class="font-mono text-xs text-slate-500 dark:text-slate-400">
-                  {String.slice(install.head_sha, 0, 7)}
-                </span>
-                <.toolchain_status install={install} now={@now} />
-                <button
-                  :if={install.status == :failed}
-                  type="button"
-                  phx-click="retry_toolchain"
-                  phx-value-install_id={install.id}
-                  class="ml-auto inline-flex items-center gap-1 px-2 py-1 rounded-md text-xs font-semibold text-slate-500 dark:text-slate-400 hover:bg-blue-500/10 hover:text-blue-600 dark:hover:text-blue-400 cursor-pointer"
-                >
-                  <.icon name="pi-arrow-clockwise" class="size-3" />Try again
-                </button>
-              </div>
-              <pre
-                :if={install.status == :failed}
-                data-qa="output"
-                class="mt-2 max-h-64 overflow-auto rounded-lg bg-slate-50 dark:bg-slate-800/40 p-3 font-mono text-xs text-slate-700 dark:text-slate-300 whitespace-pre-wrap"
-              >{install.output}</pre>
-            </div>
-          </div>
-          <p class="mt-2 text-xs text-slate-500 dark:text-slate-400">
-            A project's toolchain command runs here, outside any sandbox, each time its default branch moves.
-          </p>
-        </section>
 
         <section>
           <h2
             id="waiting-sandboxes-title"
             class="mb-3 text-xs font-medium uppercase tracking-[0.14em] text-slate-500 dark:text-slate-400"
           >
-            Waiting for resources · oldest first
+            Held · oldest first
           </h2>
           <div class="rounded-xl border border-slate-200 dark:border-slate-700/70 overflow-x-auto">
             <table id="waiting-sandboxes" class="w-full">
               <thead class="bg-slate-50 dark:bg-slate-800/40">
                 <tr>
-                  <.th>Line</.th>
                   <.th>Task</.th>
                   <.th>Role</.th>
                   <.th>For</.th>
-                  <.th>Needs</.th>
-                  <.th>Short of</.th>
+                  <.th>Asks for</.th>
                   <.th>Waiting</.th>
                   <.th />
                 </tr>
               </thead>
               <tbody>
                 <tr :if={@waiting_rows == []}>
-                  <td colspan="8" class="px-4 py-4 text-sm text-slate-500 dark:text-slate-400">
-                    Nothing is waiting for resources.
+                  <td colspan="6" class="px-4 py-4 text-sm text-slate-500 dark:text-slate-400">
+                    Nothing is held. A turn waits here only while its account is signed out.
                   </td>
                 </tr>
                 <tr
-                  :for={{sandbox, position} <- @waiting_rows}
+                  :for={sandbox <- @waiting_rows}
                   id={"waiting-#{sandbox.id}"}
                   class="border-t border-slate-200 dark:border-slate-700/70"
                 >
-                  <td class="whitespace-nowrap px-4 py-2.5">
-                    <span
-                      data-qa="line"
-                      class="inline-flex items-center gap-1.5 font-mono text-xs font-semibold text-violet-600 dark:text-violet-400"
-                    >
-                      <.icon name="pi-hourglass-medium" class="size-3.5" />{format_ordinal(position)}
-                    </span>
-                  </td>
                   <td class="px-4 py-2.5"><.task_cell sandbox={sandbox} /></td>
                   <td class="whitespace-nowrap px-4 py-2.5 text-sm text-slate-800 dark:text-slate-200">
                     {sandbox.run.role.name}
@@ -158,13 +96,7 @@ defmodule RailWeb.SandboxesLive do
                     data-qa="needs"
                     class="whitespace-nowrap px-4 py-2.5 font-mono text-xs text-slate-700 dark:text-slate-300"
                   >
-                    {format_reservation(sandbox)}
-                  </td>
-                  <td
-                    data-qa="short-of"
-                    class="whitespace-nowrap px-4 py-2.5 font-mono text-xs text-slate-700 dark:text-slate-300"
-                  >
-                    {short_of(sandbox, @free)}
+                    {requests(sandbox)}
                   </td>
                   <td class="whitespace-nowrap px-4 py-2.5 font-mono text-xs text-slate-500 dark:text-slate-400">
                     <span
@@ -199,8 +131,8 @@ defmodule RailWeb.SandboxesLive do
                   <.th>Task</.th>
                   <.th>Role</.th>
                   <.th>For</.th>
-                  <.th>CPU in use</.th>
-                  <.th>Memory in use</.th>
+                  <.th>Asks for</.th>
+                  <.th>Pod</.th>
                   <.th>Running</.th>
                   <.th />
                 </tr>
@@ -226,22 +158,18 @@ defmodule RailWeb.SandboxesLive do
                   >
                     {sandbox_for(sandbox)}
                   </td>
-                  <td class="whitespace-nowrap px-4 py-2.5">
-                    <.sandbox_usage_meter
-                      id={"cpu-in-use-#{sandbox.id}"}
-                      data-qa="cpu-in-use"
-                      used={@usage[sandbox.id] && @usage[sandbox.id].cpus}
-                      reserved={sandbox.reserved_cpus}
-                      unit="CPU"
-                    />
+                  <td
+                    data-qa="requests"
+                    class="whitespace-nowrap px-4 py-2.5 font-mono text-xs text-slate-700 dark:text-slate-300"
+                  >
+                    {requests(sandbox)}
                   </td>
-                  <td class="whitespace-nowrap px-4 py-2.5">
-                    <.sandbox_usage_meter
-                      id={"memory-in-use-#{sandbox.id}"}
-                      data-qa="memory-in-use"
-                      used={@usage[sandbox.id] && @usage[sandbox.id].memory_gb}
-                      unit="GB"
-                    />
+                  <td
+                    data-qa="pod"
+                    class="px-4 py-2.5 text-xs text-slate-500 dark:text-slate-400 max-w-[20rem] truncate"
+                    title={pod(sandbox)}
+                  >
+                    {pod(sandbox)}
                   </td>
                   <td
                     data-qa="running-for"
@@ -311,7 +239,7 @@ defmodule RailWeb.SandboxesLive do
             </table>
           </div>
           <p class="mt-2 text-xs text-slate-500 dark:text-slate-400">
-            Whatever a sandbox ends with, its run settles with everything it wrote, and what it held goes to the front of the line at once.
+            Whatever a command ends with, its run settles with everything it wrote. A task's pod stops once it has run nothing for a few minutes, and keeps its disk.
           </p>
         </section>
       </div>
@@ -324,11 +252,10 @@ defmodule RailWeb.SandboxesLive do
     {:noreply, socket}
   end
 
-  # Only a run in a row this user can see, so a crafted id cannot stop another project's.
   def handle_event("stop", %{"run_id" => run_id}, socket) do
     %{waiting_rows: waiting_rows, running: running} = socket.assigns
 
-    if Enum.any?(Enum.map(waiting_rows, &elem(&1, 0)) ++ running, &(&1.run_id == run_id)) do
+    if Enum.any?(waiting_rows ++ running, &(&1.run_id == run_id)) do
       {:ok, run} = Pipeline.get_run(run_id)
       {:ok, _stopped, _queued} = Pipeline.stop_run(socket.assigns.current_scope, run)
     end
@@ -336,29 +263,7 @@ defmodule RailWeb.SandboxesLive do
     {:noreply, load_sandboxes(socket)}
   end
 
-  # Only one in a row this user can see.
-  def handle_event("retry_toolchain", %{"install_id" => install_id}, socket) do
-    with %ToolchainInstall{} = install <- Enum.find(socket.assigns.toolchains, &(&1.id == install_id)) do
-      _queued_or_no_command = Tools.retry_toolchain_install(socket.assigns.current_scope, install)
-    end
-
-    {:noreply, load_sandboxes(socket)}
-  end
-
   def handle_info(:sandboxes_changed, socket), do: {:noreply, load_sandboxes(socket)}
-  def handle_info(:read_usage, socket), do: {:noreply, read_usage(socket)}
-
-  def handle_async(:usage, {:ok, usage}, socket) do
-    Process.send_after(self(), :read_usage, @usage_interval_ms)
-    {:noreply, assign(socket, :usage, usage)}
-  end
-
-  # A reading that failed leaves the last one up until the next.
-  def handle_async(:usage, {:exit, _reason}, socket) do
-    Process.send_after(self(), :read_usage, @usage_interval_ms)
-    {:noreply, socket}
-  end
-
   attr :sandbox, OsProcess, required: true
 
   defp task_cell(assigns) do
@@ -374,44 +279,6 @@ defmodule RailWeb.SandboxesLive do
         {@sandbox.run.task.issue.title}
       </span>
     </.link>
-    """
-  end
-
-  attr :install, ToolchainInstall, required: true
-  attr :now, DateTime, required: true
-
-  defp toolchain_status(%{install: %ToolchainInstall{status: :failed}} = assigns) do
-    ~H"""
-    <span
-      data-qa="toolchain-status"
-      class="inline-flex items-center gap-1.5 text-xs font-semibold text-red-600 dark:text-red-400"
-    >
-      <.icon name="pi-x-circle" class="size-3.5" />Could not be installed
-    </span>
-    """
-  end
-
-  defp toolchain_status(%{install: %ToolchainInstall{status: :installing}} = assigns) do
-    ~H"""
-    <span
-      data-qa="toolchain-status"
-      class="inline-flex items-center gap-1.5 text-xs font-semibold text-violet-600 dark:text-violet-400"
-    >
-      <.icon name="pi-hourglass-medium" class="size-3.5" />Installing · {format_age(
-        DateTime.diff(@now, @install.started_at)
-      )}
-    </span>
-    """
-  end
-
-  defp toolchain_status(assigns) do
-    ~H"""
-    <span
-      data-qa="toolchain-status"
-      class="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-500 dark:text-slate-400"
-    >
-      <.icon name="pi-hourglass-medium" class="size-3.5" />Waiting for another install
-    </span>
     """
   end
 
@@ -452,15 +319,8 @@ defmodule RailWeb.SandboxesLive do
     """
   end
 
-  # The whole machine, whichever project is picked: capacity is shared.
   defp load_sandboxes(socket) do
     now = DateTime.utc_now()
-
-    capacity =
-      case Tools.get_sandbox_capacity() do
-        {:ok, capacity} -> capacity
-        _unknown -> nil
-      end
 
     waiting = Tools.list_os_processes(status: [:waiting_for_resources], order: :queue, preload: @preload)
 
@@ -471,11 +331,6 @@ defmodule RailWeb.SandboxesLive do
 
     ended = Tools.list_os_processes(ended_after: DateTime.shift(now, hour: -1), sandboxed: true, preload: @preload)
 
-    free = capacity && %{cpus: capacity.cpus - capacity.reserved_cpus}
-
-    # The stats count the whole machine, but a row shows only a project the user can access,
-    # and a waiting row keeps its place in the whole line. One read part-way through a task's
-    # deletion, or left behind by one, has no whole row to show.
     visible? = fn
       %OsProcess{id: id, run: %{os_processes: turns, task: %{project_id: project_id, issue: %{}}}} ->
         Enum.any?(turns, &(&1.id == id)) and Scope.can_access_project?(socket.assigns.current_scope, project_id)
@@ -484,49 +339,13 @@ defmodule RailWeb.SandboxesLive do
         false
     end
 
-    toolchains =
-      Enum.filter(
-        Tools.list_toolchain_installs(),
-        &Scope.can_access_project?(socket.assigns.current_scope, &1.project_id)
-      )
-
     socket
     |> assign(:now, now)
-    |> assign(:free, free)
-    |> assign(:toolchains, toolchains)
-    |> assign(
-      :waiting_rows,
-      waiting |> Enum.with_index(1) |> Enum.filter(fn {sandbox, _position} -> visible?.(sandbox) end)
-    )
+    |> assign(:waiting_rows, Enum.filter(waiting, visible?))
     |> assign(:running, Enum.filter(running, visible?))
     |> assign(:ended, Enum.filter(ended, visible?))
-    |> assign(:stats, capacity && stats(capacity, free, running, waiting, now))
   end
 
-  defp read_usage(socket) do
-    if connected?(socket), do: start_async(socket, :usage, &Tools.list_sandbox_usage/0), else: socket
-  end
-
-  defp stats(capacity, free, running, waiting, now) do
-    kinds = Enum.frequencies_by(running, & &1.kind)
-
-    capacity
-    |> Map.take([:cpus, :reserved_cpus, :memory_gb, :used_memory_gb])
-    |> Map.merge(%{
-      running: length(running),
-      agent_turns: Map.get(kinds, :agent, 0),
-      setups: Map.get(kinds, :setup, 0),
-      cis: Map.get(kinds, :ci, 0),
-      waiting: length(waiting),
-      oldest_waiting: oldest_waiting(waiting, now),
-      short_on_cpus?: Enum.any?(waiting, &(OsProcess.short_of(&1, free) > 0))
-    })
-  end
-
-  defp oldest_waiting([], _now), do: nil
-  defp oldest_waiting([oldest | _rest], now), do: format_duration(DateTime.diff(now, oldest.queued_at))
-
-  # A turn is numbered among its run's turns, as its conversation numbers it.
   defp sandbox_for(%OsProcess{kind: :setup}), do: "Setup"
   defp sandbox_for(%OsProcess{kind: :ci}), do: "CI"
 
@@ -541,14 +360,16 @@ defmodule RailWeb.SandboxesLive do
     "Turn #{turn + 1}"
   end
 
-  defp short_of(%OsProcess{} = sandbox, free) when is_map(free) do
-    case OsProcess.short_of(sandbox, free) do
-      0 -> "—"
-      cpus -> format_reservation(%{reserved_cpus: cpus})
-    end
+  defp requests(%OsProcess{reserved_cpus: cpus, reserved_memory_gb: memory}) do
+    [cpus && format_reservation(%{reserved_cpus: cpus}), memory && "#{memory} GB"]
+    |> Enum.reject(&is_nil/1)
+    |> Enum.join(" · ")
   end
 
-  defp short_of(%OsProcess{}, nil), do: "—"
+  defp pod(%OsProcess{sandbox: %{status: :starting, note: note}}) when is_binary(note), do: "Waiting: #{note}"
+  defp pod(%OsProcess{sandbox: %{status: :starting}}), do: "Starting"
+  defp pod(%OsProcess{sandbox: %{status: :running, container_id: name}}), do: name
+  defp pod(%OsProcess{}), do: "—"
 
   @finished "text-emerald-600 dark:text-emerald-400"
   @failed "text-red-600 dark:text-red-400"
@@ -557,12 +378,8 @@ defmodule RailWeb.SandboxesLive do
   defp ending(%OsProcess{ended_reason: reason}) when reason in [:finished, :handed_over],
     do: %{label: "Finished", icon: "pi-check-circle", class: @finished}
 
-  defp ending(%OsProcess{ended_reason: :out_of_memory, memory_top: [%{"command" => command} | _rest]}) do
-    %{label: "Killed · the machine ran out of memory, most of its own in #{command}", icon: "pi-x-circle", class: @failed}
-  end
-
   defp ending(%OsProcess{ended_reason: :out_of_memory}),
-    do: %{label: "Killed · the machine ran out of memory", icon: "pi-x-circle", class: @failed}
+    do: %{label: "Killed · its node ran out of memory", icon: "pi-x-circle", class: @failed}
 
   defp ending(%OsProcess{ended_reason: :killed}), do: %{label: "Killed", icon: "pi-x-circle", class: @failed}
   defp ending(%OsProcess{ended_reason: :timed_out}), do: %{label: "Timed out", icon: "pi-clock", class: @failed}

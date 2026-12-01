@@ -1,12 +1,12 @@
 defmodule Rail.Pipeline.Utils.UpdatePlanBranch do
   @moduledoc """
   Brings a task's branch up to the default branch before each Plan turn, so a fix merged since the task started
-  reaches the turn and the worktree setup beside it. At Plan the branch has no commits of its own, so this is a
+  reaches the turn and the setup beside it. At Plan the branch has no commits of its own, so this is a
   fast-forward; one that has them is left as it is for Update to merge, since Plan writes no code to merge with.
   Nothing here stops the turn: what Rail could not do is said in the conversation.
   """
 
-  import Rail.Pipeline.Utils.StartWorktreeSetup
+  import Rail.Pipeline.Utils.StartSetup
 
   alias Rail.Git
   alias Rail.Pipeline
@@ -23,16 +23,11 @@ defmodule Rail.Pipeline.Utils.UpdatePlanBranch do
     %Project{default_branch: base} = project = Repo.get!(Project, task.project_id)
 
     cond do
-      # Only a sandbox's checkout is moved; one on Rail's own disk is left as it was.
-      Rail.sandbox_runtime() != :docker ->
+      not Task.checkout_present?(task) ->
         :ok
 
-      not Task.worktree_present?(task) ->
-        :ok
-
-      # Files moving under a running setup could break it halfway; the turn after it finishes moves them.
       setup_live?(task) ->
-        say(run, "The worktree setup is still running, so the branch stays where it is until the next turn.")
+        say(run, "The setup is still running, so the branch stays where it is until the next turn.")
 
       true ->
         case Git.fast_forward_branch(project, task) do
@@ -60,7 +55,6 @@ defmodule Rail.Pipeline.Utils.UpdatePlanBranch do
     end
   end
 
-  # One line, since a log line that wraps reads its tail as the agent's words.
   defp say(%Run{id: run_id}, text) do
     _logged = Pipeline.append_run_events(run_id, nil, ["[rail] " <> (text |> String.split() |> Enum.join(" "))])
     :ok

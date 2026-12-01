@@ -37,8 +37,8 @@ defmodule Rail.Tools.SandboxProxyTest do
         %{
           issue_id: issue.id,
           stage: :engineer,
-          worktree_name: "p-1",
-          worktree_path: "/w/#{key}",
+          branch_name: "p-1",
+          checkout_path: "/w/#{key}",
           scratch_path: "/s/#{key}"
         },
         project.id
@@ -60,7 +60,7 @@ defmodule Rail.Tools.SandboxProxyTest do
     {:ok, backend} = Tools.create_backend(system_scope(), %{name: :claude, executable_path: "/usr/bin/true", label: key})
 
     sandbox =
-      Repo.insert!(%Sandbox{task_id: task.id, engine: :docker, image: "i", volume: "v-#{key}", status: :running})
+      Repo.insert!(%Sandbox{task_id: task.id, image: "i", volume: "v-#{key}", status: :running})
 
     token = "mcp-#{key}"
 
@@ -171,7 +171,6 @@ defmodule Rail.Tools.SandboxProxyTest do
     SandboxProxy.claude(self(), 9, sandbox.id, claude_open(turn.id, "/v1/messages", %{}), "{}")
     assert [{:http_head, 9, 200, _headers}, {:http_body, 9, "ok"}, {:http_end, 9}] = proxy_answer(9)
 
-    # Refused again, the second refusal is the CLI's to see.
     expect(Claude, :refresh_access_token, fn ^backend, "account-token" -> {:ok, "account-token"} end)
     Req.Test.stub(SandboxProxy, fn conn -> Plug.Conn.send_resp(conn, 401, "no") end)
     SandboxProxy.claude(self(), 11, sandbox.id, claude_open(turn.id, "/v1/messages", %{}), "{}")
@@ -195,7 +194,7 @@ defmodule Rail.Tools.SandboxProxyTest do
     turn: turn
   } do
     other =
-      Repo.insert!(%Sandbox{task_id: turn.task_id, engine: :docker, image: "i", volume: "other", status: :ended})
+      Repo.insert!(%Sandbox{task_id: turn.task_id, image: "i", volume: "other", status: :ended})
 
     for {open, status} <- [
           {claude_open(turn.id, "/v1/models", %{}), 403},
@@ -257,7 +256,7 @@ defmodule Rail.Tools.SandboxProxyTest do
 
     pass =
       %Sandbox{project_id: project.id, backend_id: backend.id}
-      |> Sandbox.pass_changeset(%{engine: :docker, image: "i", status: :running, mcp_token_hash: hash})
+      |> Sandbox.pass_changeset(%{image: "i", status: :running, mcp_token_hash: hash})
       |> Repo.insert!()
 
     Req.Test.stub(SandboxProxy, fn conn ->

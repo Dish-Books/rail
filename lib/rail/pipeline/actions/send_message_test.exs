@@ -13,7 +13,7 @@ defmodule Rail.Pipeline.Actions.SendMessageTest do
 
   setup %{project: project} do
     stub(Rail.Git, :read_default_branch_file, fn _project, path -> {:error, "fatal: path '#{path}' does not exist"} end)
-    stub(Rail.Git, :get_or_create_worktree, fn _project, task -> {:ok, task.worktree_path} end)
+    stub(Rail.Git, :get_or_create_checkout, fn _project, task -> {:ok, task.checkout_path} end)
 
     {:ok, role} = Roles.get_role(project_id: project.id, stage: :engineer)
 
@@ -40,7 +40,6 @@ defmodule Rail.Pipeline.Actions.SendMessageTest do
     run = idle.()
     test = self()
 
-    # The spawn is in the background; waited on, so it never outlives the test's stubs.
     stub(Tools, :start_os_process, fn spawned, _argv ->
       send(test, {:spawned, spawned.id})
       {:ok, %OsProcess{run: spawned}}
@@ -54,9 +53,9 @@ defmodule Rail.Pipeline.Actions.SendMessageTest do
     %Run{id: run_id, task_id: task_id} = run = idle.()
     test = self()
 
-    stub(Rail.Git, :get_or_create_worktree, fn _project, task ->
+    stub(Rail.Git, :get_or_create_checkout, fn _project, task ->
       send(test, :worktree)
-      {:ok, task.worktree_path}
+      {:ok, task.checkout_path}
     end)
 
     stub(Tools, :start_os_process, fn spawned, _argv ->
@@ -66,7 +65,6 @@ defmodule Rail.Pipeline.Actions.SendMessageTest do
 
     with_task_lock(task_id, fn ->
       assert {:ok, :sent, %Run{}} = Pipeline.send_message(system_scope(), run, "Please add a test")
-      # Long enough for a dispatch that took no lock to have made its worktree.
       refute_receive :worktree, 200
       Repo.delete_all(from(r in Run, where: r.id == ^run_id))
     end)
@@ -89,7 +87,6 @@ defmodule Rail.Pipeline.Actions.SendMessageTest do
     assert {:ok, :queued, %Run{pending_chat: "First\n\nSecond"}} = Pipeline.send_message(system_scope(), run, "Second")
   end
 
-  # Everyone on the task reads the same conversation, so each line says who sent it.
   test "the human's words go into the log as they are typed, under who sent them", %{idle: idle} do
     {:ok, run} = idle.() |> Run.changeset(%{status: :running}) |> Repo.update()
     %{user: %{id: user_id}} = scope = user_scope()
@@ -212,7 +209,6 @@ defmodule Rail.Pipeline.Actions.SendMessageTest do
     assert {:error, :not_found} = Pipeline.send_message(system_scope(), run, "Hello?")
   end
 
-  # Review's fixes are the Review lead's to hand its engineer, so a message here would change the branch behind it.
   test "the engineer's conversation closes once the task leaves Engineer", %{task: task, idle: idle} do
     run = idle.()
     {:ok, _moved} = Pipeline.update_task(task, %{stage: :review})
@@ -244,7 +240,6 @@ defmodule Rail.Pipeline.Actions.SendMessageTest do
     assert {:error, {:invalid_stage, :review}} = Pipeline.send_message(system_scope(), run, "One more thing")
   end
 
-  # The queue already leaves the task out while the lead works, so the mark coming off is what keeps it out after.
   test "a person's message to the Review lead takes a teammate's ready mark off", %{
     project: project,
     task: task

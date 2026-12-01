@@ -17,14 +17,13 @@ defmodule RailWeb.ScreenControllerTest do
 
     {:ok, user} = Users.update_user(system_scope(), user, %{project_ids: [project.id]})
     task = learnings_task(project, "SCT-1", :review)
-    # A shot is stamped with the worktree's HEAD, so there is one; git is only asked about it.
-    worktree = Path.join(task.scratch_path, "worktree")
-    Enum.each([worktree, worktree <> ".git"], &File.mkdir_p!/1)
-    {:ok, task} = Pipeline.update_task(task, %{worktree_path: worktree})
+    checkout = Path.join(task.scratch_path, "checkout")
+    Enum.each([checkout, checkout <> ".git"], &File.mkdir_p!/1)
+    {:ok, task} = Pipeline.update_task(task, %{checkout_path: checkout})
     folder = Path.join([task.scratch_path, "qa", "screens", "toolbar"])
     File.mkdir_p!(folder)
     on_exit(fn -> File.rm_rf(task.scratch_path) end)
-    expect(Git, :branch_fingerprint, fn %{worktree_path: ^worktree} -> %{head_sha: "abc1234", dirty_digest: "d1"} end)
+    expect(Git, :branch_fingerprint, fn %{checkout_path: ^checkout} -> %{head_sha: "abc1234", dirty_digest: "d1"} end)
 
     File.write!(Path.join(folder, "1.jpg"), "jpeg bytes")
     {:ok, _shot} = Pipeline.save_screen(task, %{key: "toolbar", label: "Toolbar", file: "screens/toolbar/1.jpg"})
@@ -41,7 +40,6 @@ defmodule RailWeb.ScreenControllerTest do
     assert ["private, no-cache"] = get_resp_header(conn, "cache-control")
   end
 
-  # The file is the listing's, never the URL's, so the worst an invented name gets is a 404.
   test "serves nothing the listing does not name", %{conn: conn, task: task} do
     assert conn |> get(~p"/tasks/#{task.id}/screens/other") |> response(404)
     assert conn |> get(~p"/tasks/#{task.id}/screens/..%2F..%2Fetc") |> response(404)
@@ -64,7 +62,6 @@ defmodule RailWeb.ScreenControllerTest do
     assert conn |> get(~p"/tasks/#{task.id}/screens/toolbar") |> response(404)
   end
 
-  # An iOS state's key names its platform, whose folder holds its picture.
   test "serves an iOS state's picture from iOS's folder by its key", %{conn: conn, task: task} do
     folder = Path.join([task.scratch_path, "qa", "ios", "screens", "ios-toolbar"])
     File.mkdir_p!(folder)

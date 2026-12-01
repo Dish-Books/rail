@@ -62,8 +62,8 @@ defmodule Rail.Pipeline.Utils.StartCiTest do
         %{
           issue_id: issue.id,
           stage: :engineer,
-          worktree_name: "sci-1",
-          worktree_path: "/tmp/sci-1",
+          branch_name: "sci-1",
+          checkout_path: "/tmp/sci-1",
           scratch_path: "/tmp/sci-1-scratch",
           platforms: [:web, :ios]
         },

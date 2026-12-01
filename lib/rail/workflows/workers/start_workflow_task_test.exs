@@ -16,8 +16,6 @@ defmodule Rail.Workflows.Workers.StartWorkflowTaskTest do
   alias Rail.Workflows.Workers.StartWorkflowTask
 
   setup %{project: project} do
-    # A role's prompt is read from the project's clone, which another test may have made, so reading it here
-    # would spawn git: these see no prompt file on the default branch, as when there is no clone.
     stub(Git, :read_default_branch_file, fn _project, path -> {:error, "fatal: path '#{path}' does not exist"} end)
 
     Phoenix.PubSub.subscribe(Rail.PubSub, "workflows")
@@ -53,7 +51,7 @@ defmodule Rail.Workflows.Workers.StartWorkflowTaskTest do
     project: %{id: project_id},
     issue: %{id: issue_id}
   } do
-    expect(Git, :get_or_create_worktree, fn _project, task -> {:ok, task.worktree_path} end)
+    expect(Git, :get_or_create_checkout, fn _project, task -> {:ok, task.checkout_path} end)
     expect(Tools, :start_os_process, fn %Run{} = run, _argv -> {:ok, %OsProcess{task_id: run.task_id, run: run}} end)
 
     assert :ok = perform_job(StartWorkflowTask, %{issue_id: issue_id})
@@ -65,7 +63,7 @@ defmodule Rail.Workflows.Workers.StartWorkflowTaskTest do
   end
 
   test "a task the job starts assigns nobody", %{issue: issue} do
-    expect(Git, :get_or_create_worktree, fn _project, task -> {:ok, task.worktree_path} end)
+    expect(Git, :get_or_create_checkout, fn _project, task -> {:ok, task.checkout_path} end)
     expect(Tools, :start_os_process, fn %Run{} = run, _argv -> {:ok, %OsProcess{task_id: run.task_id, run: run}} end)
 
     assert :ok = perform_job(StartWorkflowTask, %{issue_id: issue.id})
@@ -80,7 +78,7 @@ defmodule Rail.Workflows.Workers.StartWorkflowTaskTest do
 
     issue |> Ecto.Changeset.change(owner_user_id: owner_id) |> Repo.update!()
 
-    expect(Git, :get_or_create_worktree, fn _project, task -> {:ok, task.worktree_path} end)
+    expect(Git, :get_or_create_checkout, fn _project, task -> {:ok, task.checkout_path} end)
     expect(Tools, :start_os_process, fn %Run{} = run, _argv -> {:ok, %OsProcess{task_id: run.task_id, run: run}} end)
 
     assert :ok = perform_job(StartWorkflowTask, %{issue_id: issue.id})
@@ -96,7 +94,7 @@ defmodule Rail.Workflows.Workers.StartWorkflowTaskTest do
     issue |> Ecto.Changeset.change(skipped_steps: [:product, :design, :architect]) |> Repo.update!()
     {:ok, %{id: engineer_id}} = Rail.Roles.get_role(project_id: project.id, stage: :engineer)
 
-    stub(Git, :get_or_create_worktree, fn _project, task -> {:ok, task.worktree_path} end)
+    stub(Git, :get_or_create_checkout, fn _project, task -> {:ok, task.checkout_path} end)
     expect(Tools, :start_os_process, fn %Run{} = run, _argv -> {:ok, %OsProcess{task_id: run.task_id, run: run}} end)
 
     assert :ok = perform_job(StartWorkflowTask, %{issue_id: issue_id})
@@ -109,15 +107,15 @@ defmodule Rail.Workflows.Workers.StartWorkflowTaskTest do
     project: %{id: project_id},
     issue: %{id: issue_id}
   } do
-    expect(Git, :get_or_create_worktree, fn _project, _task -> {:error, :clone_missing} end)
+    expect(Git, :get_or_create_checkout, fn _project, _task -> {:error, :clone_missing} end)
 
-    assert {:error, {:worktree_failed, :clone_missing}} = perform_job(StartWorkflowTask, %{issue_id: issue_id})
+    assert {:error, {:checkout_failed, :clone_missing}} = perform_job(StartWorkflowTask, %{issue_id: issue_id})
     assert [] = Repo.all(from(t in Task, where: t.issue_id == ^issue_id))
     assert_receive {:workflows_changed, ^project_id}
   end
 
   test "a spawn refused after the task is committed is not retried", %{issue: %{id: issue_id}} do
-    expect(Git, :get_or_create_worktree, fn _project, task -> {:ok, task.worktree_path} end)
+    expect(Git, :get_or_create_checkout, fn _project, task -> {:ok, task.checkout_path} end)
     expect(Tools, :start_os_process, fn %Run{}, _argv -> {:error, :dispatch_disabled} end)
 
     assert :ok = perform_job(StartWorkflowTask, %{issue_id: issue_id})

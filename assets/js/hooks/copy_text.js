@@ -1,4 +1,3 @@
-// Copies data-copy-text to the clipboard on click and briefly says so.
 export const CopyText = {
   mounted() {
     this.el.addEventListener("click", () => {

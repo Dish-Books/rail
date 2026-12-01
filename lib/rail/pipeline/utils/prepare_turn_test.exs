@@ -17,37 +17,30 @@ defmodule Rail.Pipeline.Utils.PrepareTurnTest do
     {:ok, issue} = Issues.create_issue(system_scope(), project, %{title: "Issue", description: "Prepare Turn"})
     {:ok, task} = Pipeline.create_task(issue, :engineer)
     on_exit(fn -> File.rm_rf(task.scratch_path) end)
-    # Git is only ever asked through Rail.Git, so the worktree is a plain directory.
-    worktree_path = Path.join(task.scratch_path, "worktree")
-    Enum.each([worktree_path, worktree_path <> ".git"], &File.mkdir_p!/1)
-    {:ok, task} = Pipeline.update_task(task, %{worktree_path: worktree_path})
+    checkout_path = Path.join(task.scratch_path, "worktree")
+    Enum.each([checkout_path, checkout_path <> ".git"], &File.mkdir_p!/1)
+    {:ok, task} = Pipeline.update_task(task, %{checkout_path: checkout_path})
     {:ok, role} = Roles.get_role(project_id: project.id, stage: :engineer)
 
     {:ok, run} =
       Pipeline.create_run(%{task_id: task.id, role_id: role.id, status: :running, started_at: DateTime.utc_now()})
 
-    # Checking the task's own branch fetches it with a token; Git.check_push has its own tests.
     stub(Git, :check_push, fn _task -> :ok end)
 
     %{run: %{run | task: task}, task: task}
   end
 
-  # Update is how a branch is brought up to date, as a round of its own, so a turn is never told to merge first, and
-  # whether the branch is behind the default branch is never asked.
-  test "fetches the default branch into the worktree and sets who it commits as, saying nothing of a branch behind it",
-       %{run: run, task: %Task{id: task_id, worktree_path: worktree_path}} do
-    expect(Git, :fetch_default_branch, fn %Project{default_branch: "main"}, %{worktree_path: ^worktree_path} -> :ok end)
-    expect(Git, :write_checkout_config, fn %Project{}, %Task{id: ^task_id} -> :ok end)
+  test "fetches the default branch into the task's repository, saying nothing of a branch behind it",
+       %{run: run, task: %Task{checkout_path: checkout_path}} do
+    expect(Git, :fetch_default_branch, fn %Project{default_branch: "main"}, %{checkout_path: ^checkout_path} -> :ok end)
     reject(&Git.base_status/2)
 
     assert "" = prepare_turn(run)
     assert [] = Pipeline.list_run_events(run)
   end
 
-  # The agent can still work on the copy it fetched last, so a failure is said rather than stopping the turn.
-  test "says in the conversation what it could not do, on one line each, and lets the turn go on", %{run: run} do
+  test "says in the conversation what it could not do, on one line, and lets the turn go on", %{run: run} do
     expect(Git, :fetch_default_branch, fn _project, _path -> {:error, "fatal: unable to access\n  origin"} end)
-    expect(Git, :write_checkout_config, fn _project, _task -> {:error, "error: could not lock config file"} end)
 
     assert "" = prepare_turn(run)
 
@@ -55,30 +48,23 @@ defmodule Rail.Pipeline.Utils.PrepareTurnTest do
              %{
                line:
                  "[rail] Could not fetch origin/main before this turn, so the copy fetched last is what the branch is checked against: fatal: unable to access origin"
-             },
-             %{
-               line:
-                 "[rail] Could not write the checkout's git config, so this turn's commits may not be signed: error: could not lock config file"
              }
            ] = Pipeline.list_run_events(run)
   end
 
   test "says why GitHub would not let it fetch", %{run: run} do
     expect(Git, :fetch_default_branch, fn _project, _path -> {:error, {:github_api_error, 404, %{}}} end)
-    expect(Git, :write_checkout_config, fn _project, _task -> :ok end)
 
     assert "" = prepare_turn(run)
     assert [%{line: "[rail] Could not fetch origin/main " <> said}] = Pipeline.list_run_events(run)
     assert said =~ "{:github_api_error, 404, %{}}"
   end
 
-  # Rail never pushes over the remote branch, so the turn merges what it lacks first rather than at hand-over.
   test "opens a turn whose branch lacks what was pushed to it by saying so", %{
     run: run,
-    task: %Task{id: task_id, worktree_name: branch}
+    task: %Task{id: task_id, branch_name: branch}
   } do
     stub(Git, :fetch_default_branch, fn _project, _path -> :ok end)
-    stub(Git, :write_checkout_config, fn _project, _task -> :ok end)
     expect(Git, :check_push, fn %Task{id: ^task_id} -> {:error, :pushed_outside_rail} end)
 
     assert prepare_turn(run) ==
@@ -92,11 +78,10 @@ defmodule Rail.Pipeline.Utils.PrepareTurnTest do
                "merge origin/#{branch} in before anything else, so Rail can push the branch when this turn ends.\n\n"
   end
 
-  test "leaves a worktree that is gone alone", %{run: %Run{task: task} = run} do
+  test "leaves a checkout that is gone alone", %{run: %Run{task: task} = run} do
     reject(&Git.fetch_default_branch/2)
-    reject(&Git.write_checkout_config/2)
     reject(&Git.check_push/1)
 
-    assert "" = prepare_turn(%{run | task: %{task | worktree_path: "/nonexistent/ptn"}})
+    assert "" = prepare_turn(%{run | task: %{task | checkout_path: "/nonexistent/ptn"}})
   end
 end

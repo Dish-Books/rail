@@ -3,9 +3,11 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"math/rand/v2"
 	"net/http"
+	"os"
 	"runtime"
 	"sort"
 	"strconv"
@@ -15,13 +17,18 @@ import (
 	"github.com/coder/websocket"
 )
 
-// The control socket's messages, docs/sandbox-hosts.md.
 type inMsg struct {
 	T      string          `json:"t"`
 	ID     string          `json:"id"`
 	Method string          `json:"method"`
 	Params json.RawMessage `json:"params"`
 	PingMs int             `json:"ping_ms"`
+
+	Ch      uint32 `json:"ch"`
+	Kind    string `json:"kind"`
+	Sandbox string `json:"sandbox"`
+	Stream  int    `json:"stream"`
+	Offset  uint64 `json:"offset"`
 }
 
 type helloMsg struct {
@@ -33,6 +40,8 @@ type helloMsg struct {
 	MemoryGB  *int           `json:"memory_gb"`
 	Slots     int            `json:"slots"`
 	Sandboxes []sandboxState `json:"sandboxes"`
+
+	SSHHostKey string `json:"ssh_host_key,omitempty"`
 }
 
 type sandboxState struct {
@@ -70,31 +79,40 @@ type cachedMsg struct {
 	Error   string `json:"error,omitempty"`
 }
 
-// Reconnecting: jittered, from minBackoff doubling to maxBackoff, back to
-// minBackoff after a connection Rail welcomed.
 var (
 	minBackoff = 500 * time.Millisecond
 	maxBackoff = 30 * time.Second
 )
 
-// The least a ping is given to be answered.
 var pingFloor = 5 * time.Second
 
-// controlConn is a connection Rail welcomed, for messages rail-host sends of
-// its own accord.
+type frameWriter interface {
+	Write(ctx context.Context, typ websocket.MessageType, data []byte) error
+}
+
 type controlConn struct {
-	c   *websocket.Conn
+	c   frameWriter
 	ctx context.Context
 }
 
+const maxText = 1 << 20
+
+var errTooLarge = errors.New("a text frame over 1 MiB")
+
 func (cc *controlConn) send(v any) error {
 	data, _ := json.Marshal(v)
-	ctx, cancel := context.WithTimeout(cc.ctx, 10*time.Second)
-	defer cancel()
-	return cc.c.Write(ctx, websocket.MessageText, data)
+	if len(data) > maxText {
+		return errTooLarge
+	}
+	return cc.write(websocket.MessageText, data)
 }
 
-// emit tells Rail v, if it is connected; a hello settles anything missed.
+func (cc *controlConn) write(typ websocket.MessageType, data []byte) error {
+	ctx, cancel := context.WithTimeout(cc.ctx, 10*time.Second)
+	defer cancel()
+	return cc.c.Write(ctx, typ, data)
+}
+
 func (h *Host) emit(v any) {
 	h.mu.Lock()
 	cc := h.conn
@@ -125,8 +143,6 @@ func (h *Host) controlLoop(ctx context.Context) {
 	}
 }
 
-// connectOnce dials the control socket and serves it until it drops.
-// welcomed reports whether Rail answered hello.
 func (h *Host) connectOnce(ctx context.Context) (welcomed bool, err error) {
 	cfg := h.reload()
 	hdr := http.Header{}
@@ -146,22 +162,29 @@ func (h *Host) connectOnce(ctx context.Context) (welcomed bool, err error) {
 	conn, drop := context.WithCancel(ctx)
 	defer drop()
 	cc := &controlConn{c: c, ctx: conn}
-	// One that fails shows as the read failing.
+
 	_ = cc.send(h.hello(conn))
+	h.background(func() { h.syncCA(conn) })
 	defer func() {
 		h.mu.Lock()
 		if h.conn == cc {
 			h.conn = nil
 		}
 		h.mu.Unlock()
+
+		h.closeChannels(func(t *tcpChan) bool { return t.cc == cc }, "")
 	}()
 	for {
 		typ, data, err := c.Read(conn)
 		if err != nil {
 			return welcomed, err
 		}
+		if typ == websocket.MessageBinary {
+			h.frame(data)
+			continue
+		}
 		var m inMsg
-		if typ != websocket.MessageText || json.Unmarshal(data, &m) != nil {
+		if json.Unmarshal(data, &m) != nil {
 			continue
 		}
 		switch m.T {
@@ -186,12 +209,22 @@ func (h *Host) connectOnce(ctx context.Context) (welcomed bool, err error) {
 			go pinger(conn, c, every, drop)
 		case "call":
 			go h.handleCall(cc, m)
+		case "open":
+			h.openChannel(cc, m)
+		case "ack", "eof", "close":
+			h.channelMsg(m)
 		}
 	}
 }
 
-// pinger pings Rail every every, and drops the connection when a ping goes
-// unanswered.
+func setAuth(cfg *Config, hdr http.Header) {
+	hdr.Set("X-Rail-Host-Token", cfg.HostToken)
+	if cfg.AccessClientID != "" {
+		hdr.Set("CF-Access-Client-Id", cfg.AccessClientID)
+		hdr.Set("CF-Access-Client-Secret", cfg.AccessClientSecret)
+	}
+}
+
 func pinger(ctx context.Context, c *websocket.Conn, every time.Duration, drop context.CancelFunc) {
 	t := time.NewTicker(every)
 	defer t.Stop()
@@ -220,9 +253,9 @@ func (h *Host) hello(ctx context.Context) helloMsg {
 	mem := h.memoryGB(ctx, cfg)
 	h.mu.Lock()
 	list := []sandboxState{}
-	for id := range h.st.Sandboxes {
+	for id, s := range h.st.Sandboxes {
 		st := "stopped"
-		if h.runners[id] != nil {
+		if s.Active {
 			st = "running"
 		}
 		list = append(list, sandboxState{ID: id, State: st})
@@ -230,11 +263,19 @@ func (h *Host) hello(ctx context.Context) helloMsg {
 	h.mu.Unlock()
 	sort.Slice(list, func(i, j int) bool { return list[i].ID < list[j].ID })
 	return helloMsg{T: "hello", Version: version, OS: runtime.GOOS, Arch: runtime.GOARCH, CPUs: cpus, MemoryGB: mem,
-		Slots: cfg.Slots, Sandboxes: list}
+		Slots: cfg.Slots, Sandboxes: list, SSHHostKey: sshHostKey()}
 }
 
-// memoryGB is what sandboxes may use: the config's, or the Mac's memory less
-// 3 GB for macOS and rail-host; nil when it can't be read.
+var sshHostKeyPath = "/etc/ssh/ssh_host_ed25519_key.pub"
+
+func sshHostKey() string {
+	data, err := os.ReadFile(sshHostKeyPath)
+	if err != nil {
+		return ""
+	}
+	return strings.TrimSpace(string(data))
+}
+
 func (h *Host) memoryGB(ctx context.Context, cfg *Config) *int {
 	if cfg.MemoryGB > 0 {
 		return &cfg.MemoryGB
@@ -258,19 +299,17 @@ func (h *Host) handleCall(cc *controlConn, m inMsg) {
 		h.logf("%s failed: %v", m.Method, err)
 		r.Result, r.Error = nil, err.Error()
 	}
-	_ = cc.send(r)
+	if errors.Is(cc.send(r), errTooLarge) {
+		_ = cc.send(replyMsg{T: "reply", ID: m.ID, Error: "the reply was over 1 MiB"})
+	}
 }
 
-// dispatch runs one call, one at a time. Calls run on Run's context, not the
-// connection's: one that has started finishes, even if its reply is lost.
 func (h *Host) dispatch(method string, params json.RawMessage) (any, error) {
 	h.ops.Lock()
 	defer h.ops.Unlock()
 	switch method {
 	case "create":
 		return call(h.ctx, params, h.create)
-	case "start":
-		return call(h.ctx, params, h.start)
 	case "stop":
 		return call(h.ctx, params, h.stop)
 	case "delete":

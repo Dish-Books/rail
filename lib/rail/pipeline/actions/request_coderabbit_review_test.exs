@@ -25,7 +25,7 @@ defmodule Rail.Pipeline.Actions.RequestCoderabbitReviewTest do
     {:ok, task} = Pipeline.create_task(issue, :review)
 
     {:ok, task} =
-      Pipeline.update_task(task, %{pr_number: 151, worktree_path: worktree, scratch_path: Path.join(scratch, "scratch")})
+      Pipeline.update_task(task, %{pr_number: 151, checkout_path: worktree, scratch_path: Path.join(scratch, "scratch")})
 
     {:ok, _round} = Pipeline.create_round(task)
 
@@ -155,8 +155,8 @@ defmodule Rail.Pipeline.Actions.RequestCoderabbitReviewTest do
   end
 
   test "a task whose checkout is gone has no commit to review", %{task: task, scope: scope} do
-    {:ok, task} = Pipeline.update_task(task, %{worktree_path: "/nonexistent/coderabbit"})
-    assert {:error, :no_worktree} = Pipeline.request_coderabbit_review(scope, task)
+    {:ok, task} = Pipeline.update_task(task, %{checkout_path: "/nonexistent/coderabbit"})
+    assert {:error, :no_checkout} = Pipeline.request_coderabbit_review(scope, task)
   end
 
   test "an asker with no GitHub token, no user, or outside the project is refused", %{task: task, project: project} do

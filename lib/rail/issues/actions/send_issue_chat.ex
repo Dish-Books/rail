@@ -17,7 +17,6 @@ defmodule Rail.Issues.Actions.SendIssueChat do
   def send_issue_chat(%Scope{user: user} = scope, %Issue{id: id, project_id: project_id}, attrs, images \\ []) do
     if Scope.can_access_project?(scope, project_id) do
       fn ->
-        # Under the lock the pass saves under, so a task started or a pass begun in another tab is seen here.
         issue =
           from(i in Issue, where: i.id == ^id and i.project_id == ^project_id, lock: "FOR UPDATE")
           |> Repo.one()

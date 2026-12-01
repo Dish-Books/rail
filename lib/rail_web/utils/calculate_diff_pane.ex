@@ -12,7 +12,6 @@ defmodule RailWeb.Utils.CalculateDiffPane do
 
   import RailWeb.Utils.TestFile
 
-  # Changed lines past which a file's rows are not sent until the reader asks for them.
   @large_diff 400
 
   @doc """
@@ -93,7 +92,6 @@ defmodule RailWeb.Utils.CalculateDiffPane do
   defp matches?(_file, ""), do: true
   defp matches?(file, query), do: String.contains?(String.downcase(file.path), String.downcase(query))
 
-  # Only reached with nothing left to show, so anything the query matched is a hidden test.
   defp no_match("", _matched), do: "Every file here is a test, and tests are hidden."
   defp no_match(query, []), do: "No file here matches #{query}."
   defp no_match(query, _tests), do: "Only tests match #{query}, and tests are hidden."
@@ -101,14 +99,10 @@ defmodule RailWeb.Utils.CalculateDiffPane do
   defp files_changed([_one]), do: "1 file changed"
   defp files_changed(files), do: "#{length(files)} files changed"
 
-  # A path keeps naming a file while its contents change, so its part is patched
-  # rather than replaced. A path that is not one file's alone takes the digest:
-  # a file that changed type is two blocks, and one that would not parse has none.
   defp section_id(%{path: path, digest: digest}, shared) do
     if MapSet.member?(shared, path), do: digest, else: path
   end
 
-  # Only a file missing from the view entirely: one the query hides is still there.
   defp stray(comments, files, open) do
     paths = MapSet.new(files, & &1.path)
 
@@ -117,7 +111,6 @@ defmodule RailWeb.Utils.CalculateDiffPane do
         do: {path, Enum.map(mine, &{&1, MapSet.member?(open, &1.id)})}
   end
 
-  # Empty groups are left out; each keeps the order the comments were listed in.
   defp comment_groups(comments, by_path, files, filter, reader_id) do
     changed =
       for file <- files,
@@ -157,7 +150,6 @@ defmodule RailWeb.Utils.CalculateDiffPane do
     {placed, lifted} = Enum.split_with(comments, &(anchor(&1, file.rows, assigns.filter) != nil))
     lifted = Enum.map(lifted, &{&1, changed?(&1, file.rows, assigns.filter)})
 
-    # A file with comments is drawn whole, since they are on lines the reader has to see.
     held_back? =
       file.additions + file.deletions > @large_diff and file.path not in assigns.loaded and comments == []
 
@@ -179,8 +171,6 @@ defmodule RailWeb.Utils.CalculateDiffPane do
     }
   end
 
-  # The digest rides along so a picture that changed is fetched again rather than
-  # kept from the last time it was drawn.
   defp image(%{image?: true} = file, assigns) do
     %{
       old: if(file.status != :added, do: image_src(assigns, :old, file.old_path || file.path, file.digest)),
@@ -202,8 +192,6 @@ defmodule RailWeb.Utils.CalculateDiffPane do
 
   defp unsent(comments), do: Enum.count(comments, &(&1.status == :unsent))
 
-  # Rows with nothing under them stay in one run, so a file with no comments is
-  # still one comprehension over its lines.
   defp segments([], _placed, _draft, _filter), do: []
 
   defp segments(rows, placed, draft, filter) do
@@ -223,15 +211,11 @@ defmodule RailWeb.Utils.CalculateDiffPane do
     Enum.reverse(done)
   end
 
-  # The drawn line a comment still belongs to: the same side, number and text, for
-  # a removed line the same view, since old-side numbers differ by view, and for a
-  # commit's line only that commit's view, since its numbers are that commit's.
   defp anchor(comment, rows, filter) do
     if comparable?(comment, filter),
       do: Enum.find(rows, &(at?(&1, comment) and &1.text == comment.line_text))
   end
 
-  # Only a line drawn there reading differently has changed; one out of view has not.
   defp changed?(comment, rows, filter) do
     comparable?(comment, filter) and Enum.any?(rows, &(at?(&1, comment) and &1.text != comment.line_text))
   end

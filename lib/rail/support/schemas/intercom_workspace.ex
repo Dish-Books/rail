@@ -10,7 +10,6 @@ defmodule Rail.Support.Schemas.IntercomWorkspace do
   @primary_key {:id, UXID, autogenerate: true, prefix: "iw"}
   schema "intercom_workspaces" do
     field :name, :string
-    # Intercom's `app.id_code`, which webhooks name the workspace by.
     field :external_id, :string
     field :access_token, EncryptedBinary, redact: true
     field :client_id, :string
@@ -23,7 +22,6 @@ defmodule Rail.Support.Schemas.IntercomWorkspace do
 
   def create_changeset(%Project{id: project_id}, attrs), do: changeset(%__MODULE__{project_id: project_id}, attrs)
 
-  # The form never shows a stored secret, so leaving one blank keeps it.
   def changeset(workspace, attrs) do
     attrs =
       Map.reject(attrs, fn {key, value} -> to_string(key) in ["access_token", "client_secret"] and value in ["", nil] end)

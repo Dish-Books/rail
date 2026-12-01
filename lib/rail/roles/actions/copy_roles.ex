@@ -8,7 +8,6 @@ defmodule Rail.Roles.Actions.CopyRoles do
 
   def copy_roles(_scope, target_project_id, source_project_id, opts)
       when is_binary(target_project_id) and is_binary(source_project_id) do
-    # Stored prompts, not repo files: a copy is of the roles as configured. A custom stage's role is made by its stage.
     source_roles =
       Repo.all(
         from(r in Role,

@@ -1,7 +1,6 @@
 defmodule Rail.Repo.Migrations.CreateFindingComments do
   use Ecto.Migration
 
-  # One person's comment on one piece of a Review finding, quoting the piece as it read when it was written.
   def change do
     create table(:finding_comments) do
       add :task_id, references(:tasks, on_delete: :delete_all), null: false

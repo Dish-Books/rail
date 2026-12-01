@@ -29,16 +29,15 @@ defmodule Rail.Pipeline.Actions.StartCustomStageRunTest do
       })
 
     {:ok, task} = Pipeline.create_task(issue, {:custom, "License check"})
-    # HEAD is asked of Rail.Git, so the worktree is a plain directory on a branch with nothing changed.
-    worktree_path = Path.join(task.scratch_path, "worktree")
-    Enum.each([worktree_path, worktree_path <> ".git"], &File.mkdir_p!/1)
-    {:ok, task} = Pipeline.update_task(task, %{worktree_path: worktree_path})
+    checkout_path = Path.join(task.scratch_path, "worktree")
+    Enum.each([checkout_path, checkout_path <> ".git"], &File.mkdir_p!/1)
+    {:ok, task} = Pipeline.update_task(task, %{checkout_path: checkout_path})
     on_exit(fn -> File.rm_rf(task.scratch_path) end)
     stub(Git, :branch_fingerprint, fn _path -> %{head_sha: String.duplicate("a", 40), dirty_digest: "clean"} end)
 
     {:ok, role} = Roles.get_custom_stage_role(project.id, "License check")
     {:ok, %Role{model: model}} = Roles.get_role(project_id: project.id, stage: :engineer)
-    {:ok, run} = Pipeline.start_or_resume_run(task, role, worktree_path)
+    {:ok, run} = Pipeline.start_or_resume_run(task, role, checkout_path)
 
     %{task: task, run: run, model: model}
   end

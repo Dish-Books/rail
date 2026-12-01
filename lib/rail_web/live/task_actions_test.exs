@@ -21,11 +21,8 @@ defmodule RailWeb.Live.TaskActionsTest do
   alias RailWeb.Live.TaskActions
 
   setup %{conn: conn, project: project} do
-    # What is merged is read from the project's clone, which another test may have made, so reading it here
-    # would spawn git: these pages see nothing on the default branch, as when there is no clone.
     stub(Git, :read_default_branch_file, fn _project, path -> {:error, "fatal: path '#{path}' does not exist"} end)
     stub(Git, :list_default_branch_paths, fn _project, paths -> if paths == [], do: MapSet.new() end)
-    # Marking a task ready queues its curator, whose hold on Approve and Merge is tested on its own below.
     stub(Pipeline, :check_learnings, fn _task -> :ok end)
 
     id = System.unique_integer([:positive])
@@ -57,10 +54,8 @@ defmodule RailWeb.Live.TaskActionsTest do
     {:ok, lead} = Roles.get_role(project_id: project.id, stage: :review_lead)
     task = learnings_task(project, "TAT-1", :review)
 
-    # Git is only ever asked through Rail.Git, so the worktree is a plain directory and the stubs answer
-    # for a branch of one commit, committed and pushed, that adds round.ex.
-    worktree = Path.join(task.scratch_path, "worktree")
-    Enum.each([worktree, worktree <> ".git"], &File.mkdir_p!/1)
+    checkout = Path.join(task.scratch_path, "checkout")
+    Enum.each([checkout, checkout <> ".git"], &File.mkdir_p!/1)
     head = String.duplicate("b", 40)
 
     commit = %{
@@ -83,11 +78,10 @@ defmodule RailWeb.Live.TaskActionsTest do
       %{base: "main", head: "bbbbbbb", commits: [commit], files: 1, additions: 2, deletions: 0}
     end)
 
-    stub(Git, :branch_fingerprint, fn _worktree_path -> %{head_sha: head, dirty_digest: "clean"} end)
-    stub(Git, :worktree_dirty?, fn _worktree_path -> false end)
-    stub(Git, :branch_unpushed?, fn _worktree_path -> false end)
+    stub(Git, :branch_fingerprint, fn _checkout_path -> %{head_sha: head, dirty_digest: "clean"} end)
+    stub(Git, :checkout_dirty?, fn _checkout_path -> false end)
+    stub(Git, :branch_unpushed?, fn _checkout_path -> false end)
 
-    # Rows come back unhighlighted, which the pane draws as their text.
     stub(Git, :load_diff, fn _scope, _task, _filter, _previous ->
       patch = """
       diff --git a/round.ex b/round.ex
@@ -107,7 +101,7 @@ defmodule RailWeb.Live.TaskActionsTest do
 
     {:ok, task} =
       Pipeline.update_task(task, %{
-        worktree_path: worktree,
+        checkout_path: checkout,
         pr_number: 151,
         pr_url: "https://github.com/example/test-seed/pull/151",
         pr_is_draft: false
@@ -125,11 +119,9 @@ defmodule RailWeb.Live.TaskActionsTest do
         started_at: DateTime.utc_now()
       })
 
-    # Saved while the task was at Review, as Finalize takes no pass of its own.
     {:ok, _pass} = Pipeline.save_review(task)
     {:ok, task} = Pipeline.update_task(task, %{stage: :finalize})
 
-    # GitHub is asked for approvals as the header opens past Ready for review; a test about them says what it answers.
     stub(Pipeline, :list_approvals, fn _task -> {:ok, []} end)
 
     %{conn: conn, task: task, dan: dan, priya: priya, michael: michael}
@@ -153,7 +145,6 @@ defmodule RailWeb.Live.TaskActionsTest do
     refute has_element?(view, "#task-ready-for-review")
   end
 
-  # Neither a fix plan's file nor a run started elsewhere has reached this page yet, so it still offers the button.
   test "Ready for review on a page that has not heard of the fix plan or the agent at work marks nothing", %{
     conn: conn,
     task: task,
@@ -188,7 +179,6 @@ defmodule RailWeb.Live.TaskActionsTest do
     refute has_element?(view, "#task-merge")
 
     view |> element("#task-ready-for-review") |> render_click()
-    # The click tells the page the task changed in a message of its own, which queues behind the click's render.
     _settled = render(view)
 
     refute has_element?(view, "#task-ready-for-review")
@@ -281,7 +271,6 @@ defmodule RailWeb.Live.TaskActionsTest do
     {:ok, _marked} = Pipeline.mark_ready(Scope.for_user(dan), task)
     test = self()
 
-    # GitHub answers only once the test has looked at the page, so what it sees is the page mid-merge.
     Req.Test.expect(Client, fn conn ->
       send(test, {:merging, self()})
       assert_receive :answer, 2_000
@@ -337,7 +326,6 @@ defmodule RailWeb.Live.TaskActionsTest do
     refute has_element?(view, "#diff-loading")
   end
 
-  # Each is a page drawn before another tab moved the task on, or an event sent past the hidden button.
   test "a mark or a merge the task no longer takes says why", %{conn: conn, task: task, dan: dan, priya: priya} do
     assert {:ok, as_dan, _html} = live(log_in_user(conn, dan), ~p"/tasks/#{task.id}")
     assert {:ok, as_priya, _html} = live(log_in_user(conn, priya), ~p"/tasks/#{task.id}")
@@ -380,7 +368,6 @@ defmodule RailWeb.Live.TaskActionsTest do
     eventually(fn -> assert has_element?(as_priya, "#task-actions-error", "This task is already merged.") end)
   end
 
-  # A second click while the first merge waits on GitHub sends nothing, and a merge that dies says so.
   test "a second click while merging does nothing, and a merge that dies can be tried again", %{
     conn: conn,
     task: task,
@@ -420,7 +407,6 @@ defmodule RailWeb.Live.TaskActionsTest do
     {:ok, _marked} = Pipeline.mark_ready(Scope.for_user(dan), task)
     stub(Pipeline, :list_approvals, &Mimic.call_original(Pipeline, :list_approvals, [&1]))
 
-    # Approvals given on GitHub: Dan's under his Rail name, and one from someone with no Rail account.
     {:ok, reviews} =
       Agent.start_link(fn ->
         [
@@ -520,7 +506,6 @@ defmodule RailWeb.Live.TaskActionsTest do
     stub(Pipeline, :list_approvals, &Mimic.call_original(Pipeline, :list_approvals, [&1]))
     {:ok, github} = Agent.start_link(fn -> %{reviews: [], reads: 0, posts: 0} end)
 
-    # The first post times out; the second is taken, and the read just after it fails.
     Req.Test.stub(Client, fn conn ->
       case {conn.method, conn.request_path} do
         {"POST", "/app/installations/1/access_tokens"} ->
@@ -615,7 +600,6 @@ defmodule RailWeb.Live.TaskActionsTest do
   } do
     {:ok, _marked} = Pipeline.mark_ready(Scope.for_user(dan), task)
 
-    # One approver with no Rail account, and one whose Rail account has no name.
     stub(Pipeline, :list_approvals, fn _task ->
       {:ok,
        [
@@ -661,7 +645,6 @@ defmodule RailWeb.Live.TaskActionsTest do
     refute has_element?(view, "#task-approve")
     refute has_element?(view, "#task-approvals")
 
-    # Merged on GitHub, by nobody with a Rail account.
     {:ok, _merged} =
       Pipeline.update_task(task, %{
         stage: :merged,
@@ -725,7 +708,6 @@ defmodule RailWeb.Live.TaskActionsTest do
     eventually(fn -> assert has_element?(view, "#task-approvals", "jkowalski-dev-task-actions") end)
   end
 
-  # A second click while the first approval waits on GitHub sends nothing, and Merge stays to click meanwhile.
   test "a second click while approving does nothing, and an approval that dies can be tried again", %{
     conn: conn,
     task: task,
@@ -785,7 +767,6 @@ defmodule RailWeb.Live.TaskActionsTest do
       assert has_element?(view, "#task-approve[disabled][title='Decide 2 learnings to approve or merge']")
       assert has_element?(view, "#task-merge[disabled][title='Decide 2 learnings to approve or merge']")
 
-      # Each decision is heard on the page, which updates the header after the next read of it.
       {:ok, _approved} = Rail.Learnings.approve_learning_proposal(Scope.for_user(priya), first)
       eventually(fn -> assert has_element?(view, "#task-learnings-gate", "Decide 1 learning to approve or merge") end)
 
@@ -816,7 +797,6 @@ defmodule RailWeb.Live.TaskActionsTest do
       assert has_element?(view, "#task-learnings-gate", "The curator failed. Retry it in Learnings")
     end
 
-    # A click sent past the held buttons is refused; the amber line says why, and goes when the gate opens.
     test "an Approve or Merge sent past the held buttons is refused with what is left, and nothing reaches GitHub", %{
       conn: conn,
       task: task,
@@ -846,7 +826,6 @@ defmodule RailWeb.Live.TaskActionsTest do
         end)
       end
 
-      # The turn ends: the page hears it and nothing stale stays beside the buttons.
       {:ok, _done} = Pipeline.update_run(reading, %{status: :finished, stage_outcome: :done})
 
       eventually(fn ->
@@ -859,7 +838,6 @@ defmodule RailWeb.Live.TaskActionsTest do
     end
   end
 
-  # Each is a page drawn before another tab moved the task on, or an event sent past the hidden button.
   test "an approval the task no longer takes says why", %{conn: conn, task: task, dan: dan, priya: priya} do
     assert {:ok, as_dan, _html} = live(log_in_user(conn, dan), ~p"/tasks/#{task.id}")
     assert {:ok, as_priya, _html} = live(log_in_user(conn, priya), ~p"/tasks/#{task.id}")
@@ -894,7 +872,6 @@ defmodule RailWeb.Live.TaskActionsTest do
     eventually(fn -> assert has_element?(as_priya, "#task-actions-error", "This task is already merged.") end)
   end
 
-  # A split's children share the header, so an answer for the child the lead switched away from is not this one's.
   test "an approval that lands after the lead switched children is dropped from the child on screen", %{
     conn: conn,
     project: project,
@@ -934,7 +911,6 @@ defmodule RailWeb.Live.TaskActionsTest do
     assert has_element?(view, "#task-approve:not([disabled])", "Approve")
   end
 
-  # Approved in a tab, the approval reaches every other tab on the task by its broadcast.
   test "an approval from another tab is read again and shown", %{conn: conn, task: task, dan: dan, priya: priya} do
     {:ok, _marked} = Pipeline.mark_ready(Scope.for_user(dan), task)
     assert {:ok, view, _html} = live(log_in_user(conn, dan), ~p"/tasks/#{task.id}")
@@ -946,7 +922,6 @@ defmodule RailWeb.Live.TaskActionsTest do
     end)
 
     send(view.pid, {:approvals_changed, task.id})
-    # The page hands the reload to the actions as an update of its own, which lands after this render.
     _settled = render(view)
     render_async(view)
 
@@ -1055,7 +1030,6 @@ defmodule RailWeb.Live.TaskActionsTest do
   end
 
   describe "CodeRabbit" do
-    # Nothing is asked of GitHub until the dialog is confirmed, so an accidental click spends no review.
     test "a click opens a confirmation, and only its Ask CodeRabbit asks", %{
       conn: conn,
       task: %Task{id: task_id} = task,
@@ -1089,7 +1063,7 @@ defmodule RailWeb.Live.TaskActionsTest do
       refusals = [
         {:no_github_token, "Connect GitHub in Connected accounts to ask CodeRabbit. Nothing was sent."},
         {:no_pull_request, "This task has no pull request yet."},
-        {:no_worktree, "This task's checkout is gone, so there is no commit to review."},
+        {:no_checkout, "This task's checkout is gone, so there is no commit to review."},
         {:cleaned_up, "This task is cleaned up."},
         {:merged, "This task is already merged."},
         {:merging, "A merge is under way."},
@@ -1104,7 +1078,6 @@ defmodule RailWeb.Live.TaskActionsTest do
         assert has_element?(view, "#coderabbit-error[role='alert']", said)
       end
 
-      # Someone else asked while this dialog was open.
       Repo.insert!(%CoderabbitReview{
         project_id: task.project_id,
         task_id: task.id,
@@ -1150,7 +1123,6 @@ defmodule RailWeb.Live.TaskActionsTest do
       assert has_element?(view, "#task-coderabbit[disabled][title^='CodeRabbit is reviewing']", "CodeRabbit reviewing…")
     end
 
-    # Asking or CodeRabbit answering changes no field of the task, so only the broadcast tells the open page.
     test "an open page shows a review asked for or answered without a reload", %{conn: conn, task: task, dan: dan} do
       {:ok, task} = Pipeline.update_task(task, %{stage: :review})
       assert {:ok, view, _html} = live(log_in_user(conn, dan), ~p"/tasks/#{task.id}")
@@ -1168,7 +1140,6 @@ defmodule RailWeb.Live.TaskActionsTest do
         })
 
       send(view.pid, {:pipeline_changed, task.id})
-      # The header's update is queued behind the broadcast, so one render first lets it land.
       _rendered = render(view)
       assert has_element?(view, "#task-coderabbit-count", "CodeRabbit ×1")
       assert has_element?(view, "#task-coderabbit[disabled]", "CodeRabbit reviewing…")
@@ -1200,7 +1171,6 @@ defmodule RailWeb.Live.TaskActionsTest do
   end
 
   describe "a failed run of the step the task is at" do
-    # Nothing starts after a check that failed, so the round goes on only once it runs again.
     test "offers Retry on it, naming the agent, and a refusal says why", %{
       conn: conn,
       project: project,
@@ -1230,7 +1200,6 @@ defmodule RailWeb.Live.TaskActionsTest do
   end
 
   describe "a round QA skipped" do
-    # The round changed only files nobody sees in the app, which a person may still want walked.
     test "offers Run QA anyway, which starts it", %{conn: conn, project: project, task: task, dan: dan} do
       {:ok, task} = Pipeline.update_task(task, %{stage: :review})
       {:ok, qa} = Roles.get_role(project_id: project.id, stage: :qa)
@@ -1404,7 +1373,6 @@ defmodule RailWeb.Live.TaskActionsTest do
 
       Repo.delete!(comment)
       send(view.pid, {:plan_comments_changed, task.id})
-      # The page hands the reload to the actions as an update of its own, which lands after this render.
       _settled = render(view)
 
       assert has_element?(view, "#task-approve-plan:not([disabled]):not([title])", "Approve plan")
@@ -1476,7 +1444,6 @@ defmodule RailWeb.Live.TaskActionsTest do
       refute has_element?(as_michael, "#task-approve-plan")
     end
 
-    # Every page hands the header a task with its runs; one without them has no Plan run to act on.
     test "a task handed over without its runs still reads its plan", %{plan_task: task, dan: dan} do
       html = render_component(TaskActions, id: "task-actions", task: task, current_scope: Scope.for_user(dan))
 

@@ -47,14 +47,12 @@ defmodule Rail.Tools.BrowserRecorderTest do
     assert [%{"file" => "000000.jpg", "at_ms" => 0}, %{"file" => "000001.jpg"}] = written
   end
 
-  # A voiced demo is cut by when the page was acted on, on the same clock as the frames.
   test "writes each time the page was acted on, at the recording's clock", %{task: task, directory: directory} do
     {:ok, recorder} = Tools.start_browser_recording(task, "demo")
     topic = "browser:#{task.id}:demo"
 
     Phoenix.PubSub.broadcast(Rail.PubSub, topic, {:browser_action, task.id, "demo", "click"})
     Phoenix.PubSub.broadcast(Rail.PubSub, topic, {:browser_frame, task.id, "demo", Base.encode64("painted")})
-    # The clock starts as the recorder takes the frame, which can be after the broadcast returns.
     _taken = :sys.get_state(recorder)
     Process.sleep(20)
     Phoenix.PubSub.broadcast(Rail.PubSub, topic, {:browser_action, task.id, "demo", "navigate"})
@@ -81,7 +79,6 @@ defmodule Rail.Tools.BrowserRecorderTest do
     assert BrowserRecorder.finish(recorder)
   end
 
-  # Another agent's browser on the same task is another stream, and not the demo's.
   test "films only the browser it was started on", %{task: task, directory: directory} do
     {:ok, recorder} = Tools.start_browser_recording(task, "demo")
 
@@ -98,9 +95,6 @@ defmodule Rail.Tools.BrowserRecorderTest do
     refute File.exists?(Path.join(directory, "frames/000001.jpg"))
   end
 
-  # The clock starts at the first frame rather than at the launch, because a
-  # video that opens on two seconds of a browser booting is two seconds nobody
-  # watches.
   test "the recording has run for nothing until something paints", %{task: task} do
     {:ok, recorder} = Tools.start_browser_recording(task, "demo")
 
@@ -124,7 +118,6 @@ defmodule Rail.Tools.BrowserRecorderTest do
     assert BrowserRecorder.finish(recorder)
   end
 
-  # A task demonstrated twice has one demo, and it is the one just recorded.
   test "a second recording replaces the first", %{task: task, directory: directory} do
     File.mkdir_p!(Path.join(directory, "frames"))
     File.write!(Path.join(directory, "frames/000000.jpg"), "from the last recording")
@@ -135,8 +128,6 @@ defmodule Rail.Tools.BrowserRecorderTest do
     assert BrowserRecorder.finish(recorder)
   end
 
-  # The recorder subscribes to a topic the session also broadcasts other things
-  # on, and a message it has no use for is not a reason to stop filming.
   test "a message the recording has no use for changes nothing", %{task: task} do
     {:ok, recorder} = Tools.start_browser_recording(task, "demo")
 

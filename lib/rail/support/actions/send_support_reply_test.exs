@@ -1,7 +1,6 @@
 defmodule Rail.Support.Actions.SendSupportReplyTest do
   use Rail.DataCase, async: true
 
-  alias Rail.Git
   alias Rail.Issues
   alias Rail.Scope
   alias Rail.Support
@@ -16,8 +15,6 @@ defmodule Rail.Support.Actions.SendSupportReplyTest do
 
   setup do
     Req.Test.verify_on_exit!()
-    stub(Git, :checkout_detached_worktree, fn _project, worktree_path -> {:ok, worktree_path} end)
-    stub(Git, :remove_worktree, fn _clone_path, _worktree_path -> :ok end)
 
     %{project: project} = triage_project()
     {:ok, tracked} = Issues.create_issue(system_scope(), project, %{title: "A recipe scales from an event's covers"})
@@ -170,7 +167,6 @@ defmodule Rail.Support.Actions.SendSupportReplyTest do
 
     inbox_url = "https://app.intercom.com/a/inbox/#{app_id}/inbox/conversation/#{external_id}"
     assert_receive {:support_changed, ^conversation_id}
-    # "triage" is one topic for every test, so only this conversation's thread counts.
     [%Thread{id: thread_id}] = Repo.all(from t in Thread, where: t.support_conversation_id == ^conversation_id)
     assert_receive {:triage_changed, ^thread_id}
 
@@ -204,7 +200,6 @@ defmodule Rail.Support.Actions.SendSupportReplyTest do
              %Item{key: "sesame", forwarded_at: %DateTime{}}
            ] = Repo.all(from i in Item, where: i.conversation_id == ^conversation_id, order_by: i.key)
 
-    # A second click finds the reply posted and nothing left to forward.
     assert {:ok, %Conversation{reply_posted_by_id: ^user_id}} = Support.send_support_reply(scope, conversation)
     assert 1 = Repo.aggregate(from(t in Thread, where: t.support_conversation_id == ^conversation_id), :count)
     refute_receive {:triage_changed, ^thread_id}
@@ -289,7 +284,6 @@ defmodule Rail.Support.Actions.SendSupportReplyTest do
     assert [] = Repo.all(from i in Item, where: i.conversation_id == ^conversation_id and not is_nil(i.forwarded_at))
     refute Repo.exists?(from(t in Thread, where: t.support_conversation_id == ^conversation_id))
 
-    # Retrying only the forward needs no link, and Intercom is not called again.
     {:ok, _unlinked} = Users.unlink_intercom(scope)
     stub(Triage, :create_forwarded_thread, &Mimic.call_original(Triage, :create_forwarded_thread, [&1, &2, &3]))
 
@@ -301,7 +295,6 @@ defmodule Rail.Support.Actions.SendSupportReplyTest do
     conversation: %{id: conversation_id} = conversation,
     scope: scope
   } do
-    # One expect, verified on exit, so the reply is posted exactly once.
     Req.Test.expect(Rail.Intercom, &Req.Test.json(&1, %{"type" => "conversation"}))
     expect(Triage, :create_forwarded_thread, fn _scope, _conversation, _items -> raise "triage is down" end)
 
@@ -372,7 +365,6 @@ defmodule Rail.Support.Actions.SendSupportReplyTest do
 
     assert {:ok, %Conversation{reply_posted_at: %DateTime{}}} = Support.send_support_reply(scope, conversation)
     assert_receive {:support_changed, ^conversation_id}
-    # "triage" is one topic for every test, so the thread's absence is what shows nothing was forwarded.
     refute Repo.exists?(from(t in Thread, where: t.support_conversation_id == ^conversation_id))
   end
 end

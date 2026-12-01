@@ -24,7 +24,8 @@ func TestAddUser(t *testing.T) {
 	if len(env.sys.ran("dscl . -create /Users/rail702 UniqueID 702")) != 1 || len(env.sys.ran("dscl . -passwd /Users/rail702")) != 1 {
 		t.Fatal(env.sys.calls)
 	}
-	if len(env.sys.ran("IsHidden 1")) != 1 || len(env.sys.ran("dseditgroup -o checkmember -m rail702 admin")) != 1 {
+	if len(env.sys.ran("IsHidden 1")) != 1 || len(env.sys.ran("dseditgroup -o checkmember -m rail702 admin")) != 1 ||
+		!env.sys.group["rail702"] {
 		t.Fatal(env.sys.calls)
 	}
 	if st, _ := os.Stat(u.Home); st.Mode().Perm() != 0o700 {
@@ -61,7 +62,7 @@ func TestAddUserFails(t *testing.T) {
 			if _, err := env.h.addUser(context.Background()); err == nil || !strings.Contains(err.Error(), "making sandbox user rail700") {
 				t.Fatal(err)
 			}
-			// A user id still finds stays reserved.
+
 			if env.h.reserved[700] != (name == "not made") {
 				t.Fatal("reserved:", env.h.reserved[700])
 			}
@@ -74,7 +75,7 @@ func TestAddUserFails(t *testing.T) {
 
 func TestAddUserSkipsTakenNames(t *testing.T) {
 	env := newTestHost(t, nil)
-	// A rail700 left on another UID keeps 700 from being used.
+
 	env.sys.users[502] = "rail700"
 	u, err := env.h.addUser(context.Background())
 	if err != nil || u.UID != 701 {
@@ -110,14 +111,12 @@ func TestRemoveUser(t *testing.T) {
 		t.Fatal("home still there")
 	}
 
-	// dscl leaves it.
 	u, _ = env.h.addUser(context.Background())
 	env.sys.setOutput("dscl . -delete", "")
 	if err := env.h.removeUser(context.Background(), *u); err == nil || !strings.Contains(err.Error(), "still there") {
 		t.Fatal(err)
 	}
 
-	// A home it can't remove.
 	env.sys.outputs = map[string]string{}
 	locked := filepath.Join(env.dir, "locked")
 	os.MkdirAll(filepath.Join(locked, "home", "x"), 0o755)
@@ -129,7 +128,7 @@ func TestRemoveUser(t *testing.T) {
 
 func TestKillUser(t *testing.T) {
 	env := newTestHost(t, nil)
-	// Still there after TERM's grace, gone after KILL.
+
 	env.sys.linger = 1000
 	go func() {
 		eventually(t, "KILL", func() bool { return len(env.sys.ran("pkill -KILL")) > 0 })
@@ -142,7 +141,6 @@ func TestKillUser(t *testing.T) {
 		t.Fatal(env.sys.calls)
 	}
 
-	// A context that ends stops the wait.
 	env.sys.linger = 1000
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()

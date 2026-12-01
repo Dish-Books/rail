@@ -90,7 +90,6 @@ defmodule RailWeb.Utils.BuildPlanSheet do
     {%{title_line: title_line, items: items}, counts}
   end
 
-  # A row per criterion of the ticket or the plan, its cells as a table's would be, the ticket's words drawn by the page.
   defp criteria(criteria, numbers, counts) do
     answered = Enum.map(criteria, & &1.number)
     unanswered = for number <- Enum.uniq(numbers), number not in answered, do: %{number: number, files: [], tests: []}
@@ -125,14 +124,12 @@ defmodule RailWeb.Utils.BuildPlanSheet do
     {%{title_line: title_line, rows: rows}, counts}
   end
 
-  # Named by their file alone, as the cards above give each its whole path, one to a line.
   defp code(names), do: Enum.map_join(names, "\\\n", &"`#{&1}`")
 
   defp within(title, label), do: "#{title}, #{String.downcase(String.first(label))}#{String.slice(label, 1..-1//1)}"
 
   defp line(kind, text, label), do: Map.merge(@line, %{kind: kind, text: text, label: label})
 
-  # Numbered across the whole plan, in the order it is drawn, so lines that read the same are told apart.
   defp number(%{kind: kind, text: text} = line, counts) do
     occurrence = Map.get(counts, {kind, text}, 0) + 1
     key = "#{kind}-#{:erlang.phash2({text, occurrence})}"

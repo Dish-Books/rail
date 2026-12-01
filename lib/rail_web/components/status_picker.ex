@@ -87,7 +87,6 @@ defmodule RailWeb.Components.StatusPicker do
         <span class="min-w-0 truncate">{@name}</span>
       </button>
 
-      <%!-- The empty click binding keeps a click on the padding off the row; stopping it would hide it from LiveView. --%>
       <div
         :if={@open}
         id={"#{@id}-menu"}
@@ -171,7 +170,6 @@ defmodule RailWeb.Components.StatusPicker do
 
   def handle_event("close", _params, socket), do: {:noreply, close(socket)}
 
-  # A pick queued behind the one that closed the menu still runs, and the action reads the row again for it.
   def handle_event("pick", %{"status_id" => status_id}, socket) do
     %{statuses: statuses, issue: issue, current_scope: scope} = socket.assigns
 
@@ -198,7 +196,6 @@ defmodule RailWeb.Components.StatusPicker do
 
   defp close(socket), do: socket |> assign(:open, false) |> assign(:pick_failed, false)
 
-  # Properties shows one issue, so its line keeps the id the page has always given it.
   defp trigger_id(%{labeled: true}), do: "issue-status"
   defp trigger_id(%{id: id}), do: "#{id}-trigger"
 end

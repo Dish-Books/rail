@@ -33,7 +33,6 @@ defmodule Rail.Tools.Schemas.BackendTest do
     refute Backend.config_dir(%Backend{id: "bkd_one"}) == Backend.config_dir(%Backend{id: "bkd_two"})
   end
 
-  # Both names were made by the pinned CLI's own function (2.1.332), run once on these paths.
   test "session_dir/2 names a working folder's conversations as Claude Code does" do
     projects = Path.join(Backend.config_dir(%Backend{id: "bkd_one"}), "projects")
     short = "/srv/rail/tasks/prj_01m385db5vkfep4t3mddhhrmjd/rail-219-a-sandbox-sees-only-its-own-task-s-files/repo"
@@ -55,6 +54,10 @@ defmodule Rail.Tools.Schemas.BackendTest do
                "-srv-rail-tasks-prj-01m385db5vkfep4t3mddhhrmjd-rail-219-when-a-task-is-started-from-an-issue-whose-" <>
                  "title-runs-on-and-on-its-branch-name-runs-on-too-and-the-folder-claude-keeps-its-conversations-in-is--9hbu9v"
              )
+  end
+
+  test "command/1 is the CLI by its name, as a pod's image carries it, whatever Rail's own path is" do
+    assert Backend.command(%Backend{name: :claude, executable_path: "/Users/someone/.local/bin/claude"}) == "claude"
   end
 
   test "env_var/1 names the variable the CLI reads its config directory from" do
@@ -123,7 +126,6 @@ defmodule Rail.Tools.Schemas.BackendTest do
     assert [%Backend.Usage{name: "Claude Limits", count: 2, details: details} = group] = backend.usage
     assert %{"windows" => [%{"label" => "5-Hour", "remaining_percent" => 95.0}]} = details
 
-    # The usage groups reach the browser as JSON, so the embed has to encode.
     assert {:ok, json} = Jason.encode(group)
     assert {:ok, %{"name" => "Claude Limits", "count" => 2}} = Jason.decode(json)
   end
@@ -151,7 +153,6 @@ defmodule Rail.Tools.Schemas.BackendTest do
     setup do
       now = ~U[2026-10-05 12:00:00Z]
 
-      # An account's usage as a probe stores it: `{label, percent left, hours to its reset}`.
       account = fn windows ->
         %Backend{
           usage: [

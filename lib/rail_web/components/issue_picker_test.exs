@@ -70,7 +70,6 @@ defmodule RailWeb.Components.IssuePickerTest do
     issue: %Issue{id: issue_id},
     round: %Issue{id: round_id, identifier: round_identifier}
   } do
-    # The project's 4th to 28th issues, nine of them named with the round's identifier and more.
     for n <- 4..28, do: {:ok, _issue} = Issues.create_issue(system_scope(), local, %{title: "Later #{n}"})
 
     {:ok, view, _html} = live(conn, ~p"/issues/#{issue_id}")
@@ -153,7 +152,6 @@ defmodule RailWeb.Components.IssuePickerTest do
 
   test "No parent is refused with the reason when the issue is gone", %{conn: conn, issue: %Issue{id: issue_id} = issue} do
     {:ok, view, _html} = live(conn, ~p"/issues/#{issue_id}")
-    # The pull request lookup reloads the issue when it answers; after the delete, that would leave the page.
     render_async(view)
     picker = "#issue-parent-picker-#{issue_id}"
 

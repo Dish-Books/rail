@@ -22,7 +22,7 @@ defmodule Rail.Pipeline.Actions.SaveReview do
   def save_review(%Task{} = task) do
     task = Repo.preload(task, :issue)
     passes = Pipeline.read_review(task)
-    head = if Task.worktree_present?(task), do: Git.branch_fingerprint(task)[:head_sha]
+    head = if Task.checkout_present?(task), do: Git.branch_fingerprint(task)[:head_sha]
     now = DateTime.utc_now()
 
     {pass, passes} =
@@ -43,7 +43,6 @@ defmodule Rail.Pipeline.Actions.SaveReview do
     {:ok, pass}
   end
 
-  # On the row as well as in scratch, which cleanup removes, so learnings can still compare against it.
   defp stamp_lead_run(%Task{} = task, head) do
     lead_runs =
       for %Run{role: %Role{stage: :review_lead}} = run <- Pipeline.list_runs(task_id: task.id, preload: :role), do: run

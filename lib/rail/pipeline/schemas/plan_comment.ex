@@ -15,7 +15,6 @@ defmodule Rail.Pipeline.Schemas.PlanComment do
   alias Rail.Pipeline.Schemas.Task
   alias Rail.Users.Schemas.User
 
-  # The overlay caps what it reports to the same lengths.
   @selector_max 1_000
   @text_max 200
   @tag_max 64
@@ -52,21 +51,15 @@ defmodule Rail.Pipeline.Schemas.PlanComment do
   schema "plan_comments" do
     field :target, Ecto.Enum, values: @targets
     field :body, :string
-    # The pictures sent with it, by their names in the task's attachments folder.
     field :images, {:array, :string}, default: []
-    # Left out of the changeset, so only sending moves it. Queued is in a message still waiting on a working Plan.
     field :status, Ecto.Enum, values: [:unsent, :queued, :sent], default: :unsent
     field :option_key, :string
-    # The overlay's own grammar: a plain id, then tags and positions, so it never needs quoting.
     field :selector, :string
     field :element_text, :string, default: ""
     field :element_tag, :string
-    # A ticket or plan comment's line: what kind it is, its label as the page writes it, and which of the lines that
-    # read the same it is, its text being `element_text` uncut.
     field :element_kind, Ecto.Enum, values: @element_kinds
     field :element_label, :string
     field :element_occurrence, :integer
-    # The custom stage whose file an output comment is on, set by the caller.
     field :custom_stage, :string
 
     embeds_one :capture, PlanCommentCapture, on_replace: :update
@@ -96,7 +89,6 @@ defmodule Rail.Pipeline.Schemas.PlanComment do
   def edit_changeset(%__MODULE__{} = comment, attrs) do
     comment
     |> cast(attrs, [:body])
-    # A blank text casts to nil, which is refused below.
     |> update_change(:body, &(&1 && String.trim(&1)))
     |> validate_comment_body()
   end
@@ -154,7 +146,6 @@ defmodule Rail.Pipeline.Schemas.PlanComment do
       :design ->
         changeset
         |> cast(attrs, [:option_key, :selector, :element_tag])
-        # An element with no text is still an element, so its empty text is kept rather than nulled.
         |> cast(attrs, [:element_text], empty_values: [nil])
         |> update_change(:element_text, &(&1 |> String.split() |> Enum.join(" ") |> String.slice(0, @text_max)))
         |> validate_required([:option_key, :selector, :element_tag])
@@ -198,19 +189,16 @@ defmodule Rail.Pipeline.Schemas.PlanComment do
     Enum.join(["On #{@groups[target]}:" | blocks], "\n\n")
   end
 
-  # The comment is quoted line by line, so no line of it can read as the next comment.
   defp block(%__MODULE__{target: :design} = comment, number) do
     element = if comment.element_text == "", do: "<#{comment.element_tag}>", else: ~s("#{comment.element_text}")
 
     Enum.join(["#{number}. `#{comment.selector}` #{element}" | said(comment)], "\n")
   end
 
-  # The line goes as it read when the comment was written, so Plan knows which one even once it has changed.
   defp block(%__MODULE__{} = comment, number) do
     Enum.join(["#{number}. #{comment.element_label}", quoted(comment.element_text, "|") | said(comment)], "\n")
   end
 
-  # Its words quoted, then the pictures it carries by their file names, which the message attaches below.
   defp said(%__MODULE__{body: body, images: images}) do
     words = if body in [nil, ""], do: [], else: [quoted(body, ">")]
     words ++ pictures_line(images, words == [])

@@ -49,8 +49,6 @@ defmodule Rail.Mcp.Utils.RunToolDemoStart do
     end
   end
 
-  # On iOS and Android the device records its own screen, `simctl io recordVideo` or `adb screenrecord`, and a new
-  # take starts the clock and the captions again.
   defp device(%OsProcess{} = os_process, folder) do
     for name <- ["captions.jsonl", "cuts.jsonl", "frames", "frames.jsonl", "take.json"],
         do: File.rm_rf!(Path.join(folder, name))
@@ -69,8 +67,6 @@ defmodule Rail.Mcp.Utils.RunToolDemoStart do
     end
   end
 
-  # A take of a browser nobody connected would record nothing, and the agent would
-  # only learn so once the run ended.
   defp filmed(task, arguments, opts) do
     with {:ok, name, _session} <- named_browser(task, arguments, opts), do: {:ok, name}
   end

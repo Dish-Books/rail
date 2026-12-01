@@ -38,7 +38,6 @@ defmodule Rail.Mcp.Utils.RunToolSaveFixPlan do
     end
   end
 
-  # Rail has the round merge the default branch first, so the plan need not, and should not plan it twice.
   defp merge(%FixPlan{base_conflicts: []}), do: ""
 
   defp merge(%FixPlan{base_conflicts: conflicts}),

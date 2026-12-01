@@ -290,7 +290,6 @@ defmodule RailWeb.Components.FixPlanSheet do
   defp kind_label(:screen), do: "Screen"
   defp kind_label(:finding), do: "Finding"
 
-  # The save refuses a plan that leaves anything out, so a saved one covers all it was sent when it was saved.
   defp covered(%{findings: findings}, items) do
     numbers = for %{kind: :comment, number: number} <- items, do: number
 

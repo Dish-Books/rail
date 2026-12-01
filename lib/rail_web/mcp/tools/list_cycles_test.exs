@@ -21,7 +21,6 @@ defmodule RailWeb.Mcp.Tools.ListCyclesTest do
   end
 
   test "names the running cycle as current and leaves ended cycles out unless asked", %{local: local, scope: scope} do
-    # Cycle 1 runs Nov 10 to 23, then Cycle 2 from Nov 24.
     :ok = Issues.close_cycle_day(~D[2026-11-10])
     stub(Date, :utc_today, fn -> ~D[2026-11-25] end)
 

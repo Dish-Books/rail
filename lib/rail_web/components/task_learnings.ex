@@ -202,7 +202,6 @@ defmodule RailWeb.Components.TaskLearnings do
   defp chip_class(:rewrite), do: "border-sky-600/70 text-sky-700 dark:text-sky-300"
   defp chip_class(:retire), do: "border-slate-400 dark:border-slate-500 text-slate-700 dark:text-slate-300"
 
-  # Nothing chosen yet is the call to Approve; once something is, the choice is the one filled in.
   defp approve_variant(nil), do: "primary"
   defp approve_variant(:approved), do: "success"
   defp approve_variant(:rejected), do: "ghost"
@@ -213,7 +212,6 @@ defmodule RailWeb.Components.TaskLearnings do
   defp chosen_label(%LearningProposal{choice: :rejected} = proposal),
     do: decided_label("Rejected", proposal) <> " · final on merge"
 
-  # The daily pass approves, and a retired rule rejects, with nobody's name on it.
   defp decided_label(verb, %LearningProposal{decided_by: %{name: name}}) when is_binary(name) and name != "",
     do: "#{verb} by #{name}"
 

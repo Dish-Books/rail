@@ -26,7 +26,6 @@ defmodule Rail.Pipeline.Utils.ClearBranch do
     task = read(id, project_id)
 
     with :ok <- clearable(scope, task, allowed) do
-      # Outside the lock: a stop settles its run through a finish that takes no lock, and waits on it.
       stop_runs(scope, task)
 
       with_task_lock(id, fn ->
@@ -48,7 +47,6 @@ defmodule Rail.Pipeline.Utils.ClearBranch do
     end
   end
 
-  # A cleaned-up task refuses, so a second tab cannot move the ticket back under a task started since.
   defp clearable(_scope, nil, _allowed), do: {:error, :not_discardable}
 
   defp clearable(scope, %Task{} = task, allowed) do
@@ -65,7 +63,6 @@ defmodule Rail.Pipeline.Utils.ClearBranch do
     for run <- task.runs, Run.running?(run), do: {:ok, _stopped, _queued} = Pipeline.stop_run(scope, run)
   end
 
-  # A settle in flight can start CI or Review after a stop, so what is still live is read again under the lock.
   defp idle(%Task{} = task) do
     live =
       Tools.list_os_processes(task_id: task.id, status: [:waiting_for_resources, :waiting_for_usage, :starting, :running])
@@ -86,7 +83,7 @@ defmodule Rail.Pipeline.Utils.ClearBranch do
     end
   end
 
-  defp delete_branch(%Task{project: project, worktree_name: branch}) do
+  defp delete_branch(%Task{project: project, branch_name: branch}) do
     case Git.delete_remote_branch(project, branch) do
       :ok -> :ok
       {:error, reason} -> {:error, {:branch_not_deleted, reason}}

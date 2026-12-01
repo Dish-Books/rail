@@ -22,7 +22,6 @@ defmodule Rail.Pipeline.Actions.UpdateFindingComment do
       ) do
     now = DateTime.utc_now()
 
-    # Another of the author's tabs may have removed or sent it since, and a sent one keeps the text it was sent with.
     with {:ok, edited} <- comment |> FindingComment.edit_changeset(attrs) |> Ecto.Changeset.apply_action(:update),
          {1, _rows} <-
            Repo.update_all(

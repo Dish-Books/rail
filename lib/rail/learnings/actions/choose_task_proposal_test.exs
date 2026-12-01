@@ -39,7 +39,6 @@ defmodule Rail.Learnings.Actions.ChooseTaskProposalTest do
     assert {:ok, %LearningProposal{status: :pending, choice: :rejected}} =
              Learnings.choose_task_proposal(scope, proposal, :rejected)
 
-    # A task's proposal is decided on the task, so the Learnings queue leaves it out.
     refute Enum.any?(Learnings.list_learning_proposals(project_id: project_id, task_id: :none), &(&1.id == proposal.id))
     assert %{review: 0} = Learnings.count_learnings(project_id: project_id)
   end

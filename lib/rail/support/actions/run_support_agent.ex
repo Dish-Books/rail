@@ -8,7 +8,6 @@ defmodule Rail.Support.Actions.RunSupportAgent do
   import Rail.Support.Utils.RequestSupportDraft
 
   alias Rail.ChatImages
-  alias Rail.Git
   alias Rail.Intercom
   alias Rail.Issues
   alias Rail.Issues.Schemas.Issue
@@ -40,7 +39,6 @@ defmodule Rail.Support.Actions.RunSupportAgent do
     started_at = DateTime.utc_now()
     stale = DateTime.shift(started_at, minute: -@stale_after_minutes)
 
-    # Only a conversation someone asked a draft for: a retried or rescued job whose pass already finished runs nothing.
     {claimed, _rows} =
       Repo.update_all(
         from(c in Conversation,
@@ -65,12 +63,9 @@ defmodule Rail.Support.Actions.RunSupportAgent do
       try do
         pass(conversation, token)
       rescue
-        # A crash still reaches Sentry, but never leaves the conversation stuck in Drafting.
         exception ->
           finish(conversation, {:error, "The agent's pass crashed: #{Exception.message(exception)}"}, started_at)
           reraise exception, __STACKTRACE__
-      after
-        _removed = Git.remove_worktree(conversation.project.clone_path, Conversation.worktree_path(conversation))
       end
 
     finish(conversation, outcome, started_at)
@@ -86,8 +81,8 @@ defmodule Rail.Support.Actions.RunSupportAgent do
     with {:ok, role} <- role(conversation),
          :ok <- check_tools(conversation, role),
          :ok <- write_files(conversation),
-         {:ok, worktree} <- Git.checkout_detached_worktree(conversation.project, Conversation.worktree_path(conversation)),
-         {:ok, _output} <- agent(conversation, role, worktree, token),
+         checkout = Rail.k8s().seed_checkout,
+         {:ok, _output} <- agent(conversation, role, checkout, token),
          {:ok, result} <- read_result(conversation) do
       apply_result(conversation, result)
     end
@@ -138,23 +133,21 @@ defmodule Rail.Support.Actions.RunSupportAgent do
     :ok
   end
 
-  defp agent(%Conversation{} = conversation, role, worktree, token) do
+  defp agent(%Conversation{} = conversation, role, checkout, token) do
     args =
       Tools.build_args(
         prompt: Pipeline.build_prompt(context_snippet: brief(conversation, role)),
         model: role.model,
         reasoning_effort: to_string(role.reasoning_effort || :high),
         system_prompt: role.system_prompt,
-        work_dir: worktree
+        work_dir: checkout
       )
 
-    # It reads the conversation, only reads the code, and hands its result in through Rail.
     Tools.run_agent(role, args,
       env: %{"RAIL_MCP_TOKEN" => token},
-      cd: worktree,
+      cd: checkout,
       mounts: [Conversation.scratch_path(conversation)],
       result_path: Path.join(Conversation.scratch_path(conversation), "result.json"),
-      read_only_mounts: [worktree],
       timeout: @timeout
     )
   end
@@ -163,7 +156,6 @@ defmodule Rail.Support.Actions.RunSupportAgent do
     with {:ok, body} <- File.read(Path.join(Conversation.scratch_path(conversation), "result.json")),
          {:ok, %{"reply" => reply, "message" => message, "items" => items} = result}
          when is_binary(message) and is_list(items) and (is_binary(reply) or is_nil(reply)) <- Jason.decode(body) do
-      # A result without rules proposes none, and drops the undecided ones, as an item left out is dropped.
       rules = if is_list(result["rules"]), do: Enum.filter(result["rules"], &is_map/1), else: []
       {:ok, Map.put(result, "rules", rules)}
     else
@@ -171,17 +163,14 @@ defmodule Rail.Support.Actions.RunSupportAgent do
     end
   end
 
-  # Forwarded items are closed: a pass never changes them, and an open one it leaves out is gone.
   defp apply_result(%Conversation{} = conversation, %{"items" => items} = result) do
     issues = existing_issues(conversation.project, items)
 
     Repo.transaction(fn ->
-      # Under the row lock Send's forward takes, so a reply posted or an item forwarded during the pass is seen here.
       current = Repo.one!(from c in Conversation, where: c.id == ^conversation.id, lock: "FOR UPDATE")
       current_items = Repo.all(from i in Item, where: i.conversation_id == ^conversation.id)
       closed = for item <- current_items, is_struct(item.forwarded_at, DateTime), do: item.key
       before = Map.new(current_items, &{&1.key, &1})
-      # A reply already posted is what the customer has, so a pass never replaces it.
       reply = if is_struct(current.reply_posted_at, DateTime), do: current.reply_text, else: result["reply"]
 
       kept =
@@ -193,7 +182,6 @@ defmodule Rail.Support.Actions.RunSupportAgent do
             {:ok, item} ->
               item
 
-            # The result is the agent's: an item Rail cannot save fails the pass and keeps the draft as it was.
             {:error, %Ecto.Changeset{errors: errors}} ->
               Repo.rollback(
                 "The agent listed an item Rail could not save: item #{inspect(attrs["key"])}: #{fields(errors)}."
@@ -218,7 +206,6 @@ defmodule Rail.Support.Actions.RunSupportAgent do
     end)
   end
 
-  # The agent's chat line, saved before its rules so each new rule names the turn that proposed it.
   defp answer(%Conversation{} = current, result, reply, before, kept) do
     line =
       Repo.insert!(%ChatMessage{
@@ -239,7 +226,6 @@ defmodule Rail.Support.Actions.RunSupportAgent do
     line |> Ecto.Changeset.change(changes: calculate_changes(current, reply, before, kept, rules)) |> Repo.update!()
   end
 
-  # Each field's error in words, such as "verdict is invalid". With none, the item's evidence or assumptions failed.
   defp fields([]), do: "has evidence or assumptions Rail could not read"
 
   defp fields(errors),
@@ -275,7 +261,6 @@ defmodule Rail.Support.Actions.RunSupportAgent do
     }
   end
 
-  # The one-line note under the agent's answer, such as "Edited the reply · Added item 3 · Proposed a rule".
   defp calculate_changes(%Conversation{reply_text: old_reply}, new_reply, before, kept, rules) do
     edited_reply = if is_binary(old_reply) and old_reply != new_reply, do: "Edited the reply"
 
@@ -316,14 +301,12 @@ defmodule Rail.Support.Actions.RunSupportAgent do
         {:error, reason} -> error_message(reason)
       end
 
-    # drafted_at is when the pass began, so a customer message posted while it ran is newer and gets a draft.
     Repo.update_all(from(c in Conversation, where: c.id == ^id),
       set:
         [agent_started_at: nil, mcp_token_hash: nil, agent_error: error] ++
           if(retrying, do: [], else: [drafting_since: nil, drafted_at: started_at])
     )
 
-    # A chat line or customer message that arrived during the pass gets a pass of its own.
     arrived? =
       Repo.exists?(
         from m in ChatMessage, where: m.conversation_id == ^id and m.author == :person and m.inserted_at > ^started_at

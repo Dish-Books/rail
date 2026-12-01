@@ -1,51 +1,62 @@
 defmodule Rail.Tools.Actions.ListBrowserContextsTest do
-  use Rail.DataCase, async: false
+  use Rail.DataCase, async: true
 
-  import Rail.Tools.Utils.EnsureBrowserHost
-
-  alias Rail.Pipeline.Schemas.Task
   alias Rail.Tools
   alias Rail.Tools.Browser
+  alias Rail.Tools.DevtoolsBridge
+  alias Rail.Tools.Schemas.Sandbox
 
-  # Serial, and against a real Chrome: what is under test is what Chrome says it holds.
-  @moduletag :browser
+  setup %{project: project} do
+    {:ok, issue} = Rail.Issues.create_issue(system_scope(), project, %{title: "Contexts", description: "x"})
+    {:ok, task} = Rail.Pipeline.create_task(issue, :review)
 
-  setup_all do
-    {:ok, _host} = ensure_browser_host(ready_timeout_ms: 60_000)
-    :ok
-  end
+    sandbox =
+      Repo.insert!(%Sandbox{
+        task_id: task.id,
+        image: "app:1",
+        volume: "rail-contexts",
+        status: :running,
+        container_id: "p"
+      })
 
-  test "lists the contexts Chrome holds, and not one it has closed" do
-    {:ok, %{url: url}} = ensure_browser_host(start: false)
-    {:ok, connection} = Browser.start_link(url: url)
-    {:ok, %{"browserContextId" => context}} = Browser.call(connection, "Target.createBrowserContext", %{})
+    on_exit(fn -> DevtoolsBridge.stop(sandbox.id) end)
 
-    assert {:ok, contexts} = Tools.list_browser_contexts(%Task{})
-    assert MapSet.member?(contexts, context)
-
-    {:ok, _closed} = Browser.call(connection, "Target.disposeBrowserContext", %{browserContextId: context})
-    GenServer.stop(connection)
-
-    assert {:ok, contexts} = Tools.list_browser_contexts(%Task{})
-    refute MapSet.member?(contexts, context)
-  end
-
-  # Not knowing is not the same as holding nothing: a row settled on a Chrome that
-  # was only busy would leave its tab open with nobody to close it.
-  test "a Chrome that does not answer is unknown rather than empty" do
-    stub(Browser, :start_link, fn _opts -> {:error, :econnrefused} end)
-
-    assert Tools.list_browser_contexts(%Task{}) == :unknown
-  end
-
-  test "a Chrome that refuses the question is unknown too" do
-    # Chrome answers only once the socket is up, so the refusal waits for it too:
-    # stopping a connection still mid-handshake would outlast the stop's timeout.
-    stub(Browser, :call, fn connection, "Target.getBrowserContexts", _params ->
-      _connected = :sys.get_state(connection)
-      {:error, "Not allowed"}
+    Req.Test.stub(DevtoolsBridge, fn conn ->
+      Req.Test.json(conn, %{"webSocketDebuggerUrl" => "ws://127.0.0.1:9222/devtools/browser/b-1"})
     end)
 
-    assert Tools.list_browser_contexts(%Task{}) == :unknown
+    {:ok, connection} = Agent.start_link(fn -> nil end)
+    %{connection: connection, task: task}
+  end
+
+  test "lists the contexts the task's Chrome holds", %{connection: connection, task: task} do
+    expect(Browser, :start_link, fn [url: "ws://127.0.0.1:" <> _bridge] -> {:ok, connection} end)
+
+    expect(Browser, :call, fn ^connection, "Target.getBrowserContexts", %{} ->
+      {:ok, %{"browserContextIds" => ["CTX-1", "CTX-2"]}}
+    end)
+
+    contexts = MapSet.new(["CTX-1", "CTX-2"])
+    assert {:ok, ^contexts} = Tools.list_browser_contexts(task)
+    refute Process.alive?(connection)
+  end
+
+  test "a Chrome that does not answer is unknown rather than empty", %{task: task} do
+    expect(Browser, :start_link, fn _opts -> {:error, :econnrefused} end)
+    assert Tools.list_browser_contexts(task) == :unknown
+  end
+
+  test "a Chrome that refuses the question is unknown too", %{connection: connection, task: task} do
+    expect(Browser, :start_link, fn _opts -> {:ok, connection} end)
+    expect(Browser, :call, fn ^connection, "Target.getBrowserContexts", _params -> {:error, "Not allowed"} end)
+
+    assert Tools.list_browser_contexts(task) == :unknown
+  end
+
+  test "a task whose sandbox is not running has no Chrome to ask", %{task: task} do
+    Repo.update_all(from(s in Sandbox, where: s.task_id == ^task.id), set: [status: :stopped])
+    reject(Browser, :start_link, 1)
+
+    assert Tools.list_browser_contexts(task) == :unknown
   end
 end

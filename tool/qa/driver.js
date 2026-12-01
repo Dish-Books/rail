@@ -1,8 +1,4 @@
 #!/usr/bin/env node
-/**
- * Playwright browser driver daemon for Rail QA harness.
- * Listens on a Unix domain socket and provides HTTP IPC endpoints for driving the app.
- */
 import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';

@@ -59,7 +59,6 @@ defmodule Rail.Users.Actions.GitHubTokenTest do
              Repo.get!(User, user.id)
 
     assert DateTime.diff(expires_at, DateTime.utc_now(), :minute) in 478..480
-    # Fresh now, so the next caller is handed it without another renewal.
     assert {:ok, "ghu_renewed"} = Users.github_token(scope)
   end
 
@@ -119,7 +118,6 @@ defmodule Rail.Users.Actions.GitHubTokenTest do
     assert {:error, :no_github_token} = Users.github_token(system_scope())
   end
 
-  # GitHub spends a refresh token on use, so a second renewal that did not wait would send one already spent.
   test "two renewals at once spend the refresh token once, and both get the new token", %{scope: scope} do
     test_pid = self()
 

@@ -13,7 +13,6 @@ defmodule Rail.Issues.Actions.ClaimIssue do
   `{:error, :github_not_linked}` for someone without GitHub.
   """
   def claim_issue(%Scope{user: %User{id: user_id}}, %Issue{} = issue) do
-    # Read again, since a page's scope can be from before they disconnected GitHub.
     case Repo.get(User, user_id) || {:error, :not_found} do
       %User{github_id: github_id} = user when is_binary(github_id) -> claim(user, issue)
       %User{} -> {:error, :github_not_linked}
@@ -21,9 +20,7 @@ defmodule Rail.Issues.Actions.ClaimIssue do
     end
   end
 
-  # No transaction of its own: a start claims inside its own, which a rollback here would abort.
   defp claim(user, %Issue{} = issue) do
-    # Read again: somebody may have claimed it since the page loaded.
     case Repo.get_by!(Issue, id: issue.id, project_id: issue.project_id) do
       %Issue{owner_user_id: owner_user_id} when is_binary(owner_user_id) ->
         {:error, :already_assigned}

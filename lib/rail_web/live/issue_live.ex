@@ -35,10 +35,6 @@ defmodule RailWeb.IssueLive do
   ]
 
   def mount(_params, _session, socket) do
-    # Workflows too, since the byline names the workflow that opened the issue, and Rail's cycles, which the nightly
-    # run moves issues between without a word on "issues". "pipeline" carries the Task section's stage and run,
-    # "initiatives" the Initiative row's names, "users" whether the reader has GitHub connected, and "issue_chats" the
-    # agent chat's lines and whether it is running.
     if connected?(socket) do
       Phoenix.PubSub.subscribe(Rail.PubSub, "issues")
       Phoenix.PubSub.subscribe(Rail.PubSub, "workflows")
@@ -75,7 +71,6 @@ defmodule RailWeb.IssueLive do
     {:ok, socket}
   end
 
-  # The owner menu offers only people who can open the issue, so it waits for the issue's project.
   def handle_params(%{"id" => id}, _uri, socket) do
     socket = load_issue(socket, id)
 
@@ -177,12 +172,10 @@ defmodule RailWeb.IssueLive do
     """
   end
 
-  # Someone without GitHub reads the issue but changes nothing on it, whatever a stale page or a crafted event sends.
   def handle_event(_event, _params, %{assigns: %{github_connected: false}} = socket) do
     {:noreply, put_flash(socket, :error, "Connect GitHub in Connected accounts to work on this issue.")}
   end
 
-  # The page stays put either way: reloaded, its Task section shows the task in place of Start.
   def handle_event(event, _params, socket) when event in ["start_task", "adopt_pull_request"] do
     %Issue{id: issue_id} = socket.assigns.issue
 
@@ -196,11 +189,9 @@ defmodule RailWeb.IssueLive do
     {:noreply, socket}
   end
 
-  # What is typed in the chat stays through the reloads broadcasts bring.
   def handle_event("chat_change", %{"chat_message" => attrs} = params, socket) do
     socket = assign(socket, :chat_form, Ecto.Changeset.change(%ChatMessage{}, text: attrs["text"]))
 
-    # A picture the box cannot take comes straight back out, with why, so what is left is what sends.
     socket =
       if params["_target"] == ["chat_images"] do
         {socket, error} = refuse_images(socket, :chat_images)
@@ -212,7 +203,6 @@ defmodule RailWeb.IssueLive do
     {:noreply, socket}
   end
 
-  # A reconnect while the agent works recovers the disabled chat box with no text: nothing changed.
   def handle_event("chat_change", _params, socket), do: {:noreply, socket}
 
   def handle_event("remove_chat_image", %{"ref" => ref}, socket) do
@@ -220,7 +210,6 @@ defmodule RailWeb.IssueLive do
     {:noreply, socket}
   end
 
-  # A refusal means the page is behind: a task started or a pass began in another tab, which the reload shows.
   def handle_event("chat", %{"chat_message" => attrs}, socket) do
     %Issue{id: issue_id} = issue = socket.assigns.issue
 
@@ -246,7 +235,6 @@ defmodule RailWeb.IssueLive do
     {:noreply, handle_issue_event(event, params, socket, &load_issue(&1, &1.assigns.issue.id))}
   end
 
-  # Connecting or disconnecting GitHub with the page open turns its controls on or off in place.
   def handle_info({:users_changed, id}, %{assigns: %{current_scope: %Scope{user: %User{id: id}}}} = socket) do
     github_connected = match?({:ok, %User{github_id: github_id}} when is_binary(github_id), Users.get_user(id: id))
     {:noreply, assign(socket, :github_connected, github_connected)}
@@ -265,16 +253,12 @@ defmodule RailWeb.IssueLive do
 
   def handle_info({:issue_chat_changed, _other_issue_id}, socket), do: {:noreply, socket}
 
-  # A run admitted, finished or waiting on a person is said only on "pipeline", and the Task section shows it.
   def handle_info({:pipeline_changed, task_id}, %{assigns: %{issue: %Issue{task: %Task{id: task_id}}}} = socket) do
     {:noreply, load_issue(socket, socket.assigns.issue.id)}
   end
 
   def handle_info({:pipeline_changed, _other_task_id}, socket), do: {:noreply, socket}
 
-  # The tracker may have closed the issue, which takes away the offer to start it, or changed its parent, a sub-issue
-  # or a blocker. Blockers are read again when this issue or one of them changes, and the initiatives on any change,
-  # since a ticket moving can move this one's initiative's percent.
   def handle_info({event, changed_id}, %{assigns: %{issue: %Issue{} = issue, blockers: blockers}} = socket)
       when event in [:issue_changed, :issue_created] do
     socket = if issue_relative?(issue, blockers, changed_id), do: load_issue(socket, issue.id), else: socket
@@ -290,7 +274,6 @@ defmodule RailWeb.IssueLive do
     {:noreply, socket}
   end
 
-  # A sync may have renamed the workflow that opened this issue.
   def handle_info({:workflows_changed, project_id}, %{assigns: %{issue: %{project_id: project_id}}} = socket) do
     {:noreply, load_issue(socket, socket.assigns.issue.id)}
   end
@@ -304,7 +287,6 @@ defmodule RailWeb.IssueLive do
 
   def handle_info({:cycles_changed, _other_project_id}, socket), do: {:noreply, socket}
 
-  # Its initiative may have been renamed, or deleted, which leaves the issue with none.
   def handle_info({:initiatives_changed, project_id}, %{assigns: %{issue: %{project_id: project_id}}} = socket) do
     socket = socket |> load_issue(socket.assigns.issue.id) |> read_initiatives()
     {:noreply, socket}
@@ -312,7 +294,6 @@ defmodule RailWeb.IssueLive do
 
   def handle_info({:initiatives_changed, _other_project_id}, socket), do: {:noreply, socket}
 
-  # Looking up GitHub is not something the page waits on: it offers Plan once GitHub has nothing, or cannot say.
   def handle_async(:link_pull_request, {:ok, {:ok, _pull_request}}, socket) do
     socket = socket |> assign(:checking_pull_request, false) |> load_issue(socket.assigns.issue.id)
     {:noreply, socket}
@@ -322,14 +303,12 @@ defmodule RailWeb.IssueLive do
     {:noreply, assign(socket, :checking_pull_request, false)}
   end
 
-  # An answer read for an issue the page no longer shows is dropped.
   def handle_async(:blockers, {:ok, {issue_id, blockers}}, %{assigns: %{issue: %Issue{id: issue_id}}} = socket) do
     {:noreply, assign(socket, :blockers, blockers)}
   end
 
   def handle_async(:blockers, _stale_or_failed, socket), do: {:noreply, socket}
 
-  # The chat invites a question only while its box is open.
   defp chat_empty(%Issue{task: %Task{}}, _github_connected),
     do: "Nobody asked the agent about this issue before its task started."
 
@@ -352,7 +331,6 @@ defmodule RailWeb.IssueLive do
       chat_messages: :user
     ]
 
-    # An issue in a project the user cannot access is one that does not exist, as far as they can tell.
     with {:ok, issue} <- Issues.get_issue(id, preload: preload),
          true <- Scope.can_access_project?(socket.assigns.current_scope, issue.project_id) do
       socket
@@ -366,8 +344,6 @@ defmodule RailWeb.IssueLive do
     end
   end
 
-  # Work begun outside Rail is started at Review on its pull request, so an issue that could be started and has
-  # none linked yet is checked once; the link is kept on the issue from then on.
   defp link_pull_request(%{assigns: %{issue: %Issue{task: nil, pr_number: nil} = issue}} = socket) do
     scope = socket.assigns.current_scope
 
@@ -375,7 +351,6 @@ defmodule RailWeb.IssueLive do
       Issue.finished_state?(issue.state) ->
         socket
 
-      # Checking from the first render, so Plan never shows only to give way to Review.
       not connected?(socket) ->
         assign(socket, :checking_pull_request, true)
 
@@ -388,7 +363,6 @@ defmodule RailWeb.IssueLive do
 
   defp link_pull_request(socket), do: socket
 
-  # Read once connected, not in `load_issue/2`, which runs on every comment and sync.
   defp read_blockers(%{assigns: %{issue: %Issue{} = issue}} = socket) do
     if connected?(socket) do
       start_async(socket, :blockers, fn ->

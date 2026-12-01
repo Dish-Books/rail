@@ -59,8 +59,6 @@ defmodule Rail.Pipeline.Schemas.RunTest do
     assert "is already set and cannot be changed" in errors_on(changeset).conversation_id
   end
 
-  # A run waiting in line for its sandbox is in flight: nothing may approve, update the branch or
-  # clean up under it, and a message typed now waits for it.
   test "running?/1 is true for a run that is executing or waiting for resources" do
     assert Run.running?(%Run{status: :running})
     assert Run.running?(%Run{status: :waiting_for_resources})
@@ -138,12 +136,10 @@ defmodule Rail.Pipeline.Schemas.RunTest do
     assert Run.has_started?(started_with_conv)
     assert Run.can_chat?(started_with_conv)
 
-    # A conversation is not a start: a run that never ran cannot be resumed.
     conv_without_start = %Run{started_at: nil, conversation_id: "sess-456"}
     refute Run.has_started?(conv_without_start)
     refute Run.can_chat?(conv_without_start)
 
-    # A working run takes a message to queue before it has recorded its conversation.
     working_no_conv = %Run{status: :running, started_at: DateTime.utc_now(), conversation_id: nil}
     assert Run.can_chat?(working_no_conv)
 
@@ -239,8 +235,6 @@ defmodule Rail.Pipeline.Schemas.RunTest do
     assert Run.needs_attention?(failed)
   end
 
-  # A run that ended without concluding is resolved the same way a failed one is,
-  # by a message, so it waits in the same place.
   test "a run that stopped without concluding is waiting too" do
     stopped = %Run{
       status: :finished,
@@ -251,7 +245,6 @@ defmodule Rail.Pipeline.Schemas.RunTest do
     assert Run.needs_attention?(stopped)
   end
 
-  # The review agent waits on the round's checks, so one that failed or stopped waits on whoever retries it.
   test "a check run at Review waits on a human once it failed or stopped, and not once it is done" do
     task = %Task{stage: :review, merged_at: nil, issue: %Issue{}}
 
@@ -289,7 +282,6 @@ defmodule Rail.Pipeline.Schemas.RunTest do
     refute Run.needs_attention?(running)
   end
 
-  # Review is worked by the Review lead, whose finished round waits on the findings being ruled.
   test "a done Review lead run is waiting on its findings being ruled" do
     done = %Run{
       status: :finished,
@@ -301,7 +293,6 @@ defmodule Rail.Pipeline.Schemas.RunTest do
     assert Run.needs_attention?(done)
   end
 
-  # CodeRabbit's answer goes to the lead, so until it comes the task is at work, as with an agent running.
   test "a done Review lead run waits on nobody while CodeRabbit has yet to answer, though a failed one still does" do
     done = %Run{
       status: :finished,
@@ -325,7 +316,6 @@ defmodule Rail.Pipeline.Schemas.RunTest do
     assert Run.needs_attention?(%{done | stage_outcome: nil, error: "It went wrong", task: reviewing})
   end
 
-  # Marking ready hands the task to the review queue, so its owner is no longer the one it waits on.
   test "a finished Review run at Finalize needs attention until the task is marked ready, and not after" do
     done = %Run{
       status: :finished,
@@ -360,7 +350,6 @@ defmodule Rail.Pipeline.Schemas.RunTest do
     assert Run.needs_attention?(done)
   end
 
-  # Sending hands the plan to the tech leads, as marking ready hands a task at Finalize to the review queue.
   test "a done Plan run on a plan sent to the tech leads waits on nobody, and one not sent or approved waits" do
     sent = %Round{number: 1, ready_at: DateTime.utc_now()}
 

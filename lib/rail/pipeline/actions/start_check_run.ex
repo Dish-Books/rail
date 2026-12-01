@@ -46,7 +46,7 @@ defmodule Rail.Pipeline.Actions.StartCheckRun do
         reasoning_effort: role.reasoning_effort || "high",
         system_prompt: role.system_prompt,
         conversation_id: run.conversation_id,
-        work_dir: task.worktree_path
+        work_dir: task.checkout_path
       )
 
     Tools.start_os_process(run, args)
@@ -110,30 +110,28 @@ defmodule Rail.Pipeline.Actions.StartCheckRun do
     """
   end
 
-  # A platform's run drives its app on a device; web's, the browser.
   defp drive(%Run{platform: platform}, _name, scratch_path) when platform in [:ios, :android] do
     {device, app} =
       if platform == :ios, do: {"iOS simulator", "the `.app` bundle"}, else: {"Android emulator", "the `.apk`"}
 
-    "You check the #{platform_name(platform)} app; other agents check the change's other platforms. Start the project's API server from the worktree, detached as below, then build the #{platform_name(platform)} app pointed at it and call `device_connect` with the path of #{app} you built: Rail boots the #{device}, installs it, signs it in with the account seed's test sign-in link, and says how to reach it. Drive taps and flows with Maestro, `maestro test <flow>.yaml`, keeping each flow under #{scratch_path} so a retake is one command. #{server(scratch_path)}"
+    "You check the #{platform_name(platform)} app; other agents check the change's other platforms. Start the project's API server from the checkout, detached as below. Then call `mac_connect`, which lends you the Mac with Xcode, the Android SDK and the #{device}, copy your checkout to it with `rsync -a --delete -e 'ssh -F /tmp/rail-mac/config' ./ mac:<your checkout's path>/`, and build the #{platform_name(platform)} app there with `ssh -F /tmp/rail-mac/config mac '<command>'`, pointed at the server. Call `device_connect` with the path of #{app} you built, on the Mac: Rail boots the #{device}, installs it, carries the server's port to it, signs it in with the account seed's test sign-in link, and says how to reach it. Drive taps and flows with Maestro on the Mac, `ssh -F /tmp/rail-mac/config mac 'maestro test <flow>.yaml'`, keeping each flow under #{scratch_path}, which is the same path on the Mac, so a retake is one command. #{server(scratch_path)}"
   end
 
   defp drive(%Run{}, "qa" = name, scratch_path),
     do:
-      "Start the app server from the worktree and drive the app in your browser. #{browser(name, scratch_path)} #{mobile_app_brief()}"
+      "Start the app server from the checkout and drive the app in your browser. #{browser(name, scratch_path)} #{mobile_app_brief()}"
 
   defp drive(%Run{}, name, scratch_path),
-    do: "Start the app server from the worktree and drive the app in your browser. #{browser(name, scratch_path)}"
+    do: "Start the app server from the checkout and drive the app in your browser. #{browser(name, scratch_path)}"
 
   defp server(scratch_path) do
     "Start a server detached from your shell, in a foreground command such as `nohup pnpm dev > #{Path.join(scratch_path, "server.log")} 2>&1 &`, so the command returns while it keeps running."
   end
 
-  defp rules(%Task{worktree_path: worktree_path, scratch_path: scratch_path}) do
-    "You never change it: no edits, no tests written, and no commit, push, merge or rebase. Nobody relays for you and you hand work to nobody. The worktree is #{worktree_path} and every path you touch is under it. Other agents share this repository, so never work in the main checkout and never touch another worktree. Nothing under #{scratch_path} is part of the change."
+  defp rules(%Task{checkout_path: checkout_path, scratch_path: scratch_path}) do
+    "You never change it: no edits, no tests written, and no commit, push, merge or rebase. Nobody relays for you and you hand work to nobody. The checkout is #{checkout_path} and every path you touch is under it. Nothing under #{scratch_path} is part of the change."
   end
 
-  # Bash has no background tasks here, and a server run in the foreground holds the command until its timeout.
   defp browser(name, scratch_path) do
     "Call `browser_connect` for it: yours is named `#{name}`, signed in as its own fresh account, and is the one every browser tool uses when you name none. Other agents drive the same app from browsers of their own at the same time: check whether it already answers at its address before you start a server, and leave the server running when you finish. Start a server detached from your shell, in a foreground command such as `nohup pnpm dev > #{Path.join(scratch_path, "server.log")} 2>&1 &`, so the command returns while it keeps running."
   end
@@ -146,7 +144,6 @@ defmodule Rail.Pipeline.Actions.StartCheckRun do
     """)
   end
 
-  # A later round re-walks only what it can have changed: a full pass every round re-tests a merge's untouched flows.
   defp checklist(%Task{} = task) do
     case round_change(task) do
       %{number: number, merged: merged} ->
@@ -162,13 +159,10 @@ defmodule Rail.Pipeline.Actions.StartCheckRun do
     end
   end
 
-  # A state is shot again only when a commit since its picture can have changed it, and one nothing touched is
-  # carried forward instead, so a round that leaves the screens alone reshoots nothing.
   defp screens(%Task{} = task, platform) do
     "Keep the screen states current, so the human sees each one as the latest commit leaves it, and only this round's. A state is one screen as a person meets it, the primary one or an empty, error or edge state the acceptance criteria name, with a lowercase hyphenated `key` and a `label` saying what it shows, such as `file-list-after-send`, \"File list just after Send\". #{known_screens(task, platform)} Take `save_screen` of each state you shoot once you have reached it: one state, whole, at the width a person would meet it, with realistic content. Each shot replaces the state's last picture. A change with nothing on screen has no states: take none and say so."
   end
 
-  # The states an earlier round shot keep their keys, so each one's pictures line up across commits.
   defp known_screens(%Task{} = task, platform) do
     case Pipeline.list_screens(task, platform: platform) do
       [] ->
@@ -181,7 +175,6 @@ defmodule Rail.Pipeline.Actions.StartCheckRun do
     end
   end
 
-  # Only the states of the newest round before this one can still be carried forward, so older ones are deleted.
   defp prune_screens(%Task{} = task, platform) do
     current =
       case Pipeline.read_plan(task) do

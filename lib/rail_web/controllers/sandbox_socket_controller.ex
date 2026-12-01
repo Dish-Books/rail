@@ -6,12 +6,10 @@ defmodule RailWeb.SandboxSocketController do
   alias Rail.Tools.RunnerSocket
   alias Rail.Users
 
-  # Rail closes a socket it has heard nothing on for this long; the runner and rail-host ping well inside it.
   @timeout_ms 60_000
 
-  # A sandbox's runner may come from the sandbox network as well, through the socket's own listener on its gateway.
   def connect(conn, _params) do
-    with {:ok, via} <- via(conn, sandbox_networks() ++ Rail.private_networks()),
+    with {:ok, via} <- via(conn, Rail.private_networks()),
          {:ok, state} <- RunnerSocket.connect(conn.req_headers, via) do
       conn
       |> WebSockAdapter.upgrade(RunnerSocket, state, timeout: @timeout_ms)
@@ -32,7 +30,6 @@ defmodule RailWeb.SandboxSocketController do
     end
   end
 
-  # A project's default branch, as a tar, at the commit a Mac host was told to build its cache at.
   def archive(conn, %{"project" => project_id, "commit" => commit}) when is_binary(project_id) and is_binary(commit) do
     with {:ok, _host} <- authorized(conn),
          {:ok, clone_path} <- Tools.host_archive_clone(project_id, commit) || :not_found do
@@ -51,26 +48,10 @@ defmodule RailWeb.SandboxSocketController do
 
   def archive(conn, _params), do: send_resp(conn, 404, "")
 
-  # The runner a Mac host starts as each sandbox's user: Rail's own darwin build, so the two always speak the same
-  # protocol. The host sends the SHA-256 of the one it has, and gets nothing new while it matches.
-  def runner(conn, _params) do
+  def ssh_ca(conn, _params) do
     case authorized(conn) do
       {:ok, _host} ->
-        case File.read(Path.join([Rail.runner_dir(), "darwin-arm64", "rail-runner"])) do
-          {:ok, binary} ->
-            etag = ~s("#{Base.encode16(:crypto.hash(:sha256, binary), case: :lower)}")
-
-            if etag in get_req_header(conn, "if-none-match"),
-              do: send_resp(conn, 304, ""),
-              else:
-                conn
-                |> put_resp_header("etag", etag)
-                |> put_resp_header("content-type", "application/octet-stream")
-                |> send_resp(200, binary)
-
-          {:error, _reason} ->
-            send_resp(conn, 404, "")
-        end
+        conn |> put_resp_content_type("text/plain") |> send_resp(200, Tools.ssh_authority_public_key() <> "\n")
 
       _refused ->
         send_resp(conn, 403, "")
@@ -81,9 +62,6 @@ defmodule RailWeb.SandboxSocketController do
     with {:ok, via} <- via(conn, Rail.private_networks()), do: HostSocket.authorize(conn.req_headers, via)
   end
 
-  # A request from loopback or a private network is let in on its own token. Any other must come through Cloudflare
-  # and carry the sandbox socket app's token: a direct connection could leave `Cf-Ray` off, so the socket's own peer
-  # decides, not anything a proxy header says.
   defp via(conn, networks) do
     case {get_req_header(conn, "cf-ray"), get_req_header(conn, "cf-access-jwt-assertion")} do
       {[], _assertion} ->
@@ -101,8 +79,6 @@ defmodule RailWeb.SandboxSocketController do
 
   defp address(conn, :private),
     do: conn |> Plug.Conn.get_peer_data() |> Map.fetch!(:address) |> :inet.ntoa() |> to_string()
-
-  defp sandbox_networks, do: if(Rail.sandbox_runtime() == :docker, do: [Rail.sandbox_network().subnet], else: [])
 
   defp private?({0, 0, 0, 0, 0, 0xFFFF, a, b}, networks),
     do: private?({div(a, 256), rem(a, 256), div(b, 256), rem(b, 256)}, networks)

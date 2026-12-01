@@ -15,7 +15,6 @@ defmodule Rail.Projects.Schemas.PlatformSettings do
     field :ci_timeout_minutes, :integer, default: 30
     field :reserved_cpus, :integer, default: 1
     field :reserved_memory_gb, :integer
-    # Added to every command's environment in this platform's sandbox, such as DEVELOPER_DIR or JAVA_HOME.
     field :env, {:map, :string}, default: %{}
   end
 
@@ -52,7 +51,6 @@ defmodule Rail.Projects.Schemas.PlatformSettings do
   @doc "The mobile platforms a project can have settings for."
   def platforms, do: @platforms
 
-  # The form edits the environment one `NAME=value` to a line.
   defp env_lines(%{"env" => text} = attrs) when is_binary(text) do
     env =
       for line <- String.split(text, "\n"), line = String.trim(line), line != "", into: %{} do

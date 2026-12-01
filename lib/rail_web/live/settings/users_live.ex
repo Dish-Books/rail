@@ -355,7 +355,6 @@ defmodule RailWeb.Settings.UsersLive do
             </span>
           </label>
 
-          <%!-- An admin's boxes are disabled and so not sent, which keeps their grants for if Admin is taken away. --%>
           <input :if={!@sheet_user.admin} type="hidden" name="user[project_ids][]" value="" />
           <.project_checklist
             id="user-sheet"
@@ -479,13 +478,11 @@ defmodule RailWeb.Settings.UsersLive do
   def handle_event("update_access", %{"user_id" => user_id} = params, socket) do
     scope = socket.assigns.current_scope
     user = Enum.find(socket.assigns.users, &(&1.id == user_id))
-    # Changing your own admin flag is how an admin locks themselves out.
     attrs = params |> Map.get("user", %{}) |> then(&if(user_id == scope.user.id, do: Map.delete(&1, "admin"), else: &1))
 
     if user, do: update_access(socket, scope, user, attrs), else: {:noreply, socket}
   end
 
-  # Admin ticks and disables every project, so while it is or just was ticked the boxes say nothing of the grants.
   def handle_event("invite_form_change", params, socket) do
     admin = Map.get(params, "admin") == "on"
     keep_ticks? = admin or socket.assigns.invite_admin
@@ -594,7 +591,6 @@ defmodule RailWeb.Settings.UsersLive do
     {:noreply, socket}
   end
 
-  # Another admin's save, an invite or a sign-in, so the list and the open sheet show it without a reload.
   def handle_info({:users_changed, _id}, socket) do
     {:noreply, load_directory(socket, socket.assigns.current_scope)}
   end
@@ -862,12 +858,10 @@ defmodule RailWeb.Settings.UsersLive do
     |> assign_sheet_user()
   end
 
-  # The sheet reads the person from the list, so a reload of the list refreshes the sheet too.
   defp assign_sheet_user(socket) do
     assign(socket, :sheet_user, Enum.find(socket.assigns.users, &(&1.id == socket.assigns.sheet_user_id)))
   end
 
-  # In the switcher's order, leaving out an id that names no project.
   defp project_names(projects, project_ids) do
     for project <- projects, project.id in project_ids, do: project.name
   end
@@ -879,7 +873,6 @@ defmodule RailWeb.Settings.UsersLive do
     end
   end
 
-  # A person without GitHub has no handle, so the line is only their email.
   defp handle_line(%{login: login, email: email}) when is_binary(login), do: "@#{login} · #{email}"
   defp handle_line(%{email: email}), do: email
 

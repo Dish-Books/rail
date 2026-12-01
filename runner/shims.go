@@ -3,6 +3,7 @@ package main
 import (
 	"bufio"
 	"encoding/base64"
+	"encoding/binary"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -31,9 +32,6 @@ func dialDaemon(req localReq) (*net.UnixConn, error) {
 	return c, nil
 }
 
-// remoteHelperMain is git-remote-rail, git's remote helper for rail:: URLs
-// (gitremote-helpers(7)). It offers only connect, and hands the connection to
-// the daemon, which carries it to Rail on a git channel.
 func remoteHelperMain(args []string) int {
 	in := bufio.NewReader(os.Stdin)
 	for {
@@ -65,7 +63,7 @@ func bridgeGit(in *bufio.Reader, service string) int {
 		return 1
 	}
 	defer c.Close()
-	// Connected: git now talks to the service through us.
+
 	if _, err := os.Stdout.WriteString("\n"); err != nil {
 		return 1
 	}
@@ -80,10 +78,51 @@ func bridgeGit(in *bufio.Reader, service string) int {
 	return 0
 }
 
-// signMain is rail-sign, git's gpg.ssh.program. Git signs with
-// "rail-sign -Y sign -n git -f <key> [-U] <file>"; Rail does the signing and
-// rail-sign writes <file>.sig. Every other use (verifying, finding
-// principals) goes to the real ssh-keygen.
+const sshProxyCmd = "ssh-proxy"
+
+func sshProxyMain([]string) int {
+	fail := func(v ...any) int {
+		fmt.Fprintln(os.Stderr, append([]any{"rail-runner ssh-proxy:"}, v...)...)
+		return 1
+	}
+	c, err := dialDaemon(localReq{Kind: "mac"})
+	if err != nil {
+		return fail(err)
+	}
+	defer c.Close()
+	go func() {
+		_, _ = io.Copy(c, os.Stdin)
+		_ = c.CloseWrite()
+	}()
+	br := bufio.NewReader(c)
+	hdr := make([]byte, proxyHeader)
+	for {
+		if _, err := io.ReadFull(br, hdr); err != nil {
+			return fail("rail-runner went away")
+		}
+		n := binary.BigEndian.Uint32(hdr[1:])
+		if n > maxProxyMsg {
+			return fail(fmt.Sprintf("a %d-byte frame from rail-runner", n))
+		}
+		p := make([]byte, n)
+		if _, err := io.ReadFull(br, p); err != nil {
+			return fail("rail-runner went away")
+		}
+		switch hdr[0] {
+		case proxyData:
+			if _, err := os.Stdout.Write(p); err != nil {
+				return fail(err)
+			}
+		case proxyEnd:
+			return 0
+		case proxyErr:
+			return fail(string(p))
+		default:
+			return fail(fmt.Sprintf("unknown frame %q from rail-runner", hdr[0]))
+		}
+	}
+}
+
 func signMain(args []string) int {
 	op := ""
 	for i := 0; i+1 < len(args); i++ {

@@ -52,8 +52,6 @@ defmodule Rail.Pipeline.Actions.SaveFixPlan do
     end
   end
 
-  # Whatever the review agent planned, a branch that conflicts with the default branch merges it first, so the plan
-  # says so where the person reads it.
   defp base_conflicts(%Task{} = task) do
     {:ok, %Task{base_conflicts: conflicts}} = Pipeline.check_base(task)
     conflicts
@@ -70,7 +68,6 @@ defmodule Rail.Pipeline.Actions.SaveFixPlan do
 
   defp something(%FixPlan{}, %Task{}, _attrs), do: :ok
 
-  # Only what a person typed: Rail's own lines on their behalf, as Finish review's, are `[human]` with no one named.
   defp asked_in_chat?(%Task{id: task_id} = task) do
     since = since(task)
 
@@ -86,16 +83,12 @@ defmodule Rail.Pipeline.Actions.SaveFixPlan do
       )
   end
 
-  # A message before the round's review was saved, or before the last plan was approved, is that round's.
   defp since(%Task{} = task) do
     saved = for %{saved_at: at} <- Enum.take(Pipeline.read_review(task), -1), do: at
     approved = for %FixPlan{approved_at: %DateTime{} = at} <- [Pipeline.read_fix_plan(task)], do: at
     Enum.max(saved ++ approved, DateTime, fn -> nil end)
   end
 
-  # A plan a Send asked for waits to be saved. With none waiting, the review agent writes the next round's
-  # unasked once a review is saved: it covers every finding to fix as they stand now, and a change to the ticket or
-  # the design a person asked for, which can come with no finding at all.
   defp due(%Task{stage: stage} = task) do
     passes = Pipeline.read_review(task)
 

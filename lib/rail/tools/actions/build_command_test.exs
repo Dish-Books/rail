@@ -14,6 +14,12 @@ defmodule Rail.Tools.Actions.BuildCommandTest do
     assert env["PATH"] =~ "/"
   end
 
+  test "keeps git's status, history and fetch out of submodules and the checkout's own programs" do
+    assert {_git, ["status", "--ignore-submodules=all"], _env} = Tools.build_command("git", ["status"])
+    assert {_git, ["log", "--no-ext-diff", "--no-textconv", "-1"], _env} = Tools.build_command("git", ["log", "-1"])
+    assert {_git, ["fetch", "--no-recurse-submodules", "origin"], _env} = Tools.build_command("git", ["fetch", "origin"])
+  end
+
   test "gives any other tool its arguments as they are, and an environment of its own" do
     assert {_ls, ["-la"], env} = Tools.build_command("ls", ["-la"])
     refute Map.has_key?(env, "GIT_CONFIG_PARAMETERS")

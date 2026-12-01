@@ -19,7 +19,6 @@ defmodule Rail.Support.Actions.SendSupportMessage do
   """
   def send_support_message(%Scope{user: %User{id: user_id}} = scope, %Conversation{id: id}, text) do
     conversation = Conversation |> Repo.get!(id) |> Repo.preload(:intercom_workspace)
-    # Linking or unlinking in another tab counts at once.
     {:ok, user} = Users.get_user(id: user_id)
     text = if is_binary(text), do: text |> String.replace("\r\n", "\n") |> String.trim(), else: ""
 
@@ -33,8 +32,6 @@ defmodule Rail.Support.Actions.SendSupportMessage do
       true ->
         with :ok <- verify_intercom_sender(user, conversation.intercom_workspace),
              {:ok, reply} <- post(user, conversation, text) do
-          # Intercom answers with the conversation as it now stands, so the message shows at once.
-          # An answer without it waits for Intercom's notice of the reply instead.
           with %{"updated_at" => updated_at} when is_integer(updated_at) <- reply do
             workspace = conversation.intercom_workspace
             {:ok, _mirrored} = mirror_intercom_conversation(workspace, Map.put(reply, "id", conversation.external_id), [])

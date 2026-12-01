@@ -92,7 +92,6 @@ defmodule RailWeb.Components.TriageSendBar do
     """
   end
 
-  # A forwarded thread has no Slack thread for a new message to arrive in; only the chat brings it back.
   defp comes_back(%Thread{} = thread) do
     if Thread.forwarded?(thread),
       do: "Ask the agent in the chat to bring it back.",
@@ -124,7 +123,6 @@ defmodule RailWeb.Components.TriageSendBar do
     end
   end
 
-  # "2 tickets created, 1 follow-up added, 1 ignored", or nil when the round had none of them.
   defp calculate_sent_counts(%Thread{items: items}) do
     counts =
       Enum.reject(

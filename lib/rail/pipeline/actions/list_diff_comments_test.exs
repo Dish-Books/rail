@@ -50,7 +50,6 @@ defmodule Rail.Pipeline.Actions.ListDiffCommentsTest do
     assert Enum.map(Pipeline.list_diff_comments(ada, task), & &1.id) == [first.id, second.id, second_file.id]
   end
 
-  # The database's collation would put acme_web before acme/; the diff's file list and the sent message do not.
   test "files go in byte order for every reader", %{task: task, ada: ada} do
     attrs = %{line_kind: :added, line: 1, line_text: "x", filter: :branch, body: "b"}
     {:ok, %{id: web_id}} = Pipeline.create_diff_comment(ada, task, Map.put(attrs, :path, "lib/acme_web/live/tray.ex"))
@@ -59,7 +58,6 @@ defmodule Rail.Pipeline.Actions.ListDiffCommentsTest do
     assert [%DiffComment{id: ^worker_id}, %DiffComment{id: ^web_id}] =
              Pipeline.list_diff_comments(ada, task, unsent: true)
 
-    # As the Review tray's Send leaves them.
     Repo.update_all(from(c in DiffComment, where: c.task_id == ^task.id and c.status == :unsent), set: [status: :sent])
 
     assert [%DiffComment{id: ^worker_id}, %DiffComment{id: ^web_id}] = Pipeline.list_diff_comments(system_scope(), task)
@@ -87,7 +85,6 @@ defmodule Rail.Pipeline.Actions.ListDiffCommentsTest do
     comment = %{path: "lib/a.ex", line_kind: :added, line: 1, line_text: "def feature, do: :ok", filter: :branch}
     {:ok, %{id: resolved_id}} = Pipeline.create_diff_comment(ada, task, Map.put(comment, :body, "Resolved."))
     {:ok, %{id: sent_id}} = Pipeline.create_diff_comment(ada, task, Map.put(comment, :body, "Sent."))
-    # As the Review tray's Send leaves them.
     Repo.update_all(from(c in DiffComment, where: c.task_id == ^task.id and c.status == :unsent), set: [status: :sent])
     {:ok, %{id: unsent_id}} = Pipeline.create_diff_comment(ada, task, Map.put(comment, :body, "Unsent."))
     [to_resolve | _rest] = Pipeline.list_diff_comments(ada, task)
@@ -107,7 +104,6 @@ defmodule Rail.Pipeline.Actions.ListDiffCommentsTest do
     end
   end
 
-  # The Review tray holds only what the reader's Send would send.
   test "the unsent filter lists only the reader's unsent comments", %{
     task: task,
     ada: ada,
@@ -115,7 +111,6 @@ defmodule Rail.Pipeline.Actions.ListDiffCommentsTest do
   } do
     comment = %{path: "lib/a.ex", line_kind: :added, line: 1, line_text: "x", filter: :branch}
     {:ok, _sent} = Pipeline.create_diff_comment(ada, task, Map.put(comment, :body, "Sent."))
-    # As the Review tray's Send leaves them.
     Repo.update_all(from(c in DiffComment, where: c.task_id == ^task.id and c.status == :unsent), set: [status: :sent])
     {:ok, %{id: unsent_id}} = Pipeline.create_diff_comment(ada, task, Map.put(comment, :body, "Unsent."))
     {:ok, _theirs} = Pipeline.create_diff_comment(grace, task, Map.put(comment, :body, "Grace's."))

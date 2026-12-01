@@ -3,13 +3,12 @@ package main
 import (
 	"context"
 	"encoding/json"
-	"errors"
+	"io"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
-	"time"
 )
 
 func (e *testEnv) create(t *testing.T, id string) createResult {
@@ -22,23 +21,17 @@ func (e *testEnv) create(t *testing.T, id string) createResult {
 	return res.(createResult)
 }
 
-func (e *testEnv) start(t *testing.T, id string) int {
+func principals(t *testing.T, name string) string {
 	t.Helper()
-	res, err := e.h.start(context.Background(), startParams{Sandbox: id, Token: "sandbox-token", Env: map[string]string{"FROM_RAIL": "1", "RAIL_SANDBOX_TOKEN": "spoofed"}})
+	data, err := os.ReadFile(filepath.Join(principalsDir, name))
 	if err != nil {
-		t.Fatal(err)
+		return ""
 	}
-	return res.(startResult).PID
+	return string(data)
 }
 
-func withRunner(c *Config) {
-	c.Runner = "/opt/rail/bin/rail-runner"
-	c.PostgresBin = "/opt/homebrew/opt/postgresql@17/bin"
-	c.DeveloperDir = "/Applications/Xcode.app/Contents/Developer"
-}
-
-func TestCreateStartStopDelete(t *testing.T) {
-	env := newTestHost(t, withRunner)
+func TestCreateStopDelete(t *testing.T) {
+	env := newTestHost(t, nil)
 	res := env.create(t, "sbx_1")
 	if res.User != "rail700" || res.Home != filepath.Join(homesDir, "rail700") {
 		t.Fatalf("%+v", res)
@@ -50,63 +43,47 @@ func TestCreateStartStopDelete(t *testing.T) {
 	if !slices.Contains(env.owns, repo+" 700:20") {
 		t.Fatal(env.owns)
 	}
-	// Again: the same user.
-	if again := env.create(t, "sbx_1"); again != res {
-		t.Fatal(again)
+
+	if principals(t, "rail700") != "rail700\n" || !env.sys.group["rail700"] {
+		t.Fatal(principals(t, "rail700"), env.sys.group)
+	}
+	if st, _ := os.Stat(filepath.Join(principalsDir, "rail700")); st.Mode().Perm() != 0o644 ||
+		!slices.Contains(env.owns, filepath.Join(principalsDir, "rail700.new")+" 0:0") {
+		t.Fatal(st.Mode(), env.owns)
+	}
+	if st, _ := os.Stat(principalsDir); st.Mode().Perm() != 0o755 {
+		t.Fatal(st.Mode())
+	}
+	var saved state
+	data, _ := os.ReadFile(env.h.dir("state.json"))
+	json.Unmarshal(data, &saved)
+	if !saved.Sandboxes["sbx_1"].Active {
+		t.Fatalf("state: %s", data)
+	}
+	if h := env.h.hello(context.Background()); len(h.Sandboxes) != 1 || h.Sandboxes[0].State != "running" {
+		t.Fatalf("%+v", h)
 	}
 	env.h.bg.Wait()
 	if env.h.st.Ready == nil || env.h.st.Ready.UID != 701 {
 		t.Fatalf("no ready user: %+v", env.h.st.Ready)
 	}
 
-	pid := env.start(t, "sbx_1")
-	started := env.sys.lastStarted()
-	joined := strings.Join(started.Argv, " ")
-	for _, want := range []string{"launchctl asuser 700 sudo -u rail700", "RAIL_SANDBOX_TOKEN=sandbox-token",
-		"RAIL_SANDBOX_URL=ws://127.0.0.1:1/sandbox/socket", "RAIL_SANDBOX_UNIX_SOCKET=" + env.h.dir("relay", "sbx_1.sock"),
-		"FROM_RAIL=1", "DEVELOPER_DIR=", "/opt/rail/bin/rail-runner"} {
-		if !strings.Contains(joined, want) {
-			t.Fatalf("no %q in %s", want, joined)
-		}
-	}
-	if strings.Contains(joined, "spoofed") || len(env.sys.ran("pg_ctl")) != 1 {
-		t.Fatal(joined)
-	}
-	var saved state
-	data, _ := os.ReadFile(env.h.dir("state.json"))
-	json.Unmarshal(data, &saved)
-	if saved.Sandboxes["sbx_1"].PID != pid {
-		t.Fatalf("state: %s", data)
-	}
-	if h := env.h.hello(context.Background()); len(h.Sandboxes) != 1 || h.Sandboxes[0].State != "running" {
-		t.Fatalf("%+v", h)
-	}
-
-	// Starting again stops the runner that runs first.
-	first := env.sys.proc(0)
-	go func() {
-		// The first start sent one too, finding nothing to stop.
-		eventually(t, "TERM", func() bool { return len(env.sys.ran("pkill -TERM -u 700")) > 1 })
-		first.exit(errors.New("signal: terminated"))
-	}()
-	env.start(t, "sbx_1")
-	if strings.Contains(env.log.String(), "the runner exited") {
-		t.Fatal("a runner Rail stopped was reported", env.log.String())
-	}
-
-	second := env.sys.proc(1)
-	go func() {
-		eventually(t, "TERM", func() bool { return len(env.sys.ran("pkill -TERM -u 700")) > 2 })
-		second.exit(nil)
-	}()
 	if _, err := env.h.stop(context.Background(), stopParams{Sandbox: "sbx_1", GraceMs: 100}); err != nil {
 		t.Fatal(err)
 	}
-	if env.h.anyRunning() || env.h.relays["sbx_1"] != nil {
-		t.Fatal("still running")
+	if len(env.sys.ran("pkill -TERM -u 700")) != 1 || principals(t, "rail700") == "" {
+		t.Fatal(env.sys.calls)
 	}
 	if h := env.h.hello(context.Background()); h.Sandboxes[0].State != "stopped" {
 		t.Fatalf("%+v", h)
+	}
+
+	os.Remove(filepath.Join(principalsDir, "rail700"))
+	if again := env.create(t, "sbx_1"); again != res {
+		t.Fatal(again)
+	}
+	if !env.h.st.Sandboxes["sbx_1"].Active || principals(t, "rail700") != "rail700\n" {
+		t.Fatal("not active again")
 	}
 
 	if _, err := env.h.delete(context.Background(), deleteParams{Sandbox: "sbx_1"}); err != nil {
@@ -118,7 +95,10 @@ func TestCreateStartStopDelete(t *testing.T) {
 	if len(env.h.st.Sandboxes) != 0 || len(env.sys.ran("dscl . -delete /Users/rail700")) != 1 {
 		t.Fatal(env.h.st.Sandboxes)
 	}
-	// Unknown sandboxes are done already.
+	if _, err := os.Stat(filepath.Join(principalsDir, "rail700")); !os.IsNotExist(err) || env.sys.group["rail700"] {
+		t.Fatal("principals or group membership kept", err)
+	}
+
 	if _, err := env.h.stop(context.Background(), stopParams{Sandbox: "sbx_1"}); err != nil {
 		t.Fatal(err)
 	}
@@ -127,33 +107,72 @@ func TestCreateStartStopDelete(t *testing.T) {
 	}
 }
 
-func TestRunnerExitsOnItsOwn(t *testing.T) {
-	env := newTestHost(t, withRunner)
+func TestCreatePrincipalsFails(t *testing.T) {
+	env := newTestHost(t, nil)
 	env.create(t, "sbx_1")
-	env.start(t, "sbx_1")
-	env.sys.proc(0).exit(errors.New("exit status 1"))
-	eventually(t, "the exit", func() bool { return strings.Contains(env.log.String(), "sbx_1: the runner exited: exit status 1") })
-	if env.h.anyRunning() {
-		t.Fatal("still running")
+
+	os.RemoveAll(principalsDir)
+	os.WriteFile(principalsDir, nil, 0o644)
+	if _, err := env.h.create(context.Background(), createParams{Sandbox: "sbx_1", Path: filepath.Join(env.srv, "a")}); err == nil ||
+		!strings.Contains(err.Error(), "rail700's principals") {
+		t.Fatal(err)
 	}
-	if env.h.st.Sandboxes["sbx_1"].PID != 0 {
-		t.Fatal("pid kept")
+	if _, err := env.h.create(context.Background(), createParams{Sandbox: "sbx_2", Path: filepath.Join(env.srv, "b")}); err == nil {
+		t.Fatal("made a sandbox without its principals")
+	}
+
+	if env.h.st.Sandboxes["sbx_2"] != nil || len(env.sys.ran("dscl . -delete /Users/rail701")) != 1 {
+		t.Fatal("kept a sandbox it couldn't make")
 	}
 }
 
-func TestStopRunnerThatWontGo(t *testing.T) {
-	env := newTestHost(t, withRunner)
+func TestCreateWritesShellEnv(t *testing.T) {
+	env := newTestHost(t, nil)
+	var got string
+	var dir string
+	env.sys.setHook(func(c Cmd, inner []string, d string) ([]byte, error, bool) {
+		if len(inner) == 3 && inner[2] == "umask 022 && cat > .zshenv" {
+			data, _ := io.ReadAll(c.Stdin)
+			got, dir = string(data), d
+			return nil, nil, true
+		}
+		return nil, nil, false
+	})
 	env.create(t, "sbx_1")
-	env.start(t, "sbx_1")
-	env.h.stopRunner(context.Background(), env.h.st.Sandboxes["sbx_1"], time.Millisecond)
-	if env.h.anyRunning() || env.h.st.Sandboxes["sbx_1"].PID != 0 {
-		t.Fatal("still counted as running")
+
+	if dir != filepath.Join(homesDir, "rail700") || !strings.Contains(got, "export PATH='") ||
+		strings.Contains(got, "export HOME=") ||
+		!strings.HasSuffix(got, "[ -r \"$HOME/.rail-env\" ] && . \"$HOME/.rail-env\"\n") {
+		t.Fatalf("%s in %s", got, dir)
 	}
-	// Its exit, when it comes, is no news.
-	env.sys.proc(0).exit(nil)
-	env.h.bg.Wait()
-	if strings.Contains(env.log.String(), "runner exited") {
-		t.Fatal(env.log.String())
+	if shellQuote("it's") != `'it'\''s'` {
+		t.Fatal(shellQuote("it's"))
+	}
+}
+
+func TestCreateShellEnvFails(t *testing.T) {
+	env := newTestHost(t, nil)
+	env.sys.fail("cat > .zshenv")
+	if _, err := env.h.create(context.Background(), createParams{Sandbox: "sbx_1", Path: filepath.Join(env.srv, "a")}); err == nil ||
+		!strings.Contains(err.Error(), "rail700's .zshenv") {
+		t.Fatal(err)
+	}
+
+	if env.h.st.Sandboxes["sbx_1"] != nil || len(env.sys.ran("dscl . -delete /Users/rail700")) != 1 {
+		t.Fatal("kept a sandbox it couldn't make")
+	}
+}
+
+func TestWriteRootFileFails(t *testing.T) {
+	newTestHost(t, nil)
+
+	dir := filepath.Join(principalsDir, "x")
+	os.MkdirAll(filepath.Join(dir, "y"), 0o755)
+	if err := writeRootFile(dir, []byte("x")); err == nil {
+		t.Fatal("renamed onto a folder")
+	}
+	if _, err := os.Stat(dir + ".new"); !os.IsNotExist(err) {
+		t.Fatal("left its temporary file", err)
 	}
 }
 
@@ -185,7 +204,7 @@ func TestCreateRefuses(t *testing.T) {
 func TestCreateFolders(t *testing.T) {
 	env := newTestHost(t, nil)
 	ctx := context.Background()
-	// One left from before goes first.
+
 	stale := filepath.Join(env.srv, "x", "repo")
 	os.MkdirAll(filepath.Join(stale, "old"), 0o755)
 	if _, err := env.h.create(ctx, createParams{Sandbox: "sbx_1", Path: stale}); err != nil {
@@ -195,7 +214,6 @@ func TestCreateFolders(t *testing.T) {
 		t.Fatal("stale checkout kept")
 	}
 
-	// Its parent is a file.
 	os.WriteFile(filepath.Join(env.srv, "file"), nil, 0o644)
 	if _, err := env.h.create(ctx, createParams{Sandbox: "sbx_2", Path: filepath.Join(env.srv, "file", "repo")}); err == nil {
 		t.Fatal("made a folder under a file")
@@ -203,7 +221,7 @@ func TestCreateFolders(t *testing.T) {
 	if env.h.st.Sandboxes["sbx_2"] != nil {
 		t.Fatal("kept a sandbox it couldn't make")
 	}
-	// One it can't remove, and one it can't make.
+
 	locked := filepath.Join(env.srv, "locked")
 	os.MkdirAll(filepath.Join(locked, "repo", "x"), 0o755)
 	os.Chmod(locked, 0o500)
@@ -212,52 +230,6 @@ func TestCreateFolders(t *testing.T) {
 	}
 	if _, err := env.h.create(ctx, createParams{Sandbox: "sbx_4", Path: filepath.Join(locked, "new")}); err == nil {
 		t.Fatal("made what it couldn't")
-	}
-}
-
-func TestStartFails(t *testing.T) {
-	ctx := context.Background()
-	env := newTestHost(t, withRunner)
-	if _, err := env.h.start(ctx, startParams{Sandbox: "sbx_1", Token: "t"}); err == nil {
-		t.Fatal("started a sandbox it doesn't have")
-	}
-	env.create(t, "sbx_1")
-	if _, err := env.h.start(ctx, startParams{Sandbox: "sbx_1"}); err == nil {
-		t.Fatal("started without a token")
-	}
-
-	env.sys.fail("pg_ctl")
-	if _, err := env.h.start(ctx, startParams{Sandbox: "sbx_1", Token: "t"}); err == nil || !strings.Contains(err.Error(), "Postgres") {
-		t.Fatal(err)
-	}
-	env.sys.fails = map[string]error{}
-	env.sys.fail("rail-runner")
-	if _, err := env.h.start(ctx, startParams{Sandbox: "sbx_1", Token: "t"}); err == nil || !strings.Contains(err.Error(), "starting the runner") {
-		t.Fatal(err)
-	}
-	env.sys.fails = map[string]error{}
-
-	// Its log can't be opened.
-	os.Remove(env.h.dir("logs", "sbx_1.log"))
-	os.Mkdir(env.h.dir("logs", "sbx_1.log"), 0o755)
-	if _, err := env.h.start(ctx, startParams{Sandbox: "sbx_1", Token: "t"}); err == nil {
-		t.Fatal("started without a log")
-	}
-	os.Remove(env.h.dir("logs", "sbx_1.log"))
-
-	// The relay socket can't be made.
-	os.Chmod(env.h.dir("relay"), 0o500)
-	if _, err := env.h.start(ctx, startParams{Sandbox: "sbx_1", Token: "t"}); err == nil {
-		t.Fatal("started without a relay")
-	}
-	os.Chmod(env.h.dir("relay"), 0o755)
-
-	// No runner: the config names none and Rail isn't there.
-	cfg := *env.h.cfg
-	cfg.Runner = ""
-	writeConfig(t, env.cfg, cfg)
-	if _, err := env.h.start(ctx, startParams{Sandbox: "sbx_1", Token: "t"}); err == nil || !strings.Contains(err.Error(), "fetching the runner") {
-		t.Fatal(err)
 	}
 }
 
@@ -278,27 +250,21 @@ func TestDeleteFails(t *testing.T) {
 }
 
 func TestRecover(t *testing.T) {
-	env := newTestHost(t, withRunner)
-	relayDir := env.h.dir("relay")
+	env := newTestHost(t, nil)
 	st := state{
 		Sandboxes: map[string]*Sandbox{
-			"sbx_run":     {ID: "sbx_run", User: User{Name: "rail700", UID: 700, Home: homesDir + "/rail700"}, PID: 4242},
-			"sbx_stop":    {ID: "sbx_stop", User: User{Name: "rail701", UID: 701, Home: homesDir + "/rail701"}, PID: 4343},
-			"sbx_gone":    {ID: "sbx_gone", User: User{Name: "rail702", UID: 702}},
-			"sbx_norelay": {ID: "sbx_norelay", User: User{Name: "rail704", UID: 704, Home: homesDir + "/rail704"}, PID: 4444},
+			"sbx_on":   {ID: "sbx_on", User: User{Name: "rail700", UID: 700, Home: homesDir + "/rail700"}, Active: true},
+			"sbx_off":  {ID: "sbx_off", User: User{Name: "rail701", UID: 701, Home: homesDir + "/rail701"}},
+			"sbx_gone": {ID: "sbx_gone", User: User{Name: "rail702", UID: 702}},
 		},
 		Ready: &User{Name: "rail703", UID: 703},
 	}
 	data, _ := json.Marshal(st)
 	os.WriteFile(env.h.dir("state.json"), data, 0o600)
-	for uid, name := range map[int]string{700: "rail700", 701: "rail701", 703: "rail703", 704: "rail704", 705: "rail705", 706: "other"} {
+	for uid, name := range map[int]string{700: "rail700", 701: "rail701", 703: "rail703", 705: "rail705", 706: "other"} {
 		env.sys.users[uid] = name
 	}
-	env.sys.alive[4242] = true
-	env.sys.alive[4444] = true
-	// sbx_norelay's socket path is a folder.
-	os.Mkdir(filepath.Join(relayDir, "sbx_norelay.sock"), 0o755)
-	os.WriteFile(filepath.Join(relayDir, "sbx_norelay.sock", "x"), nil, 0o644)
+	os.WriteFile(filepath.Join(principalsDir, "rail705"), []byte("rail705\n"), 0o644)
 	if err := env.h.load(); err != nil {
 		t.Fatal(err)
 	}
@@ -307,40 +273,24 @@ func TestRecover(t *testing.T) {
 	if env.h.st.Sandboxes["sbx_gone"] != nil || !slices.Equal(env.h.gone, []string{"sbx_gone"}) {
 		t.Fatal(env.h.gone)
 	}
-	if env.h.runners["sbx_run"] == nil || env.h.relays["sbx_run"] == nil || env.h.st.Sandboxes["sbx_stop"].PID != 0 {
-		t.Fatal("runners not taken back")
-	}
-	if env.h.relays["sbx_norelay"] != nil || !strings.Contains(env.log.String(), "relay for sandbox sbx_norelay") {
-		t.Fatal(env.log.String())
+	if !env.h.st.Sandboxes["sbx_on"].Active || env.h.st.Sandboxes["sbx_off"].Active || !env.h.reserved[700] {
+		t.Fatal("sandboxes not taken back")
 	}
 	if env.h.st.Ready.UID != 703 {
 		t.Fatal(env.h.st.Ready)
 	}
-	// rail705 is in the range and held by nothing; "other" isn't ours.
-	if len(env.sys.ran("dscl . -delete /Users/rail705")) != 1 || len(env.sys.ran("-delete /Users/other")) != 0 {
+
+	if len(env.sys.ran("dscl . -delete /Users/rail705")) != 1 || len(env.sys.ran("-delete /Users/other")) != 0 ||
+		principals(t, "rail705") != "" {
 		t.Fatal(env.sys.calls)
 	}
 
-	// The adopted runner exits.
-	env.sys.setAlive(4242, false)
-	eventually(t, "adopted exit", func() bool {
-		env.h.mu.Lock()
-		defer env.h.mu.Unlock()
-		return env.h.runners["sbx_run"] == nil
-	})
-	env.sys.setAlive(4444, false)
-	env.h.bg.Wait()
-	if (&adopted{pid: 4242}).Pid() != 4242 {
-		t.Fatal("pid")
-	}
-
-	// A ready user that went.
 	env.h.st.Ready = &User{Name: "rail710", UID: 710}
 	env.h.recover(context.Background())
 	if env.h.st.Ready != nil {
 		t.Fatal(env.h.st.Ready)
 	}
-	// A user it can't delete is logged.
+
 	env.sys.users[720] = "rail720"
 	env.sys.setOutput("dscl . -delete", "")
 	env.h.recover(context.Background())
@@ -373,7 +323,6 @@ func TestLoadAndSave(t *testing.T) {
 		t.Fatal("read a folder")
 	}
 
-	// state.json is a folder: the rename fails.
 	env.h.mu.Lock()
 	env.h.save()
 	env.h.mu.Unlock()
@@ -381,7 +330,7 @@ func TestLoadAndSave(t *testing.T) {
 	env.h.mu.Lock()
 	env.h.save()
 	env.h.mu.Unlock()
-	// The state folder can't be written.
+
 	os.Remove(env.h.dir("state.json.new"))
 	os.Chmod(env.h.dir(), 0o500)
 	env.h.mu.Lock()
@@ -463,36 +412,5 @@ func TestUnder(t *testing.T) {
 		if under(path, roots) != want {
 			t.Errorf("under(%q) = %v", path, !want)
 		}
-	}
-}
-
-func TestRunTakesBackAndClosesRelays(t *testing.T) {
-	env := newTestHost(t, nil)
-	st := state{Sandboxes: map[string]*Sandbox{
-		"sbx_run": {ID: "sbx_run", User: User{Name: "rail700", UID: 700, Home: homesDir + "/rail700"}, PID: 4242},
-	}}
-	data, _ := json.Marshal(st)
-	os.WriteFile(env.h.dir("state.json"), data, 0o600)
-	env.sys.users[700] = "rail700"
-	env.sys.alive[4242] = true
-	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Millisecond)
-	defer cancel()
-	if err := env.h.Run(ctx); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := os.Stat(env.h.dir("relay", "sbx_run.sock")); !os.IsNotExist(err) {
-		t.Fatal("relay socket left", err)
-	}
-}
-
-func TestStartPostgres(t *testing.T) {
-	env := newTestHost(t, nil)
-	u := User{Name: "rail700", UID: 700, Home: "/Users/rail700"}
-	if err := env.h.startPostgres(context.Background(), &Config{}, u); err != nil || len(env.sys.calls) != 0 {
-		t.Fatal(err, env.sys.calls)
-	}
-	if err := env.h.startPostgres(context.Background(), &Config{PostgresBin: "/pg"}, u); err != nil ||
-		!strings.Contains(strings.Join(env.sys.calls[0], " "), "PG=/pg") {
-		t.Fatal(err, env.sys.calls)
 	}
 }

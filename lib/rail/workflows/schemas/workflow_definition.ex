@@ -19,13 +19,9 @@ defmodule Rail.Workflows.Schemas.WorkflowDefinition do
   embedded_schema do
     field :name, :string
     field :instructions, :string
-    # Cron, in UTC.
     field :schedule, :string
-    # The steps its tasks run without, copied onto each issue it opens.
     field :skip, {:array, Ecto.Enum}, values: Issue.optional_steps(), default: []
-    # The GitHub login of the Rail user who owns the issues it opens; nil leaves them unowned.
     field :assignee, :string
-    # Its tasks' stages in order, copied onto each issue it opens; none runs Plan, Engineer and Review.
     embeds_many :stages, IssueStage, on_replace: :delete
   end
 
@@ -44,7 +40,6 @@ defmodule Rail.Workflows.Schemas.WorkflowDefinition do
     |> update_change(:assignee, &String.trim/1)
     |> validate_required([:name, :instructions, :schedule])
     |> validate_change(:schedule, fn :schedule, schedule ->
-      # `@reboot` parses, but has no next time to start at.
       case Expression.parse(schedule) do
         {:ok, %Expression{reboot?: false}} -> []
         {:ok, %Expression{reboot?: true}} -> [schedule: "is not a time"]
@@ -96,7 +91,6 @@ defmodule Rail.Workflows.Schemas.WorkflowDefinition do
     end
   end
 
-  # Cast by hand, so a step Rail does not have is named rather than called invalid.
   defp cast_skip(changeset, nil), do: changeset
 
   defp cast_skip(changeset, steps) when is_list(steps) do
@@ -105,7 +99,6 @@ defmodule Rail.Workflows.Schemas.WorkflowDefinition do
         put_change(changeset, :skip, steps |> Enum.uniq() |> Enum.map(&String.to_existing_atom/1))
 
       unknown ->
-        # A YAML entry can be a map or a list, which has no text of its own.
         names = Enum.map_join(unknown, ", ", &if(is_binary(&1), do: &1, else: inspect(&1)))
         add_error(changeset, :skip, "names #{names}, which Rail cannot skip; the steps are #{Enum.join(@steps, ", ")}")
     end
@@ -115,7 +108,6 @@ defmodule Rail.Workflows.Schemas.WorkflowDefinition do
     add_error(changeset, :skip, "is not a list; the steps are #{Enum.join(@steps, ", ")}")
   end
 
-  # Checked whole rather than per entry, since an order or a repeat is about the list and not one stage.
   defp cast_stages(changeset, nil), do: changeset
 
   defp cast_stages(changeset, entries) when is_list(entries) do

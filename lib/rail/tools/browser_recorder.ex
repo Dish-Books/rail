@@ -52,7 +52,6 @@ defmodule Rail.Tools.BrowserRecorder do
     ref = Process.monitor(pid)
     directory = GenServer.call(pid, :finish)
 
-    # The reply lands before the exit, and a take started in between would find this one still running.
     receive do
       {:DOWN, ^ref, :process, ^pid, _reason} -> directory
     end
@@ -85,7 +84,6 @@ defmodule Rail.Tools.BrowserRecorder do
     end
   end
 
-  # Before the first frame the clock reads zero, which is where the video starts.
   def handle_info({:browser_action, _task_id, _name, kind}, state) do
     File.write!(
       Path.join(state.directory, "actions.jsonl"),
@@ -98,9 +96,6 @@ defmodule Rail.Tools.BrowserRecorder do
 
   def handle_info(_message, state), do: {:noreply, state}
 
-  # The frame is written first and its line second, so the index never names a
-  # file that is not there. A reader that finds a frame with no line has one
-  # frame too many, which is the harmless way round.
   defp write(state, bytes) do
     state = %{state | started_at: state.started_at || System.monotonic_time(:millisecond)}
     at_ms = elapsed(state)

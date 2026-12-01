@@ -60,7 +60,6 @@ defmodule Rail.Tools.Actions.GetActiveOsProcessTest do
     assert {:ok, %OsProcess{id: ^newest_id}} = Tools.get_active_os_process(run)
   end
 
-  # A run waiting in line is stopped the same way as one running.
   test "finds the process a run is waiting in line for", %{run: run} do
     %OsProcess{id: id} =
       %OsProcess{}

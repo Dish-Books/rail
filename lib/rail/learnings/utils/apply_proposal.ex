@@ -63,7 +63,6 @@ defmodule Rail.Learnings.Utils.ApplyProposal do
     )
   end
 
-  # The rule stays active until the issue that replaces it is done.
   defp promote(%Scope{} = scope, %LearningProposal{learning: %Learning{} = learning} = proposal) do
     attrs = %{
       title:

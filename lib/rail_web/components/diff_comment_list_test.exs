@@ -127,8 +127,6 @@ defmodule RailWeb.Components.DiffCommentListTest do
              document |> Floki.find("[data-qa='diff_comment_list_author']") |> Enum.map(&String.trim(Floki.text(&1)))
   end
 
-  # The name is the part a reader looks for, so it is not squeezed into the
-  # line label, changed mark and file name.
   test "someone else's name has a line of its own, apart from the line and file", %{groups: groups} do
     [_unsent, %{rows: [%{comment: sent}]} = sent_group | _resolved] = groups
     dana = %User{login: "dana", name: "Dana Reyes"}

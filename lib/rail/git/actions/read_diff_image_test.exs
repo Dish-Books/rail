@@ -11,6 +11,7 @@ defmodule Rail.Git.Actions.ReadDiffImageTest do
     git!(remote, ["add", "."])
     git!(remote, ["commit", "-m", "logo"])
     :ok = Git.fetch_default_branch(context.project, context.task)
+    git!(context.checkout, ["fetch", "--quiet", "origin"])
     git!(checkout, ["merge", "--quiet", "origin/main"])
 
     File.write!(Path.join(checkout, "logo.png"), "committed png")
@@ -36,7 +37,6 @@ defmodule Rail.Git.Actions.ReadDiffImageTest do
     assert {:ok, "image/png", "committed png"} = Git.read_diff_image(task, "logo.png", :new, {:commit, sha})
   end
 
-  # The path and the sha come from a page.
   test "reads nothing but a picture, at nothing but a commit name", %{task: task} do
     assert {:error, :not_found} = Git.read_diff_image(task, "notes.txt", :new, :branch)
     assert {:error, :not_found} = Git.read_diff_image(task, "../logo.png", :new, :branch)

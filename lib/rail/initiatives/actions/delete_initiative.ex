@@ -14,7 +14,6 @@ defmodule Rail.Initiatives.Actions.DeleteInitiative do
   a project the scope cannot open is `{:error, :not_authorized}`.
   """
   def delete_initiative(%Scope{} = scope, %Initiative{id: id}) do
-    # Locked first, so a ticket joining meanwhile waits on the row and then fails, rather than going unannounced.
     fn ->
       {_initiative, project_ids} = lock_initiative(scope, id)
       issue_ids = Repo.all(from(i in Issue, where: i.initiative_id == ^id, select: i.id))

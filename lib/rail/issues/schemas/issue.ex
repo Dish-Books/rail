@@ -36,54 +36,37 @@ defmodule Rail.Issues.Schemas.Issue do
     field :state, Ecto.Enum, values: @states
     field :branch_name, :string
     field :url, :string
-    # To the microsecond, so an update brief can tell a ticket finished just before it from one just after.
     field :completed_at, :utc_datetime_usec
 
-    # Set while the tracker has it archived. It still counts as shipped, but leaves the Issues list unless a task holds it.
     field :archived_at, :utc_datetime
-    # The number Postgres assigns the issue as it inserts it, which its identifier is named by.
     field :number, :integer
-    # The open pull request its work was opened as outside Rail, kept once found so it is not looked up again.
     field :pr_number, :integer
     field :pr_url, :string
     field :pr_title, :string
-    # Copied from the workflow's file when it opened the issue, so a later change to the file leaves its task alone.
     field :skipped_steps, {:array, Ecto.Enum}, values: @optional_steps, default: []
-    # The stages its workflow's file named, custom ones with their prompts, copied the same way; empty runs the built-ins.
     embeds_many :stages, IssueStage, on_replace: :delete
-    # Every ticket starts Waiting, is queued only while in Done, and keeps its testing when it leaves.
     field :testing_state, Ecto.Enum, values: @testing_states, default: :waiting
     field :testing_notes, :string
     embeds_many :testing_images, TestingImage, on_replace: :delete
-    # The state a cycle's listing reads the issue in; set only by `list_issues/1` with `:cycle_id`.
     field :cycle_state, Ecto.Enum, values: @states, virtual: true
-    # Written only by `Workers.EmbedIssues`, and left out of every query, so lists and broadcasts carry no vector.
     field :embedding, Pgvector.Ecto.Vector, load_in_query: false
-    # The md5 of the title and description the embedding was made from, so an edit since shows as stale.
     field :embedding_digest, :string
-    # Set while someone has asked the agent and it has not answered; the pass claims it with `chat_started_at`.
     field :chat_requested_at, :utc_datetime_usec
     field :chat_started_at, :utc_datetime_usec
     field :chat_token_hash, :binary, redact: true
     field :chat_error, :string
 
-    # Its cycle, which Rail sets itself.
     belongs_to :cycle, Cycle
     belongs_to :parent, __MODULE__
-    # Its initiative, which Rail sets itself, apart from its parent.
     belongs_to :initiative, Initiative
     has_many :children, __MODULE__, foreign_key: :parent_id, preload_order: [asc: :inserted_at, asc: :id]
 
     belongs_to :project, Project
     belongs_to :owner_user, User
-    # The workflow that opened it, or nil for one somebody filed.
     belongs_to :workflow, Workflow
-    # The support conversation it was created from, or nil. Agents read the conversation through it, never a copy.
     belongs_to :support_conversation, Conversation
 
-    # The live task. Cleaned-up tasks stay in the table as history.
     has_one :task, Task, where: [cleaned_up_at: nil]
-    # The task it merged with, which `task` drops once it is cleaned up, right after the merge.
     has_one :merged_task, Task, where: [stage: :merged]
     has_many :comments, Comment
     has_many :links, IssueLink, preload_order: [asc: :inserted_at, asc: :id]
@@ -282,7 +265,7 @@ defmodule Rail.Issues.Schemas.Issue do
   def calculate_status_groups(issues, statuses, default_estimates) when is_list(issues) do
     names = MapSet.new(statuses, & &1.name)
     held = Enum.map(issues, &{as_cycle_holds(&1), &1})
-    # By the shown name, since Discard and a closed cycle leave an issue with none of its own.
+
     {named, unnamed} =
       Enum.split_with(held, fn {as_held, _live} -> MapSet.member?(names, calculate_status_name(as_held)) end)
 
@@ -340,14 +323,11 @@ defmodule Rail.Issues.Schemas.Issue do
     |> foreign_key_constraint(:workflow_id)
   end
 
-  # Postgres names an issue as it inserts it, from the number it assigns.
   defp validate_required_fields(%Ecto.Changeset{data: %__MODULE__{id: nil}} = changeset),
     do: validate_required(changeset, List.delete(@required_fields, :identifier))
 
   defp validate_required_fields(changeset), do: validate_required(changeset, @required_fields)
 
-  # Every write tells the pages showing the issue, so no caller can forget to. The job is queued inside the write's own
-  # transaction, so it runs only once the change is there to read. An insert announces itself where it is made.
   defp announce_change(%Ecto.Changeset{data: %__MODULE__{id: id}, changes: changes} = changeset)
        when is_binary(id) and changes != %{} do
     prepare_changes(changeset, fn prepared ->
@@ -375,7 +355,6 @@ defmodule Rail.Issues.Schemas.Issue do
     |> Enum.map(fn {kind, head} -> tree_row(kind, head, Enum.reverse(members[head.id]), prefix) end)
   end
 
-  # Only an issue with no parent of its own is a head, so nesting stays one level deep.
   defp tree_root(issue, by_id) do
     parent = calculate_parent(issue)
     listed = parent && by_id[parent.id]
@@ -392,7 +371,6 @@ defmodule Rail.Issues.Schemas.Issue do
     %{issue: head, key: head.id, dimmed: false, sub_issues: sub_issues}
   end
 
-  # A parent can be copied above several groups' sub-issues, so its key names the group and the first of them.
   defp tree_row(:copy, head, [first | _rest] = members, prefix) do
     key = Enum.join(Enum.reject([prefix, head.id, "above", first.id], &is_nil/1), "-")
     %{issue: head, key: key, dimmed: true, sub_issues: Enum.map(members, &%{issue: &1, key: &1.id})}
@@ -411,7 +389,6 @@ defmodule Rail.Issues.Schemas.Issue do
   defp type_rank("completed"), do: 4
   defp type_rank(_canceled_or_other), do: 5
 
-  # Rail's own statuses say which state they are. A Triage, Backlog or Todo kind is Todo, a Duplicate one Canceled.
   defp status_state(%{state: state}) when is_atom(state), do: state
 
   defp status_state(%{type: "started", name: name}),

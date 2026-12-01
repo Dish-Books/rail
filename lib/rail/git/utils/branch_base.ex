@@ -20,8 +20,6 @@ defmodule Rail.Git.Utils.BranchBase do
     end
   end
 
-  # Every project is required to name a default branch, so there is nothing to
-  # fall back to: a project that cannot be read is a broken invariant.
   defp base_branch(%Task{project_id: project_id}) do
     %Project{default_branch: default_branch} = Repo.get(Project, project_id)
 

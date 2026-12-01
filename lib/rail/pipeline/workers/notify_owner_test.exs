@@ -37,7 +37,6 @@ defmodule Rail.Pipeline.Workers.NotifyOwnerTest do
     Req.Test.expect(Slack, &Req.Test.json(&1, %{"ok" => true, "team_id" => team_id}))
     {:ok, _workspace} = Projects.create_slack_workspace(system_scope(), %{"name" => "Acme", "token" => "xoxb-bot"})
 
-    # Turning notifications on sends a first message of its own, before any the job sends.
     first_message = fn ->
       Req.Test.expect(Slack, fn conn ->
         {:ok, body, conn} = Plug.Conn.read_body(conn)
@@ -70,7 +69,6 @@ defmodule Rail.Pipeline.Workers.NotifyOwnerTest do
 
     test_pid = self()
 
-    # Every message Slack is sent comes back to the test as the channel and text it was sent with.
     posted = fn ->
       Req.Test.expect(Slack, fn conn ->
         {:ok, body, conn} = Plug.Conn.read_body(conn)
@@ -279,7 +277,6 @@ defmodule Rail.Pipeline.Workers.NotifyOwnerTest do
       Req.Test.expect(Slack, &Req.Test.json(&1, %{"ok" => true, "ts" => "1790000000.000002"}))
       {:ok, _on} = Users.set_slack_notifications(Scope.for_user(owner), :support, true)
 
-      # No Slack expectation is left, so a message here would fail the test.
       assert :ok = perform_job(NotifyOwner, %{run_id: run_id, os_process_id: "osp_1"})
     end
 

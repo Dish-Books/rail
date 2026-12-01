@@ -20,9 +20,6 @@ func job() cacheJob {
 	return cacheJob{Project: "prj_1", Commit: commit, Command: "bin/setup"}
 }
 
-// cacheHost is a host whose Rail serves an archive, and whose setup command
-// leaves a home and a checkout as a real one would, with some things in them
-// a cache must not keep.
 func cacheHost(t *testing.T) (*testEnv, *fakeRail) {
 	rail := newFakeRail(t, false)
 	rail.archive = func(w http.ResponseWriter, r *http.Request) {
@@ -32,10 +29,7 @@ func cacheHost(t *testing.T) (*testEnv, *fakeRail) {
 		}
 		io.WriteString(w, "TAR")
 	}
-	env := newTestHost(t, func(c *Config) {
-		c.URL = rail.url()
-		c.PostgresBin = "/pg/bin"
-	})
+	env := newTestHost(t, func(c *Config) { c.URL = rail.url() })
 	me := os.Getuid()
 	setVar(t, &owner, func(st fs.FileInfo) int {
 		if strings.Contains(st.Name(), "foreign") || int(st.Sys().(*syscall.Stat_t).Uid) != me {
@@ -59,7 +53,7 @@ func cacheHost(t *testing.T) (*testEnv, *fakeRail) {
 		os.Link(filepath.Join(home, "elsewhere/secret"), filepath.Join(home, ".gradle/caches/hardlink"))
 		os.Symlink("../elsewhere", filepath.Join(home, ".gradle/caches/link"))
 		syscall.Mkfifo(filepath.Join(home, ".gradle/caches/fifo"), 0o644)
-		// A cache path through a symlink is skipped.
+
 		os.Symlink(filepath.Join(home, "elsewhere"), filepath.Join(home, ".npm"))
 		return []byte("setup ran\n"), nil, true
 	})
@@ -94,10 +88,10 @@ func TestBuildCache(t *testing.T) {
 		}
 	}
 	log, _ := os.ReadFile(env.h.dir("logs", "cache-prj_1.log"))
-	if !strings.Contains(string(log), "setup ran") || len(env.sys.ran("pg_ctl")) != 1 {
+	if !strings.Contains(string(log), "setup ran") {
 		t.Fatal(string(log))
 	}
-	// The build user is gone, and the cache is there for the next ask.
+
 	if len(env.sys.ran("dscl . -delete /Users/rail700")) != 1 {
 		t.Fatal("build user kept")
 	}
@@ -105,7 +99,6 @@ func TestBuildCache(t *testing.T) {
 		t.Fatal(res)
 	}
 
-	// A sandbox of the project's starts with it.
 	env.sys.setHook(nil)
 	env.create(t, "sbx_1")
 	u := env.h.st.Sandboxes["sbx_1"].User
@@ -119,7 +112,6 @@ func TestBuildCache(t *testing.T) {
 		t.Fatal(env.sys.calls)
 	}
 
-	// A newer commit replaces it.
 	env, _ = cacheHost(t)
 	os.MkdirAll(env.h.dir("caches", "prj_1", strings.Repeat("a", 40)), 0o700)
 	env.h.cache(context.Background(), job())
@@ -145,7 +137,7 @@ func TestCacheRefuses(t *testing.T) {
 			t.Fatalf("queued %+v", j)
 		}
 	}
-	// The build running is not queued again.
+
 	env.h.building = &build{job: job()}
 	env.h.cache(context.Background(), job())
 	if len(env.h.builds) != 0 {
@@ -160,7 +152,6 @@ func TestBuildCacheFails(t *testing.T) {
 		},
 		"rail down":  func(e *testEnv, r *fakeRail) { r.srv.Close() },
 		"unpacking":  func(e *testEnv, _ *fakeRail) { e.sys.fail("/usr/bin/tar") },
-		"postgres":   func(e *testEnv, _ *fakeRail) { e.sys.fail("pg_ctl") },
 		"no user":    func(e *testEnv, _ *fakeRail) { e.sys.fail("dscl . -list") },
 		"no log":     func(e *testEnv, _ *fakeRail) { os.Chmod(e.h.dir("logs"), 0o500) },
 		"cp":         func(e *testEnv, _ *fakeRail) { e.sys.fail("cp -c -R") },
@@ -216,15 +207,12 @@ func TestBuildCacheFails(t *testing.T) {
 
 func TestBuildGivesWay(t *testing.T) {
 	env, _ := cacheHost(t)
-	c := *env.h.cfg
-	c.Runner = "/opt/rail/bin/rail-runner"
-	writeConfig(t, env.cfg, c)
 	hook := env.sys.hook
 	running, release := make(chan struct{}), make(chan struct{})
 	env.sys.setHook(func(c Cmd, inner []string, dir string) ([]byte, error, bool) {
 		if len(inner) > 2 && inner[2] == "bin/setup" {
 			close(running)
-			// Killed, as stopping the build kills its user's processes.
+
 			<-release
 			return nil, errors.New("killed"), true
 		}
@@ -244,24 +232,20 @@ func TestBuildGivesWay(t *testing.T) {
 		})
 		close(release)
 	}()
-	setVar(t, &quietAfterCreate, time.Hour)
 	env.create(t, "sbx_1")
 	if env.h.building != nil || env.h.builds["prj_1"] != job() || !strings.Contains(env.log.String(), "gave way") {
 		t.Fatal(env.h.builds, env.log.String())
 	}
-	// It waits while a sandbox runs.
+
 	env.sys.setHook(hook)
-	env.start(t, "sbx_1")
 	env.h.nextBuild(ctx)
 	if env.h.building != nil {
-		t.Fatal("built while a sandbox ran")
+		t.Fatal("built while a sandbox was active")
 	}
-	// The tick finds it once nothing runs and the quiet is over.
-	setVar(t, &buildTick, time.Millisecond)
-	env.h.mu.Lock()
-	env.h.quietUntil = time.Time{}
-	env.h.mu.Unlock()
-	env.sys.proc(0).exit(nil)
+
+	if _, err := env.h.stop(ctx, stopParams{Sandbox: "sbx_1"}); err != nil {
+		t.Fatal(err)
+	}
 	eventually(t, "the build", func() bool { return env.h.cachedAt("prj_1") == commit })
 	cancel()
 }
@@ -289,12 +273,12 @@ func TestCloneCacheFails(t *testing.T) {
 	if err := env.h.cloneCache(context.Background(), "prj_1", u, "/x"); err == nil {
 		t.Fatal("cp failed quietly")
 	}
-	// A cache of the home alone.
+
 	env.sys.fails = map[string]error{}
 	if err := env.h.cloneCache(context.Background(), "prj_1", u, "/x"); err != nil || len(env.sys.ran("chown -R -h")) != 2 {
 		t.Fatal(err, env.sys.calls)
 	}
-	// A sandbox is still made without it.
+
 	env.sys.fails = map[string]error{}
 	env.sys.fail("cp -c -R")
 	if _, err := env.h.create(context.Background(), createParams{Sandbox: "sbx_1", Path: filepath.Join(env.srv, "x"), Project: "prj_1"}); err != nil {

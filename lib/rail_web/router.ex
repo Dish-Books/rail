@@ -45,7 +45,6 @@ defmodule RailWeb.Router do
     plug RailWeb.Plugs.McpRunAuth
   end
 
-  # No `accepts`: the MCP transport's event-stream GET asks for text/event-stream.
   pipeline :mcp do
     plug RailWeb.Plugs.OAuth
   end
@@ -57,16 +56,13 @@ defmodule RailWeb.Router do
     post "/intercom", IntercomWebhookController, :handle
   end
 
-  # Each sandbox's runner, which reaches Rail over this alone, and each host's rail-host. docs/sandbox-socket.md and
-  # docs/sandbox-hosts.md.
   scope "/sandbox", RailWeb do
     get "/socket", SandboxSocketController, :connect
     get "/socket/host", SandboxSocketController, :host
     get "/socket/host/archive", SandboxSocketController, :archive
-    get "/socket/host/runner", SandboxSocketController, :runner
+    get "/socket/host/ssh-ca", SandboxSocketController, :ssh_ca
   end
 
-  # Before `/mcp`, whose forward would otherwise take it.
   scope "/mcp/internal", RailWeb do
     pipe_through :mcp_internal
 

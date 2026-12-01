@@ -14,7 +14,6 @@ defmodule Rail.Issues.Utils.CycleIssues do
   closed reads with that state, so every filter, count and point judges it as it closed.
   """
   def cycle_issues(project_ids, cycle_ids) when is_list(project_ids) and is_list(cycle_ids) do
-    # Joined only on the cycles named, so an issue that closed in other cycles too comes back once.
     subquery(
       from(i in Issue,
         left_join: c in ClosedCycleIssue,

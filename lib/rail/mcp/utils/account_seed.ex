@@ -27,8 +27,6 @@ defmodule Rail.Mcp.Utils.AccountSeed do
     end
   end
 
-  # The link is the last one printed, since a seed that logs what it is doing
-  # prints its own paths on the way, and a sentence's full stop is not part of it.
   defp link(output) do
     case Regex.scan(~r{https?://[^\s"'<>]+}, output) do
       [] -> nil

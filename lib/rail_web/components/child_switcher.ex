@@ -5,11 +5,9 @@ defmodule RailWeb.Components.ChildSwitcher do
   """
   use RailWeb, :html
 
-  # Each entry is `RailWeb.Utils.ChildStatus.child_status/2` for one child, in order.
   attr :statuses, :list, required: true
   attr :current_id, :string, required: true
   attr :parent, :any, required: true
-  # Whether the viewer owns the split, so the others waiting are waiting on them.
   attr :viewer_owns, :boolean, required: true
 
   def child_switcher(assigns) do
@@ -125,7 +123,6 @@ defmodule RailWeb.Components.ChildSwitcher do
     """
   end
 
-  # A patch keeps what JS did to the page, so the menu is closed on the way.
   defp pick(path), do: [to: "#child-switcher-menu"] |> JS.hide() |> JS.patch(path)
 
   attr :to, :string, default: nil
@@ -134,7 +131,6 @@ defmodule RailWeb.Components.ChildSwitcher do
   attr :icon, :string, required: true
   attr :class, :string, default: nil
 
-  # The first child has no previous one and the last no next, so those ends read as disabled.
   defp step(assigns) do
     ~H"""
     <.link

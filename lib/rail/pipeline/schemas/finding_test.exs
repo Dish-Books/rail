@@ -140,12 +140,12 @@ defmodule Rail.Pipeline.Schemas.FindingTest do
 
     assert %{
              places: [
-               %{file: ["is a path relative to the worktree, never climbing out with `..`"]},
+               %{file: ["is a path relative to the checkout's root, never climbing out with `..`"]},
                %{file: ["a place is a `file` with its lines or a `screen` with its steps"]}
              ],
              evidence: [
                %{path: [_format_or_climb | _rest]},
-               %{file: ["is a path relative to the worktree, never climbing out with `..`"]},
+               %{file: ["is a path relative to the checkout's root, never climbing out with `..`"]},
                %{path: ["evidence needs a file or some text"]},
                %{file: ["code evidence needs the `file` and `line` it highlights"]}
              ]
@@ -203,7 +203,6 @@ defmodule Rail.Pipeline.Schemas.FindingTest do
     refute Finding.awaiting_issue?(%Finding{})
   end
 
-  # A filing cannot be undone, so the lead's advice alone neither goes to a round nor files.
   test "a finding recommended New issue goes to no round, files nothing and still waits on a ruling" do
     recommended = %Finding{recommendation: :new_issue}
 

@@ -138,7 +138,6 @@ defmodule RailWeb.Components.DiffCommentList do
 
   defp author_name(%{user: user}), do: user.name || user.login
 
-  # The row is a button, so a comment's pictures are counted rather than drawn as links inside it.
   defp pictures_note(%{images: [_some | _more] = images}),
     do: if(length(images) == 1, do: "1 picture", else: "#{length(images)} pictures")
 

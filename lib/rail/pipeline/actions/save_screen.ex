@@ -17,7 +17,7 @@ defmodule Rail.Pipeline.Actions.SaveScreen do
   Android, as the shot of the screen state `key` reading `label`, taken in `browser`. Returns `{:ok, shot}` with the commit and round it was taken on.
   """
   def save_screen(%Task{} = task, %{key: key, label: label, file: file} = attrs) do
-    head = if Task.worktree_present?(task), do: Git.branch_fingerprint(task)[:head_sha]
+    head = if Task.checkout_present?(task), do: Git.branch_fingerprint(task)[:head_sha]
 
     round =
       case Pipeline.read_plan(task) do
@@ -45,7 +45,6 @@ defmodule Rail.Pipeline.Actions.SaveScreen do
     {:ok, shot}
   end
 
-  # `lstat` so a link an agent left is removed as a link and never followed out of the folder.
   defp remove_earlier(folder, kept) do
     with {:ok, %File.Stat{type: :directory}} <- File.lstat(folder),
          {:ok, names} <- File.ls(folder) do

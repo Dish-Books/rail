@@ -28,7 +28,6 @@ defmodule Rail.Pipeline.Actions.CreateScreenCommentTest do
     %{task: task, ada: user_scope(user: ada), user_id: user_id}
   end
 
-  # The label and the commit are the shot's, never the client's.
   test "saves the comment on a listed state against its shot, for its author", %{
     task: %{id: task_id} = task,
     ada: ada,

@@ -28,7 +28,6 @@ defmodule Rail.Git.Actions.ListRoundPaths do
   defp paths(%Task{} = task, repo, head, %{base: base, merged: true}) do
     %Project{default_branch: default_branch} = Repo.get(Project, task.project_id)
 
-    # The first parent is the branch's own line, so commits the merge brought in are left out.
     with {:ok, own} <-
            names(repo, ["log", "--first-parent", "--no-merges", "--format=", "--name-only", "-z", "#{base}..#{head}"]),
          {:ok, touched} <- names(repo, ["diff", "--name-only", "-z", "origin/#{default_branch}...#{base}"]),
@@ -37,7 +36,6 @@ defmodule Rail.Git.Actions.ListRoundPaths do
     end
   end
 
-  # `log` ends each commit's names with a newline as well as the NUL.
   defp names(repo, args) do
     case Tools.run("git", args, cd: repo, stderr_to_stdout: true) do
       {output, 0} ->

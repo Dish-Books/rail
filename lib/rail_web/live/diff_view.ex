@@ -4,8 +4,8 @@ defmodule RailWeb.Live.DiffView do
   one commit against its first parent, picked in the toolbar, with the reader's comments, which the Review
   tray sends. A merge's view takes no comments.
 
-  The diff is read off the worktree on mount, when the page asks with `reload`, and when HEAD or the
-  worktree's status has moved since; a file whose digest has not moved keeps its highlighting. Marking a
+  The diff is read off the task's checkout on mount, when the page asks with `reload`, and when HEAD or the
+  checkout's status has moved since; a file whose digest has not moved keeps its highlighting. Marking a
   file read is per person and pinned to the file as it was read. The pane is drawn again only when the files
   in it, the filter or the stray comments change; otherwise each part an event moved, the toolbar, the file
   list or a file, is sent its own update, so the browser patches that part and not the whole diff.
@@ -29,7 +29,6 @@ defmodule RailWeb.Live.DiffView do
   alias RailWeb.Live.DiffFileTree
   alias RailWeb.Live.DiffToolbar
 
-  # The comment box's pictures live here, where its form sends its events, though a file draws the box.
   @impl true
   def mount(socket) do
     socket =
@@ -45,8 +44,6 @@ defmodule RailWeb.Live.DiffView do
     {:ok, socket}
   end
 
-  # Another of the reader's tabs saved, removed, sent or resolved comments. Only
-  # they moved, so the diff is not read again.
   @impl true
   def update(%{reload_comments: true}, socket) do
     socket = if put_away?(socket.assigns), do: socket, else: socket |> assign_comments() |> sync_pane()
@@ -54,14 +51,12 @@ defmodule RailWeb.Live.DiffView do
     {:ok, socket}
   end
 
-  # The page saw the worktree move under a run, which a status that did not change can hide.
   def update(%{reload: true}, socket) do
     socket = if socket.assigns.loading? or put_away?(socket.assigns), do: socket, else: load_diff(socket)
 
     {:ok, socket}
   end
 
-  # Sent by Merge before the merge starts, so the diff leaves the page ahead of the merge's own redraws.
   def update(%{merging: merging}, socket) do
     socket = socket |> assign(:merging, merging) |> refresh()
 
@@ -176,8 +171,6 @@ defmodule RailWeb.Live.DiffView do
     {:noreply, socket}
   end
 
-  # The browser wraps the lines itself, so only the toolbar's pressed option moves.
-  # Kept on this socket alone: it is this browser's choice, not the task's.
   def handle_event("select_diff_wrap", %{"wrap" => wrap}, socket) do
     socket = socket |> assign(:wrap, if(wrap == "wrap", do: :wrap, else: :scroll)) |> sync_pane()
 
@@ -190,7 +183,6 @@ defmodule RailWeb.Live.DiffView do
     {:noreply, socket}
   end
 
-  # Like the query, kept on this socket alone and counted in the toolbar's totals all the same.
   def handle_event("toggle_test_files", _params, socket) do
     socket = socket |> assign(:hide_tests, not socket.assigns.hide_tests) |> sync_pane()
 
@@ -211,15 +203,12 @@ defmodule RailWeb.Live.DiffView do
     {:noreply, socket}
   end
 
-  # Only that file's part is told, so the rows reach it without the pane being drawn again.
   def handle_event("load_large_diff", %{"path" => path}, socket) do
     socket = socket |> assign(:loaded, toggle(socket.assigns.loaded, path, true)) |> sync_pane()
 
     {:noreply, socket}
   end
 
-  # Picking a file is asking to read it, so it is put in front of the reader and
-  # opened if it was folded away.
   def handle_event("select_diff_file", %{"path" => path}, socket) do
     socket =
       socket
@@ -231,16 +220,12 @@ defmodule RailWeb.Live.DiffView do
     {:noreply, socket}
   end
 
-  # Reading a file is also done with it, so it folds away and the reader moves on to
-  # the next unread one. Only the mark moved, so the diff is not read again.
   def handle_event("toggle_viewed", %{"path" => path, "digest" => digest}, socket) do
     read_already? = Enum.any?(socket.assigns.files, &(&1.path == path and &1.viewed?))
 
     {:ok, _marked} =
       Git.set_file_viewed(socket.assigns.current_scope, socket.assigns.task, :diff, path, digest, not read_already?)
 
-    # A click from a page drawn before the last refresh marks the version it saw,
-    # which is only this one if the digest still matches.
     files =
       Enum.map(socket.assigns.files, fn file ->
         if file.path == path, do: %{file | viewed?: not read_already? and file.digest == digest}, else: file
@@ -257,8 +242,6 @@ defmodule RailWeb.Live.DiffView do
     {:noreply, sync_pane(socket)}
   end
 
-  # Only a file this pane drew is read, since the path comes from the page; a commit's
-  # gap is read as the file was at that commit.
   def handle_event("expand_gap", params, socket) do
     %{"path" => path, "gap_index" => index, "start_line" => start_line, "end_line" => end_line} = params
 
@@ -283,8 +266,6 @@ defmodule RailWeb.Live.DiffView do
     end
   end
 
-  # The line and its code are read off the diff this pane drew, so the comment quotes
-  # what the reader saw. The numbers come from the page, and may be stale or not numbers.
   def handle_event("open_diff_comment", %{"path" => path, "kind" => kind} = params, socket) do
     number = if kind == "deleted", do: params["old_line"], else: params["new_line"]
     rows = socket.assigns.files |> Enum.filter(&(&1.path == path)) |> Enum.flat_map(& &1.rows)
@@ -324,8 +305,6 @@ defmodule RailWeb.Live.DiffView do
 
   def handle_event("change_diff_comment", _params, %{assigns: %{draft: nil}} = socket), do: {:noreply, socket}
 
-  # What is typed is kept, so the file being drawn again does not lose it. A picture the box cannot take comes
-  # straight back out, with why.
   def handle_event("change_diff_comment", %{"body" => body} = params, socket) do
     socket = assign(socket, :draft, Map.put(socket.assigns.draft, :body, body))
 
@@ -349,8 +328,6 @@ defmodule RailWeb.Live.DiffView do
 
   def handle_event("save_diff_comment", _params, %{assigns: %{draft: nil}} = socket), do: {:noreply, socket}
 
-  # A comment with neither words nor pictures is refused and the composer stays open on what was typed.
-  # The list is read back so it is in the order a reload would show it.
   def handle_event("save_diff_comment", %{"body" => body}, socket) do
     %{current_scope: scope, task: task, draft: draft} = socket.assigns
     images = consume_images(socket, :comment_images)
@@ -367,7 +344,6 @@ defmodule RailWeb.Live.DiffView do
     end
   end
 
-  # Read back rather than dropped from the list, since another tab may have sent it.
   def handle_event("remove_diff_comment", %{"id" => id}, socket) do
     case Enum.find(socket.assigns.comments, &(&1.id == id and &1.status == :unsent)) do
       %{} = comment ->
@@ -381,8 +357,6 @@ defmodule RailWeb.Live.DiffView do
     end
   end
 
-  # Only a comment's author resolves it. One found unsent or gone was clicked on a
-  # stale page, which reading the list again puts right.
   def handle_event("resolve_diff_comment", %{"id" => id, "resolved" => resolved}, socket) do
     %{comments: comments, current_scope: %{user: %{id: user_id}}} = socket.assigns
 
@@ -421,9 +395,6 @@ defmodule RailWeb.Live.DiffView do
 
   def handle_event("select_diff_comment", %{"id" => id}, socket), do: {:noreply, select_comment(socket, id)}
 
-  # The first page is thrown away once the live view connects, so reading and
-  # highlighting the diff for it would be doing the slowest part twice. A diff put
-  # away is not read at all.
   defp refresh(socket, picked? \\ false) do
     put_away = put_away?(socket.assigns)
     socket = assign(socket, :put_away, put_away)
@@ -445,11 +416,8 @@ defmodule RailWeb.Live.DiffView do
 
   defp put_away?(%{merging: merging, task: task}), do: merging or Task.finalize_state(task) in [:merging, :merged]
 
-  # A link from a finding names a commit and a file, and one from the Comments item a view and a comment; each new
-  # one is followed once.
   defp open(%{assigns: %{open: %{at: at} = open, opened: opened}} = socket) when at != opened do
     view = open[:view] || if(is_binary(open[:commit]), do: {:commit, open.commit}, else: :branch)
-    # The file a link was followed for is shown, even when it is a test.
     focus_file = socket.assigns.focus_file
     hide_tests = socket.assigns.hide_tests and not (is_binary(focus_file) and test_file?(focus_file))
 
@@ -458,7 +426,6 @@ defmodule RailWeb.Live.DiffView do
 
   defp open(socket), do: {socket, false}
 
-  # What one view had open or folded means nothing in another.
   defp new_view(socket, view) do
     socket
     |> assign(:view, view)
@@ -471,7 +438,6 @@ defmodule RailWeb.Live.DiffView do
     |> assign(:draft, nil)
   end
 
-  # Pictures waiting in the box were for the line it was open on. Not after a save, whose pictures it consumed.
   defp cancel_comment_images(socket) do
     socket =
       Enum.reduce(socket.assigns.uploads.comment_images.entries, socket, &cancel_upload(&2, :comment_images, &1.ref))
@@ -479,10 +445,8 @@ defmodule RailWeb.Live.DiffView do
     assign(socket, :comment_image_error, nil)
   end
 
-  # The box is drawn by its file, which only hears what the pane sends it, so a picture's progress is sent on.
   defp comment_image_progress(:comment_images, _entry, socket), do: {:noreply, sync_pane(socket)}
 
-  # A commit the branch no longer has, after a rebase say, is the whole branch again.
   defp load_diff(socket, followed? \\ false) do
     %{current_scope: scope, task: task, highlighted: highlighted} = socket.assigns
     history = Git.load_branch_history(task, for(%{head: head} <- Pipeline.read_review(task), is_binary(head), do: head))
@@ -498,19 +462,17 @@ defmodule RailWeb.Live.DiffView do
     previous = Enum.concat(Map.values(highlighted))
     files = diff(scope, task, view, previous)
 
-    # A link names the commit a round read, or the uncommitted changes a comment was written in, which need not touch
-    # the file the reader came for; the branch has it.
     {view, files} =
       if followed? and lacks_file?(view, files, socket.assigns.focus_file),
         do: {:branch, diff(scope, task, :branch, previous)},
         else: {view, files}
 
-    present? = Task.worktree_present?(task)
+    present? = Task.checkout_present?(task)
 
     socket
     |> assign(:view, view)
     |> assign(:history, history)
-    |> assign(:dirty?, present? and Git.worktree_dirty?(task))
+    |> assign(:dirty?, present? and Git.checkout_dirty?(task))
     |> assign(:fingerprint, fingerprint(task))
     |> fold_away_read_files(files)
     |> assign(:files, files)
@@ -525,8 +487,6 @@ defmodule RailWeb.Live.DiffView do
 
   defp lacks_file?(_view, _files, _file), do: false
 
-  # Jumping to a comment is asking to read it, so whatever would hide it is undone:
-  # its file's fold, its own fold if resolved, and a filter or Hide tests its file falls outside.
   defp select_comment(socket, id) do
     %{comments: comments, query: query, hide_tests: hide_tests} = socket.assigns
 
@@ -548,11 +508,6 @@ defmodule RailWeb.Live.DiffView do
     end
   end
 
-  # Before patching a component the browser walks every node under it, which for
-  # this pane is every line of the diff. So the pane is only drawn again when what
-  # it holds changes, and each part that moved inside it is told on its own, which
-  # patches that part alone. What each part was last told is kept out of the
-  # assigns, since keeping it there would draw the pane again.
   defp sync_pane(socket) do
     pane = socket.assigns |> pane_state() |> calculate_diff_pane()
     parts = parts(pane)
@@ -560,8 +515,6 @@ defmodule RailWeb.Live.DiffView do
 
     socket =
       if redraw?(socket, pane.frame) do
-        # A part told something since the pane was last drawn may still have it on
-        # the way, landing after this draw and undoing it, so it is told again.
         drawn = parts(socket.assigns)
         for {key, part} <- told, Map.get(drawn, key) != part, do: tell(key, parts[key])
 
@@ -571,8 +524,6 @@ defmodule RailWeb.Live.DiffView do
         |> assign(:tree, pane.tree)
         |> assign(:sections, pane.sections)
       else
-        # The file losing the comment box is told before the one gaining it, so the box's picture input, named for
-        # the upload, is never on the page twice.
         for {key, part} <- Enum.sort_by(parts, &holds_box?(elem(&1, 1))), Map.get(told, key) != part, do: tell(key, part)
 
         socket
@@ -581,8 +532,6 @@ defmodule RailWeb.Live.DiffView do
     put_private(socket, :told, parts)
   end
 
-  # The pane shows up again after loading or a refused merge drawn with whatever it
-  # was last given, so it is given everything.
   defp redraw?(socket, frame) do
     socket.assigns[:frame] != frame or changed?(socket, :loading?) or changed?(socket, :put_away)
   end
@@ -599,7 +548,6 @@ defmodule RailWeb.Live.DiffView do
   defp holds_box?(%{segments: segments}), do: Enum.any?(segments, & &1.draft)
   defp holds_box?(_part), do: false
 
-  # Gone from the pane, or the file list while there are no files.
   defp tell(_key, nil), do: :ok
   defp tell({module, id}, assigns), do: send_update(module, Map.put(assigns, :id, id))
 
@@ -620,7 +568,6 @@ defmodule RailWeb.Live.DiffView do
       show_file_tree: assigns.show_files,
       collapsed: assigns.collapsed,
       expanded_gaps: assigns.expanded_gaps,
-      # The file a link was followed for is the one the reader came to read, however large.
       loaded: [assigns.focus_file | assigns.loaded],
       selected_file: assigns.selected_file,
       scroll_to: assigns.focus_file,
@@ -636,13 +583,9 @@ defmodule RailWeb.Live.DiffView do
     }
   end
 
-  # The box's pictures ride on the draft to the file that draws it. A cancelled picture leaves the upload only once its
-  # channel closes, which nothing sends on to the file, so it leaves the box at once.
   defp comment_upload(%{uploads: %{comment_images: upload}, comment_image_error: error}),
     do: %{upload: %{upload | entries: Enum.reject(upload.entries, & &1.cancelled?)}, image_error: error}
 
-  # A comment only stays unfolded while it is resolved, so one resolved again later
-  # comes back folded.
   defp assign_comments(socket) do
     %{current_scope: scope, task: task, open_comments: open} = socket.assigns
     comments = Pipeline.list_diff_comments(scope, task)
@@ -654,7 +597,6 @@ defmodule RailWeb.Live.DiffView do
   defp picked(%{view: {:commit, sha}, history: %{commits: commits}}), do: Enum.find(commits, &(&1.sha == sha))
   defp picked(_assigns), do: nil
 
-  # A merge is main's changes arriving, which nobody on this branch wrote or can answer for.
   defp commentable?(assigns), do: not match?(%{merge?: true}, picked(assigns))
 
   defp revision({:commit, sha}), do: sha
@@ -664,16 +606,12 @@ defmodule RailWeb.Live.DiffView do
   defp written_in(filter), do: %{filter: filter}
 
   defp fingerprint(%Task{} = task) do
-    if Task.worktree_present?(task), do: Git.branch_fingerprint(task)
+    if Task.checkout_present?(task), do: Git.branch_fingerprint(task)
   end
 
-  # A file already read is folded away the first time it is seen that way, and
-  # only then: a reader who opens one again has it stay open. The engineer
-  # touching it makes it unread, which lets it fold again on the next pass.
   defp fold_away_read_files(socket, files) do
     {read, unread} = Enum.split_with(files, & &1.viewed?)
-    # The file a finding sent the reader here for stays open however read it is:
-    # folding it away is folding away the thing they came to look at.
+
     fresh =
       Enum.reject(read, fn file ->
         MapSet.member?(socket.assigns.auto_collapsed, file.path) or file.path == socket.assigns.focus_file
@@ -693,12 +631,10 @@ defmodule RailWeb.Live.DiffView do
   defp diff(scope, task, view, previous_files) do
     case Git.load_diff(scope, task, view, previous_files) do
       {:ok, files} -> files
-      {:error, :no_worktree} -> []
+      {:error, :no_checkout} -> []
     end
   end
 
-  # The first unread file after the one just read, wrapping round to the top so
-  # one skipped earlier is not left behind. A hidden test is not one to move on to.
   defp go_to_next_unread(socket, path) do
     {before, after_read} = Enum.split_while(socket.assigns.files, &(&1.path != path))
     hide_tests = socket.assigns.hide_tests
@@ -715,14 +651,13 @@ defmodule RailWeb.Live.DiffView do
     end
   end
 
-  # A removed line has only its old number; every other line is known by its new one.
   defp line_number(%{line_kind: :deleted, old_line: line}), do: line
   defp line_number(%{new_line: line}), do: line
 
   defp toggle(paths, path, true), do: Enum.uniq([path | paths])
   defp toggle(paths, path, false), do: List.delete(paths, path)
 
-  defp empty_message(:uncommitted), do: "Everything in the worktree is committed."
+  defp empty_message(:uncommitted), do: "Everything in the checkout is committed."
   defp empty_message(:branch), do: "Nothing has been changed on this branch yet."
   defp empty_message({:commit, _sha}), do: "This commit changed nothing that can be shown."
 end

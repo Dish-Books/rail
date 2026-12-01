@@ -12,18 +12,15 @@ defmodule RailWeb.SandboxSocketControllerTest do
     {:ok, task} = Pipeline.create_task(issue, :review)
     token = "token-#{System.unique_integer([:positive])}"
 
-    sandbox =
-      Repo.insert!(%Sandbox{
-        task_id: task.id,
-        engine: :docker,
-        image: "rail-sandbox:latest",
-        volume: "rail-socket",
-        status: :starting,
-        container_id: "c1",
-        token_hash: :crypto.hash(:sha256, token)
-      })
+    Repo.insert!(%Sandbox{
+      task_id: task.id,
+      image: "rail-sandbox:latest",
+      volume: "rail-socket",
+      status: :starting,
+      container_id: "c1",
+      token_hash: :crypto.hash(:sha256, token)
+    })
 
-    # Plug keeps the host out of its headers, and the upgrade looks for it there, as a server would have it.
     conn =
       %{conn | req_headers: [{"host", "localhost"} | conn.req_headers]}
       |> put_req_header("connection", "upgrade")
@@ -32,7 +29,7 @@ defmodule RailWeb.SandboxSocketControllerTest do
       |> put_req_header("sec-websocket-key", Base.encode64(:crypto.strong_rand_bytes(16)))
       |> put_req_header("x-rail-sandbox-token", token)
 
-    %{conn: conn, sandbox: sandbox}
+    %{conn: conn}
   end
 
   test "a runner on Rail's own host is let in on its sandbox's token alone", %{conn: conn} do
@@ -58,7 +55,9 @@ defmodule RailWeb.SandboxSocketControllerTest do
     assert conn |> put_req_header("x-rail-sandbox-token", "nope") |> get(~p"/sandbox/socket") |> response(403)
   end
 
-  test "a runner that came through Cloudflare needs the sandbox socket app's token as well", %{conn: conn} do
+  test "a runner that came through Cloudflare is refused, whatever its assertion: its pod dials privately", %{
+    conn: conn
+  } do
     stub(Users, :verify_sandbox_access, fn
       "good" -> {:ok, %{"common_name" => "dishbooks-mac-mini.access"}}
       _other -> {:error, :invalid_assertion}
@@ -66,10 +65,10 @@ defmodule RailWeb.SandboxSocketControllerTest do
 
     through = put_req_header(conn, "cf-ray", "8f00-ORD")
 
-    assert %Plug.Conn{state: :upgraded} =
-             through |> put_req_header("cf-access-jwt-assertion", "good") |> get(~p"/sandbox/socket")
+    for assertion <- ["good", "bad"] do
+      assert through |> put_req_header("cf-access-jwt-assertion", assertion) |> get(~p"/sandbox/socket") |> response(403)
+    end
 
-    assert through |> put_req_header("cf-access-jwt-assertion", "bad") |> get(~p"/sandbox/socket") |> response(403)
     assert through |> get(~p"/sandbox/socket") |> response(403)
   end
 
@@ -87,57 +86,16 @@ defmodule RailWeb.SandboxSocketControllerTest do
     end
   end
 
-  test "under Docker a runner may come from the sandbox network, through the socket's own listener, which serves nothing else",
-       %{conn: conn} do
-    stub(Rail, :sandbox_runtime, fn -> :docker end)
-    on_network = Plug.Test.put_peer_data(conn, %{address: {172, 30, 0, 9}, port: 50_000, ssl_cert: nil})
+  test "the sandbox listener serves the runner's socket, and nothing else", %{conn: conn} do
+    stub(Rail, :private_networks, fn -> ["10.4.0.0/14"] end)
+    pod = Plug.Test.put_peer_data(conn, %{address: {10, 4, 1, 17}, port: 50_000, ssl_cert: nil})
 
     assert %Plug.Conn{state: :upgraded} =
-             RailWeb.SandboxSocketPlug.call(%{on_network | method: "GET", path_info: ["sandbox", "socket"]}, [])
+             RailWeb.SandboxSocketPlug.call(%{pod | method: "GET", path_info: ["sandbox", "socket"]}, [])
 
-    assert %Plug.Conn{status: 404} =
-             RailWeb.SandboxSocketPlug.call(%{on_network | method: "GET", path_info: ["issues"]}, [])
-
+    assert %Plug.Conn{status: 404} = RailWeb.SandboxSocketPlug.call(%{pod | method: "GET", path_info: ["issues"]}, [])
     assert RailWeb.SandboxSocketPlug.init(:none) == :none
 
-    # A host's socket takes no sandbox, and the network is no one's under the local runtime.
-    {_host, token} = mac_host(%{"connection" => "private"})
-    assert on_network |> put_req_header("x-rail-host-token", token) |> get(~p"/sandbox/socket/host") |> response(403)
-
-    stub(Rail, :sandbox_runtime, fn -> :local end)
-    assert on_network |> get(~p"/sandbox/socket") |> response(403)
-  end
-
-  test "a runner on a Mac host is let in only with its host's token beside its own", %{conn: conn, sandbox: sandbox} do
-    {host, host_token} = mac_host()
-    Repo.update!(Ecto.Changeset.change(sandbox, host_id: host.id, engine: :mac))
-
-    assert conn |> get(~p"/sandbox/socket") |> response(403)
-    assert conn |> put_req_header("x-rail-host-token", "nope") |> get(~p"/sandbox/socket") |> response(403)
-
-    assert %Plug.Conn{state: :upgraded} =
-             conn |> put_req_header("x-rail-host-token", host_token) |> get(~p"/sandbox/socket")
-  end
-
-  test "a runner in a k8s host's pod is let in on its own token from a private network, never through Cloudflare", %{
-    conn: conn,
-    sandbox: sandbox
-  } do
-    RailTest.FakeKube.start()
-    host = k8s_host()
-    Repo.update!(Ecto.Changeset.change(sandbox, host_id: host.id, engine: :k8s))
-    stub(Rail, :private_networks, fn -> ["10.4.0.0/14"] end)
-    stub(Users, :verify_sandbox_access, fn "good" -> {:ok, %{"common_name" => "dishbooks-mac-mini.access"}} end)
-
-    pod = Plug.Test.put_peer_data(conn, %{address: {10, 4, 1, 17}, port: 50_000, ssl_cert: nil})
-    assert %Plug.Conn{state: :upgraded} = get(pod, ~p"/sandbox/socket")
-
-    through =
-      conn |> put_req_header("cf-ray", "8f00-ORD") |> put_req_header("cf-access-jwt-assertion", "good")
-
-    assert through |> get(~p"/sandbox/socket") |> response(403)
-
-    # It has no control socket to open: no token names it.
     assert pod |> put_req_header("x-rail-host-token", "") |> get(~p"/sandbox/socket/host") |> response(403)
   end
 
@@ -220,25 +178,13 @@ defmodule RailWeb.SandboxSocketControllerTest do
              |> response(403)
     end
 
-    test "Rail's darwin runner, sent again only when the host's differs", %{conn: conn} do
-      dir = Path.join(System.tmp_dir!(), "rail_runner_dir_#{System.unique_integer([:positive])}")
-      on_exit(fn -> File.rm_rf(dir) end)
-      stub(Rail, :runner_dir, fn -> dir end)
-      assert conn |> get(~p"/sandbox/socket/host/runner") |> response(404)
+    test "the public key of the certificate authority a Mac's sshd trusts for the users it lends", %{conn: conn} do
+      key = Rail.Tools.ssh_authority_public_key()
+      fetched = get(conn, ~p"/sandbox/socket/host/ssh-ca")
+      assert response(fetched, 200) == key <> "\n"
+      assert ["text/plain" <> _charset] = get_resp_header(fetched, "content-type")
 
-      File.mkdir_p!(Path.join(dir, "darwin-arm64"))
-      File.write!(Path.join([dir, "darwin-arm64", "rail-runner"]), "runner")
-      fetched = get(conn, ~p"/sandbox/socket/host/runner")
-      assert response(fetched, 200) == "runner"
-      etag = ~s("#{Base.encode16(:crypto.hash(:sha256, "runner"), case: :lower)}")
-      assert [^etag] = get_resp_header(fetched, "etag")
-
-      assert conn |> put_req_header("if-none-match", etag) |> get(~p"/sandbox/socket/host/runner") |> response(304)
-
-      assert conn
-             |> put_req_header("x-rail-host-token", "nope")
-             |> get(~p"/sandbox/socket/host/runner")
-             |> response(403)
+      assert conn |> put_req_header("x-rail-host-token", "nope") |> get(~p"/sandbox/socket/host/ssh-ca") |> response(403)
     end
   end
 end

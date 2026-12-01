@@ -7,7 +7,8 @@ defmodule Rail.DataCase do
   use ExUnit.CaseTemplate
 
   alias Ecto.Adapters.SQL.Sandbox
-  alias Rail.Pipeline.Schemas.Task
+  alias Rail.Tools.FollowerSupervisor
+  alias Rail.Tools.KubeEngine
 
   using do
     quote do
@@ -28,8 +29,6 @@ defmodule Rail.DataCase do
       setup {RailTest.OwnBroadcasts, :own}
       setup :stub_agent_spawn
       setup :stub_git_repo_check
-      setup :stub_worktree_slot
-      setup :stub_worktree_databases
       setup :stub_prepare_turn
       setup :stub_update_plan_branch
     end
@@ -46,7 +45,6 @@ defmodule Rail.DataCase do
     end
   end
 
-  # The projects lib/test_helper.exs seeds, for any test that needs one but not a particular one.
   setup tags do
     Rail.DataCase.setup_sandbox(tags)
 
@@ -57,27 +55,31 @@ defmodule Rail.DataCase do
   end
 
   @doc """
-  Keeps every test off the real agent CLIs.
+  Keeps every test off the cluster and the real agent CLIs.
 
-  Dispatch is on in test, the same as anywhere else, so what stops a test
-  spawning `claude` is this: the spawn boundary answers with a pretend pid. A
-  test that is about spawning overrides it with its own `expect/3`, or tags
-  itself `@moduletag :real_spawn` to run a real child.
+  Dispatch is on in test, the same as anywhere else, so what stops a test making
+  a pod is this: a command's task gets a sandbox that is running already, with
+  no pod behind it, and the cluster's API answers every pod and claim call with
+  `:ok`. A test about sandboxes overrides these with its own `expect/3`, or tags
+  itself `@moduletag :real_spawn` to reach the cluster's stubbed API itself.
 
-  A pretend pid has nothing to follow, so no Follower is started for it either.
-  One would outlive the test with no sandbox to read from, and enough of those
+  A pretend sandbox has no runner, so no Follower is started for it either.
+  One would outlive the test with nothing to read from, and enough of those
   crashing takes `Rail.Tools.FollowerSupervisor` down under every other test.
   """
   def stub_agent_spawn(%{real_spawn: true}), do: :ok
 
   def stub_agent_spawn(_context) do
-    Mimic.stub(Rail.Tools, :spawn_os_process, fn _executable, _args, _opts ->
-      {:ok, nil, System.unique_integer([:positive])}
+    Mimic.stub(Rail.Tools.Utils.StartSandbox, :start_sandbox, fn %Rail.Tools.Schemas.OsProcess{} = os_process ->
+      {:ok, RailTest.RunnerHelpers.running_sandbox(os_process.task_id)}
     end)
 
-    Mimic.stub(Rail.Tools.FollowerSupervisor, :start_follower, fn _os_process, _opts -> {:ok, self()} end)
-
-    Mimic.stub(Rail.Tools, :os_process_alive?, fn _os_pid -> false end)
+    Mimic.stub(KubeEngine, :stop, fn _sandbox -> :ok end)
+    Mimic.stub(KubeEngine, :end_disk, fn _sandbox -> :ok end)
+    Mimic.stub(KubeEngine, :pods, fn -> {:ok, []} end)
+    Mimic.stub(KubeEngine, :delete, fn _name -> :ok end)
+    Mimic.stub(FollowerSupervisor, :start_follower, fn _os_process -> {:ok, self()} end)
+    Mimic.stub(FollowerSupervisor, :start_follower, fn _os_process, _opts -> {:ok, self()} end)
     Mimic.stub(Rail.Tools, :terminate_os_process, fn _os_pid, _opts -> :ok end)
 
     :ok
@@ -92,44 +94,6 @@ defmodule Rail.DataCase do
   """
   def stub_git_repo_check(_context) do
     Mimic.stub(Rail.Git, :git_repo?, fn _path -> true end)
-
-    :ok
-  end
-
-  @doc """
-  Gives a task with no worktree slot one no other test holds, whenever it claims one.
-
-  Slots are unique across tasks and a test's claim is uncommitted until it ends, so two
-  tests claiming the lowest free slot wait on each other. `@tag :real_worktree_slot` opts out.
-  """
-  def stub_worktree_slot(%{real_worktree_slot: true}), do: :ok
-
-  def stub_worktree_slot(_context) do
-    # Named once, since a util is imported rather than aliased and Mimic needs the module.
-    module = Rail.Pipeline.Utils.ClaimWorktreeSlot
-
-    Mimic.stub(module, :claim_worktree_slot, fn
-      %Task{worktree_slot: nil} = task ->
-        task = task |> Task.changeset(%{worktree_slot: 1_000 + System.unique_integer([:positive])}) |> Rail.Repo.update!()
-        {:ok, task}
-
-      %Task{} = task ->
-        Mimic.call_original(module, :claim_worktree_slot, [task])
-    end)
-
-    :ok
-  end
-
-  @doc """
-  Keeps every test's cleanup off the databases on the test Postgres.
-
-  A worktree's databases are dropped by name from its slot, and a test's slot can be any number, so a real drop
-  could take a developer's own worktree databases. `@tag :real_worktree_databases` opts out.
-  """
-  def stub_worktree_databases(%{real_worktree_databases: true}), do: :ok
-
-  def stub_worktree_databases(_context) do
-    Mimic.stub(Rail.Pipeline.Utils.DropWorktreeDatabases, :drop_worktree_databases, fn %Task{} -> [] end)
 
     :ok
   end

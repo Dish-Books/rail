@@ -20,7 +20,6 @@ defmodule Rail.Git.Actions.PushBranch do
   is refused rather than overwritten. `check_push/1` says which way it would be.
   """
 
-  import Rail.Git.Utils.LocalCheckout
   import Rail.Git.Utils.WithCloneLock
 
   alias Rail.Git
@@ -49,23 +48,19 @@ defmodule Rail.Git.Actions.PushBranch do
 
   def push_branch(%Scope{}, %Task{}, nil), do: {:error, "git could not say which commit the branch is on."}
 
-  defp push(%Task{worktree_name: branch} = task, sha, ci_passed?) do
+  defp push(%Task{branch_name: branch} = task, sha, ci_passed?) do
     %Project{clone_path: clone_path} = project = Repo.get!(Project, task.project_id)
     repo = Task.repo_path(task)
 
-    # Only an object name reaches git's argv, never something it could read as an option.
     with true <- sha =~ ~r/\A[0-9a-f]{40}([0-9a-f]{24})?\z/ || {:error, "#{inspect(sha)} is not a commit SHA."},
-         # Synced however recently it last was, since CI writes its receipt just before this reads it; a commit the
-         # sync did not bring is one the fetch below says is missing.
          _synced = Git.sync_checkout(task, fresh: true),
          {:ok, env} <- Git.credential_env(project),
          {:ok, receipt} <- with_clone_lock(clone_path, fn -> take(clone_path, repo, sha, ci_passed?) end),
          :ok <- git_push(clone_path, ["#{sha}:refs/heads/#{branch}" | receipt], env) do
-      track(task, repo, branch, sha)
+      track(repo, branch, sha)
     end
   end
 
-  # The commit, and its receipt when there is one to take, copied into the clone.
   defp take(clone_path, repo, sha, ci_passed?) do
     with :ok <- fetch(clone_path, repo, sha),
          {:ok, receipt} <- receipt(clone_path, repo, sha, ci_passed?) do
@@ -81,12 +76,10 @@ defmodule Rail.Git.Actions.PushBranch do
 
   defp receipt(_clone_path, _repo, _sha, false), do: {:ok, nil}
 
-  # The tree is read in the clone, from the commit it now holds, not taken from anything the checkout says.
   defp receipt(clone_path, repo, sha, true) do
     with {:ok, tree} <- git(clone_path, ["rev-parse", "--verify", "#{sha}^{tree}"]),
          ref = "#{@receipts}/#{tree}",
          {:ok, listed} <- git(clone_path, ["ls-remote", "--refs", repo, ref]) do
-      # ls-remote matches the tail of a ref's name, so only the exact one counts.
       exact =
         listed
         |> String.split("\n", trim: true)
@@ -122,23 +115,8 @@ defmodule Rail.Git.Actions.PushBranch do
     end
   end
 
-  # Origin's branch at the commit, where the repository's reads see it pushed; and in a checkout on Rail's disk
-  # what `git push --set-upstream` from it would have left, so the agent's git counts it pushed too.
-  defp track(%Task{} = task, repo, branch, sha) do
-    ref = "refs/remotes/origin/#{branch}"
-
-    with {:ok, _ref} <- git(repo, ["update-ref", ref, sha]) do
-      case local_checkout(task) do
-        checkout when is_binary(checkout) ->
-          with {:ok, _ref} <- git(checkout, ["update-ref", ref, sha]),
-               {:ok, _remote} <- git(checkout, ["config", "branch.#{branch}.remote", "origin"]),
-               {:ok, _merge} <- git(checkout, ["config", "branch.#{branch}.merge", "refs/heads/#{branch}"]),
-               do: :ok
-
-        nil ->
-          :ok
-      end
-    end
+  defp track(repo, branch, sha) do
+    with {:ok, _ref} <- git(repo, ["update-ref", "refs/remotes/origin/#{branch}", sha]), do: :ok
   end
 
   defp git(path, args) do

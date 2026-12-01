@@ -8,16 +8,11 @@ defmodule Rail.Triage.Actions.UpdateTriageReplyTest do
   alias Rail.Users
 
   setup do
-    # A pass checks the default branch out and reads the Triage prompt from it, both through Rail.Git.
-    # The project has no clone, so these answer as git would for a default branch with no .rail/prompts.
-    stub(Git, :checkout_detached_worktree, fn _project, worktree_path -> {:ok, worktree_path} end)
-    stub(Git, :remove_worktree, fn _clone_path, _worktree_path -> :ok end)
     stub(Git, :read_default_branch_file, fn _project, path -> {:error, "fatal: path '#{path}' does not exist"} end)
 
     %{project: project} = triage_project()
     %{workspace: workspace, channel: channel} = connect_slack_channel(project)
     {:ok, thread} = Triage.handle_slack_event(workspace, slack_message_event(channel, %{}))
-    # An item with no ticket drafted, so the reply is the only thing to send.
     thread = triage_with(thread, triage_result([triage_bug(%{"issue" => nil})], %{"reply" => "Thanks Priya."}))
     {:ok, user} = Users.update_user(system_scope(), slack_user(workspace.external_id), %{project_ids: [project.id]})
 
@@ -51,7 +46,6 @@ defmodule Rail.Triage.Actions.UpdateTriageReplyTest do
     assert {:ok, %Thread{reply_text: "Thanks Priya."}} =
              Triage.update_triage_reply(scope, thread, %{"reply_text" => "Thanks Priya."})
 
-    # An empty box sends back "" for a thread with no reply.
     Repo.update_all(from(t in Thread, where: t.id == ^thread_id), set: [reply_text: nil])
     assert {:ok, %Thread{reply_text: nil}} = Triage.update_triage_reply(scope, thread, %{"reply_text" => ""})
     assert %Thread{reply_text: nil} = Repo.get!(Thread, thread_id)

@@ -15,7 +15,6 @@ defmodule Rail.Git.Actions.ContentFingerprintTest do
     assert byte_size(digest) == 64
   end
 
-  # The status digest reads the file as modified both times.
   test "rewriting a file already modified changes the digest", %{task: task, checkout: checkout} do
     File.write!(Path.join(checkout, "tracked.txt"), "first edit\n")
     first = Git.content_fingerprint(task)

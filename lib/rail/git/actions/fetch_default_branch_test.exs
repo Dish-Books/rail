@@ -24,32 +24,31 @@ defmodule Rail.Git.Actions.FetchDefaultBranchTest do
       Req.Test.json(conn, %{"token" => "ghs_token"})
     end)
 
-    assert :ok = Git.fetch_default_branch(project, repo)
+    assert :ok = Git.fetch_default_branch(project, :clone)
     assert git!(repo, ["rev-parse", "origin/main"]) == git!(remote, ["rev-parse", "main"])
     assert git!(repo, ["rev-parse", "main"]) == git!(remote, ["rev-parse", "main"])
     assert git!(repo, ["branch", "--show-current"]) == ""
   end
 
-  test "fetches into the project's clone and copies what it fetched into a task's own clone", %{
+  test "fetches into the project's clone and copies what it fetched into the task's repository", %{
     project: project,
     remote: remote,
     repo: repo
   } do
     Req.Test.expect(Client, &Req.Test.json(&1, %{"token" => "ghs_token"}))
-    task = Path.join(System.tmp_dir!(), "rail_fetch_task_#{System.unique_integer([:positive])}")
-    git!(repo, ["clone", "--quiet", repo, task])
-    on_exit(fn -> File.rm_rf(task) end)
-    # The task reaches the remote only through its project's clone.
-    git!(task, ["remote", "set-url", "origin", "/tmp/nowhere_#{System.unique_integer([:positive])}"])
-    git!(task, ["checkout", "--quiet", "-b", "feature"])
+    checkout = Path.join(System.tmp_dir!(), "rail_fetch_task_#{System.unique_integer([:positive])}")
+    task = %Rail.Pipeline.Schemas.Task{checkout_path: checkout}
+    git!(System.tmp_dir!(), ["init", "--quiet", "--bare", Rail.Pipeline.Schemas.Task.repo_path(task)])
+    on_exit(fn -> File.rm_rf(Rail.Pipeline.Schemas.Task.repo_path(task)) end)
 
     assert :ok = Git.fetch_default_branch(project, task)
     assert git!(repo, ["rev-parse", "origin/main"]) == git!(remote, ["rev-parse", "main"])
-    assert git!(task, ["rev-parse", "origin/main"]) == git!(remote, ["rev-parse", "main"])
-    assert git!(task, ["rev-parse", "main"]) == git!(remote, ["rev-parse", "main"])
+
+    assert git!(Rail.Pipeline.Schemas.Task.repo_path(task), ["rev-parse", "refs/remotes/origin/main"]) ==
+             git!(remote, ["rev-parse", "main"])
   end
 
-  test "leaves a default branch a person checked out in another worktree where it was", %{
+  test "leaves a default branch a person checked out in another checkout of the clone where it was", %{
     project: project,
     remote: remote,
     repo: repo
@@ -59,7 +58,7 @@ defmodule Rail.Git.Actions.FetchDefaultBranchTest do
     git!(repo, ["checkout", "--quiet", "--detach"])
     git!(repo, ["worktree", "add", Path.join(repo, ".worktrees/person"), "main"])
 
-    assert :ok = Git.fetch_default_branch(project, repo)
+    assert :ok = Git.fetch_default_branch(project, :clone)
     assert git!(repo, ["rev-parse", "origin/main"]) == git!(remote, ["rev-parse", "main"])
     assert git!(repo, ["rev-parse", "main"]) == local_main
   end
@@ -68,13 +67,13 @@ defmodule Rail.Git.Actions.FetchDefaultBranchTest do
     Req.Test.expect(Client, &Req.Test.json(&1, %{"token" => "ghs_token"}))
     git!(repo, ["remote", "set-url", "origin", "/tmp/nowhere_#{System.unique_integer([:positive])}"])
 
-    assert {:error, output} = Git.fetch_default_branch(project, repo)
+    assert {:error, output} = Git.fetch_default_branch(project, :clone)
     assert output =~ "does not appear to be a git repository"
   end
 
-  test "says so when GitHub will not mint a token", %{project: project, repo: repo} do
+  test "says so when GitHub will not mint a token", %{project: project} do
     Req.Test.expect(Client, &(&1 |> Plug.Conn.put_status(404) |> Req.Test.json(%{"message" => "Not Found"})))
 
-    assert {:error, {:github_api_error, 404, _body}} = Git.fetch_default_branch(project, repo)
+    assert {:error, {:github_api_error, 404, _body}} = Git.fetch_default_branch(project, :clone)
   end
 end

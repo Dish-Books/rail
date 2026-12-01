@@ -17,15 +17,13 @@ defmodule Rail.Git do
 
   defdelegate git_repo?(path), to: Actions.GitRepo
   defdelegate ensure_clone(clone_url, clone_path), to: Actions.EnsureClone
-  defdelegate get_or_create_worktree(project, task), to: Actions.GetOrCreateWorktree
-  defdelegate checkout_detached_worktree(project, worktree_path), to: Actions.CheckoutDetachedWorktree
-  defdelegate remove_worktree(repo_path, worktree_path, opts \\ []), to: Actions.RemoveWorktree
+  defdelegate get_or_create_checkout(project, task), to: Actions.GetOrCreateCheckout
   defdelegate remove_task_checkout(project, task), to: Actions.RemoveTaskCheckout
   defdelegate delete_branch(repo_path, branch, opts \\ []), to: Actions.DeleteBranch
   defdelegate branch_fingerprint(task), to: Actions.BranchFingerprint
   defdelegate content_fingerprint(task), to: Actions.ContentFingerprint
 
-  defdelegate worktree_dirty?(task), to: Actions.WorktreeDirty
+  defdelegate checkout_dirty?(task), to: Actions.CheckoutDirty
   defdelegate list_changed_paths(task), to: Actions.ListChangedPaths
   defdelegate load_branch_history(task, rounds \\ []), to: Actions.LoadBranchHistory
   defdelegate branch_unpushed?(task), to: Actions.BranchUnpushed
@@ -36,13 +34,11 @@ defmodule Rail.Git do
   defdelegate branch_changed?(task), to: Actions.BranchChanged
   defdelegate push_branch(scope, task, commit), to: Actions.PushBranch
   defdelegate check_push(task), to: Actions.CheckPush
-  defdelegate write_checkout_config(project, task), to: Actions.WriteCheckoutConfig
   defdelegate checkout_params(project, task), to: Actions.CheckoutParams
   defdelegate sync_checkout(task, opts \\ []), to: Actions.SyncCheckout
   defdelegate sign_commit(task, payload), to: Actions.SignCommit
   defdelegate check_push_refs(task, ref_updates), to: Actions.CheckPushRefs
   defdelegate git_service(task, service), to: Actions.GitService
-  defdelegate pass_git_service(path, service), to: Actions.PassGitService
   defdelegate credential_env(project), to: Actions.CredentialEnv
   defdelegate ci_env(project, task), to: Actions.CiEnv
   defdelegate fetch_default_branch(project, target), to: Actions.FetchDefaultBranch
@@ -50,6 +46,7 @@ defmodule Rail.Git do
   defdelegate fast_forward_branch(project, task), to: Actions.FastForwardBranch
   defdelegate fetch_branch(project, repo_path, branch), to: Actions.FetchBranch
   defdelegate delete_remote_branch(project, branch), to: Actions.DeleteRemoteBranch
+  defdelegate read_branch_file(task, path), to: Actions.ReadBranchFile
   defdelegate read_default_branch_file(project, path), to: Actions.ReadDefaultBranchFile
   defdelegate list_default_branch_files(project, directory), to: Actions.ListDefaultBranchFiles
   defdelegate list_default_branch_paths(project, paths), to: Actions.ListDefaultBranchPaths
@@ -58,7 +55,6 @@ defmodule Rail.Git do
   defdelegate save_env_file(project, content), to: Actions.SaveEnvFile
   defdelegate copy_env_file(project, task), to: Actions.CopyEnvFile
 
-  # `filter` is `:branch`, `:uncommitted`, or `{:commit, sha}` for one commit against its first parent.
   defdelegate load_diff(scope, task, filter \\ :branch, previous_files \\ []), to: Actions.LoadDiff
   defdelegate load_diff_hunks(scope, task, ranges), to: Actions.LoadDiffHunks
   defdelegate read_diff_image(task, path, side, filter), to: Actions.ReadDiffImage

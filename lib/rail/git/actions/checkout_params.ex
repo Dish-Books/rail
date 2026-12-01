@@ -20,7 +20,7 @@ defmodule Rail.Git.Actions.CheckoutParams do
   `%{"path" => relative path, "data" => base64, "mode" => mode}`, or `{:error, "<path>: <reason>"}` when the project's
   `.env` cannot be read. The `.env` goes only to a project with no setup script, which otherwise writes it itself.
   """
-  def checkout_params(%Project{} = project, %Task{worktree_path: path} = task) when is_binary(path) do
+  def checkout_params(%Project{} = project, %Task{checkout_path: path} = task) when is_binary(path) do
     with {:ok, env} <- env_files(project) do
       {:ok,
        %{
@@ -58,7 +58,7 @@ defmodule Rail.Git.Actions.CheckoutParams do
 
   defp signing(_unsigned), do: %{"commit.gpgsign" => "false"}
 
-  defp env_files(%Project{clone_path: clone, worktree_setup_script: script}) when script in [nil, ""] do
+  defp env_files(%Project{clone_path: clone, setup_script: script}) when script in [nil, ""] do
     source = Path.join(clone, ".env")
 
     case File.read(source) do

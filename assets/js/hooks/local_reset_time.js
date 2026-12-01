@@ -1,5 +1,3 @@
-// Quota windows reset at a UTC instant, and "today" only means anything on the
-// viewer's own clock. The server renders the UTC wording as a fallback.
 export const LocalResetTime = {
   mounted() {
     this.update();
@@ -20,7 +18,6 @@ export const LocalResetTime = {
   }
 };
 
-// Whole days apart on the local calendar, not hours apart on the clock.
 function day(at) {
   const midnight = (d) => new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
   const days = Math.round((midnight(at) - midnight(new Date())) / 86400000);

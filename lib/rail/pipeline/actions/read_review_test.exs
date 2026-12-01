@@ -32,8 +32,6 @@ defmodule Rail.Pipeline.Actions.ReadReviewTest do
            ] = Pipeline.read_review(task)
   end
 
-  # An agent still holding the old brief could write the old shape after the deploy;
-  # reading that as a finished pass would close a round nobody finished.
   test "the old one-pass shape, or a report an agent wrote, is no pass at all", %{task: task, path: path} do
     File.write!(path, ~s({"saved_at": "2026-10-04T12:00:00Z"}))
     assert Pipeline.read_review(task) == []

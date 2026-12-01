@@ -4,7 +4,7 @@ defmodule Rail.Issues.Actions.CreateIssue do
 
   Postgres names an
   issue (`identifier`, `branch_name`, the URL), and the pipeline uses those the
-  moment the row exists: the branch a worktree is cut on and the scratch file a
+  moment the row exists: the branch a task's checkout is on and the scratch file a
   product run writes its ticket into are both named after them. An issue that had
   to wait for them would be an issue nothing could act on yet.
   """
@@ -42,8 +42,6 @@ defmodule Rail.Issues.Actions.CreateIssue do
             workflow_id: attrs[:workflow_id]
           })
 
-        # Set on the struct rather than cast, so no later write can change the steps; `Issue.changeset/2` takes no cycle,
-        # parent, initiative or support conversation.
         %Issue{
           skipped_steps: attrs[:skipped_steps] || [],
           stages: attrs[:stages] || [],
@@ -53,12 +51,9 @@ defmodule Rail.Issues.Actions.CreateIssue do
           support_conversation_id: attrs[:support_conversation_id]
         }
         |> Issue.changeset(local)
-        # The tracker draws the id its URL names. On the struct it would make the insert read as an update.
         |> Ecto.Changeset.put_change(:id, tracked[:id])
         |> Repo.insert(returning: true)
         |> case do
-          # The project is what the caller already handed us: carry it on the issue so
-          # nothing downstream has to fetch it again.
           {:ok, %Issue{} = issue} ->
             Phoenix.PubSub.broadcast(Rail.PubSub, "issues", {:issue_created, issue.id})
             {:ok, %{issue | project: project}}

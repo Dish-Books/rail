@@ -3,7 +3,7 @@ defmodule Rail.Pipeline.Utils.StartChecks do
   Starts the agents that check a round's change once it is pushed, all together, each a run of its own on a clean
   conversation: QA, the code reviewer, and the demo recorder when the round's plan asks for it and the task's workflow
   left the demo on. Each that drives the
-  app has a browser of its own on the worktree's one server. The review agent
+  app has a browser of its own on the one server in the task's pod. The review agent
   follows them all but the demo.
 
   A round after the first that changed only files the project says nobody sees in the app, such as tests and docs,
@@ -27,7 +27,6 @@ defmodule Rail.Pipeline.Utils.StartChecks do
   alias Rail.Roles
   alias Rail.Roles.Schemas.Role
 
-  # Enough to show what the round was, short enough to stay one line.
   @named 10
 
   @doc """
@@ -38,7 +37,6 @@ defmodule Rail.Pipeline.Utils.StartChecks do
     for role <- [:qa, :"qa-ios", :"qa-android", :review, :coderabbit],
         do: File.rm(Path.join([task.scratch_path, "reports", "#{role}.md"]))
 
-    # A run done in the last round reads as not done in this one, so nothing waiting on it starts early.
     Repo.update_all(
       from(r in Run,
         join: role in assoc(r, :role),
@@ -57,14 +55,12 @@ defmodule Rail.Pipeline.Utils.StartChecks do
           [:qa, :review | asked(Repo.preload(task, :issue).issue, Pipeline.read_plan(task))]
       end
 
-    # QA and the demo check each platform the task spans, each in that platform's sandbox; web's is named by none.
     runs =
       for stage <- stages,
           {:ok, %Role{} = role} <- [Roles.get_role(project_id: task.project_id, stage: stage)],
           platform <- if(stage in [:qa, :demo], do: check_platforms(task), else: [nil]),
           do: {role, platform}
 
-    # A worktree not set up yet holds every check back: the first sets it up, and the setup's finish starts them all.
     for {role, platform} <- if(set_up?(task), do: runs, else: Enum.take(runs, 1)) do
       {:ok, %Run{}} = start_role_run(task, role, fresh: true, platform: platform)
     end
@@ -74,16 +70,14 @@ defmodule Rail.Pipeline.Utils.StartChecks do
 
   defp check_platforms(%Task{} = task), do: Enum.map(Task.ordered_platforms(task), &if(&1 == :web, do: nil, else: &1))
 
-  defp set_up?(%Task{worktree_setup_at: %DateTime{}}), do: true
+  defp set_up?(%Task{setup_finished_at: %DateTime{}}), do: true
 
   defp set_up?(%Task{project_id: project_id} = task),
     do: Project.platform_settings(Repo.get!(Project, project_id), Task.sandbox_platform(task)).setup_script in [nil, ""]
 
-  # A demo is recorded only when the round's plan asks.
   defp asked(%Issue{skipped_steps: skipped}, %Round{record_demo: true}), do: if(:demo in skipped, do: [], else: [:demo])
   defp asked(%Issue{}, _round), do: []
 
-  # Round 1 is always walked whole, and a round git cannot tell apart, or one with no QA run to mark, is QA's.
   defp unseen(%Task{} = task) do
     with %{number: number} = change <- round_change(task),
          %Project{qa_skip_paths: [_glob | _rest] = globs} <- Repo.get(Project, task.project_id),

@@ -31,13 +31,8 @@ defmodule RailWeb.IssuesLiveTest do
   alias RailWeb.IssuesLive
 
   setup do
-    # A role's prompt is read from the project's clone, which another test may have made, so reading it here
-    # would spawn git: these see no prompt file on the default branch, as when there is no clone. A deleted task
-    # takes its worktree and branch in that clone with it.
     stub(Rail.Git, :read_default_branch_file, fn _project, path -> {:error, "fatal: path '#{path}' does not exist"} end)
-    stub(Rail.Git, :remove_worktree, fn _clone_path, _worktree_path -> :ok end)
     stub(Rail.Git, :delete_branch, fn _clone_path, _branch -> :ok end)
-    # The page reads cycles and blockers for every project; these tests are about neither unless they say.
     stub(Issues, :get_cycles, fn _project -> {:ok, %{cycles: [], statuses: []}} end)
     stub(Issues, :get_blockers, fn _issues -> %{} end)
 
@@ -84,13 +79,11 @@ defmodule RailWeb.IssuesLiveTest do
     refute has_element?(view, "#sync-issues-button")
     assert has_element?(view, "#new-issue-button", "New Issue")
 
-    # Nav rail checks
     assert has_element?(view, "#navigation-rail")
     assert has_element?(view, "#nav-overview[data-active='false']")
     assert has_element?(view, "#nav-issues[data-active='true']")
     assert has_element?(view, "#nav-settings[data-active='false']")
 
-    # Top app bar checks
     assert has_element?(view, "#top-app-bar")
     assert has_element?(view, "#section-title", "Issues")
   end
@@ -147,7 +140,6 @@ defmodule RailWeb.IssuesLiveTest do
     assert has_element?(view, "[data-qa='empty-state-title']", "No issues in this view")
     assert has_element?(view, "#add-first-issue-button", "Add first issue")
 
-    # Clicking Add first issue opens new issue modal via NavHook
     view |> element("#add-first-issue-button") |> render_click()
     assert has_element?(view, "#new-issue-modal")
   end
@@ -195,10 +187,8 @@ defmodule RailWeb.IssuesLiveTest do
     assert has_element?(view, "#issue-card-#{issue.id} [data-qa='issue-priority-badge']", "Urgent")
     assert has_element?(view, "#issue-card-#{issue.id} [data-qa='issue-status-badge']", "In Progress")
 
-    # Starting work happens on the issue's page, not from the list.
     refute has_element?(view, "#issue-card-#{issue.id} button", "Plan")
 
-    # Clicking the row opens the issue's page, and dragging it elsewhere carries the issue's link.
     issue_path = ~p"/issues/#{issue.identifier}"
     assert has_element?(view, ~s(#issue-card-#{issue.id}[draggable=true][data-drag-href="#{issue_path}"]))
     assert has_element?(view, ~s(#issue-card-#{issue.id}[data-drag-text="#{issue.identifier} Demo title"]))
@@ -250,20 +240,17 @@ defmodule RailWeb.IssuesLiveTest do
 
     assert {:ok, view, _html} = live(authed_conn, ~p"/issues")
 
-    # Check chip counts
     assert has_element?(view, "#filter-priority-all", "All (4)")
     assert has_element?(view, "#filter-priority-urgent", "Urgent (1)")
     assert has_element?(view, "#filter-priority-high", "High (2)")
     assert has_element?(view, "#filter-priority-medium", "Medium (0)")
     assert has_element?(view, "#filter-priority-low", "Low (1)")
 
-    # All 4 cards visible
     assert has_element?(view, "#issue-card-#{issue_urgent.id}")
     assert has_element?(view, "#issue-card-#{issue_high_1.id}")
     assert has_element?(view, "#issue-card-#{issue_high_2.id}")
     assert has_element?(view, "#issue-card-#{issue_low.id}")
 
-    # Select High filter
     view |> element("#filter-priority-high") |> render_click()
     assert_patched(view, ~p"/issues?priority=high")
     refute has_element?(view, "#issue-card-#{issue_urgent.id}")
@@ -271,23 +258,19 @@ defmodule RailWeb.IssuesLiveTest do
     assert has_element?(view, "#issue-card-#{issue_high_2.id}")
     refute has_element?(view, "#issue-card-#{issue_low.id}")
 
-    # Clicking High again keeps it filtered; only the All chip clears
     view |> element("#filter-priority-high") |> render_click()
     refute has_element?(view, "#issue-card-#{issue_urgent.id}")
     assert has_element?(view, "#issue-card-#{issue_high_1.id}")
 
-    # Select Urgent filter
     view |> element("#filter-priority-urgent") |> render_click()
     assert has_element?(view, "#issue-card-#{issue_urgent.id}")
     refute has_element?(view, "#issue-card-#{issue_high_1.id}")
 
-    # Click All chip resets
     view |> element("#filter-priority-all") |> render_click()
     assert_patched(view, ~p"/issues")
     assert has_element?(view, "#issue-card-#{issue_urgent.id}")
     assert has_element?(view, "#issue-card-#{issue_high_1.id}")
 
-    # A priority that is not one of ours is no filter at all
     view |> element("#filter-priority-all") |> render_click(%{"priority" => "invalid_prio"})
     assert has_element?(view, "#issue-card-#{issue_urgent.id}")
     assert has_element?(view, "#issue-card-#{issue_high_1.id}")
@@ -420,7 +403,6 @@ defmodule RailWeb.IssuesLiveTest do
     assert has_element?(view, "#issue-card-#{opened.id} [data-qa=issue-unassigned]")
     refute has_element?(view, "#issue-workflow-#{filed.id}")
 
-    # A change that renames the workflow shows on the open list.
     workflow
     |> Ecto.Changeset.change()
     |> Ecto.Changeset.put_embed(:definition, %{name: "Flake sweep"})
@@ -467,13 +449,11 @@ defmodule RailWeb.IssuesLiveTest do
 
     assert {:ok, view, _html} = live(authed_conn, ~p"/issues")
 
-    # By default, show_finished is false -> only active_issue visible
     assert has_element?(view, "#issue-card-#{active_issue.id}")
     refute has_element?(view, "#issue-card-#{done_issue.id}")
     refute has_element?(view, "#issue-card-#{duplicate_issue.id}")
     assert has_element?(view, "#filter-priority-all", "All (1)")
 
-    # Toggle show finished on
     view |> element("#issues-show-finished") |> render_click()
     assert has_element?(view, "#issue-card-#{active_issue.id}")
     assert has_element?(view, "#issue-card-#{done_issue.id}")
@@ -482,7 +462,6 @@ defmodule RailWeb.IssuesLiveTest do
 
     refute has_element?(view, "#task-link-#{done_issue.id}")
 
-    # Toggle show finished off
     view |> element("#issues-show-finished") |> render_click()
     assert has_element?(view, "#issue-card-#{active_issue.id}")
     refute has_element?(view, "#issue-card-#{done_issue.id}")
@@ -686,7 +665,6 @@ defmodule RailWeb.IssuesLiveTest do
     assert has_element?(view, "#task-link-#{issue.id}", ~r/^\s*Review\s*$/)
   end
 
-  # The row's task is loaded without its issue, and the review file it reads is named for the issue.
   test "a task whose review is finished reads Ready to finalize, as its own page does", %{conn: conn, project: project} do
     {:ok, user} =
       Users.register_oauth_user(%{
@@ -760,7 +738,6 @@ defmodule RailWeb.IssuesLiveTest do
     refute has_element?(view, "#issue-card-#{newest.id}")
     refute has_element?(view, "#issues-page-next")
 
-    # Searching goes back to the first page of what matches.
     view |> element("#issues-search-form") |> render_change(%{"q" => "LOGIN"})
     assert_patched(view, ~p"/issues?q=LOGIN")
     assert has_element?(view, "#issues-page-range", "Showing 1–1 of 1")
@@ -776,8 +753,6 @@ defmodule RailWeb.IssuesLiveTest do
     assert has_element?(view, "[data-qa='empty-state-title']", "No issues match")
     refute has_element?(view, "#issues-pagination")
 
-    # The URL alone is enough to land on a page; one past the end shows the last,
-    # and a bad page number is page one.
     assert {:ok, linked, _html} = live(authed_conn, ~p"/issues?page=2")
     assert has_element?(linked, "#issue-card-#{oldest.id}")
 
@@ -814,7 +789,6 @@ defmodule RailWeb.IssuesLiveTest do
     assert {:ok, view, _html} = live(init_test_session(authed_conn, %{selected_project_id: p_id}), ~p"/issues")
     assert has_element?(view, "#issues-subtitle", "Issues in KEY (#{p_name})")
 
-    # Nonexistent project ID
     assert {:ok, view_bad, _html} =
              live(init_test_session(authed_conn, %{selected_project_id: "prj_nonexistent"}), ~p"/issues")
 
@@ -945,7 +919,6 @@ defmodule RailWeb.IssuesLiveTest do
 
       assert {:error, {:live_redirect, %{to: "/issues?priority=high&finished=true"}}} = live(conn, ~p"/issues")
 
-      # Back from the nav within the same visit reads what was saved since the page opened.
       {:ok, view, _html} = live(conn, ~p"/issues?priority=high&finished=true")
       view |> element("#filter-priority-urgent") |> render_click()
       assert {:error, {:live_redirect, %{to: "/issues?priority=urgent&finished=true"}}} = live(conn, ~p"/issues")
@@ -971,7 +944,6 @@ defmodule RailWeb.IssuesLiveTest do
       assert has_element?(view, "#filter-priority-low.bg-blue-600")
       assert %User{issues_filters: %{"mine" => "true"}} = Repo.reload!(user)
 
-      # A search or page in the URL comes along when the saved filters are applied.
       assert {:error, {:live_redirect, %{to: "/issues?q=crash&mine=true"}}} = live(conn, ~p"/issues?q=crash")
 
       {:ok, view, _html} = live(conn, ~p"/issues?mine=true")
@@ -1094,7 +1066,6 @@ defmodule RailWeb.IssuesLiveTest do
 
       stub(Issues, :get_cycles, fn _project -> {:ok, cycles} end)
 
-      # The rows the stubbed cycles stand for, which an issue's cycle points at.
       for {id, starts_on} <- [{"cyc_11", ~D[2026-10-12]}, {"cyc_12", ~D[2026-10-26]}, {"cyc_13", ~D[2026-11-09]}] do
         Repo.insert!(%Cycle{id: id, project_id: project.id, starts_on: starts_on, ends_on: Date.add(starts_on, 13)})
       end
@@ -1117,7 +1088,6 @@ defmodule RailWeb.IssuesLiveTest do
 
       [ana, bo] = people
 
-      # A task at `stage` with its role's run in the state `attrs` say.
       open_task = fn issue, stage, attrs ->
         {:ok, task} = issue |> Repo.preload(:project) |> Pipeline.create_task(stage)
         {:ok, role} = Roles.get_role(project_id: project.id, stage: Task.role_stage(stage))
@@ -1192,7 +1162,6 @@ defmodule RailWeb.IssuesLiveTest do
       [_before, after_progress] = String.split(after_review, ~s(aria-label="In Progress"), parts: 2)
       assert after_progress =~ ~s(aria-label="Todo")
 
-      # Three, two and the team's default of one.
       assert has_element?(view, "#cycle-panel[aria-label='Cycle 12']")
       assert has_element?(view, "#cycle-edit-dates")
       assert has_element?(view, "#cycle-scope", "6")
@@ -1243,7 +1212,6 @@ defmodule RailWeb.IssuesLiveTest do
         refute has_element?(shown, "#cycle-issues section[aria-label='In Progress']")
       end
 
-      # Starting an issue raises Started, in the open page and the other one.
       view |> element("#status-picker-#{ready_id}-trigger") |> render_click()
       render_async(view)
 
@@ -1253,7 +1221,6 @@ defmodule RailWeb.IssuesLiveTest do
       assert has_element?(other_view, "#cycle-started", "6")
       assert has_element?(other_view, "#cycle-issues section[aria-label='In Progress'] #issue-card-#{ready_id}")
 
-      # Reaching Done raises Completed.
       refute has_element?(other_view, "#cycle-completed", "2")
 
       view |> element("#status-picker-#{working_id}-trigger") |> render_click()
@@ -1290,12 +1257,10 @@ defmodule RailWeb.IssuesLiveTest do
       assert_patched(view, ~p"/issues?priority=high&cycle=12")
       assert has_element?(view, "#issue-card-#{reviewing.id}")
 
-      # My issues and an owner exclude each other.
       view |> element("#cycle-owner-#{ana.id}") |> render_click()
       view |> element("#issues-mine") |> render_click()
       assert_patched(view, ~p"/issues?priority=high&mine=true&cycle=12")
 
-      # An owner with nothing in the cycle is no filter at all, and a link naming both keeps My issues.
       {:ok, view, _html} = live(conn, ~p"/issues?cycle=12&owner=usr_nobody")
       render_async(view)
       assert has_element?(view, "#issue-card-#{working.id}")
@@ -1353,7 +1318,6 @@ defmodule RailWeb.IssuesLiveTest do
       refute has_element?(view, "#issue-card-#{outside.id}")
       assert has_element?(view, "[data-qa='empty-state-title']", "No issues in Cycle 13")
 
-      # Into the cycle again, with its figures following.
       only |> Repo.reload!() |> Issue.tracker_changeset(%{cycle_id: "cyc_13", estimate: 4}) |> Repo.update!()
       Phoenix.PubSub.broadcast(Rail.PubSub, "issues", {:issue_changed, only.id})
 
@@ -1581,7 +1545,6 @@ defmodule RailWeb.IssuesLiveTest do
       assert has_element?(view, "#issue-card-#{reviewing.id}[data-flagged='true']")
       refute has_element?(view, "#issue-no-task-#{reviewing.id}")
       refute has_element?(view, "#issue-no-task-#{working.id}")
-      # Only the links stop the click, since a stop around them would silence Start at the window.
       refute has_element?(view, "#issue-card-#{working.id} div[onclick]")
       assert has_element?(view, "#task-link-#{working.id}[onclick]")
 
@@ -1628,7 +1591,6 @@ defmodule RailWeb.IssuesLiveTest do
         assert has_element?(view, "#issue-no-task-#{issue.id}[href='/issues/#{issue.identifier}']", "No task")
         assert has_element?(view, "#issue-no-task-#{issue.id}[title='No task in Rail. Open the issue to start one.']")
         assert has_element?(view, "#issue-no-task-#{issue.id} .pi-minus-circle")
-        # LiveView stops a live link's click itself, and a stop here would turn it into a full page load.
         refute has_element?(view, "#issue-no-task-#{issue.id}[onclick]")
         refute has_element?(view, "#issue-start-#{issue.id}")
       end
@@ -1798,7 +1760,7 @@ defmodule RailWeb.IssuesLiveTest do
       working: working,
       open_task: open_task
     } do
-      stub(Rail.Git, :get_or_create_worktree, fn _project, task -> {:ok, task.worktree_path} end)
+      stub(Rail.Git, :get_or_create_checkout, fn _project, task -> {:ok, task.checkout_path} end)
       test_pid = self()
 
       stub(Tools, :start_os_process, fn spawned, _argv ->
@@ -1909,7 +1871,7 @@ defmodule RailWeb.IssuesLiveTest do
 
     test "Start on an issue the agent chat is still answering starts it", %{conn: conn, ready: %Issue{id: ready_id}} do
       Repo.update_all(from(i in Issue, where: i.id == ^ready_id), set: [chat_requested_at: DateTime.utc_now()])
-      expect(Rail.Git, :get_or_create_worktree, fn _project, task -> {:ok, task.worktree_path} end)
+      expect(Rail.Git, :get_or_create_checkout, fn _project, task -> {:ok, task.checkout_path} end)
       expect(Tools, :start_os_process, fn %Run{} = run, _argv -> {:ok, %OsProcess{task_id: run.task_id, run: run}} end)
 
       {:ok, view, _html} = live(conn, ~p"/issues?cycle=12")
@@ -1948,7 +1910,7 @@ defmodule RailWeb.IssuesLiveTest do
       conn: conn,
       ready: ready
     } do
-      expect(Rail.Git, :get_or_create_worktree, fn _project, task -> {:ok, task.worktree_path} end)
+      expect(Rail.Git, :get_or_create_checkout, fn _project, task -> {:ok, task.checkout_path} end)
       expect(Tools, :start_os_process, fn %Run{} = run, _argv -> {:ok, %OsProcess{task_id: run.task_id, run: run}} end)
 
       {:ok, view, _html} = live(conn, ~p"/issues?cycle=12")
@@ -1958,7 +1920,6 @@ defmodule RailWeb.IssuesLiveTest do
       assert has_element?(view, "#issue-start-#{ready.id}")
 
       ready |> Issue.tracker_changeset(%{state: :in_progress}) |> Repo.update!()
-      # Sent as the event, since any other test's broadcast may have refreshed the row by now.
       render_click(view, "start_issue", %{"issue_id" => ready.id})
       render_async(view)
 
@@ -1974,9 +1935,9 @@ defmodule RailWeb.IssuesLiveTest do
       reject(&Issues.link_pull_request/2)
       test_pid = self()
 
-      stub(Rail.Git, :get_or_create_worktree, fn _project, task ->
+      stub(Rail.Git, :get_or_create_checkout, fn _project, task ->
         send(test_pid, {:git, task.issue_id, self()})
-        receive do: (:release -> {:ok, task.worktree_path})
+        receive do: (:release -> {:ok, task.checkout_path})
       end)
 
       expect(Tools, :start_os_process, fn %Run{} = run, _argv -> {:ok, %OsProcess{task_id: run.task_id, run: run}} end)
@@ -2017,9 +1978,9 @@ defmodule RailWeb.IssuesLiveTest do
       %Issue{id: other_id} = insert.("ROW-2", %{state: :todo, cycle_id: "cyc_12"})
       test_pid = self()
 
-      stub(Rail.Git, :get_or_create_worktree, fn _project, task ->
+      stub(Rail.Git, :get_or_create_checkout, fn _project, task ->
         send(test_pid, {:git, task.issue_id, self()})
-        receive do: (:release -> {:ok, task.worktree_path})
+        receive do: (:release -> {:ok, task.checkout_path})
       end)
 
       expect(Tools, :start_os_process, 2, fn %Run{} = run, _argv -> {:ok, %OsProcess{task_id: run.task_id, run: run}} end)
@@ -2029,7 +1990,6 @@ defmodule RailWeb.IssuesLiveTest do
 
       view |> element("#issue-start-#{ready_id}") |> render_click()
       view |> element("#issue-start-#{other_id}") |> render_click()
-      # The two reach git in no fixed order.
       assert_receive {:git, ^ready_id, ready_git}
       assert_receive {:git, ^other_id, other_git}
 
@@ -2056,7 +2016,7 @@ defmodule RailWeb.IssuesLiveTest do
     } do
       test_pid = self()
 
-      stub(Rail.Git, :get_or_create_worktree, fn _project, task ->
+      stub(Rail.Git, :get_or_create_checkout, fn _project, task ->
         send(test_pid, {:git, task.issue_id, self()})
         receive do: (:release -> {:error, "no checkout"})
       end)
@@ -2089,9 +2049,9 @@ defmodule RailWeb.IssuesLiveTest do
     } do
       test_pid = self()
 
-      stub(Rail.Git, :get_or_create_worktree, fn _project, task ->
+      stub(Rail.Git, :get_or_create_checkout, fn _project, task ->
         send(test_pid, {:git, task.issue_id, self()})
-        receive do: (:release -> {:ok, task.worktree_path})
+        receive do: (:release -> {:ok, task.checkout_path})
       end)
 
       reject(&Tools.start_os_process/2)
@@ -2117,13 +2077,12 @@ defmodule RailWeb.IssuesLiveTest do
     end
 
     test "a start keeps going after the page that started it is killed", %{conn: conn, ready: %Issue{id: ready_id}} do
-      # The page's proxy is linked to this test and goes down with the page.
       Process.flag(:trap_exit, true)
       test_pid = self()
 
-      stub(Rail.Git, :get_or_create_worktree, fn _project, task ->
+      stub(Rail.Git, :get_or_create_checkout, fn _project, task ->
         send(test_pid, {:git, task.issue_id, self()})
-        receive do: (:release -> {:ok, task.worktree_path})
+        receive do: (:release -> {:ok, task.checkout_path})
       end)
 
       expect(Tools, :start_os_process, fn %Run{} = run, _argv -> {:ok, %OsProcess{task_id: run.task_id, run: run}} end)
@@ -2134,9 +2093,6 @@ defmodule RailWeb.IssuesLiveTest do
       view |> element("#issue-start-#{ready_id}") |> render_click()
       assert_receive {:git, ^ready_id, git}
 
-      # The page and its readers share the start's sandbox connection, and one killed mid-query takes it down, as a
-      # reload after another test's broadcast can catch it. Suspended, and its readers left to finish, the page dies
-      # between queries, with only the start's own wait.
       :sys.suspend(page_pid)
       {:dictionary, dictionary} = Process.info(git, :dictionary)
       [start_wait | _callers] = Keyword.fetch!(dictionary, :"$callers")
@@ -2153,7 +2109,6 @@ defmodule RailWeb.IssuesLiveTest do
         assert readers == []
       end)
 
-      # Killed rather than stopped: a page stopped normally would not take its start with it anyway.
       page = Process.monitor(page_pid)
       Process.exit(page_pid, :kill)
       assert_receive {:DOWN, ^page, :process, _pid, :killed}
@@ -2179,7 +2134,7 @@ defmodule RailWeb.IssuesLiveTest do
 
       {:ok, %{id: starter_id} = starter} = Users.update_user(system_scope(), starter, %{project_ids: [project.id]})
 
-      expect(Rail.Git, :get_or_create_worktree, fn _project, task -> {:ok, task.worktree_path} end)
+      expect(Rail.Git, :get_or_create_checkout, fn _project, task -> {:ok, task.checkout_path} end)
       expect(Tools, :start_os_process, fn %Run{} = run, _argv -> {:ok, %OsProcess{task_id: run.task_id, run: run}} end)
 
       {:ok, view, _html} = live(log_in_user(conn, starter), ~p"/issues?cycle=12")
@@ -2203,7 +2158,6 @@ defmodule RailWeb.IssuesLiveTest do
       render_async(view)
       assert has_element?(view, "#issue-start-#{ready.id}")
 
-      # Sent as the event, since any other test's broadcast may have refreshed the row by now.
       {task, run} = open_task.(ready, :plan, %{status: :running})
       reject(&Pipeline.start_task/2)
       reject(&Tools.start_os_process/2)
@@ -2256,7 +2210,6 @@ defmodule RailWeb.IssuesLiveTest do
         assert render_click(view, "start_issue", %{"issue_id" => id}) =~ "cycle-issues"
       end
 
-      # One on show that has since finished is read again, and refused there.
       ready |> Issue.tracker_changeset(%{state: :done}) |> Repo.update!()
       render_click(view, "start_issue", %{"issue_id" => ready.id})
       render_async(view)
@@ -2271,10 +2224,9 @@ defmodule RailWeb.IssuesLiveTest do
       insert: insert
     } do
       spawning = insert.("ROW-SP", %{state: :todo, cycle_id: "cyc_12"})
-      expect(Rail.Git, :get_or_create_worktree, fn _project, _task -> {:error, "no checkout"} end)
-      expect(Rail.Git, :get_or_create_worktree, fn _project, task -> {:ok, task.worktree_path} end)
+      expect(Rail.Git, :get_or_create_checkout, fn _project, _task -> {:error, "no checkout"} end)
+      expect(Rail.Git, :get_or_create_checkout, fn _project, task -> {:ok, task.checkout_path} end)
 
-      # As the launch does: it settles the run on why it could not start, and hands it back.
       expect(Tools, :start_os_process, fn run, _argv ->
         {:ok, failed} = Pipeline.update_run(run, %{status: :finished, error: "Failed to spawn runner: :enoent"})
         {:error, {:spawn_failed, :enoent, failed}}
@@ -2287,7 +2239,7 @@ defmodule RailWeb.IssuesLiveTest do
 
       view |> element("#issue-start-#{ready.id}") |> render_click()
       render_async(view)
-      assert has_element?(view, "#flash-error", "CYC-3 did not start. Could not create the worktree: no checkout")
+      assert has_element?(view, "#flash-error", "CYC-3 did not start. Could not create the checkout: no checkout")
       assert has_element?(view, "#issue-start-#{ready.id}:not([aria-disabled])", "Start")
       refute has_element?(view, "#issue-no-task-#{ready.id}")
       refute Repo.get_by(Task, issue_id: ready.id)
@@ -2302,7 +2254,7 @@ defmodule RailWeb.IssuesLiveTest do
       assert has_element?(view, "#issue-card-#{spawning.id}.border-l-red-500", "Plan failed")
     end
 
-    test "a start whose worktree fails leaves the other rows' starts to finish", %{
+    test "a start whose checkout fails leaves the other rows' starts to finish", %{
       conn: conn,
       ready: %Issue{id: ready_id},
       insert: insert
@@ -2310,12 +2262,12 @@ defmodule RailWeb.IssuesLiveTest do
       %Issue{id: other_id} = insert.("ROW-OK", %{state: :todo, cycle_id: "cyc_12"})
       test_pid = self()
 
-      stub(Rail.Git, :get_or_create_worktree, fn _project, task ->
+      stub(Rail.Git, :get_or_create_checkout, fn _project, task ->
         send(test_pid, {:git, task.issue_id, self()})
 
         receive do
           :release when task.issue_id == ready_id -> {:error, "fatal: invalid reference: origin/main"}
-          :release -> {:ok, task.worktree_path}
+          :release -> {:ok, task.checkout_path}
         end
       end)
 
@@ -2331,12 +2283,11 @@ defmodule RailWeb.IssuesLiveTest do
 
       send(ready_git, :release)
 
-      # Not render_async, which would wait on the start still held in git.
       eventually(fn ->
         assert has_element?(
                  view,
                  "#flash-error",
-                 "CYC-3 did not start. Could not create the worktree: fatal: invalid reference: origin/main"
+                 "CYC-3 did not start. Could not create the checkout: fatal: invalid reference: origin/main"
                )
       end)
 
@@ -2379,7 +2330,6 @@ defmodule RailWeb.IssuesLiveTest do
       {:ok, view, _html} = live(conn, ~p"/issues?cycle=12")
       render_async(view)
 
-      # The re-read has found no task, as it does while the first tab's start is still in its transaction.
       stub(Issues, :get_issue, fn _id, _opts -> {:ok, %{ready | task: nil, project: project}} end)
       expect(Pipeline, :start_task, fn _scope, _issue -> {:error, refused} end)
       allow(Issues, self(), view.pid)
@@ -2401,9 +2351,8 @@ defmodule RailWeb.IssuesLiveTest do
       render_async(view)
       {task, run} = open_task.(ready, :plan, %{status: :running})
 
-      # The re-read has found no task, as it does while the first tab's start is still in its transaction.
       stub(Issues, :get_issue, fn _id, _opts -> {:ok, %{ready | task: nil, project: project}} end)
-      stub(Rail.Git, :get_or_create_worktree, fn _project, _task -> {:ok, task.worktree_path} end)
+      stub(Rail.Git, :get_or_create_checkout, fn _project, _task -> {:ok, task.checkout_path} end)
       reject(&Tools.start_os_process/2)
       allow(Issues, self(), view.pid)
       allow(Rail.Git, self(), view.pid)
@@ -2500,7 +2449,6 @@ defmodule RailWeb.IssuesLiveTest do
       assert {:error, {:live_redirect, %{to: ^to}}} = view |> element("#issue-card-#{working.id}") |> render_click()
     end
 
-    # Called directly: a live page also reloads on any other test's broadcast, so it could not show this.
     test "the plain list does not reload on a run's change, which it does not show" do
       socket = %Socket{assigns: %{__changed__: %{}, view: :list}}
 
@@ -2611,7 +2559,6 @@ defmodule RailWeb.IssuesLiveTest do
 
       test_pid = self()
 
-      # The rows the stubbed cycles stand for, which an issue's cycle points at.
       for {id, project_id, starts_on} <- [
             {"cyc_t11", project.id, ~D[2026-10-12]},
             {"cyc_t12", project.id, ~D[2026-10-26]},
@@ -2654,7 +2601,6 @@ defmodule RailWeb.IssuesLiveTest do
         bo: bo,
         answers: answers,
         insert: insert,
-        # Inserted before Rail's, so the urgent one is not also the most recently updated.
         a_work:
           insert.("ANO-1", another.id, %{
             state: :in_progress,
@@ -2704,7 +2650,6 @@ defmodule RailWeb.IssuesLiveTest do
       {:ok, view, _html} = live(conn, ~p"/issues")
       render_async(view)
 
-      # Each active project is asked once; the inactive one is not.
       for key <- ["ANO", "OFF", "TST", "tgh"], do: assert_received({:read_cycles, ^key})
       refute_received {:read_cycles, _another}
 
@@ -2714,7 +2659,6 @@ defmodule RailWeb.IssuesLiveTest do
       assert %User{issues_filters: %{"cycle" => "current"}} = Repo.reload!(viewer)
       assert has_element?(view, "#cycle-toggle[aria-pressed='true']", "Current cycles")
 
-      # A status both teams name shares a group, its points each team's own default; others stay apart.
       assert has_element?(view, "#cycle-issues section[aria-label='In Progress']", "2 issues")
       assert has_element?(view, "#cycle-issues section[aria-label='In Progress'] [title='4 points']")
       assert has_element?(view, "#cycle-issues section[aria-label='In Review'] #issue-card-#{t_review.id}")
@@ -2737,7 +2681,6 @@ defmodule RailWeb.IssuesLiveTest do
       [_before, after_another] = String.split(render(view), ~s(id="cycle-ANO-panel"), parts: 2)
       assert after_another =~ ~s(id="cycle-TST-panel")
 
-      # Ana owns work in both cycles, and still no id repeats.
       ids = ~r/id="(cycle-[^"]+)"/ |> Regex.scan(render(view), capture: :all_but_first) |> List.flatten()
       assert ids == Enum.uniq(ids)
     end
@@ -2802,7 +2745,6 @@ defmodule RailWeb.IssuesLiveTest do
       assert has_element?(view, "#cycle-TST-scope", "4")
       assert has_element?(view, "#cycle-ANO-scope", "5")
 
-      # The chip keeps the filter in sight with every panel closed, and clears it.
       view |> element("#cycle-TST-panel-toggle") |> render_click()
       view |> element("#cycle-ANO-panel-toggle") |> render_click()
       assert has_element?(view, "#cycle-owner-chip[title='Clear filter']", "Ana")
@@ -2817,14 +2759,12 @@ defmodule RailWeb.IssuesLiveTest do
       view |> element("#cycle-ANO-owner-#{bo.id}") |> render_click()
       assert_patched(view, ~p"/issues?cycle=current")
 
-      # My issues adds no chip; the viewer owns nothing here, so nothing lists.
       view |> element("#issues-mine") |> render_click()
       assert_patched(view, ~p"/issues?mine=true&cycle=current")
       assert has_element?(view, "[data-qa='empty-state-title']", "No issues in these cycles")
       refute has_element?(view, "#cycle-owner-chip")
       assert has_element?(view, "#cycle-ANO-scope", "5")
 
-      # An owner with nothing in the cycles shown is no filter at all.
       {:ok, view, _html} = live(conn, ~p"/issues?cycle=current&owner=usr_nobody")
       render_async(view)
       assert has_element?(view, "#issue-card-#{t_work.id}")
@@ -2883,7 +2823,6 @@ defmodule RailWeb.IssuesLiveTest do
       render_async(view)
       assert has_element?(view, "#cycle-toggle", "Current cycles")
 
-      # An offset no project reaches, and a number, which names no cycle across projects, list issues.
       for path <- [~p"/issues?cycle=current&offset=-7", ~p"/issues?cycle=12"] do
         {:ok, view, _html} = live(conn, path)
         render_async(view)
@@ -3070,7 +3009,6 @@ defmodule RailWeb.IssuesLiveTest do
       assert has_element?(view, "#issue-card-#{blocked.id} [data-qa='issue-blocked'][title='Blocked by NST-5']", "1")
       refute has_element?(view, "#issue-card-#{blocker.id} [data-qa='issue-blocked']")
 
-      # The blocker finishing takes the mark off.
       assert {:ok, _issue} = Issues.set_issue_status(system_scope(), blocker, %{id: "done", name: "Done", state: :done})
 
       render_async(view)
@@ -3116,7 +3054,6 @@ defmodule RailWeb.IssuesLiveTest do
                "#issue-card-#{blocked_id} [data-qa='issue-blocked'][title='Blocked by #{blocker_identifier}']"
              )
 
-      # A relation between issues the list does not show reads nothing again.
       stub(Issues, :get_blockers, fn _issues -> raise "read again" end)
       send(view.pid, {:issue_relations_changed, ["iss_elsewhere", "iss_other"]})
       render_async(view)
@@ -3278,7 +3215,6 @@ defmodule RailWeb.IssuesLiveTest do
 
     test "each row in a cycle names it, and an ended cycle's rows keep the state it closed in but act on the issue now",
          %{conn: conn, local: local} do
-      # Cycle 1 runs Nov 10 to 23 and closes holding `rolled` and `merged` In Progress, and `kept` Done.
       :ok = Issues.close_cycle_day(~D[2026-11-10])
       stub(Date, :utc_today, fn -> ~D[2026-11-12] end)
       {:ok, %{cycles: [first | _later]}} = Issues.get_cycles(local)
@@ -3298,7 +3234,6 @@ defmodule RailWeb.IssuesLiveTest do
       {:ok, kept} = Issues.set_issue_status(system_scope(), kept, done)
       :ok = Issues.close_cycle_day(~D[2026-11-24])
 
-      # In Cycle 2, `rolled` is finished by hand, `merged` by its task merging, and `kept` is reopened.
       stub(Date, :utc_today, fn -> ~D[2026-11-25] end)
       {:ok, _done} = Issues.set_issue_status(system_scope(), rolled, done)
       {:ok, _merged} = Pipeline.update_task(task, %{stage: :merged, cleaned_up_at: DateTime.utc_now()})

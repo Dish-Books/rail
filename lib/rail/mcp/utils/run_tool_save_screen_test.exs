@@ -12,18 +12,16 @@ defmodule Rail.Mcp.Utils.RunToolSaveScreenTest do
 
   setup %{project: project} do
     task = learnings_task(project, "RSS-1", :review)
-    # Only checked for, so a plain directory; what git says of it is stubbed.
     worktree = Path.join(task.scratch_path, "worktree")
     Enum.each([worktree, worktree <> ".git"], &File.mkdir_p!/1)
-    {:ok, task} = Pipeline.update_task(task, %{worktree_path: worktree})
+    {:ok, task} = Pipeline.update_task(task, %{checkout_path: worktree})
     on_exit(fn -> File.rm_rf(task.scratch_path) end)
     head = Base.encode16(:crypto.strong_rand_bytes(20), case: :lower)
-    stub(Git, :worktree_dirty?, fn %{worktree_path: ^worktree} -> false end)
-    stub(Git, :branch_fingerprint, fn %{worktree_path: ^worktree} -> %{head_sha: head, dirty_digest: "clean"} end)
+    stub(Git, :checkout_dirty?, fn %{checkout_path: ^worktree} -> false end)
+    stub(Git, :branch_fingerprint, fn %{checkout_path: ^worktree} -> %{head_sha: head, dirty_digest: "clean"} end)
     stub(Git, :read_default_branch_file, fn _project, path -> {:error, "fatal: path '#{path}' does not exist"} end)
     {:ok, qa} = Roles.get_role(project_id: project.id, stage: :qa)
 
-    # A blank tab all one white, and Rail's Learnings with nothing to review, which is sparse but not blank.
     flat = File.read!("test/support/fixtures/flat_page.png")
     empty_list = File.read!("test/support/fixtures/empty_list_page.png")
     viewport = %{"pageX" => 0, "pageY" => 0, "clientWidth" => 1920, "clientHeight" => 1080, "scale" => 1}
@@ -91,7 +89,6 @@ defmodule Rail.Mcp.Utils.RunToolSaveScreenTest do
     assert [_picture, _record] = File.ls!(Path.join([task.scratch_path, "qa", "screens", "file-list"]))
   end
 
-  # Screens keeps showing the last good picture rather than a blank one.
   test "a picture all one color is refused and the state keeps its earlier picture", %{
     task: task,
     context: context,
@@ -116,7 +113,6 @@ defmodule Rail.Mcp.Utils.RunToolSaveScreenTest do
     assert File.exists?(Path.join([task.scratch_path, "qa", file]))
   end
 
-  # A state never saved has no picture to keep, so the refusal must not promise one.
   test "a picture all one color of a state never saved is refused without a picture it keeps", %{
     task: task,
     context: context,
@@ -156,7 +152,6 @@ defmodule Rail.Mcp.Utils.RunToolSaveScreenTest do
                "width" => 390
              })
 
-    # Clearing Rail's width also ends one QA's script set, which the script then has to set again.
     assert said =~ "The tab is back at its own width now, so a script holding a resize has to set it again."
   end
 
@@ -198,12 +193,11 @@ defmodule Rail.Mcp.Utils.RunToolSaveScreenTest do
     assert [] = Pipeline.list_screens(task)
   end
 
-  # A picture of uncommitted work belongs to no commit, so it could never say which one it shows.
   test "a worktree with uncommitted changes is refused before any browser", %{context: context, worktree: worktree} do
-    expect(Git, :worktree_dirty?, fn %{worktree_path: ^worktree} -> true end)
+    expect(Git, :checkout_dirty?, fn %{checkout_path: ^worktree} -> true end)
     reject(Tools, :start_browser_session, 3)
 
-    assert {:error, {:refused, "Refused, nothing saved. The worktree has uncommitted changes" <> _rest}} =
+    assert {:error, {:refused, "Refused, nothing saved. The checkout has uncommitted changes" <> _rest}} =
              Mcp.call_run_tool(context, "save_screen", %{"key" => "file-list", "label" => "File list", "browser" => "x"})
   end
 
@@ -228,13 +222,12 @@ defmodule Rail.Mcp.Utils.RunToolSaveScreenTest do
   end
 
   test "a worktree that is gone is refused", %{context: context, task: task} do
-    {:ok, _gone} = Pipeline.update_task(task, %{worktree_path: "/tmp/gone_#{System.unique_integer([:positive])}"})
+    {:ok, _gone} = Pipeline.update_task(task, %{checkout_path: "/tmp/gone_#{System.unique_integer([:positive])}"})
 
-    assert {:error, {:refused, "Refused, nothing saved. The worktree has uncommitted changes" <> _rest}} =
+    assert {:error, {:refused, "Refused, nothing saved. The checkout has uncommitted changes" <> _rest}} =
              Mcp.call_run_tool(context, "save_screen", %{"key" => "toolbar", "label" => "Toolbar", "browser" => "x"})
   end
 
-  # A device's states are keyed by their platform, so iOS's and web's of the same name stay apart.
   test "on iOS the state is the simulator's screen, keyed and kept as iOS's", %{task: task, context: context} do
     ios = %{context | os_process: %OsProcess{task_id: task.id, platform: :ios}}
 
@@ -248,7 +241,6 @@ defmodule Rail.Mcp.Utils.RunToolSaveScreenTest do
     assert {:ok, %{"content" => [%{"text" => "Saved as ios/screens/ios-bill-list/" <> _said}, _picture]}} =
              Mcp.call_run_tool(ios, "save_screen", %{"key" => "bill-list", "label" => "Bill list"})
 
-    # A key the agent read back from the brief already names its platform.
     assert {:ok, _again} = Mcp.call_run_tool(ios, "save_screen", %{"key" => "ios-bill-list", "label" => "Bill list"})
 
     assert [%{key: "ios-bill-list", file: "ios/screens/ios-bill-list/" <> _name}] =

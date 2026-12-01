@@ -3,7 +3,6 @@ defmodule Rail.Repo.Migrations.AddMobileTestsToQaSkipPaths do
 
   @old ["**/*_test.exs", "**/test/**", "**/*.test.{ts,tsx,js}", "**/*.md"]
   @new ["**/*_test.exs", "**/test/**", "**/*.test.{ts,tsx,js}", "**/*Tests.swift", "**/src/androidTest/**", "**/*.md"]
-  # Kotlin's `src/test/` is already under `**/test/**`.
   @mobile ["**/*Tests.swift", "**/src/androidTest/**"]
 
   def up do
@@ -11,7 +10,6 @@ defmodule Rail.Repo.Migrations.AddMobileTestsToQaSkipPaths do
       modify :qa_skip_paths, {:array, :text}, null: false, default: @new
     end
 
-    # A project that still skips every old default gets the mobile tests too; one that dropped a default chose its own.
     execute fn ->
       repo().query!(
         "UPDATE projects SET qa_skip_paths = qa_skip_paths || $2 WHERE qa_skip_paths @> $1 AND NOT qa_skip_paths && $2",

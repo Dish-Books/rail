@@ -26,7 +26,6 @@ defmodule Rail.Support.Actions.ListSupportConversations do
     |> Repo.all()
   end
 
-  # Drafting is a Waiting conversation the agent is working on; Waiting is the rest of the open ones.
   defp filter_status(query, :waiting), do: where(query, [c], c.status == :waiting and is_nil(c.drafting_since))
   defp filter_status(query, :drafting), do: where(query, [c], c.status == :waiting and not is_nil(c.drafting_since))
   defp filter_status(query, :done), do: where(query, [c], c.status == :done)

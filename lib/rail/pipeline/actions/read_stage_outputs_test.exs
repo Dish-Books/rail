@@ -32,7 +32,6 @@ defmodule Rail.Pipeline.Actions.ReadStageOutputsTest do
            ] = Pipeline.read_stage_outputs(task)
   end
 
-  # The agent can write over its file by hand, so what it left there is untrusted.
   test "a file left empty or not UTF-8 reads as not saved", %{task: task} do
     path = Path.join([task.scratch_path, "stages", "4-license-check.md"])
     File.mkdir_p!(Path.dirname(path))

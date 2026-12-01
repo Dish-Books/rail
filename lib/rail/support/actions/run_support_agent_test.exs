@@ -18,8 +18,6 @@ defmodule Rail.Support.Actions.RunSupportAgentTest do
   alias Rail.Users
 
   setup do
-    stub(Git, :checkout_detached_worktree, fn _project, worktree_path -> {:ok, worktree_path} end)
-    stub(Git, :remove_worktree, fn _clone_path, _worktree_path -> :ok end)
     stub(Git, :read_default_branch_file, fn _project, path -> {:error, "fatal: path '#{path}' does not exist"} end)
 
     %{project: project, role: role} = triage_project()
@@ -132,9 +130,8 @@ defmodule Rail.Support.Actions.RunSupportAgentTest do
     scratch = Path.dirname(result_path)
 
     expect(Tools, :run_agent, fn _role, _argv, opts ->
-      # The sandbox may write only the scratch folder, and reads the checkout it starts in.
-      assert %{cd: worktree, mounts: [^scratch], read_only_mounts: [worktree]} = Map.new(opts)
-      assert worktree =~ ".worktrees/support-#{conversation_id}"
+      assert %{cd: "/workspace", mounts: [^scratch]} = Map.new(opts)
+      refute Keyword.has_key?(opts, :read_only_mounts)
 
       File.write!(
         result_path,
@@ -725,7 +722,6 @@ defmodule Rail.Support.Actions.RunSupportAgentTest do
                 agent_error: "The agent's pass crashed: boom"
               }} = Support.get_support_conversation(system_scope(), conversation_id)
 
-      # The expect above allows one call, so a second pass would fail the test here.
       assert :ok = Support.run_support_agent(conversation)
 
       assert {:ok, %Conversation{reply_text: "Kept reply", agent_error: "The agent's pass crashed: boom"}} =
@@ -818,7 +814,6 @@ defmodule Rail.Support.Actions.RunSupportAgentTest do
 
       assert :ok = Support.run_support_agent(conversation)
 
-      # finish clears Drafting, so only the new request sets it again.
       assert {:ok, %Conversation{drafting_since: %DateTime{}, drafted_at: %DateTime{}}} =
                Support.get_support_conversation(system_scope(), conversation_id)
     end

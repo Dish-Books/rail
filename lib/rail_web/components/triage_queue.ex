@@ -185,7 +185,6 @@ defmodule RailWeb.Components.TriageQueue do
   defp single_verdict([%Item{verdict: verdict}]), do: Item.verdict_label(verdict)
   defp single_verdict(_items), do: nil
 
-  # A thread that needed nothing says why, where a finished one says who finished it.
   defp outcome(%Thread{items: [], dismissed_by: nil, no_response_reason: reason}) when is_binary(reason), do: reason
   defp outcome(%Thread{} = thread), do: Thread.outcome_label(thread)
 

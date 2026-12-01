@@ -8,7 +8,6 @@ defmodule Rail.Repo.Migrations.AddWaitStartedAtToRuns do
 
     flush()
 
-    # A run at rest today has a wait id from the start, so a client's first call after the deploy matches its next.
     execute "UPDATE runs SET wait_started_at = COALESCE(completed_at, updated_at)"
   end
 

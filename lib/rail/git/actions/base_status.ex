@@ -30,7 +30,6 @@ defmodule Rail.Git.Actions.BaseStatus do
     not match?({_output, 1}, git(repo, ["merge-base", "--is-ancestor", "origin/#{base_branch}", head]))
   end
 
-  # A merge that conflicts exits 1, its tree's id on the first line and each conflicted file on a line of its own.
   defp conflicts(repo, head, base_branch) do
     case git(repo, ["merge-tree", "--write-tree", "--name-only", "--no-messages", head, "origin/#{base_branch}"]) do
       {output, 1} -> output |> String.split("\n", trim: true) |> Enum.drop(1) |> Enum.uniq()

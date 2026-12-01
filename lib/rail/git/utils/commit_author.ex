@@ -12,8 +12,6 @@ defmodule Rail.Git.Utils.CommitAuthor do
   ticket with nobody on it or a checkout not yet a ticket's.
   """
   def commit_author(%Task{} = task) do
-    # Forced, because who the ticket is assigned to may have changed since
-    # whatever loaded this task read it, and that is who the commit belongs to.
     task |> Repo.preload([issue: :owner_user], force: true) |> Map.fetch!(:issue) |> author()
   end
 

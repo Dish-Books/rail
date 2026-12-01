@@ -60,9 +60,9 @@ By hand, with no receipt pushed:
 mise exec -- env CI_NO_PUSH=1 prek run --hook-stage pre-push --all-files
 ```
 
-## Worktrees
+## A task's checkout
 
-`scripts/setup-worktree.sh` gives a worktree its own ports and `rail_dev<suffix>`/`rail_test<suffix>` on the shared Postgres, copies `rail_dev` and warms `deps`/`_build` from the primary checkout. Hand-made worktrees take slot N (ports `4050 + N*100`, clear of dishbooks' `4000 + N*100`); a worktree Rail made takes the ports Rail gives it. See the script's header for flags.
+Rail runs each task in a pod of its own, from the `rail-sandbox` image (`images/rail-sandbox/Dockerfile`), with its own Postgres from `.rail/sandbox.yml`. `scripts/setup.sh` runs once in each new checkout: it fetches what the branch changed and creates and migrates `rail_dev` and `rail_test`.
 
 ## Setup
 

@@ -21,7 +21,6 @@ defmodule Rail.Pipeline.Actions.GetCiStatus do
   """
   def get_ci_status(%Run{} = run), do: run |> Repo.preload(:task) |> ci_status()
 
-  # A run whose task was just deleted, by Discard or with its issue, has no CI to show.
   defp ci_status(%Run{task: %Task{} = task} = run) do
     if ci_platforms(task) == [] do
       nil

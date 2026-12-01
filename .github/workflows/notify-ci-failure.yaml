@@ -1,7 +1,5 @@
 name: Notify CI Failure
 
-# Posts to Slack when a check fails on main. Called by the `notify` job in
-# tests.yaml; not triggered directly.
 on:
   workflow_call:
     inputs:
@@ -23,8 +21,6 @@ jobs:
     steps:
       - name: Post failure to Slack
         env:
-          # Untrusted values (commit subject, author) go through the environment
-          # rather than `${{ }}` interpolation inside the script.
           WEBHOOK: ${{ secrets.SLACK_WEBHOOK_URL }}
           WORKFLOW: ${{ inputs.workflow }}
           RESULTS: ${{ inputs.results }}

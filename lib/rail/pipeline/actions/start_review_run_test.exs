@@ -13,7 +13,6 @@ defmodule Rail.Pipeline.Actions.StartReviewRunTest do
   alias Rail.Tools
   alias Rail.Tools.Schemas.OsProcess
 
-  # Stubbed, never called, so it is named rather than imported.
   @prepare_turn Rail.Pipeline.Utils.PrepareTurn
 
   setup %{project: project} do
@@ -23,23 +22,19 @@ defmodule Rail.Pipeline.Actions.StartReviewRunTest do
       Issues.create_issue(system_scope(), project, %{title: "Issue", description: "Filter invoices by vendor."})
 
     {:ok, task} = Pipeline.create_task(issue, :review)
-    # HEAD and the diff are asked of Rail.Git, so the worktree is a plain directory and the stubs answer for a
-    # branch on one commit with nothing changed.
-    worktree_path = Path.join(task.scratch_path, "worktree")
-    Enum.each([worktree_path, worktree_path <> ".git"], &File.mkdir_p!/1)
-    {:ok, task} = Pipeline.update_task(task, %{worktree_path: worktree_path})
+    checkout_path = Path.join(task.scratch_path, "worktree")
+    Enum.each([checkout_path, checkout_path <> ".git"], &File.mkdir_p!/1)
+    {:ok, task} = Pipeline.update_task(task, %{checkout_path: checkout_path})
     on_exit(fn -> File.rm_rf(task.scratch_path) end)
     stub(Git, :branch_fingerprint, fn _path -> %{head_sha: String.duplicate("a", 40), dirty_digest: "clean"} end)
     stub(Git, :load_diff, fn _scope, _task, :branch -> {:ok, []} end)
 
-    {:ok, run} = Pipeline.start_or_resume_run(task, role, worktree_path)
-    # Between rounds, where the human rules.
+    {:ok, run} = Pipeline.start_or_resume_run(task, role, checkout_path)
     {:ok, run} = Pipeline.update_run(run, %{status: :finished})
 
     %{task: task, run: %{run | role: role}}
   end
 
-  # Each of the others is a run Rail started, so the review agent is spawned alone, on what they reported.
   test "spawns the review agent on its own model with no agents of its own, handed the round's reports and not the design page or its images",
        %{task: task, run: run} do
     File.mkdir_p!(Path.join(task.scratch_path, "reports"))
@@ -146,12 +141,11 @@ defmodule Rail.Pipeline.Actions.StartReviewRunTest do
     assert {:ok, %OsProcess{}} = Pipeline.start_review_run(run)
   end
 
-  # Only the engineer changes the branch, so the review agent's turn is not brought up to date before it starts.
   test "briefs the review agent that it changes nothing and writes the next round's plan unasked", %{run: run} do
     reject(@prepare_turn, :prepare_turn, 1)
 
     expect(Tools, :start_os_process, fn %Run{} = spawned, ["-p", prompt | _rest] ->
-      assert prompt =~ "You change nothing in the worktree: no edits, no commits, no push."
+      assert prompt =~ "You change nothing in the checkout: no edits, no commits, no push."
       assert prompt =~ "pass `design_changed: true` with the plan"
       assert prompt =~ "Call `save_review` once every finding is saved"
       assert prompt =~ "Then write the next round's plan."
@@ -224,7 +218,6 @@ defmodule Rail.Pipeline.Actions.StartReviewRunTest do
     {:ok, %Finding{fixed_in: fixed_in}} = Pipeline.save_finding(task, %{key: "already-fixed", status: "fixed"})
     short = String.slice(fixed_in, 0, 7)
 
-    # Findings carried over from the old review table have no rule.
     Repo.insert!(%Finding{
       task_id: task.id,
       key: "migrated",
@@ -314,7 +307,7 @@ defmodule Rail.Pipeline.Actions.StartReviewRunTest do
     end
 
     test "a worktree that is gone gives no per-file rules", %{project: project, run: run} do
-      stub(Git, :load_diff, fn _scope, _task, :branch -> {:error, :no_worktree} end)
+      stub(Git, :load_diff, fn _scope, _task, :branch -> {:error, :no_checkout} end)
       learning(project, %{rule: "Pinned anyway", kind: :convention, pinned: true})
 
       expect(Tools, :start_os_process, fn %Run{} = spawned, ["-p", prompt | _rest] ->

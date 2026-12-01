@@ -45,7 +45,6 @@ defmodule Rail.Pipeline.Actions.DeleteDiffCommentTest do
     assert Pipeline.list_diff_comments(ada, task) == []
   end
 
-  # The same person, in another tab drawn before the first removed it.
   test "removing a comment already gone is still done", %{task: task, ada: ada, comment: comment} do
     {:ok, _removed} = Pipeline.delete_diff_comment(ada, comment)
 
@@ -63,7 +62,6 @@ defmodule Rail.Pipeline.Actions.DeleteDiffCommentTest do
     ada: ada,
     comment: comment
   } do
-    # As the Review tray's Send leaves them.
     Repo.update_all(from(c in DiffComment, where: c.task_id == ^task.id and c.status == :unsent), set: [status: :sent])
     [sent] = Pipeline.list_diff_comments(ada, task)
     {:ok, resolved} = Pipeline.set_diff_comment_resolved(ada, sent, true)
@@ -71,7 +69,6 @@ defmodule Rail.Pipeline.Actions.DeleteDiffCommentTest do
     assert_raise FunctionClauseError, fn -> Pipeline.delete_diff_comment(ada, sent) end
     assert_raise FunctionClauseError, fn -> Pipeline.delete_diff_comment(ada, resolved) end
 
-    # A tab drawn before the send still holds it as unsent.
     assert {:ok, %DiffComment{}} = Pipeline.delete_diff_comment(ada, comment)
     assert [%DiffComment{status: :resolved}] = Pipeline.list_diff_comments(ada, task)
   end

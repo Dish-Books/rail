@@ -16,7 +16,6 @@ defmodule Rail.Users.Actions.VerifySandboxAccessTest do
       Req.Test.json(conn, %{"keys" => [public]})
     end)
 
-    # What Access issues for a service token: no one's email, the token's client id as its name.
     claims = %{
       "email" => "",
       "common_name" => "host-dishbooks-mac-mini.access",
@@ -44,7 +43,6 @@ defmodule Rail.Users.Actions.VerifySandboxAccessTest do
     refused = [
       sign.(forger, claims),
       sign.(key, %{claims | "exp" => System.os_time(:second) - 1}),
-      # The sign-in app's, which a person's browser carries.
       sign.(key, %{claims | "aud" => ["rail-aud"]}),
       sign.(key, %{claims | "iss" => "https://other.cloudflareaccess.com"}),
       "not-a-token"

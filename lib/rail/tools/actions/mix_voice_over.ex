@@ -33,7 +33,6 @@ defmodule Rail.Tools.Actions.MixVoiceOver do
     end
   end
 
-  # Silence up to each clip's start, then the clip; 2 bytes a sample.
   defp track(directory, starts_ms) do
     per_ms = div(Speech.rate() * 2, 1000)
 

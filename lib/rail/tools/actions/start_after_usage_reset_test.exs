@@ -13,11 +13,8 @@ defmodule Rail.Tools.Actions.StartAfterUsageResetTest do
   alias Rail.Tools.Schemas.OsProcess
 
   setup %{project: project} do
-    # A role's prompt is read from the project's clone, which another test may have made, so reading it here
-    # would spawn git: these see no prompt file on the default branch, as when there is no clone.
     stub(Rail.Git, :read_default_branch_file, fn _project, path -> {:error, "fatal: path '#{path}' does not exist"} end)
-    # An engineer turn that ends asks git whether it left uncommitted work; the worktree here is a plain directory.
-    stub(Rail.Git, :worktree_dirty?, fn _worktree_path -> false end)
+    stub(Rail.Git, :checkout_dirty?, fn _checkout_path -> false end)
 
     unique = System.unique_integer([:positive])
     tmp_dir = Path.join(System.tmp_dir!(), "usage_reset_test_#{unique}")
@@ -35,7 +32,6 @@ defmodule Rail.Tools.Actions.StartAfterUsageResetTest do
         models: [%{id: model}]
       })
 
-    # Its 5-hour window is spent, as the probe stored it.
     account =
       account
       |> Backend.usage_changeset(%{
@@ -73,8 +69,8 @@ defmodule Rail.Tools.Actions.StartAfterUsageResetTest do
         %{
           issue_id: issue.id,
           stage: :engineer,
-          worktree_name: "reset-#{unique}",
-          worktree_path: Path.join(tmp_dir, "worktree"),
+          branch_name: "reset-#{unique}",
+          checkout_path: Path.join(tmp_dir, "worktree"),
           scratch_path: Path.join(tmp_dir, "scratch")
         },
         project.id
@@ -102,10 +98,9 @@ defmodule Rail.Tools.Actions.StartAfterUsageResetTest do
 
     account |> Backend.usage_changeset(%{name: :claude, status: :ready, usage: passed}) |> Repo.update!()
 
-    expect(Tools, :spawn_os_process, fn "/usr/bin/true", ["2"], _opts -> {:ok, nil, 4250} end)
-    expect(FollowerSupervisor, :start_follower, fn _os_process, _opts -> {:ok, self()} end)
+    expect(FollowerSupervisor, :start_follower, fn _os_process -> {:ok, self()} end)
 
-    assert {:ok, %OsProcess{status: :running, backend_id: ^account_id, launch: nil}} =
+    assert {:ok, %OsProcess{status: :running, backend_id: ^account_id, sandbox_id: "sbx_" <> _id}} =
              Tools.start_after_usage_reset(waiting.id)
 
     assert %Run{status: :running} = Repo.get!(Run, run_id)
@@ -113,14 +108,14 @@ defmodule Rail.Tools.Actions.StartAfterUsageResetTest do
   end
 
   test "a turn whose account is still used up waits again, for the next reset", %{reset: reset, waiting: waiting} do
-    reject(Tools, :spawn_os_process, 3)
+    reject(FollowerSupervisor, :start_follower, 1)
 
     assert {:waiting_for_usage, ^reset} = Tools.start_after_usage_reset(waiting.id)
     assert %OsProcess{status: :waiting_for_usage, launch: "" <> _kept} = Repo.get!(OsProcess, waiting.id)
   end
 
   test "a stopped turn never starts", %{waiting: waiting} do
-    reject(Tools, :spawn_os_process, 3)
+    reject(FollowerSupervisor, :start_follower, 1)
     {:ok, _stopped} = Tools.stop_os_process(system_scope(), waiting)
 
     assert {:error, :not_waiting} = Tools.start_after_usage_reset(waiting.id)
@@ -133,7 +128,7 @@ defmodule Rail.Tools.Actions.StartAfterUsageResetTest do
     waiting: waiting
   } do
     account |> Backend.usage_changeset(%{name: :claude, status: :signed_out}) |> Repo.update!()
-    reject(Tools, :spawn_os_process, 3)
+    reject(FollowerSupervisor, :start_follower, 1)
 
     assert {:ok, %OsProcess{status: :waiting_for_resources, backend_id: ^account_id}} =
              Tools.start_after_usage_reset(waiting.id)
@@ -172,31 +167,9 @@ defmodule Rail.Tools.Actions.StartAfterUsageResetTest do
     waiting: waiting
   } do
     account |> Backend.usage_changeset(%{name: :claude, status: :ready, usage: []}) |> Repo.update!()
-    expect(Tools, :spawn_os_process, fn _executable, _args, _opts -> {:error, :eacces} end)
+    expect(Rail.Tools.Utils.StartSandbox, :start_sandbox, fn _os_process -> {:error, "403: pods is forbidden"} end)
 
-    assert {:error, :eacces} = Tools.start_after_usage_reset(waiting.id)
-    assert %Run{error: "Could not start its sandbox: :eacces"} = Repo.get!(Run, run_id)
-  end
-
-  test "a turn that finds the machine full joins the sandbox line instead", %{
-    account: account,
-    run: %Run{id: run_id} = run,
-    waiting: waiting
-  } do
-    account |> Backend.usage_changeset(%{name: :claude, status: :ready, usage: []}) |> Repo.update!()
-
-    Repo.insert!(%OsProcess{
-      run_id: run.id,
-      task_id: run.task_id,
-      stream_path: "/dev/null",
-      status: :running,
-      started_at: DateTime.utc_now(),
-      reserved_cpus: 4
-    })
-
-    reject(Tools, :spawn_os_process, 3)
-
-    assert {:ok, %OsProcess{status: :waiting_for_resources}} = Tools.start_after_usage_reset(waiting.id)
-    assert %Run{status: :waiting_for_resources} = Repo.get!(Run, run_id)
+    assert {:error, "403: pods is forbidden"} = Tools.start_after_usage_reset(waiting.id)
+    assert %Run{error: "403: pods is forbidden"} = Repo.get!(Run, run_id)
   end
 end

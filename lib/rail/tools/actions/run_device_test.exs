@@ -6,17 +6,29 @@ defmodule Rail.Tools.Actions.RunDeviceTest do
   alias Rail.Tools.Schemas.OsProcess
 
   setup do
-    %{os_process: %OsProcess{platform: :ios, task: %Task{scratch_path: "/srv/rail/scratch/tsk_1"}}}
+    quote = fn value -> "'" <> String.replace(value, "'", ~S('\'')) <> "'" end
+    %{os_process: %OsProcess{platform: :ios, task: %Task{scratch_path: "/srv/rail/scratch/tsk_1"}}, quote: quote}
   end
 
-  test "runs the platform's device script in the agent's sandbox with what it is to open", %{os_process: os_process} do
+  test "runs the platform's device script on the Mac, over SSH from the agent's pod, with what it is to open", %{
+    os_process: os_process,
+    quote: quote
+  } do
+    remote =
+      "RAIL_DEVICE_APP=#{quote.("/w/build/App.app")} " <>
+        "RAIL_DEVICE_LINK=#{quote.("http://localhost:4000/sign-in?it's=1")} " <>
+        "RAIL_DEVICE_PORT=#{quote.("4000")} " <>
+        "RAIL_DEVICE_STATE=#{quote.("/srv/rail/scratch/tsk_1/.rail/device")} bash -s -- connect #{quote.("")}"
+
     expect(Tools, :run_in_sandbox, fn ^os_process, command, [timeout_ms: 360_000] ->
-      assert command =~ "RAIL_DEVICE_STATE='/srv/rail/scratch/tsk_1/.rail/device'"
-      assert command =~ "RAIL_DEVICE_APP='/w/build/App.app'"
-      assert command =~ ~S(RAIL_DEVICE_LINK='http://localhost:4000/sign-in?it'\''s=1')
-      assert command =~ "RAIL_DEVICE_PORT='4000'"
-      assert command =~ "bash -s -- connect '' <<'RAIL_DEVICE'\n"
+      assert String.starts_with?(
+               command,
+               "ssh -F /tmp/rail-mac/config mac -f -N -o ExitOnForwardFailure=yes -R 4000:127.0.0.1:4000 2>/dev/null || true\n"
+             )
+
+      assert command =~ "\nssh -F /tmp/rail-mac/config mac #{quote.(remote)} <<'RAIL_DEVICE'\n"
       assert command =~ "xcrun simctl"
+      refute command =~ "scp"
       {:ok, %{exit_code: 0, output: "device: ABC\n"}}
     end)
 
@@ -28,11 +40,19 @@ defmodule Rail.Tools.Actions.RunDeviceTest do
              )
   end
 
-  test "Android's has its own script, and leaves out what it is not given", %{os_process: os_process} do
+  test "Android's has its own script, leaves out what it is not given, and brings its picture back to the pod", %{
+    os_process: os_process
+  } do
     expect(Tools, :run_in_sandbox, fn %OsProcess{platform: :android}, command, [timeout_ms: 30_000] ->
-      assert command =~ "bash -s -- shot '/s/qa/a.jpg'"
+      assert command =~ ~S(bash -s -- shot '\''/s/qa/a.jpg'\''' <<'RAIL_DEVICE')
       assert command =~ "adb exec-out screencap"
       refute command =~ "RAIL_DEVICE_APP="
+      refute command =~ "ExitOnForwardFailure"
+
+      assert command =~
+               "if [ $status -eq 0 ]; then mkdir -p '/s/qa' && " <>
+                 "scp -q -F /tmp/rail-mac/config mac:'/s/qa/a.jpg' '/s/qa/a.jpg' || status=1; fi\n"
+
       {:ok, %{exit_code: 0, output: ""}}
     end)
 

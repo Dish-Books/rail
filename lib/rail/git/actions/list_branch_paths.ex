@@ -11,7 +11,7 @@ defmodule Rail.Git.Actions.ListBranchPaths do
   The files among `paths` that `task`'s branch changed since it forked, committed or not, as the Diff item's branch view
   shows them, as a `MapSet`, or nil when there is no repository to ask or git cannot read it.
   """
-  def list_branch_paths(%Task{worktree_path: nil}, _paths), do: nil
+  def list_branch_paths(%Task{checkout_path: nil}, _paths), do: nil
   def list_branch_paths(%Task{}, []), do: MapSet.new()
 
   def list_branch_paths(%Task{} = task, paths) when is_list(paths) do

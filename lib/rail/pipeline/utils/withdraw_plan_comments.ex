@@ -23,8 +23,6 @@ defmodule Rail.Pipeline.Utils.WithdrawPlanComments do
 
     design = Pipeline.read_design(task, pages: false)
 
-    # Each author's round went out as one message written from their comments, with a line for each picture after
-    # it as `send_message/4` writes them, so it is written again to find it.
     rest =
       comments
       |> Enum.group_by(& &1.user_id)

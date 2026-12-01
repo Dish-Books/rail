@@ -16,7 +16,6 @@ defmodule Rail.Tools.ClaudeEvents do
   alias Rail.Pipeline.Schemas.Run
   alias Rail.Tools.ToolSummarizer
 
-  # Claude has named the tool that starts a subagent both ways.
   @subagent_tools ["Task", "Agent"]
 
   defstruct [
@@ -145,7 +144,6 @@ defmodule Rail.Tools.ClaudeEvents do
     num_turns = to_int(event["num_turns"])
     subtype = event["subtype"]
 
-    # The CLI can end a turn on a prompt the model refused as too long and still call it a success.
     prompt_too_long? = event["terminal_reason"] == "prompt_too_long"
 
     is_error =
@@ -162,8 +160,6 @@ defmodule Rail.Tools.ClaudeEvents do
 
     result_log = Enum.join(["[result] #{subtype}" | List.wrap(Run.usage(usage))], " · ")
 
-    # The error is what the human has to read to know what to do next, so it is
-    # said in the conversation and not only on the run.
     error_logs = if is_error, do: ["[error] #{result_error}"], else: []
 
     %{
@@ -190,7 +186,6 @@ defmodule Rail.Tools.ClaudeEvents do
   def success?(%__MODULE__{saw_result: true, result_error: nil}), do: true
   def success?(%__MODULE__{}), do: false
 
-  # What a subagent says is its own, so it never reads as the run's final word.
   defp process_assistant_block(%{"type" => "text", "text" => raw_text}, state, within) when is_binary(raw_text) do
     text = String.trim_trailing(raw_text)
 
@@ -240,7 +235,6 @@ defmodule Rail.Tools.ClaudeEvents do
 
   defp process_assistant_block(_other_block, state, _within), do: state
 
-  # A subagent's answer is its whole transcript's end, so only whether it failed is kept.
   defp process_user_block(%{"type" => "tool_result", "tool_use_id" => id} = block, state, nil)
        when is_binary(id) and is_map_key(state.subagent_calls, id) do
     end_line = "[subagent end #{id}]"
@@ -259,8 +253,6 @@ defmodule Rail.Tools.ClaudeEvents do
       else: append_log(state, end_line)
   end
 
-  # A failed result names the call it answers only by id, so the name is carried
-  # over from the call: a refusal reads under the tool that refused it.
   defp process_user_block(%{"type" => "tool_result", "is_error" => true} = block, state, within) do
     detail = ToolSummarizer.truncate(error_text(block["content"]), 300)
 
@@ -321,8 +313,6 @@ defmodule Rail.Tools.ClaudeEvents do
     end
   end
 
-  # The result carries the turn's total, but a turn a person stopped before it
-  # says nothing; so each message is counted once as it streams.
   defp stream_usage(state, %{"id" => id, "usage" => %{} = usage}) when is_binary(id) do
     spent = usage_from(usage)
     streamed = state.streamed_usage |> Run.add_usage(spent) |> Run.add_usage(taken_back(state.message_usage[id]))
@@ -337,8 +327,6 @@ defmodule Rail.Tools.ClaudeEvents do
 
   defp stream_usage(state, _message), do: state
 
-  # A message streams its usage more than once, each count replacing its last, so
-  # the last is taken off the running total rather than every message added up again.
   defp taken_back(nil), do: %Run.Usage{}
 
   defp taken_back(%Run.Usage{} = counted) do

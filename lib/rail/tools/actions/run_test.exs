@@ -1,5 +1,4 @@
 defmodule Rail.Tools.Actions.RunTest do
-  # Not async: one test puts a stand-in git on PATH, which is the whole VM's.
   use ExUnit.Case, async: false
 
   alias Rail.Tools
@@ -15,7 +14,6 @@ defmodule Rail.Tools.Actions.RunTest do
   end
 
   test "git never takes the index lock for a read, unless the caller says otherwise" do
-    # Found on PATH ahead of the real one, it prints the variable git would have read.
     bin = Path.join(System.tmp_dir!(), "run_test_bin_#{System.unique_integer([:positive])}")
     File.mkdir_p!(bin)
     File.write!(Path.join(bin, "git"), "#!/bin/sh\nprintenv GIT_OPTIONAL_LOCKS\n")
@@ -33,7 +31,6 @@ defmodule Rail.Tools.Actions.RunTest do
     assert {"", 1} = Tools.run("sh", ["-c", "printenv GIT_OPTIONAL_LOCKS"])
   end
 
-  # A task checkout's .git is the sandbox's to write, and git would run whatever its config names, in Rail's container.
   describe "git in a repository whose config is not Rail's" do
     setup do
       repo = Path.join(System.tmp_dir!(), "run_test_repo_#{System.unique_integer([:positive])}")
@@ -69,13 +66,11 @@ defmodule Rail.Tools.Actions.RunTest do
           do: {_out, 0} = Tools.run("git", ["config", key, value], cd: repo)
 
       env = %{"GIT_CONFIG_COUNT" => "1", "GIT_CONFIG_KEY_0" => "credential.helper", "GIT_CONFIG_VALUE_0" => "!rail's"}
-      # The value git goes by is the last one read, and for credential.helper every one since the last empty.
       get = &Tools.run("git", ["config", &1, &2], cd: repo, env: env)
 
       assert {"/dev/null\n", 0} = get.("--get", "core.hooksPath")
       assert {"false\n", 0} = get.("--get", "core.fsmonitor")
       assert {"ssh\n", 0} = get.("--get", "core.sshCommand")
-      # Whatever this machine's system config adds comes first.
       assert {helpers, 0} = get.("--get-all", "credential.helper")
       assert String.ends_with?(helpers, "!touch /tmp/helper\n\n!rail's\n")
     end
@@ -110,7 +105,6 @@ defmodule Rail.Tools.Actions.RunTest do
       assert {"/dev/null\n", 0} = Tools.run("git", ["config", "--get", "core.hooksPath"], cd: repo, env: env)
     end
 
-    # The sandbox may write a checkout's .git, all but its config, and a commondir there points git at another one's.
     test "reads config from the folder's own .git, whatever its commondir names", %{repo: repo, ran: ran} do
       elsewhere = repo <> "_elsewhere"
       on_exit(fn -> File.rm_rf(elsewhere) end)
@@ -136,7 +130,6 @@ defmodule Rail.Tools.Actions.RunTest do
       assert File.ls!(ran) == ["filter"]
     end
 
-    # A submodule's git folder is the sandbox's to write, config and all, and .gitmodules can turn recursion back on.
     test "goes into no submodule, whatever .gitmodules says", %{repo: repo, ran: ran} do
       inner = repo <> "_inner"
       on_exit(fn -> File.rm_rf(inner) end)

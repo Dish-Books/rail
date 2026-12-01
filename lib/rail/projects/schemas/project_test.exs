@@ -99,7 +99,7 @@ defmodule Rail.Projects.Schemas.ProjectTest do
 
   test "each platform's settings: web's are the project's own, a mobile one's its embed or none" do
     project = %Project{
-      worktree_setup_script: "bin/setup",
+      setup_script: "bin/setup",
       ci_command: "mise run ci",
       ci_timeout_minutes: 30,
       ci_reserved_cpus: 2,
@@ -109,7 +109,14 @@ defmodule Rail.Projects.Schemas.ProjectTest do
       ]
     }
 
-    assert %{platform: :web, setup_script: "bin/setup", reserved_cpus: 2, reserved_memory_gb: 4, env: %{}} =
+    assert %{
+             platform: :web,
+             setup_script: "bin/setup",
+             toolchain_command: nil,
+             reserved_cpus: 2,
+             reserved_memory_gb: 4,
+             env: %{}
+           } =
              Project.platform_settings(project, :web)
 
     assert %{platform: :ios, toolchain_command: "bin/ios", env: %{"A" => "1"}} = Project.platform_settings(project, :ios)

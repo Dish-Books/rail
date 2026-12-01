@@ -19,9 +19,7 @@ defmodule Rail.Issues.Workers.AdvanceTrackerStateTest do
   @todo %{id: "todo", name: "Todo", state: :todo}
   @in_progress %{id: "in_progress", name: "In Progress", state: :in_progress}
 
-  # A cleaned-up task's worktree and branch are removed from the project's clone through Rail.Git.
   setup do
-    stub(Rail.Git, :remove_worktree, fn _clone_path, _worktree_path -> :ok end)
     stub(Rail.Git, :delete_branch, fn _clone_path, _branch -> :ok end)
 
     :ok
@@ -144,7 +142,6 @@ defmodule Rail.Issues.Workers.AdvanceTrackerStateTest do
     assert %Issue{state: :in_review} = Repo.get!(Issue, issue_id)
   end
 
-  # Two jobs running together must not let the earlier stage's write land last.
   test "a job queued at the engineer stage aims at In Review once the task has moved to review", %{
     issue: %{id: issue_id} = issue,
     task: task
@@ -157,7 +154,6 @@ defmodule Rail.Issues.Workers.AdvanceTrackerStateTest do
     assert %Issue{state: :in_review} = Repo.get!(Issue, issue_id)
   end
 
-  # The stage entered mid-run was refused a job of its own, because this one was executing.
   test "a job whose task moves on while it writes runs again for the new stage", %{issue: issue, task: task} do
     {:ok, task} = Pipeline.update_task(task, %{stage: :engineer})
 
@@ -209,7 +205,6 @@ defmodule Rail.Issues.Workers.AdvanceTrackerStateTest do
     end
   end
 
-  # The merge queues its cleanup too, and that job can finish first.
   test "a merged task cleaned up before this runs still moves its issue to Done", %{
     issue: %{id: issue_id},
     task: task
@@ -221,7 +216,6 @@ defmodule Rail.Issues.Workers.AdvanceTrackerStateTest do
     assert %Issue{state: :done} = Repo.get!(Issue, issue_id)
   end
 
-  # An issue started again after a cleanup follows its new task, not the one before it.
   test "an issue started again after a merged task was cleaned up follows the new task", %{
     issue: %{id: issue_id} = issue,
     task: task
@@ -240,7 +234,6 @@ defmodule Rail.Issues.Workers.AdvanceTrackerStateTest do
   } do
     {:ok, merged} = Pipeline.update_task(task, %{stage: :merged, merged_at: DateTime.utc_now()})
 
-    # Backdated so the abandoned task is the newer one whatever the clock does between inserts.
     merged =
       merged |> Ecto.Changeset.change(inserted_at: DateTime.shift(merged.inserted_at, hour: -1)) |> Repo.update!()
 

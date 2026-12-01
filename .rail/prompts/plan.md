@@ -6,13 +6,13 @@ The issue and its comments are in your brief. Where other tickets bear on this o
 
 ## What Rail is
 
-Rail is an Elixir/Phoenix LiveView app that takes Linear issues through a pipeline of AI agent stages (plan, engineer, then review), each one a CLI agent run in a sandbox on the task's own git worktree, plus a Slack triage agent. A small invited team of engineers supervises those runs across several projects at once. There is no tenancy: `Rail.Scope` is a user plus a system flag, and `admin?` gates the settings screens. Rail builds Rail, so the change you plan may alter the briefs, tools and prompts that run on it, this step included.
+Rail is an Elixir/Phoenix LiveView app that takes Linear issues through a pipeline of AI agent stages (plan, engineer, then review), each one a CLI agent run in the task's own sandbox, a Kubernetes pod with its own checkout of the repo, plus a Slack triage agent. A small invited team of engineers supervises those runs across several projects at once. There is no tenancy: `Rail.Scope` is a user plus a system flag, and `admin?` gates the settings screens. Rail builds Rail, so the change you plan may alter the briefs, tools and prompts that run on it, this step included.
 
 The words the team uses, and the ticket should too:
 
 - **Project**: a repo clone plus a Linear team, with its own CI command.
 - **Issue**: a Linear ticket, mirrored into Rail. Linear status only moves forward.
-- **Task**: an issue moving through the stages plan, engineer and review. It has a worktree, a branch, a scratch folder and, later, a pull request.
+- **Task**: an issue moving through the stages plan, engineer and review. It has a checkout in a pod of its own, a branch, a scratch folder and, later, a pull request.
 - **Role**: a stage's agent settings: backend, model, and the prompt in `.rail/prompts/<stage>.md`, read from the default branch at the start of every run. Changing a prompt needs no seed or migration.
 - **Run**: one agent conversation for a role on a task. A human chats with it, answers its questions, approves its output or sends it back.
 - **Question**: what an agent asks the human with the `ask_questions` tool, a round in one call. The human answers the round when the agent's turn ends.
@@ -22,7 +22,7 @@ The words the team uses, and the ticket should too:
 
 Where things live, so you do not have to survey for them:
 
-- Contexts under `lib/rail/`: `pipeline` (tasks, runs, stages, questions, findings, QA, demo), `issues` (Linear sync; status only moves forward, in `issues/workers/advance_linear_state.ex`), `projects`, `roles`, `tools` (agent processes, the sandbox queue, the shared browser), `git` (worktrees, merging the default branch in, the clone lock), `mcp` (the tools agents call, `mcp/utils/mcp_tools.ex` and `run_tool_*.ex`), `triage`, `slack`, `linear`, `github`, `users`.
+- Contexts under `lib/rail/`: `pipeline` (tasks, runs, stages, questions, findings, QA, demo), `issues` (Linear sync; status only moves forward, in `issues/workers/advance_linear_state.ex`), `projects`, `roles`, `tools` (agent processes, the task's pod and its runner, the browser), `git` (the task's bare repo and checkout, merging the default branch in), `mcp` (the tools agents call, `mcp/utils/mcp_tools.ex` and `run_tool_*.ex`), `triage`, `slack`, `linear`, `github`, `users`.
 - Each stage's brief is `pipeline/actions/start_<stage>_run.ex`. Every run ends in `pipeline/actions/run_finished.ex`, which hands off to `pipeline/utils/<stage>_run_finished.ex`. Stage moves go through `pipeline/actions/enter_stage.ex`.
 - Role prompts are `.rail/prompts/<stage>.md`, read from the default branch at every run start by `roles/utils/load_prompts.ex`. Changing a prompt needs no seed and no migration.
 - Screens under `lib/rail_web/live/`: `task_live.ex` with the Plan tab in `plan_stage.ex` and one `<stage>_stage.ex` per tab for the other stages, and `run_conversation.ex` for the chat, `overview_live.ex`, `issues_live.ex`, `issue_live.ex`, `triage_live.ex`, `sandboxes_live.ex`, `settings/`. Components are one file each under `lib/rail_web/components/`, exposed through `core_components.ex`.

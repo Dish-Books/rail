@@ -12,55 +12,32 @@ import (
 	"syscall"
 )
 
-// Config is rail-host's config file. It holds the host's control token and
-// its Cloudflare Access service token, so it must be root's and readable by
-// root alone: loadConfig refuses it otherwise.
 type Config struct {
-	// Rail's sandbox socket, as wss://rail.dishbooks.com/sandbox/socket. The
-	// control socket is <url>/host.
 	URL string `json:"url"`
-	// The host's control token, shown once when an admin adds the host on
-	// Settings › Hosts.
+
 	HostToken string `json:"host_token"`
-	// The host's Cloudflare Access service token, from Terraform in the
-	// DishBooks repo. Both or neither.
+
 	AccessClientID     string `json:"access_client_id"`
 	AccessClientSecret string `json:"access_client_secret"`
 
-	// Where rail-host keeps its state, relay sockets, logs, caches and the
-	// runner. Default /var/rail-host.
 	StateDir string `json:"state_dir"`
-	// The only folders a sandbox's checkout and scratch folder may be made
-	// under. Default /srv/rail.
+
 	PathRoots []string `json:"path_roots"`
-	// The user IDs sandbox users get, which the pf anchor keeps off the local
-	// network. Default 700 to 799.
+
 	UIDMin int `json:"uid_min"`
 	UIDMax int `json:"uid_max"`
 
-	// How many sandboxes may run at once. Default 1.
 	Slots int `json:"slots"`
-	// What sandboxes may use; 0 for all the CPUs, and the memory less 3 GB.
+
 	CPUs     int `json:"cpus"`
 	MemoryGB int `json:"memory_gb"`
 
-	// Postgres's bin folder, to start a Postgres for each sandbox user on its
-	// loopback; empty for none.
-	PostgresBin string `json:"postgres_bin"`
-	// The Xcode every sandbox uses, as DEVELOPER_DIR; empty for xcode-select's.
-	// Read again before each start, so a new Xcode takes effect at the next task.
 	DeveloperDir string `json:"developer_dir"`
-	// Set for every command a sandbox user runs (PATH, ANDROID_HOME, ...).
+
 	Env map[string]string `json:"env"`
 
-	// A runner to start instead of the one rail-host fetches from Rail.
-	Runner string `json:"runner"`
-
-	// How long a project's setup command may take building its cache.
-	// Default 60.
 	CacheTimeoutMinutes int `json:"cache_timeout_minutes"`
-	// What a cache keeps, relative to the build user's home and to the
-	// checkout.
+
 	CacheHome     []string `json:"cache_home"`
 	CacheCheckout []string `json:"cache_checkout"`
 }
@@ -78,8 +55,6 @@ var defaultCacheHome = []string{
 
 var defaultCacheCheckout = []string{"deps", "_build"}
 
-// loadConfig reads path, refusing a file anyone but root could read when
-// rail-host runs as root (euid 0).
 func loadConfig(path string, euid int) (*Config, error) {
 	st, err := os.Stat(path)
 	if err != nil {
@@ -96,7 +71,7 @@ func loadConfig(path string, euid int) (*Config, error) {
 	}
 	var c Config
 	if err := json.Unmarshal(data, &c); err != nil {
-		// Never the file's text: it holds the tokens.
+
 		return nil, fmt.Errorf("config %s is not valid JSON", path)
 	}
 	if err := c.fill(); err != nil {
@@ -164,27 +139,16 @@ func (c *Config) fill() error {
 	return nil
 }
 
-// local reports whether p is a relative path that stays inside its folder.
 func local(p string) bool {
 	return p != "" && filepath.IsLocal(p)
 }
 
-// controlURL is the control socket's: <url>/host.
 func (c *Config) controlURL() string { return c.URL + "/host" }
 
-// runnerURL is what a sandbox's runner dials. It speaks plain HTTP to
-// rail-host's relay socket, which makes the TLS connection to Rail, so its
-// scheme is ws.
-func (c *Config) runnerURL() string {
-	return "ws" + strings.TrimPrefix(strings.TrimPrefix(c.URL, "wss"), "ws")
-}
-
-// httpURL is <url><path> over HTTP(S), for what rail-host fetches from Rail.
 func (c *Config) httpURL(path string) string {
 	return "http" + strings.TrimPrefix(c.URL, "ws") + path
 }
 
-// summary describes the config without its secrets, for -check.
 func (c *Config) summary() string {
 	access := "none"
 	if c.AccessClientID != "" {
@@ -195,7 +159,7 @@ func (c *Config) summary() string {
 		keys = append(keys, k)
 	}
 	sort.Strings(keys)
-	return fmt.Sprintf("url %s\naccess %s\nstate %s\npaths %s\nuids %d-%d\nslots %d\npostgres %q\ndeveloper_dir %q\nenv %s",
-		c.URL, access, c.StateDir, strings.Join(c.PathRoots, " "), c.UIDMin, c.UIDMax, c.Slots, c.PostgresBin,
+	return fmt.Sprintf("url %s\naccess %s\nstate %s\npaths %s\nuids %d-%d\nslots %d\ndeveloper_dir %q\nenv %s",
+		c.URL, access, c.StateDir, strings.Join(c.PathRoots, " "), c.UIDMin, c.UIDMax, c.Slots,
 		c.DeveloperDir, strings.Join(keys, " "))
 }

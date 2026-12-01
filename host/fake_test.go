@@ -20,7 +20,6 @@ import (
 	"time"
 )
 
-// fakeSys stands in for macOS: its users, pf, and the commands rail-host runs.
 type fakeSys struct {
 	mu      sync.Mutex
 	calls   [][]string
@@ -28,13 +27,11 @@ type fakeSys struct {
 	admins  map[string]bool
 	fails   map[string]error
 	outputs map[string]string
-	// pgrep finds processes this many more times.
-	linger  int
-	nextPid int
-	started []Cmd
-	procs   []*fakeProc
-	alive   map[int]bool
-	// Called first for every Run; ok says it handled it.
+
+	linger int
+
+	group map[string]bool
+
 	hook func(c Cmd, inner []string, dir string) (out []byte, err error, ok bool)
 }
 
@@ -44,8 +41,7 @@ func newFakeSys() *fakeSys {
 		admins:  map[string]bool{},
 		fails:   map[string]error{},
 		outputs: map[string]string{},
-		nextPid: 1000,
-		alive:   map[int]bool{},
+		group:   map[string]bool{},
 	}
 }
 
@@ -69,7 +65,6 @@ func (f *fakeSys) setHook(hook func(c Cmd, inner []string, dir string) ([]byte, 
 	f.hook = hook
 }
 
-// ran reports the commands run whose joined argv contains substr.
 func (f *fakeSys) ran(substr string) [][]string {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -82,7 +77,6 @@ func (f *fakeSys) ran(substr string) [][]string {
 	return out
 }
 
-// split takes a command apart into what asUser runs and from where.
 func split(argv []string) (inner []string, dir string) {
 	for i, a := range argv {
 		if a == `cd "$0" && exec "$@"` {
@@ -156,10 +150,12 @@ func (f *fakeSys) Run(ctx context.Context, c Cmd) ([]byte, error) {
 		mode, _ := strconv.ParseUint(inner[1], 8, 32)
 		return nil, os.Chmod(inner[2], os.FileMode(mode))
 	case "dseditgroup":
-		if f.admins[inner[4]] {
-			return nil, nil
+		switch {
+		case inner[2] == "edit" && inner[7] == sandboxGroup:
+			f.group[inner[4]] = inner[3] == "-a"
+		case inner[2] == "checkmember" && !f.admins[inner[4]]:
+			return nil, errors.New("dseditgroup: not a member")
 		}
-		return nil, errors.New("dseditgroup: not a member")
 	case "pgrep":
 		if f.linger > 0 {
 			f.linger--
@@ -189,8 +185,6 @@ func (f *fakeSys) Run(ctx context.Context, c Cmd) ([]byte, error) {
 	return nil, nil
 }
 
-// copyTree copies as cp -R does: src's contents into dst when src ends in a
-// slash, src as dst otherwise.
 func copyTree(src, dst string) error {
 	if !strings.HasSuffix(src, "/") {
 		if err := os.Mkdir(dst, 0o755); err != nil {
@@ -221,63 +215,6 @@ func copyTree(src, dst string) error {
 	})
 }
 
-func (f *fakeSys) Start(c Cmd) (Proc, error) {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	f.calls = append(f.calls, c.Argv)
-	joined := strings.Join(c.Argv, " ")
-	for k, err := range f.fails {
-		if strings.Contains(joined, k) {
-			return nil, err
-		}
-	}
-	f.nextPid++
-	p := &fakeProc{pid: f.nextPid, done: make(chan error, 1), sys: f}
-	f.started = append(f.started, c)
-	f.procs = append(f.procs, p)
-	f.alive[p.pid] = true
-	return p, nil
-}
-
-func (f *fakeSys) Alive(pid int) bool {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	return f.alive[pid]
-}
-
-func (f *fakeSys) setAlive(pid int, alive bool) {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	f.alive[pid] = alive
-}
-
-func (f *fakeSys) lastStarted() Cmd {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	return f.started[len(f.started)-1]
-}
-
-func (f *fakeSys) proc(i int) *fakeProc {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	return f.procs[i]
-}
-
-type fakeProc struct {
-	pid  int
-	done chan error
-	sys  *fakeSys
-}
-
-func (p *fakeProc) Pid() int    { return p.pid }
-func (p *fakeProc) Wait() error { return <-p.done }
-
-func (p *fakeProc) exit(err error) {
-	p.sys.setAlive(p.pid, false)
-	p.done <- err
-}
-
-// syncBuffer is a log both the test and rail-host's goroutines use.
 type syncBuffer struct {
 	mu sync.Mutex
 	b  bytes.Buffer
@@ -295,8 +232,6 @@ func (s *syncBuffer) String() string {
 	return s.b.String()
 }
 
-// shortDir is a temporary folder short enough for unix sockets, which macOS
-// caps at 104 bytes.
 func shortDir(t *testing.T) string {
 	t.Helper()
 	dir, err := os.MkdirTemp("/tmp", "rh")
@@ -326,7 +261,6 @@ type testEnv struct {
 	owns []string
 }
 
-// writeConfig writes c as a test's config file.
 func writeConfig(t *testing.T, path string, c any) {
 	t.Helper()
 	data, _ := json.Marshal(c)
@@ -335,8 +269,6 @@ func writeConfig(t *testing.T, path string, c any) {
 	}
 }
 
-// newTestHost is a Host on a fake Mac, its state in a temporary folder, pf
-// loaded, and files the test makes counted as the first sandbox user's.
 func newTestHost(t *testing.T, edit func(*Config)) *testEnv {
 	t.Helper()
 	dir := shortDir(t)
@@ -361,11 +293,11 @@ func newTestHost(t *testing.T, edit func(*Config)) *testEnv {
 	env := &testEnv{sys: newFakeSys(), log: &syncBuffer{}, dir: dir, cfg: path, srv: filepath.Join(dir, "srv")}
 	setVar(t, &homesDir, homes)
 	setVar(t, &killPoll, time.Millisecond)
-	setVar(t, &adoptPoll, time.Millisecond)
-	setVar(t, &exitWait, 20*time.Millisecond)
 	setVar(t, &pingFloor, 20*time.Millisecond)
-	setVar(t, &quietAfterCreate, 0)
 	setVar(t, &isolateRetry, time.Millisecond)
+	setVar(t, &principalsDir, filepath.Join(dir, "principals"))
+	setVar(t, &caPath, filepath.Join(dir, "ssh_ca.pub"))
+	setVar(t, &sshHostKeyPath, filepath.Join(dir, "ssh_host_ed25519_key.pub"))
 	setVar(t, &minBackoff, time.Millisecond)
 	setVar(t, &maxBackoff, 4*time.Millisecond)
 	var chownMu sync.Mutex
@@ -385,22 +317,8 @@ func newTestHost(t *testing.T, edit func(*Config)) *testEnv {
 	env.uid = loaded.UIDMin
 	env.h = newHost(loaded, path, env.sys, log.New(env.log, "", 0))
 	env.h.isolated = true
-	// Last in, first run: before the variables above go back.
-	t.Cleanup(func() {
-		env.sys.mu.Lock()
-		procs := env.sys.procs
-		for pid := range env.sys.alive {
-			env.sys.alive[pid] = false
-		}
-		env.sys.mu.Unlock()
-		for _, p := range procs {
-			select {
-			case p.done <- nil:
-			default:
-			}
-		}
-		env.h.bg.Wait()
-	})
+
+	t.Cleanup(env.h.bg.Wait)
 	if err := env.h.setup(); err != nil {
 		t.Fatal(err)
 	}
@@ -414,7 +332,6 @@ func setVar[T any](t *testing.T, v *T, to T) {
 	t.Cleanup(func() { *v = was })
 }
 
-// eventually waits for cond, failing the test after a few seconds.
 func eventually(t *testing.T, what string, cond func() bool) {
 	t.Helper()
 	deadline := time.Now().Add(5 * time.Second)

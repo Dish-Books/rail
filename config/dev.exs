@@ -1,6 +1,5 @@
 import Config
 
-# Anchors live reload patterns to this checkout so edits in .claude/worktrees don't reload.
 root = Regex.escape(Path.expand("..", __DIR__))
 
 config :logger, :default_formatter, format: "[$level] $message\n"
@@ -18,8 +17,7 @@ config :rail, Rail.Repo,
   password: "postgres",
   hostname: "localhost",
   port: String.to_integer(System.get_env("DB_PORT", "5432")),
-  # DB_SUFFIX gives each worktree its own database on the one shared Postgres
-  database: "rail_dev#{System.get_env("DB_SUFFIX")}",
+  database: "rail_dev",
   stacktrace: true,
   show_sensitive_data_on_connection_error: true,
   pool_size: 10

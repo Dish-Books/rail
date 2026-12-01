@@ -1,9 +1,3 @@
-// A file section is patched on its own, without the pane around it, so the
-// scroller would not hear about it. It says so itself, so the reader stays put
-// while the file above them grows or folds.
-//
-// The "+" on each line is static markup, so a diff thousands of lines long pays
-// nothing per line for it: which line it comments on is read off its row here.
 const lineOf = (button) => {
   const row = button.closest(".diff-line");
   const [oldLine, newLine] = row.querySelectorAll(".diff-num");
@@ -27,7 +21,6 @@ export const DiffSection = {
       });
     });
 
-    // Named when it is reached rather than drawn, for the same reason.
     const name = (event) => {
       const button = event.target.closest?.(".diff-comment-add");
       if (!button || button.title) return;

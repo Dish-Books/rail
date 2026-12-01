@@ -7,15 +7,12 @@ defmodule RailWeb.Components.CyclePanel do
   use RailWeb, :html
 
   attr :cycle, :map, required: true
-  # What `Rail.Issues.get_cycle_progress/2` read for it.
   attr :progress, :map, required: true
   attr :owner, :string, default: nil
   attr :today, :any, default: nil
-  # With a project it is one block of a column of panels, whose header raises `toggle_cycle_panel`.
   attr :project, :map, default: nil
   attr :open, :boolean, default: true
   attr :id_prefix, :string, default: "cycle"
-  # Only Rail schedules a cycle whose dates Rail can move.
   attr :editable, :boolean, default: false
 
   def cycle_panel(%{open: false} = assigns) do
@@ -306,7 +303,6 @@ defmodule RailWeb.Components.CyclePanel do
   end
 
   attr :id, :string, required: true
-  # What `CycleFigures` calls this figure, and `#{field}Unit` its unit.
   attr :field, :string, required: true
   attr :name, :string, required: true
   attr :color, :string, required: true
@@ -315,7 +311,6 @@ defmodule RailWeb.Components.CyclePanel do
   slot :change
   slot :inner_block
 
-  # Each figure names its line's stroke beside it, so no line is told apart by color alone.
   defp figure(assigns) do
     ~H"""
     <div id={@id} class="min-w-0">
@@ -381,7 +376,6 @@ defmodule RailWeb.Components.CyclePanel do
     end
   end
 
-  # A running cycle's lines end on today at the panel's own figures, whatever the history holds for the day.
   defp with_today(%{status: :running, scope_history: [_first | _later]} = cycle, progress, today) do
     index = Date.diff(today, cycle.starts_on)
 
@@ -404,7 +398,6 @@ defmodule RailWeb.Components.CyclePanel do
     Enum.concat([recorded, List.duplicate(List.last(values, 0), index - length(recorded)), [figure]])
   end
 
-  # Every day the chart draws, ready to show on hover. `first` is the history's, so today's change matches the panel's.
   defp day_figures(cycle, first) do
     total = Date.diff(cycle.ends_on, cycle.starts_on) + 1
 
@@ -429,7 +422,6 @@ defmodule RailWeb.Components.CyclePanel do
     end
   end
 
-  # A cycle opening at 0 has no change to read, as `Rail.Issues.get_cycle_progress/2` says of today.
   defp scope_change(points, first) when first > 0, do: change_label(round((points - first) / first * 100))
   defp scope_change(_points, _first), do: ""
 

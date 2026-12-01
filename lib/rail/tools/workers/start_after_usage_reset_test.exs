@@ -1,5 +1,4 @@
 defmodule Rail.Tools.Workers.StartAfterUsageResetTest do
-  # Dispatch is switched off application-wide in one test, so nothing may run beside it.
   use Rail.DataCase, async: false
   use Oban.Testing, repo: Rail.Repo
 
@@ -14,10 +13,7 @@ defmodule Rail.Tools.Workers.StartAfterUsageResetTest do
   alias Rail.Tools.Schemas.OsProcess
   alias Rail.Tools.Workers.StartAfterUsageReset
 
-  # A Review lead turn waiting on its account's weekly window; the job at that reset is what is under test.
   setup %{project: project} do
-    # A role's prompt is read from the project's clone, which another test may have made, so reading it here
-    # would spawn git: these see no prompt file on the default branch, as when there is no clone.
     stub(Rail.Git, :read_default_branch_file, fn _project, path -> {:error, "fatal: path '#{path}' does not exist"} end)
 
     n = System.unique_integer([:positive])
@@ -60,8 +56,8 @@ defmodule Rail.Tools.Workers.StartAfterUsageResetTest do
           %{
             issue_id: issue.id,
             stage: :review,
-            worktree_name: "job-#{n}",
-            worktree_path: root,
+            branch_name: "job-#{n}",
+            checkout_path: root,
             scratch_path: Path.join(root, "scratch")
           },
           project.id
@@ -77,7 +73,7 @@ defmodule Rail.Tools.Workers.StartAfterUsageResetTest do
   end
 
   test "snoozes until the next reset while the turn still waits", %{reset: reset, waiting: waiting} do
-    reject(Tools, :spawn_os_process, 3)
+    reject(FollowerSupervisor, :start_follower, 1)
     assert_enqueued(worker: StartAfterUsageReset, args: %{os_process_id: waiting.id}, scheduled_at: reset)
 
     assert {:snooze, seconds} = perform_job(StartAfterUsageReset, %{os_process_id: waiting.id})
@@ -91,8 +87,7 @@ defmodule Rail.Tools.Workers.StartAfterUsageResetTest do
 
   test "is done once the turn has started", %{account: account, waiting: waiting} do
     account |> Backend.usage_changeset(%{name: :claude, status: :ready, usage: []}) |> Repo.update!()
-    expect(Tools, :spawn_os_process, fn _executable, _args, _opts -> {:ok, nil, 4251} end)
-    expect(FollowerSupervisor, :start_follower, fn _os_process, _opts -> {:ok, self()} end)
+    expect(FollowerSupervisor, :start_follower, fn _os_process -> {:ok, self()} end)
 
     assert :ok = perform_job(StartAfterUsageReset, %{os_process_id: waiting.id})
     assert %OsProcess{status: :running} = Repo.get!(OsProcess, waiting.id)
@@ -103,7 +98,7 @@ defmodule Rail.Tools.Workers.StartAfterUsageResetTest do
     Application.put_env(:rail, :no_dispatch, true)
     on_exit(fn -> Application.put_env(:rail, :no_dispatch, previous) end)
     account |> Backend.usage_changeset(%{name: :claude, status: :ready, usage: []}) |> Repo.update!()
-    reject(Tools, :spawn_os_process, 3)
+    reject(FollowerSupervisor, :start_follower, 1)
 
     assert {:snooze, 60} = perform_job(StartAfterUsageReset, %{os_process_id: waiting.id})
     assert %OsProcess{status: :waiting_for_usage} = Repo.get!(OsProcess, waiting.id)

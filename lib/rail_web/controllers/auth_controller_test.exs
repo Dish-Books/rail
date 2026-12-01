@@ -16,8 +16,6 @@ defmodule RailWeb.AuthControllerTest do
       |> init_test_session(%{})
       |> fetch_flash()
 
-    # The admission rules only bite once the instance has an account; without one the
-    # first sign-in bootstraps itself, which is not what most of these tests exercise.
     assert {:ok, %User{id: admin_id} = admin} =
              Users.register_oauth_user(%{
                github_id: "existing_admin_gh",
@@ -297,8 +295,6 @@ defmodule RailWeb.AuthControllerTest do
     end
 
     test "shows the reason the sign-in was refused" do
-      # A fresh conn: the one from setup has already fetched an empty flash, and the
-      # pipeline will not fetch it twice.
       conn =
         build_conn()
         |> init_test_session(%{"phoenix_flash" => %{"error" => "has not been invited"}})

@@ -1,6 +1,6 @@
 # Org and repository setup
 
-What a GitHub org, and each repository in it, needs before Rail can work on it. The machine itself is covered in `docs/machine-setup.md`. Like that file, every step here has a check an LLM agent can run and report on.
+What a GitHub org, and each repository in it, needs before Rail can work on it. Every step here has a check an LLM agent can run and report on.
 
 ## 1. The GitHub App
 
@@ -45,32 +45,40 @@ Each project picks one, and keeps it once it has issues.
 
 - **GitHub Issues.** Nothing to set up beyond the App's Issues permission and webhook. Saving the project creates nine `rail:` labels in the repository (states and priorities). The Issues page's Sync button pulls every open issue and those closed in the last 30 days; after that, the App's webhook brings each change as it happens. An open issue with no `rail:` label counts as Backlog. Issues are named `<key>#<number>`, such as `foo#267`, and a pull request Rail opens closes its issue on merge (`Closes #N`; on Linear, `Closes ENG-123` does it when the workspace has Linear's GitHub integration).
 - **Linear.** Add the workspace in Settings > Linear Workspaces, then give the project its team key.
-- **Rail.** Rail keeps the issues itself and names them `<key>-<number>`, such as `RAIL-12`, numbering each project from 1. There is no Sync button, since nothing lives elsewhere to pull. A pull request merged on GitHub into the default branch moves its issue to Done. Design screenshots, demo videos and files people attach go in a private bucket, served only through Rail to people who can open the project. Rail reaches it over the S3 API, so Cloudflare R2, Google Cloud Storage or Amazon S3 will do, and only Rail can reach it: no sandbox can. Create a private bucket. On GCS, give Rail's own service account Storage Object Admin on it and set only `STORAGE_ENDPOINT` and `STORAGE_BUCKET`, since Rail signs in as that account with no key. On R2 or S3, also create keys that can read and write the bucket (an R2 API token with Object Read & Write, or an IAM user's access key) and set `STORAGE_ACCESS_KEY_ID` and `STORAGE_SECRET_ACCESS_KEY`, plus `STORAGE_REGION` for S3 (`docs/machine-setup.md`, step 6). Check: approve the plan of a task with a picked design, and its screenshot shows in the design section on the issue page.
+- **Rail.** Rail keeps the issues itself and names them `<key>-<number>`, such as `RAIL-12`, numbering each project from 1. There is no Sync button, since nothing lives elsewhere to pull. A pull request merged on GitHub into the default branch moves its issue to Done. Design screenshots, demo videos and files people attach go in a private bucket, served only through Rail to people who can open the project. Rail reaches it over the S3 API, so Cloudflare R2, Google Cloud Storage or Amazon S3 will do, and only Rail can reach it: no sandbox can. Create a private bucket. On GCS, give Rail's own service account Storage Object Admin on it and set only `STORAGE_ENDPOINT` and `STORAGE_BUCKET`, since Rail signs in as that account with no key. On R2 or S3, also create keys that can read and write the bucket (an R2 API token with Object Read & Write, or an IAM user's access key) and set `STORAGE_ACCESS_KEY_ID` and `STORAGE_SECRET_ACCESS_KEY`, plus `STORAGE_REGION` for S3. Check: approve the plan of a task with a picked design, and its screenshot shows in the design section on the issue page.
 
 ## 4. Preparing each repository
 
-Rail runs every task in a sandbox of its own, several at once: a disk holding the task's checkout, and while the task has work a container on it ([docs/sandbox-socket.md](sandbox-socket.md)). Anything a task starts (a dev server, tests) must not collide with another task's.
+Rail runs every task in a pod of its own in its cluster, several at once: a disk holding the task's checkout, and while the task has work the project's image running on it ([docs/sandbox-socket.md](sandbox-socket.md)). Nothing in a pod is shared with another task's, so a task's ports and databases are its own, and a project needs no config to keep tasks apart.
 
-**Isolate ports and databases.** Every process Rail starts in a task's checkout (the setup script, CI, the agents) gets `RAIL_WORKTREE_SLOT` and `RAIL_PORT_BASE`. Read them in the dev and test config. For a Phoenix app:
+**A sandbox image.** Settings › Projects › Sandbox Image names the image every pod of the project runs, and nothing starts without one. The project's own CI builds it from the default branch on every push and pushes it where the cluster can pull it. It holds:
 
-```elixir
-# config/dev.exs
-rail_db_suffix = if slot = System.get_env("RAIL_WORKTREE_SLOT"), do: "_rail#{slot}", else: ""
-# database: "myapp_dev#{rail_db_suffix}"
-port = String.to_integer(System.get_env("PORT") || System.get_env("RAIL_PORT_BASE") || "4000")
+- the project's toolchain, and `git`, `openssh-client`, `rsync` and `bash`;
+- `rail-runner` and `claude`, copied from Rail's runner image: `COPY --from=ghcr.io/dish-books/rail-runner:main /usr/local/bin/ /usr/local/bin/`;
+- a checkout of the default branch at `/workspace`, `.git` and all, with its dependencies fetched and built (`deps`, `_build`, `node_modules`), owned by user 1000.
 
-# config/test.exs: the same suffix on myapp_test, and port RAIL_PORT_BASE + 2
+It runs as user 1000, never root, and Rail runs `rail-runner` in it: its entrypoint is ignored. A new task's checkout starts from `/workspace`, so its first compile only builds what the branch changed, and a support, triage, issue chat or curator pass works on `/workspace` as it is, with no fetch and no setup. Rail's own is `images/rail-sandbox/Dockerfile`.
+
+**Other containers: `.rail/sandbox.yml`.** Rail assumes no database or other service. A project lists what its tasks need beside the runner (Postgres, a PDF renderer, an image service) as containers of the same pod, which its commands reach on `localhost`:
+
+```yaml
+containers:
+  - name: postgres
+    image: pgvector/pgvector:pg17-trixie
+    env: {POSTGRES_PASSWORD: postgres, PGDATA: /var/lib/postgresql/data/pgdata}
+    data: /var/lib/postgresql/data
+    cpu: 0.25
+    memory: 512Mi
+    ready: {exec: [pg_isready, -h, localhost]}
 ```
 
-Outside Rail none of these is set, so nothing changes for people.
+`data` keeps a container's data on the task's disk, so it lasts as long as the checkout. The runner starts once every container is ready. The fields are in [docs/sandbox-socket.md](sandbox-socket.md). Every container runs as user 1000, so an image that needs root at start does not run. A headless Chrome is always there too, on `127.0.0.1:9222`.
 
-Each sandbox has a Postgres of its own on its loopback, `localhost:5432`, user `postgres`, password `postgres`, so a config that names those works as it is. It is the sandbox's alone, and goes with its checkout. A sandbox reaches nothing else on Rail's host: a service the project needs besides Postgres is started in the sandbox by the setup script, or reached over the internet.
+**A setup script.** It runs once in each new task's checkout, from its root, before any agent starts there, except Plan's, which starts beside it. It should leave a checkout that can compile, test and serve: fetch what the branch changed, create and migrate the databases. Commit it executable (`chmod +x`); Rail runs it as `./<path>`. Rail's own is `scripts/setup.sh`.
 
-**A setup script.** It runs once in each new task's checkout, from its root, before any agent starts there, except Plan's, which starts beside it. It should leave a checkout that can compile, test and serve: fetch dependencies, install assets, create and migrate the databases. The checkout stays on the sandbox's disk between turns, so it runs once per task. There is no project clone beside it to copy a build cache from: a project that wants a fast first compile names a **sandbox image** with its toolchain and warmed `deps` and `_build`, which its own CI builds from the default branch and pushes. Never treat a checkout as the main one while `RAIL_WORKTREE_SLOT` is set. Commit it executable (`chmod +x`); Rail runs it as `./<path>`.
+Nothing in a pod can install into the image: a tool the branch adds is missing until the image has it, and so is a global install such as `npm install -g`. Install packages into the checkout instead.
 
-The script, CI and the agents run in the task's sandbox, which sees its checkout and the installed toolchain, read only, from the project's image or Rail's. Nothing in the sandbox can install a tool or write into the toolchain: a tool the branch adds fails with a read-only error until the Toolchain Command has installed it from the default branch, or the project's image has it, and so does a global install such as `npm install -g`, `gem install` or `pip install` outside a virtualenv. Install packages into the checkout instead.
-
-The checkout is the sandbox's own, `.git` and all: Rail never runs git in it. Its `origin` is Rail, which takes pushes to the task's branch only, and fetches `origin/*` as GitHub has them. Commits are signed with the ticket owner's key, which stays with Rail: the sandbox asks Rail to sign each one. Rail pushes to GitHub itself.
+The checkout is the pod's own, `.git` and all: Rail never runs git in it. Its `origin` is Rail, which takes pushes to the task's branch only, and fetches `origin/*` as GitHub has them. Commits are signed with the ticket owner's key, which stays with Rail: the pod asks Rail to sign each one. Rail pushes to GitHub itself.
 
 **A CI command.** What Rail runs on every commit the engineer finishes, before it is pushed, for example `mix test`. Rail pushes a commit only once CI has passed on it, and the commit pushed is the one CI ran on. CI runs with no GitHub credential, since it runs the branch's own scripts: it cannot push, and needs nothing private from GitHub. It gets the ticket owner's git identity, and `RAIL_PUSHES_RECEIPT=1`.
 
@@ -82,18 +90,18 @@ The checkout is the sandbox's own, `.git` and all: Rail never runs git in it. It
 
 These have to be on the default branch: Rail starts every task from it.
 
-Check, in a scratch clone of the project with `RAIL_WORKTREE_SLOT=999 RAIL_PORT_BASE=29900` exported: the setup script exits 0, the CI command passes, and the databases it used carry the `_rail999` suffix. Then delete the scratch clone and drop those databases.
+Check, by running the image with the containers `.rail/sandbox.yml` lists beside it (`docker run --user 1000` on one network will do): in a fresh clone of `/workspace`, the setup script exits 0 and the CI command passes.
 
 ## 5. The clone Rail works from
 
-Give Rail a clone of its own; never point it at a checkout someone works in. Rail detaches that checkout's HEAD and force-moves its default branch to `origin`'s on every fetch. It clones each new task from it, and clones a checkout of the default branch from it for each support, triage, issue chat and curator pass and for the toolchain install.
+Give Rail a clone of its own; never point it at a checkout someone works in. Rail detaches that checkout's HEAD and force-moves its default branch to `origin`'s on every fetch. Each task's repository in Rail borrows its objects, and Rail reads the default branch from it.
 
 `origin` decides how Rail authenticates:
 
-- **HTTPS** (`https://github.com/<org>/<repo>.git`): Rail pushes with the App's token. Works anywhere, including sandboxes and servers.
+- **HTTPS** (`https://github.com/<org>/<repo>.git`): Rail pushes with the App's token. Works anywhere, and is what Rail in its cluster uses.
 - **SSH** (`git@github.com:...` or a host alias from `~/.ssh/config`): git ignores the token and pushes with the SSH key of whoever runs Rail. Works only on that machine, and a passphrase-protected key needs `ssh-agent` running, because Rail runs git with no terminal. Rail runs git with plain `ssh`, whatever `core.sshCommand` says, so a key or option goes in `~/.ssh/config` or in `GIT_SSH_COMMAND` in Rail's environment.
 
-Rail pushes from this clone, never from a task's checkout: it fetches the commit from the checkout into the clone and pushes it from there, so only the clone's config and credentials touch `origin`.
+Rail pushes from this clone, never from a task's checkout: it fetches the commit from the task's repository into the clone and pushes it from there, so only the clone's config and credentials touch `origin`.
 
 Check: `git -C <clone> remote get-url origin` is the URL you meant, and `GIT_TERMINAL_PROMPT=0 git -C <clone> fetch origin` succeeds.
 
@@ -111,7 +119,8 @@ Settings > Projects > New Project:
 | Key | Linear: the team's key. GitHub Issues: names its issues (`key#123`), defaults to the repo's name. Rail: names its issues (`KEY-12`). Fixed once there are issues |
 | Linear Workspace | Linear only |
 | Clone Path | the clone from step 5 |
-| Worktree Setup Script | the script from step 4, relative to the repo root |
+| Setup Script | the script from step 4, relative to the repo root |
+| Sandbox Image | the image from step 4 |
 | CI command | from step 4 |
 
 Check, for a GitHub-tracked project: the repository has the nine `rail:` labels within a minute of saving, Sync on the Issues page lists the repository's open issues, and an issue edited on GitHub changes in Rail within seconds. The App's Advanced tab lists each delivery with Rail's response, which is the place to look when one does not.
@@ -120,7 +129,7 @@ Check, for a GitHub-tracked project: the repository has the nine `rail:` labels 
 
 ## 7. Roles
 
-Every stage runs as a role of the project: its agent CLI, model and prompt. A project without a role for a stage cannot start that stage. In Settings > Roles, either copy the roles of a project that has them (Copy roles) or create one per stage. The model each role names must be listed on a signed-in backend (`docs/machine-setup.md`, step 9).
+Every stage runs as a role of the project: its agent CLI, model and prompt. A project without a role for a stage cannot start that stage. In Settings > Roles, either copy the roles of a project that has them (Copy roles) or create one per stage. The model each role names must be listed on a signed-in backend (Settings › Backends).
 
 Check: Settings > Roles lists a role for each of plan, engineer, review, QA and demo for the project, and every model they name appears on a ready backend.
 

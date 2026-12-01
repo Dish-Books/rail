@@ -114,12 +114,10 @@ defmodule RailWeb.Settings.ProjectsLiveTest do
     assert {:ok, view, _html} = live(conn, ~p"/settings/projects")
     refute has_element?(view, "#project-modal")
 
-    # Open modal
     view |> element("#new-project-button") |> render_click()
     assert has_element?(view, "#project-modal")
     assert has_element?(view, "#modal-title", "New Project")
 
-    # Validate with empty inputs -> shows errors
     view
     |> form("#project-form", %{
       "project" => %{
@@ -143,7 +141,6 @@ defmodule RailWeb.Settings.ProjectsLiveTest do
 
     assert render(view) =~ "is not a git repository"
 
-    # Submit with valid inputs
     id = System.unique_integer([:positive])
     repo = "example/created-#{id}"
 
@@ -161,7 +158,6 @@ defmodule RailWeb.Settings.ProjectsLiveTest do
     })
     |> render_submit()
 
-    # Modal closes, project is in list
     refute has_element?(view, "#project-modal")
     assert render(view) =~ "Brand New Project"
     assert render(view) =~ repo
@@ -226,12 +222,10 @@ defmodule RailWeb.Settings.ProjectsLiveTest do
 
     assert {:ok, view, _html} = live(conn, ~p"/settings/projects")
 
-    # Open edit modal
     view |> element("#edit-project-#{project_id}") |> render_click()
     assert has_element?(view, "#project-modal")
     assert has_element?(view, "#modal-title", "Edit Project")
 
-    # Edit form
     view
     |> form("#project-form", %{
       "project" => %{
@@ -251,7 +245,7 @@ defmodule RailWeb.Settings.ProjectsLiveTest do
     assert has_element?(view, "#project-status-#{project_id}", "Inactive")
   end
 
-  test "sets the script a project's new worktrees are set up with", %{admin_conn: conn, admin_user: admin} do
+  test "sets the script a project's new checkouts are set up with", %{admin_conn: conn, admin_user: admin} do
     assert {:ok, %Project{id: project_id}} =
              Projects.create_project(Scope.for_user(admin), %{
                name: "Setup App",
@@ -265,15 +259,16 @@ defmodule RailWeb.Settings.ProjectsLiveTest do
     assert {:ok, view, _html} = live(conn, ~p"/settings/projects")
     view |> element("#edit-project-#{project_id}") |> render_click()
 
-    assert view
-           |> form("#project-form", %{"project" => %{"worktree_setup_script" => "/etc/setup"}})
-           |> render_submit() =~ "must be a path inside the repository"
+    refute has_element?(view, "#project-toolchain-command-input")
+
+    view |> form("#project-form", %{"project" => %{"setup_script" => "/etc/setup"}}) |> render_submit()
+    assert has_element?(view, "label[for=project-setup-script-input]", "Setup Script")
+    assert has_element?(view, "#project-setup-script-error", "must be a path inside the repository")
 
     view
     |> form("#project-form", %{
       "project" => %{
-        "worktree_setup_script" => "scripts/setup-worktree.sh",
-        "toolchain_command" => "mise install",
+        "setup_script" => "scripts/setup.sh",
         "ci_reserved_memory_gb" => "4",
         "platform_paths" => "mobile/ios/** ios\nmobile/android/** -> android",
         "platform_settings" => %{
@@ -293,8 +288,7 @@ defmodule RailWeb.Settings.ProjectsLiveTest do
     refute has_element?(view, "#project-modal")
 
     assert %Project{
-             worktree_setup_script: "scripts/setup-worktree.sh",
-             toolchain_command: "mise install",
+             setup_script: "scripts/setup.sh",
              ci_reserved_memory_gb: 4,
              platform_paths: [%{glob: "mobile/ios/**", platform: :ios}, %{glob: "mobile/android/**", platform: :android}],
              platform_settings: [
@@ -343,6 +337,9 @@ defmodule RailWeb.Settings.ProjectsLiveTest do
 
     assert {:ok, view, _html} = live(conn, ~p"/settings/projects")
     view |> element("#edit-project-#{project_id}") |> render_click()
+
+    assert has_element?(view, "#project-sandbox-image-input[placeholder='ghcr.io/dish-books/rail-sandbox:main']")
+    assert has_element?(view, "#project-form", "Nothing runs for the project without one.")
 
     assert view
            |> form("#project-form", %{"project" => %{"sandbox_image" => "Not An Image!"}})
@@ -397,8 +394,7 @@ defmodule RailWeb.Settings.ProjectsLiveTest do
     assert %Project{ci_command: "mise run ci", ci_timeout_minutes: 45} = Repo.get!(Project, project_id)
   end
 
-  # Capacity in test is 4 CPUs (config/test.exs).
-  test "sets the CPUs a project's CI holds, refusing what the machine could never free", %{
+  test "sets the CPUs a project's CI asks for, refusing none at all", %{
     admin_conn: conn,
     admin_user: admin
   } do
@@ -424,26 +420,14 @@ defmodule RailWeb.Settings.ProjectsLiveTest do
     assert has_element?(
              view,
              "#project-ci-cpus-help",
-             "Each CI run waits for, holds and runs its suite on this many. A change applies from the next CI run."
+             "Each CI run's pod asks Kubernetes for this many and runs its suite on them. A change applies from the next CI run."
            )
-
-    view |> form("#project-form", %{"project" => %{"ci_reserved_cpus" => "12"}}) |> render_change()
-
-    assert has_element?(
-             view,
-             "#project-ci-cpus-error",
-             "This machine has 4 CPUs to reserve, so CI that needs 12 could never start."
-           )
-
-    view |> form("#project-form", %{"project" => %{"ci_reserved_cpus" => "12"}}) |> render_submit()
-
-    assert has_element?(view, "#project-ci-cpus-input[aria-invalid='true']")
-    assert has_element?(view, "#project-ci-cpus-error", "could never start")
-    assert %Project{ci_reserved_cpus: 3} = Repo.get!(Project, project_id)
 
     view |> form("#project-form", %{"project" => %{"ci_reserved_cpus" => "0"}}) |> render_submit()
 
+    assert has_element?(view, "#project-ci-cpus-input[aria-invalid='true']")
     assert has_element?(view, "#project-ci-cpus-error", "must be at least 1 CPU")
+    assert %Project{ci_reserved_cpus: 3} = Repo.get!(Project, project_id)
 
     view |> form("#project-form", %{"project" => %{"ci_reserved_cpus" => "2"}}) |> render_submit()
 
@@ -739,7 +723,6 @@ defmodule RailWeb.Settings.ProjectsLiveTest do
       view |> element("#edit-project-#{project.id}") |> render_click()
 
       assert has_element?(view, "#slack-channel-#{channel.external_id}[checked]")
-      # The modal is taller than a laptop screen with the channel list, so it has to scroll.
       assert has_element?(view, "#project-modal-panel.overflow-y-auto")
       refute has_element?(view, "#slack-channel-#{posthog}[checked]")
       refute has_element?(view, "#slack-channel-bots-#{posthog}")
@@ -949,7 +932,6 @@ defmodule RailWeb.Settings.ProjectsLiveTest do
       assert has_element?(view, "#learnings-channel-picker-trigger", "#posthog-index")
       assert has_element?(view, "#learnings-channel-picker-trigger", "Acme")
 
-      # A channel Slack cannot name, such as one the app was removed from, shows its id.
       {:ok, _project} =
         Projects.update_project(system_scope(), project, %{
           "learnings_slack_workspace_id" => workspace.id,
@@ -989,7 +971,6 @@ defmodule RailWeb.Settings.ProjectsLiveTest do
       render_keydown(element(view, "#learnings-channel-picker-options"), %{"key" => "Escape"})
       refute has_element?(view, "#learnings-channel-picker-options")
 
-      # Opening again searches afresh, with the channels already listed.
       view |> element("#learnings-channel-picker-trigger") |> render_click()
       assert has_element?(view, "#learnings-channel-picker-channel-#{channel.external_id}")
 
@@ -1144,7 +1125,6 @@ defmodule RailWeb.Settings.ProjectsLiveTest do
       assert has_element?(view, "#project-name-#{project.id}", "Renamed elsewhere")
       assert has_element?(view, "#learnings-channel-picker-trigger", "#posthog-index")
 
-      # An edit to a project this page does not list, or another page's news, changes nothing here.
       send(view.pid, {:project_changed, "prj_not_listed"})
       send(view.pid, {:pipeline_event, "for another page"})
       assert has_element?(view, "#learnings-channel-picker-trigger", "#posthog-index")
@@ -1175,11 +1155,17 @@ defmodule RailWeb.Settings.ProjectsLiveTest do
   end
 
   describe "a project's .env" do
-    # Each project on a clone of its own, so no other test's worktree sees its .env. Reading and saving
-    # the .env only touch files, so the clone and its worktrees are plain directories.
     setup do
+      test = self()
+      stub(Rail.Tools, :get_sandbox_file, fn _task, _path -> {:error, :missing} end)
+
+      stub(Rail.Tools, :put_sandbox_files, fn task, files ->
+        send(test, {:put_sandbox_files, task.checkout_path, files})
+        :ok
+      end)
+
       projects =
-        for {name, worktree_count} <- [two: 2, one: 1, none: 0], into: %{} do
+        for {name, checkout_count} <- [two: 2, one: 1, none: 0], into: %{} do
           unique = System.unique_integer([:positive])
           clone = Path.join(System.tmp_dir!(), "rail_env_live_#{name}_#{unique}")
           File.mkdir_p!(clone)
@@ -1195,11 +1181,11 @@ defmodule RailWeb.Settings.ProjectsLiveTest do
               clone_path: clone
             })
 
-          worktrees =
-            for number <- 1..worktree_count//1 do
+          checkouts =
+            for number <- 1..checkout_count//1 do
               branch = "env-live-#{name}-#{number}-#{unique}"
-              path = Path.join(clone, ".worktrees/#{branch}")
-              File.mkdir_p!(Path.join(path, ".git"))
+              path = Path.join(clone, "checkouts/#{branch}")
+              File.mkdir_p!(path <> ".git")
 
               issue =
                 Repo.insert!(
@@ -1213,7 +1199,7 @@ defmodule RailWeb.Settings.ProjectsLiveTest do
 
               %Task{}
               |> Task.changeset(
-                %{issue_id: issue.id, stage: :engineer, worktree_name: branch, worktree_path: path, scratch_path: path},
+                %{issue_id: issue.id, stage: :engineer, branch_name: branch, checkout_path: path, scratch_path: path},
                 project_id
               )
               |> Repo.insert!()
@@ -1221,7 +1207,7 @@ defmodule RailWeb.Settings.ProjectsLiveTest do
               path
             end
 
-          {name, %{project: project, worktrees: worktrees}}
+          {name, %{project: project, checkouts: checkouts}}
         end
 
       %{env: projects}
@@ -1229,7 +1215,7 @@ defmodule RailWeb.Settings.ProjectsLiveTest do
 
     test "shows each variable by name with its value in a password input, and saves an added row", %{
       admin_conn: conn,
-      env: %{two: %{project: project, worktrees: worktrees}}
+      env: %{two: %{project: project, checkouts: checkouts}}
     } do
       File.write!(Path.join(project.clone_path, ".env"), "# Secrets\nFOO=bar\nexport BAZ=\"q x\"\n")
       assert {:ok, view, _html} = live(conn, ~p"/settings/projects")
@@ -1258,9 +1244,14 @@ defmodule RailWeb.Settings.ProjectsLiveTest do
       |> form("#env-file-form", %{"env_file" => %{"variables" => %{"2" => %{"name" => "NEW", "value" => "1"}}}})
       |> render_submit()
 
-      assert has_element?(view, "#env-file-saved", "Saved to the clone and 2 worktrees")
+      assert has_element?(view, "#env-file-saved", "Saved to the clone and 2 task checkouts")
       assert File.read!(Path.join(project.clone_path, ".env")) == "FOO=bar\nBAZ=\"q x\"\nNEW=1\n"
-      for worktree <- worktrees, do: assert(File.read!(Path.join(worktree, ".env")) =~ "\nBAZ=\"q x\"\nNEW=1\n")
+
+      for checkout <- checkouts do
+        env_path = Path.join(checkout, ".env")
+        assert_received {:put_sandbox_files, ^checkout, [%{path: ^env_path, data: data} | _exclude]}
+        assert data =~ "\nBAZ=\"q x\"\nNEW=1\n"
+      end
 
       view |> form("#env-file-form") |> render_change()
       refute has_element?(view, "#env-file-saved")
@@ -1321,7 +1312,7 @@ defmodule RailWeb.Settings.ProjectsLiveTest do
 
     test "a repeated name or one that is no variable name is shown on its row, and nothing is written", %{
       admin_conn: conn,
-      env: %{two: %{project: project, worktrees: [worktree | _others]}}
+      env: %{two: %{project: project}}
     } do
       File.write!(Path.join(project.clone_path, ".env"), "FOO=1\nBAR=2\n")
       assert {:ok, view, _html} = live(conn, ~p"/settings/projects")
@@ -1341,7 +1332,7 @@ defmodule RailWeb.Settings.ProjectsLiveTest do
       assert has_element?(view, "input[aria-label=Name][aria-invalid=true][value=FOO]")
       refute has_element?(view, "#env-file-saved")
       assert File.read!(Path.join(project.clone_path, ".env")) == "FOO=1\nBAR=2\n"
-      refute File.exists?(Path.join(worktree, ".env"))
+      refute_received {:put_sandbox_files, _checkout, _files}
 
       view
       |> form("#env-file-form", %{"env_file" => %{"variables" => %{"1" => %{"name" => "redis url"}}}})
@@ -1352,7 +1343,7 @@ defmodule RailWeb.Settings.ProjectsLiveTest do
 
     test "a clone whose .env cannot be written says so, and a later save goes through", %{
       admin_conn: conn,
-      env: %{one: %{project: project, worktrees: [worktree]}}
+      env: %{one: %{project: project}}
     } do
       assert {:ok, view, _html} = live(conn, ~p"/settings/projects")
       view |> element("#env-file-project-#{project.id}") |> render_click()
@@ -1370,13 +1361,13 @@ defmodule RailWeb.Settings.ProjectsLiveTest do
                "Could not write #{project.clone_path}/.env: illegal operation on a directory. Nothing was saved."
              )
 
-      refute File.exists?(Path.join(worktree, ".env"))
+      refute_received {:put_sandbox_files, _checkout, _files}
 
       File.rm_rf!(Path.join(project.clone_path, ".env"))
       view |> form("#env-file-form") |> render_submit()
 
       refute has_element?(view, "#env-file-error")
-      assert has_element?(view, "#env-file-saved", "Saved to the clone and 1 worktree")
+      assert has_element?(view, "#env-file-saved", "Saved to the clone and 1 task checkout")
     end
 
     test "a clone whose .env cannot be read says why, offers no Save, and closes", %{
@@ -1402,27 +1393,31 @@ defmodule RailWeb.Settings.ProjectsLiveTest do
       refute has_element?(view, "#env-file-modal")
     end
 
-    test "a worktree whose .env cannot be written is named, the others are written, and a change clears it", %{
+    test "a checkout whose .env cannot be written is named, the others are written, and a change clears it", %{
       admin_conn: conn,
-      env: %{two: %{project: project, worktrees: [refused, written]}}
+      env: %{two: %{project: project, checkouts: [refused, written]}}
     } do
+      test = self()
+
+      stub(Rail.Tools, :put_sandbox_files, fn
+        %{checkout_path: ^refused}, _files ->
+          {:error, :eacces}
+
+        task, files ->
+          send(test, {:put_sandbox_files, task.checkout_path, files})
+          :ok
+      end)
+
       File.write!(Path.join(project.clone_path, ".env"), "FOO=1\n")
-      File.mkdir_p!(Path.join(refused, ".env"))
       assert {:ok, view, _html} = live(conn, ~p"/settings/projects")
 
       view |> element("#env-file-project-#{project.id}") |> render_click()
       view |> form("#env-file-form") |> render_submit()
 
-      assert has_element?(view, "#env-file-saved", "Saved to the clone and 1 worktree")
-
-      assert has_element?(
-               view,
-               "#env-file-refused-0",
-               "Not written to #{refused}: #{refused}/.env: illegal operation on a directory."
-             )
-
+      assert has_element?(view, "#env-file-saved", "Saved to the clone and 1 task checkout")
+      assert has_element?(view, "#env-file-refused-0", "Not written to #{refused}: #{refused}/.env: :eacces.")
       refute has_element?(view, "#env-file-refused-1")
-      assert File.read!(Path.join(written, ".env")) =~ "\nFOO=1\n"
+      assert_received {:put_sandbox_files, ^written, [%{data: "# >>> " <> _block} | _exclude]}
 
       view |> form("#env-file-form") |> render_change()
       refute has_element?(view, "#env-file-refused-0")

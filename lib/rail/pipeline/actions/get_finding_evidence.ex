@@ -26,7 +26,6 @@ defmodule Rail.Pipeline.Actions.GetFindingEvidence do
         _missing -> nil
       end
 
-    # `lstat` rather than `stat`, so a link is never followed out of the folder.
     case file && File.lstat(file) do
       {:ok, %File.Stat{type: :regular}} -> {:ok, %{file: file, kind: qa_evidence_kind(file)}}
       _missing -> {:error, :not_found}

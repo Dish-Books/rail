@@ -18,8 +18,6 @@ defmodule RailWeb.Live.RunConversationTest do
   alias RailWeb.Live.RunConversation
 
   setup %{project: project} do
-    # What is merged is read from the project's clone, which another test may have made, so reading it here
-    # would spawn git: these pages see nothing on the default branch, as when there is no clone.
     stub(Git, :read_default_branch_file, fn _project, path -> {:error, "fatal: path '#{path}' does not exist"} end)
     stub(Git, :list_default_branch_paths, fn _project, paths -> if paths == [], do: MapSet.new() end)
 
@@ -35,8 +33,6 @@ defmodule RailWeb.Live.RunConversationTest do
 
     roles_map = Map.new(roles, fn {_stage, role} -> {role.id, role} end)
 
-    # An account offering `model` that the conversation can name, its windows read as the
-    # probe left them: `{label, percent left, resets_at}`.
     signed_in = fn model, windows, attrs ->
       {:ok, backend} =
         Tools.create_backend(system_scope(), %{
@@ -101,7 +97,6 @@ defmodule RailWeb.Live.RunConversationTest do
         roles_map: roles_map
       )
 
-    # The most recent run is the one being read.
     assert html =~ ~s(id="conversation-role-#{engineer.role_id}")
     refute html =~ ~s(id="conversation-role-#{architect.role_id}")
     assert html =~ "running"
@@ -159,7 +154,6 @@ defmodule RailWeb.Live.RunConversationTest do
     assert html =~ ~s(data-qa="system-event")
   end
 
-  # Everyone on the task reads the same conversation, so "You" is only the reader.
   test "a person's message is theirs: You for the reader, their name for anyone else", %{
     task: task,
     roles: roles,
@@ -214,8 +208,6 @@ defmodule RailWeb.Live.RunConversationTest do
              |> Enum.map(&String.trim(Floki.text(&1)))
   end
 
-  # What Rail sent on its own is a message to the agent like a person's, but it
-  # says it was Rail and which reminder it was.
   test "a note Rail sent the agent by itself reads as Rail's, not as the human's", %{
     task: task,
     roles: roles,
@@ -290,8 +282,7 @@ defmodule RailWeb.Live.RunConversationTest do
 
       second = Repo.insert!(%Question{task_id: run.task_id, run_id: run.id, prompt: "Which region?"})
       stub(Tools, :start_os_process, fn spawned, _argv -> {:ok, %OsProcess{run: spawned}} end)
-      # Sending answers resumes the run, in a worktree the project has no clone to make.
-      stub(Git, :get_or_create_worktree, fn _project, _task -> {:error, "There is no clone to make it from."} end)
+      stub(Git, :get_or_create_checkout, fn _project, _task -> {:error, "There is no clone to make it from."} end)
 
       {:ok, reader} =
         Users.register_oauth_user(%{github_id: "gh_cnv_qst", login: "nell", name: "Nell", email: "n@example.com"})
@@ -399,8 +390,6 @@ defmodule RailWeb.Live.RunConversationTest do
     assert html =~ "Looks good"
   end
 
-  # The run's own started_at is reset by every turn, so the figure a reader wants
-  # is the turns added up, not the last one.
   test "the elapsed time is every turn the agent took, added up", %{
     task: task,
     roles: roles,
@@ -536,7 +525,7 @@ defmodule RailWeb.Live.RunConversationTest do
         run_id: run.id,
         task_id: task.id,
         kind: :setup,
-        command: "./scripts/setup-worktree.sh",
+        command: "./scripts/setup.sh",
         exit_code: 1,
         stream_path: "/tmp/#{run.id}.log",
         status: :finished,
@@ -544,20 +533,19 @@ defmodule RailWeb.Live.RunConversationTest do
       })
       |> Repo.insert!()
 
-    Pipeline.append_run_events(run.id, setup.id, ["Worktree slot \e[1m3\e[0m", "Cannot copy dishbooks_dev"])
+    Pipeline.append_run_events(run.id, setup.id, ["Seeded \e[1m3\e[0m rows", "Cannot copy dishbooks_dev"])
     Pipeline.append_run_events(run.id, nil, ["[rail] the stage was not entered"])
 
     html = render_component(RunConversation, id: "conv", task: task, runs: [run], roles_map: roles_map)
 
     refute html =~ ~s(data-qa="turn-start")
     assert html =~ ~s(data-qa="command-block")
-    assert html =~ "./scripts/setup-worktree.sh"
+    assert html =~ "./scripts/setup.sh"
     assert html =~ "Failed · exit 1"
-    assert html =~ "Worktree slot 3\nCannot copy dishbooks_dev"
+    assert html =~ "Seeded 3 rows\nCannot copy dishbooks_dev"
     assert html =~ ~s(data-qa="rail-event")
   end
 
-  # Plan's worktree setup writes beside its agent, so their lines arrive mixed; each still reads as one piece.
   test "a setup's lines landing between a Plan turn's leave that turn whole, and the setup one block", %{
     task: task,
     roles: roles,
@@ -572,7 +560,7 @@ defmodule RailWeb.Live.RunConversationTest do
       })
 
     [agent, setup] =
-      for {kind, command} <- [agent: nil, setup: "./scripts/setup-worktree.sh"] do
+      for {kind, command} <- [agent: nil, setup: "./scripts/setup.sh"] do
         %OsProcess{}
         |> OsProcess.changeset(%{
           run_id: run.id,
@@ -589,7 +577,7 @@ defmodule RailWeb.Live.RunConversationTest do
     text = &~s({"type":"assistant","message":{"content":[{"type":"text","text":"#{&1}"}]}})
 
     Pipeline.append_run_events(run.id, agent.id, [text.("Reading the ticket first.")])
-    Pipeline.append_run_events(run.id, setup.id, ["Worktree slot 3"])
+    Pipeline.append_run_events(run.id, setup.id, ["Seeded 3 rows"])
     Pipeline.append_run_events(run.id, agent.id, [text.("The ticket is saved.")])
     Pipeline.append_run_events(run.id, setup.id, ["Copied rail_dev"])
 
@@ -599,7 +587,7 @@ defmodule RailWeb.Live.RunConversationTest do
     assert html =~ "Turn 1"
     refute html =~ "Turn 2"
     assert [_one] = Regex.scan(~r/data-qa="command-block"/, html)
-    assert html =~ "Worktree slot 3\nCopied rail_dev"
+    assert html =~ "Seeded 3 rows\nCopied rail_dev"
     assert html =~ "Reading the ticket first."
     assert html =~ "The ticket is saved."
   end
@@ -678,7 +666,7 @@ defmodule RailWeb.Live.RunConversationTest do
     assert html =~ "Platform check · web"
   end
 
-  test "an open CI block and an open Worktree setup block each render their output in a box that scrolls to its end",
+  test "an open CI block and an open Setup block each render their output in a box that scrolls to its end",
        %{task: task, roles: roles, roles_map: roles_map} do
     {:ok, run} =
       Pipeline.create_run(%{
@@ -796,8 +784,6 @@ defmodule RailWeb.Live.RunConversationTest do
     assert html =~ "still copying"
   end
 
-  # The page's tab says which run is being read, and a role whose turn has not
-  # come has nothing to show rather than somebody else's transcript.
   test "a tab whose role has not run reads as nothing, not as the last run", %{
     task: task,
     roles: roles,
@@ -825,12 +811,12 @@ defmodule RailWeb.Live.RunConversationTest do
     refute html =~ "Plain words from the agent."
   end
 
-  test "tool activity names each step, reads paths from the worktree root and flags errors", %{
+  test "tool activity names each step, reads paths from the checkout root and flags errors", %{
     task: task,
     roles: roles,
     roles_map: roles_map
   } do
-    {:ok, task} = Pipeline.update_task(task, %{worktree_path: "/work/tree"})
+    {:ok, task} = Pipeline.update_task(task, %{checkout_path: "/work/tree"})
 
     {:ok, run} =
       Pipeline.create_run(%{
@@ -878,7 +864,6 @@ defmodule RailWeb.Live.RunConversationTest do
 
     html = render_component(RunConversation, id: "conv", task: task, runs: [run], roles_map: roles_map)
 
-    # A refused call is one call: its error line is flagged, never counted again.
     assert html =~ "Tool activity (3 steps)"
     assert html =~ "save_finding ×2, Read"
     refute html =~ "mcp__rail__"
@@ -942,7 +927,8 @@ defmodule RailWeb.Live.RunConversationTest do
       html = render_component(RunConversation, id: "conv", task: task, runs: [run], roles_map: roles_map)
 
       assert html =~ ~s(id="waiting-banner")
-      assert html =~ "engineer role is waiting for resources · 1st in line ·"
+      assert html =~ "engineer role is waiting ·"
+      refute html =~ "in line"
       assert html =~ ~s(data-started-at="2026-09-09T14:27:00.000000Z")
       assert html =~ ~s(id="stop-run")
       refute html =~ ~s(id="thinking-banner")
@@ -1044,7 +1030,6 @@ defmodule RailWeb.Live.RunConversationTest do
       max = signed_in.(model, [{"Session", 0.0, soon}], %{label: "max-2"})
       work = signed_in.(model, [{"Weekly", 0.0, later}], %{label: "work"})
       ops = signed_in.(model, [], %{label: "ops", status: :signed_out})
-      # Reset since the turn last tried, and not yet tried again.
       _roomy = signed_in.(model, [{"Weekly", 15.0, later}], %{label: "roomy"})
       _down = signed_in.(model, [], %{label: "down", status: :unavailable})
 
@@ -1147,7 +1132,6 @@ defmodule RailWeb.Live.RunConversationTest do
     end
   end
 
-  # A 400px floor overruns the column on an iPad, stacked or in landscape, and pushes the composer out.
   test "the chat pane takes whatever height its column leaves", %{
     task: task,
     roles: roles,
@@ -1264,7 +1248,7 @@ defmodule RailWeb.Live.RunConversationTest do
         task_id: task.id,
         role_id: roles[:engineer].id,
         status: :finished,
-        error: "The worktree setup script failed (Exited with code 1).",
+        error: "The setup script failed (Exited with code 1).",
         pending_chat: "Please add a test",
         started_at: DateTime.utc_now()
       })
@@ -1314,7 +1298,6 @@ defmodule RailWeb.Live.RunConversationTest do
     assert html =~ "has not started a conversation"
     assert html =~ ~s(id="retry-run")
 
-    # A stage the task has left is not entered again from here.
     {:ok, planning} =
       Pipeline.create_run(%{
         task_id: task.id,
@@ -1329,7 +1312,6 @@ defmodule RailWeb.Live.RunConversationTest do
     refute html =~ ~s(id="retry-run")
   end
 
-  # A failed curator holds Approve and Merge, so its Retry shows whether or not it has a conversation to resume.
   test "a curator that failed at Finalize offers Retry with why, and one at another stage or merged does not", %{
     project: project,
     task: task,
@@ -1385,7 +1367,6 @@ defmodule RailWeb.Live.RunConversationTest do
     assert html =~ ~s(data-qa="error-event")
     assert html =~ "claude reported error_during_execution: Eligibility check failed"
 
-    # A result that spent nothing says only its status, with no dangling separator.
     assert html =~ ~r/\[result\] error_during_execution\s*</
   end
 
@@ -1427,11 +1408,9 @@ defmodule RailWeb.Live.RunConversationTest do
     assert html =~
              ~r/id="subagent-[^"]+" data-qa="subagent-block" data-status="done".*Product.*wrote the ticket.*ticket saved/s
 
-    # Plan is still working, so the Designer may yet be handed its part: nothing reads as skipped.
     refute html =~ ~s(data-status="skipped")
     assert html =~ ~r/data-status="running".*Architect.*plan from the ticket/s
 
-    # The finished Product line is closed; the Architect still working is open on its own transcript.
     refute html =~ "Reading the issue."
     assert html =~ ~s(data-qa="subagent-transcript")
     assert html =~ ~r/id="activity-tile-1-0".*save_plan.*pi-warning-circle/s
@@ -1607,7 +1586,6 @@ defmodule RailWeb.Live.RunConversationTest do
 
     assert html =~ ~r/data-status="failed".*General Purpose.*look around/s
 
-    # A Designer line before the Architect's means there was a screen, so none is marked skipped; a re-save is one option.
     assert html =~ ~r/data-status="done".*Designer.*three options.*1 option/s
     refute html =~ "skipped"
   end
@@ -1692,7 +1670,6 @@ defmodule RailWeb.Live.RunConversationTest do
 
       doc = Floki.parse_fragment!(html)
 
-      # The tray opens folded: its count and Send show, and its rows wait for the fold.
       assert doc |> Floki.find("#plan-comment-tray-fold[aria-expanded='false']") |> length() == 1
       assert doc |> Floki.find("#plan-comment-tray-count") |> Floki.text() == "1"
       assert doc |> Floki.find("#send-plan-comments") |> Floki.text() =~ "Send 1"
@@ -1798,22 +1775,19 @@ defmodule RailWeb.Live.RunConversationTest do
 
   describe "the Review tray" do
     setup %{conn: conn, project: project, task: task, roles: roles} do
-      # Git is only ever asked through Rail.Git, so the worktree is a plain directory, on a branch that has
-      # changed nothing against main yet: no commits, an empty diff, nothing uncommitted.
-      worktree = Path.join(task.scratch_path, "worktree")
-      Enum.each([worktree, worktree <> ".git"], &File.mkdir_p!/1)
+      checkout = Path.join(task.scratch_path, "checkout")
+      Enum.each([checkout, checkout <> ".git"], &File.mkdir_p!/1)
 
       stub(Git, :load_branch_history, fn _task, _rounds ->
         %{base: "main", head: nil, commits: [], files: 0, additions: 0, deletions: 0}
       end)
 
       stub(Git, :load_diff, fn _scope, _task, _filter, _previous -> {:ok, []} end)
-      # Nothing the findings name is on the branch, so none of their places has lines to show.
       stub(Git, :load_diff_hunks, fn _scope, _task, ranges -> Enum.map(ranges, fn _range -> nil end) end)
-      stub(Git, :branch_fingerprint, fn _worktree_path -> %{head_sha: String.duplicate("a", 40), dirty_digest: ""} end)
-      stub(Git, :worktree_dirty?, fn _worktree_path -> false end)
+      stub(Git, :branch_fingerprint, fn _checkout_path -> %{head_sha: String.duplicate("a", 40), dirty_digest: ""} end)
+      stub(Git, :checkout_dirty?, fn _checkout_path -> false end)
 
-      {:ok, task} = Pipeline.update_task(task, %{stage: :review, worktree_path: worktree})
+      {:ok, task} = Pipeline.update_task(task, %{stage: :review, checkout_path: checkout})
       on_exit(fn -> File.rm_rf(task.scratch_path) end)
 
       {:ok, run} =
@@ -1911,7 +1885,6 @@ defmodule RailWeb.Live.RunConversationTest do
       ada_view |> element("#send-review-tray", "Send 2") |> render_click()
       _settled = render(ada_view)
 
-      # The tray empties: the Fix finding and the comments went out, and nothing waits to be sent mid-round.
       refute has_element?(ada_view, "#review-send-tray [data-qa=review_tray_comment]")
       refute has_element?(ada_view, "#review-tray-finding-nil-crash")
       assert has_element?(ada_view, "#review-send-tray", "Nothing to send")
@@ -1938,7 +1911,6 @@ defmodule RailWeb.Live.RunConversationTest do
       assert has_element?(grace_view, "#review-tray-finding-a-nit")
     end
 
-    # Cleanup in another tab takes the branch away under a page still showing Send.
     test "Open shows the finding in Findings, a Screen row opens its state in the screen view, and a Send on a page drawn before the task was cleaned up says so and sends nothing",
          %{task: task, ada: ada, ada_conn: ada_conn, diff: diff} do
       {:ok, _mine} = Pipeline.create_screen_comment(ada, task, %{"key" => "toolbar", "body" => "Fold it."})
@@ -1988,7 +1960,6 @@ defmodule RailWeb.Live.RunConversationTest do
       refute has_element?(view, "[data-qa=review_tray_comment]")
       assert Pipeline.list_diff_comments(ada, task, unsent: true) == []
 
-      # Under Findings the conversation is only its trays.
       view
       |> with_target("#conversation-tray")
       |> render_click("remove_review_tray_comment", %{"kind" => "diff", "id" => "x"})
@@ -2049,7 +2020,6 @@ defmodule RailWeb.Live.RunConversationTest do
       assert has_element?(view, "#review-send-tray [data-kind=diff]", "Ada's.")
     end
 
-    # A tab that lost a Send to another one was told the lead works, and still says so after the lead stopped.
     test "the tray opens folded and unfolds and folds again, a Send refused says why in its hint, and the reason goes once the stage hands on a new gate",
          %{task: task, run: run, ada_conn: ada_conn} do
       {:ok, view, _html} = live(ada_conn, ~p"/tasks/#{task.id}")
@@ -2075,7 +2045,6 @@ defmodule RailWeb.Live.RunConversationTest do
       view |> element("#send-review-tray") |> render_click()
       assert has_element?(view, "#review-send-tray-hint", "The Review lead is working. Send waits until it stops.")
 
-      # The stage hands the page its gate in a message of its own, which queues behind the first render.
       for status <- [:running, :finished] do
         {:ok, _run} = run |> Repo.reload!() |> Pipeline.update_run(%{status: status})
         send(view.pid, {:pipeline_changed, task.id})
@@ -2103,7 +2072,6 @@ defmodule RailWeb.Live.RunConversationTest do
     } do
       Repo.update_all(from(f in Finding, where: f.task_id == ^task.id), set: [decision: :skip])
       {:ok, view, _html} = live(ada_conn, ~p"/tasks/#{task.id}?item=plan")
-      # The stage hands the page its tray in a message of its own, which queues behind the first render.
       _settled = render(view)
 
       view |> element("#finish-review") |> render_click()
@@ -2112,7 +2080,6 @@ defmodule RailWeb.Live.RunConversationTest do
       refute has_element?(view, "#review-send-tray")
       assert has_element?(view, "#composer-root")
 
-      # At Finalize the conversation still talks to the review agent, whose tray is where comments are sent from.
       {:ok, _comment} = Pipeline.create_diff_comment(ada, task, Map.put(diff, :body, "One more thing."))
       _settled = render(view)
 
@@ -2135,9 +2102,7 @@ defmodule RailWeb.Live.RunConversationTest do
       diff: diff
     } do
       {:ok, _mine} = Pipeline.create_diff_comment(ada, task, Map.put(diff, :body, "Name it."))
-      # The card is a message in the conversation, which only the Plan item shows in full, beside it.
       {:ok, view, _html} = live(ada_conn, ~p"/tasks/#{task.id}?item=plan")
-      # The stage hands the page its tray in a message of its own, which queues behind the first render.
       _settled = render(view)
 
       expect(Tools, :start_os_process, fn spawned, _argv -> {:ok, %OsProcess{run: %{spawned | status: :running}}} end)

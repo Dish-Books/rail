@@ -25,13 +25,11 @@ defmodule Rail.Pipeline.Actions.ApproveTask do
          :ok <- approvable(task),
          :ok <- Pipeline.check_learnings(task),
          {:ok, %User{login: login} = user, token} <- lead(scope),
-         # Held per lead, so a second click or tab waits for the first and finds its approval rather than posting another.
          :ok <-
            :global.trans({{:approve_task, task.id, user.id}, self()}, fn ->
              with {:ok, approvals} <- Pipeline.list_approvals(task), do: approve(approvals, login, token, task)
            end) do
       read = Pipeline.list_approvals(task)
-      # GitHub holds the approval now, so every page reads it again even when this read failed.
       Phoenix.PubSub.broadcast(Rail.PubSub, "outputs:#{task.id}", {:approvals_changed, task.id})
 
       case read do
@@ -63,7 +61,6 @@ defmodule Rail.Pipeline.Actions.ApproveTask do
     else
       case GitHub.approve_pull_request(token, project.github_repo, task.pr_number) do
         {:ok, _review} -> :ok
-        # A token Rail believed good and GitHub does not is a lead who has to sign in again, like one with none.
         {:error, {:github_api_error, 401, _body}} -> {:error, :no_github_token}
         {:error, {:github_api_error, _status, _body} = refusal} -> {:error, {:approve_refused, message(refusal)}}
         {:error, _unreached} = error -> error
@@ -71,7 +68,6 @@ defmodule Rail.Pipeline.Actions.ApproveTask do
     end
   end
 
-  # GitHub puts why it refused a review in its errors list, under a message as general as "Unprocessable Entity".
   defp message({:github_api_error, _status, %{"message" => "" <> message} = body}) do
     errors = for error <- List.wrap(body["errors"]), "" <> text <- [error_text(error)], do: text
     Enum.join([message | errors], ": ")

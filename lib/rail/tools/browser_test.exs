@@ -11,11 +11,6 @@ defmodule Rail.Tools.BrowserTest do
     %{url: url}
   end
 
-  # The upgrade takes a round trip, and a caller that does not know that sends its
-  # first command straight away. A connection that read its own mailbox while
-  # upgrading swallowed that call and the caller waited for a reply to a command
-  # that was never sent.
-  # The wait covers opening the websocket too, which a loaded suite can make slow.
   test "answers a command sent before the upgrade has finished", %{url: url} do
     {:ok, connection} = Browser.start_link(url: url)
 
@@ -23,8 +18,6 @@ defmodule Rail.Tools.BrowserTest do
              Browser.call(connection, "Target.createTarget", %{url: "about:blank"}, 15_000)
   end
 
-  # Chrome refuses a frame carrying any key beyond these four, so what goes on the
-  # wire is asserted rather than what it was meant to be.
   test "puts the method's arguments under params and the session at the top", %{url: url} do
     {:ok, connection} = Browser.start_link(url: url)
 
@@ -44,9 +37,6 @@ defmodule Rail.Tools.BrowserTest do
     assert {:ok, %{"echo" => %{}, "session" => nil}} = Browser.call(connection, "Browser.getVersion")
   end
 
-  # Acknowledging a screencast frame addresses the tab and names the frame, and
-  # both of those are spelt `sessionId` in Chrome's own protocol. The one that
-  # routes is the one Rail calls `:session`.
   test "a method whose own arguments include a session id still reaches its tab", %{url: url} do
     {:ok, connection} = Browser.start_link(url: url)
 
@@ -54,19 +44,14 @@ defmodule Rail.Tools.BrowserTest do
              Browser.call(connection, "Page.screencastFrameAck", %{session: "sess_1", sessionId: 7})
   end
 
-  # Acknowledging a frame happens many times a second and its answer carries
-  # nothing, so waiting for one would hold up the next frame for no reason.
   test "a cast reaches Chrome without anybody waiting for the answer", %{url: url} do
     {:ok, connection} = Browser.start_link(url: url)
 
     assert :ok = Browser.cast(connection, "Page.screencastFrameAck", %{sessionId: 1})
 
-    # The connection is still good, which is the whole of what a cast promises.
     assert {:ok, %{"echo" => %{}}} = Browser.call(connection, "Browser.getVersion")
   end
 
-  # A caller that others wait on asks and carries on, and picks the answer out of
-  # its mailbox when it comes.
   test "a request returns at once and its answer arrives as a message", %{url: url} do
     {:ok, connection} = Browser.start_link(url: url)
 
@@ -76,30 +61,22 @@ defmodule Rail.Tools.BrowserTest do
     assert {:reply, {:ok, %{"echo" => %{"n" => 1}}}} = :gen_server.check_response(message, request)
   end
 
-  # A DevTools URL carries a query in some Chrome builds, and dropping it asks
-  # the wrong endpoint for the socket.
   test "a url with a query keeps it", %{url: url} do
     {:ok, connection} = Browser.start_link(url: url <> "?foo=1")
 
     assert {:ok, %{"echo" => %{}}} = Browser.call(connection, "Browser.getVersion")
   end
 
-  # A long-lived socket carries things that are not answers, and none of them is
-  # a reason to take the connection down or to wake a caller with nonsense.
   test "noise on the wire is ignored rather than answered", %{url: url} do
     {:ok, connection} = Browser.start_link(url: url)
 
-    # A reply with no result and no error is still that command's answer.
     assert {:ok, %{}} = Browser.call(connection, "Test.Noise")
 
-    # Anything in this process's own mailbox that is not the socket's.
     send(connection, :tick)
 
     assert {:ok, %{"echo" => %{}}} = Browser.call(connection, "Browser.getVersion")
   end
 
-  # Chrome exiting closes the socket, and a connection to a browser that is gone
-  # would accept commands and time out on every one of them.
   test "the connection ends when the socket does", %{url: url} do
     Process.flag(:trap_exit, true)
     {:ok, connection} = Browser.start_link(url: url)
@@ -109,8 +86,6 @@ defmodule Rail.Tools.BrowserTest do
     assert_receive {:EXIT, ^connection, :normal}, 5_000
   end
 
-  # Chrome answers whenever each command is ready, so a caller waits on its own id
-  # rather than on the next frame to arrive.
   test "a slow command does not hold up the one behind it", %{url: url} do
     {:ok, connection} = Browser.start_link(url: url)
 
@@ -121,8 +96,6 @@ defmodule Rail.Tools.BrowserTest do
     assert {:ok, %{"echo" => %{"n" => 1}}} = Task.await(slow)
   end
 
-  # A page that navigated out from under a command is ordinary, so a refusal comes
-  # back rather than raising.
   test "a command Chrome refuses comes back as an error", %{url: url} do
     {:ok, connection} = Browser.start_link(url: url)
 
@@ -144,9 +117,6 @@ defmodule Rail.Tools.BrowserTest do
     assert_receive {:cdp_event, "Page.screencastFrame", _params}
   end
 
-  # The connect happens after the process is up, so a browser that is not there
-  # takes the connection down rather than failing the start. Whatever is
-  # supervising it hears that, which is what tells the session its browser is gone.
   test "a connection to nothing goes down saying why" do
     Process.flag(:trap_exit, true)
 

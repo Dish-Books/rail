@@ -7,7 +7,6 @@ defmodule Rail.Issues.Actions.RunIssueChat do
   import Ecto.Query
 
   alias Rail.ChatImages
-  alias Rail.Git
   alias Rail.Issues.Schemas.ChatMessage
   alias Rail.Issues.Schemas.Comment
   alias Rail.Issues.Schemas.Issue
@@ -22,7 +21,6 @@ defmodule Rail.Issues.Actions.RunIssueChat do
 
   @stale_after_minutes 45
   @timeout to_timeout(minute: 30)
-  # In the order the note names them: {result key, field, the note when it is written, its name}.
   @fields [
     {"title", :title, "Edited the title", "title"},
     {"description", :description, "Edited the description", "description"},
@@ -39,7 +37,6 @@ defmodule Rail.Issues.Actions.RunIssueChat do
     started_at = DateTime.utc_now()
     stale = DateTime.shift(started_at, minute: -@stale_after_minutes)
 
-    # Only an issue someone asked about: a retried or rescued job whose pass already finished runs nothing.
     {claimed, _rows} =
       Repo.update_all(
         from(i in Issue,
@@ -64,12 +61,9 @@ defmodule Rail.Issues.Actions.RunIssueChat do
       try do
         pass(issue, token)
       rescue
-        # A crash still reaches Sentry, but never leaves the chat stuck on Running.
         exception ->
           finish(issue, {:error, "The agent's pass crashed: #{Exception.message(exception)}"})
           reraise exception, __STACKTRACE__
-      after
-        _removed = Git.remove_worktree(issue.project.clone_path, worktree_path(issue))
       end
 
     finish(issue, outcome)
@@ -85,8 +79,8 @@ defmodule Rail.Issues.Actions.RunIssueChat do
     with {:ok, role} <- role(issue),
          :ok <- check_tools(issue, role),
          :ok <- write_files(issue),
-         {:ok, worktree} <- Git.checkout_detached_worktree(issue.project, worktree_path(issue)),
-         {:ok, _output} <- agent(issue, role, worktree, token),
+         checkout = Rail.k8s().seed_checkout,
+         {:ok, _output} <- agent(issue, role, checkout, token),
          {:ok, result} <- read_result(issue) do
       apply_result(issue, result)
     end
@@ -130,23 +124,21 @@ defmodule Rail.Issues.Actions.RunIssueChat do
     :ok
   end
 
-  defp agent(%Issue{} = issue, role, worktree, token) do
+  defp agent(%Issue{} = issue, role, checkout, token) do
     args =
       Tools.build_args(
         prompt: Pipeline.build_prompt(context_snippet: brief(issue, role)),
         model: role.model,
         reasoning_effort: to_string(role.reasoning_effort || :high),
         system_prompt: role.system_prompt,
-        work_dir: worktree
+        work_dir: checkout
       )
 
-    # It reads the ticket and the chat, only reads the code, and hands its result in through Rail.
     Tools.run_agent(role, args,
       env: %{"RAIL_MCP_TOKEN" => token},
-      cd: worktree,
+      cd: checkout,
       mounts: [Issue.chat_scratch_path(issue)],
       result_path: Path.join(Issue.chat_scratch_path(issue), "result.json"),
-      read_only_mounts: [worktree],
       timeout: @timeout
     )
   end
@@ -160,7 +152,6 @@ defmodule Rail.Issues.Actions.RunIssueChat do
     end
   end
 
-  # Under the issue's row lock, which EditIssue and creating a task wait on, so their writes are seen here.
   defp apply_result(%Issue{} = read, %{message: message, ticket: ticket}) do
     {:ok, {line, edited}} =
       Repo.transaction(fn ->
@@ -183,7 +174,6 @@ defmodule Rail.Issues.Actions.RunIssueChat do
     {:ok, line}
   end
 
-  # A task started during the pass reads the ticket as it stood, so the pass keeps every field.
   defp calculate_edits(%Issue{} = read, %Issue{} = current, ticket) do
     {attrs, notes} = Enum.reduce(@fields, {%{}, []}, &calculate_edit(&1, &2, read, current, ticket))
 
@@ -192,8 +182,6 @@ defmodule Rail.Issues.Actions.RunIssueChat do
       else: {attrs, Enum.reverse(notes)}
   end
 
-  # A field is written only while it reads as it did when the pass began, and only with a value the page could set.
-  # The notes are gathered newest first.
   defp calculate_edit({key, field, edited, name}, {attrs, notes}, read, current, ticket) do
     value = Map.get(ticket, key, :unchanged)
 
@@ -201,7 +189,6 @@ defmodule Rail.Issues.Actions.RunIssueChat do
       value == :unchanged or same?(value, Map.get(read, field)) ->
         {attrs, notes}
 
-      # Quoted as the agent wrote it, cut short so a long value cannot fill the note.
       not settable?(field, value) ->
         json = Jason.encode!(value)
         shown = if String.length(json) > 60, do: String.slice(json, 0, 60) <> "…", else: json
@@ -215,7 +202,6 @@ defmodule Rail.Issues.Actions.RunIssueChat do
     end
   end
 
-  # The result is JSON, so a priority arrives as a string and a cleared description as "" or null.
   defp same?(value, value), do: true
   defp same?(value, current) when is_binary(value) and is_atom(current), do: value == to_string(current)
   defp same?(_value, _current), do: false
@@ -237,7 +223,6 @@ defmodule Rail.Issues.Actions.RunIssueChat do
         {:error, _reason} when retrying ->
           nil
 
-        # The notice puts "Send a message to run it again." after the reason, so the reason ends its own sentence.
         {:error, reason} ->
           message = reason |> error_message() |> String.trim()
           if String.ends_with?(message, [".", "!", "?"]), do: message, else: message <> "."
@@ -265,7 +250,6 @@ defmodule Rail.Issues.Actions.RunIssueChat do
   defp error_message(:backend_signed_out),
     do: "The Triage role's backend is signed out. Sign it in under Settings → Backends."
 
-  # The pass asks GitHub only for the token that fetches the default branch.
   defp error_message({:github_api_error, status, %{"message" => said}}) when is_binary(said),
     do: "Rail could not get a GitHub token to fetch the code. GitHub answered #{status}: #{said}"
 
@@ -275,8 +259,6 @@ defmodule Rail.Issues.Actions.RunIssueChat do
   defp error_message(exception) when is_exception(exception), do: "The agent failed: #{Exception.message(exception)}"
   defp error_message(reason) when is_binary(reason), do: reason
   defp error_message(reason), do: "The agent failed: #{inspect(reason)}"
-
-  defp worktree_path(%Issue{id: id, project: project}), do: Path.join(project.clone_path, ".worktrees/issue-chat-#{id}")
 
   defp issue_file(%Issue{} = issue) do
     comments =

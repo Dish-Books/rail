@@ -36,7 +36,6 @@ defmodule RailWeb.Components.TriageImage do
           >
             <.icon name="pi-image" class="size-5 text-slate-400 dark:text-slate-500" />
           </span>
-          <%!-- Transparent rather than hidden while loading, since a lazy image that is not drawn never loads. --%>
           <img
             src={~p"/triage/messages/#{@message_id}/images/#{@image.external_id}"}
             alt=""
@@ -68,7 +67,6 @@ defmodule RailWeb.Components.TriageImage do
     """
   end
 
-  # Slack withheld the file, so Rail has no name or address for it.
   def triage_image(assigns) do
     ~H"""
     <div

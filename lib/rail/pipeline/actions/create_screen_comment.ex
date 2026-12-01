@@ -26,7 +26,6 @@ defmodule Rail.Pipeline.Actions.CreateScreenComment do
     changeset =
       %ScreenComment{task_id: task_id, user_id: user_id} |> with_comment_images(images) |> ScreenComment.changeset(attrs)
 
-    # Read again, so a page drawn before the task moved on cannot write after it.
     with %Task{cleaned_up_at: nil, stage: stage} = task when stage in [:review, :finalize, :merged] <-
            Repo.get!(Task, task_id),
          key = Ecto.Changeset.get_field(changeset, :key),

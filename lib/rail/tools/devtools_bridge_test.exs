@@ -1,5 +1,4 @@
 defmodule Rail.Tools.DevtoolsBridgeTest do
-  # The test process stands for the sandbox's runner connection, registered under the sandbox's id.
   use Rail.DataCase, async: true
 
   alias Rail.Tools.DevtoolsBridge

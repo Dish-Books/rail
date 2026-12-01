@@ -58,7 +58,6 @@ defmodule RailWeb.Settings.ConnectedAccountsLiveTest do
   } do
     assert {:ok, view, html} = live(conn, ~p"/settings/connected-accounts")
 
-    # Settings is in the rail for admins alone, so a dev reaches this page from the user menu.
     refute has_element?(view, "#nav-settings")
     refute has_element?(view, "#nav-overview[data-active='true']")
 
@@ -68,7 +67,6 @@ defmodule RailWeb.Settings.ConnectedAccountsLiveTest do
     assert has_element?(view, "#account-section #account-email", user.email)
     assert has_element?(view, "#account-avatar")
     assert has_element?(view, "#account-sign-out-button[href='/auth/logout']")
-    # Without Access set up, the page does not claim Access signed them in.
     refute has_element?(view, "#account-access")
     assert has_element?(view, "#github-account-section #github-login", user.login)
     assert has_element?(view, "#reconnect-github-button[href='/auth/github']")
@@ -96,7 +94,6 @@ defmodule RailWeb.Settings.ConnectedAccountsLiveTest do
     assert has_element?(view, "#connect-github-button[href='/auth/github']")
     refute has_element?(view, "#capability-commit-signing")
     refute has_element?(view, "#capability-repositories")
-    # Initials come from the name, and a disconnected user still has one.
     assert has_element?(view, "#account-name", user.name)
 
     auth = %Ueberauth.Auth{
@@ -170,11 +167,9 @@ defmodule RailWeb.Settings.ConnectedAccountsLiveTest do
 
     assert {:ok, view, _html} = live(authed_conn, ~p"/settings/connected-accounts")
 
-    # A user with no name falls back to the initial of their login.
     assert has_element?(view, "#account-avatar-placeholder", "N")
     assert has_element?(view, "#repository-access", "No repositories yet.")
 
-    # And with neither name nor login once GitHub is gone, to their email's.
     {:ok, _unlinked} = Users.unlink_github(Scope.for_user(user_no_avatar))
     assert {:ok, view, _html} = live(authed_conn, ~p"/settings/connected-accounts")
     assert has_element?(view, "#account-name", no_avatar_email)
@@ -589,7 +584,6 @@ defmodule RailWeb.Settings.ConnectedAccountsLiveTest do
                "Rail messages you when a task you own waits on you, and when someone else merges it."
              )
 
-      # No Slack expectation is left, so a request here would fail the test.
       view |> element("#slack-notifications-switch") |> render_click()
 
       assert has_element?(view, "#slack-notifications-state", "Off")
@@ -626,7 +620,6 @@ defmodule RailWeb.Settings.ConnectedAccountsLiveTest do
       assert has_element?(view, "#slack-notifications-switch[aria-checked='false']")
       assert %User{slack_notifications: false} = Repo.reload!(user)
 
-      # A change to the user that leaves notifications off keeps the reason up.
       {:ok, _renamed} = Users.update_user(system_scope(), Repo.reload!(user), %{name: "Renamed"})
       assert has_element?(view, "#slack-notifications-error")
 
@@ -707,7 +700,6 @@ defmodule RailWeb.Settings.ConnectedAccountsLiveTest do
       {:ok, second, _html} = live(conn, ~p"/settings/connected-accounts")
 
       first |> element("#slack-notifications-switch") |> render_click()
-      # What a tab that has not caught up yet sends.
       render_click(second, "set_slack_notifications", %{"kind" => "tasks", "on" => "true"})
 
       assert has_element?(second, "#slack-notifications-state", "On")
@@ -837,7 +829,6 @@ defmodule RailWeb.Settings.ConnectedAccountsLiveTest do
       assert has_element?(second, "#slack-support-notifications-state", "Off")
       assert has_element?(second, "#slack-support-notifications-switch[disabled]")
 
-      # What a tab that has not caught up yet sends.
       render_click(second, "set_slack_notifications", %{"kind" => "support", "on" => "true"})
 
       assert has_element?(second, "#slack-support-notifications-message", "Connect Slack to get notifications.")
@@ -916,7 +907,6 @@ defmodule RailWeb.Settings.ConnectedAccountsLiveTest do
                "Rail messages you when a customer writes in Support, in the projects you can see."
              )
 
-      # No Slack expectation is left, so a request here would fail the test.
       view |> element("#slack-support-notifications-switch") |> render_click()
 
       assert has_element?(view, "#slack-support-notifications-state", "Off")
@@ -950,7 +940,6 @@ defmodule RailWeb.Settings.ConnectedAccountsLiveTest do
       assert has_element?(first, "#slack-support-notifications-switch[aria-checked='false']")
       assert %User{slack_support_notifications: false} = Repo.reload!(user)
 
-      # Turning tasks on elsewhere leaves the support refusal up, since support messages are still off.
       Req.Test.expect(Slack, &Req.Test.json(&1, %{"ok" => true, "ts" => "1790000000.000100"}))
       second |> element("#slack-notifications-switch") |> render_click()
       assert has_element?(first, "#slack-notifications-state", "On")
@@ -976,7 +965,6 @@ defmodule RailWeb.Settings.ConnectedAccountsLiveTest do
         })
 
       {:ok, view, _html} = live(conn, ~p"/settings/connected-accounts")
-      # What a tab that has not caught up with the role change yet sends.
       user |> Ecto.Changeset.change(role: :tester) |> Repo.update!()
       render_click(view, "set_slack_notifications", %{"kind" => "support", "on" => "true"})
 

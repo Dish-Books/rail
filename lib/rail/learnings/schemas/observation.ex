@@ -36,7 +36,6 @@ defmodule Rail.Learnings.Schemas.Observation do
     field :text, :string
     field :excerpt, :string
     field :abandoned, :boolean, default: false
-    # A design comment's element as it was captured, its HTML and box, for the Learnings page to draw.
     field :capture, :map
 
     belongs_to :project, Project

@@ -7,7 +7,6 @@ defmodule Rail.Repo.Migrations.AddLearningsChannelToProjects do
       add :learnings_channel_external_id, :text
     end
 
-    # Every project keeps posting its digest where it does today: its oldest triage channel not marked external.
     execute """
     UPDATE projects SET
       learnings_slack_workspace_id = oldest.slack_workspace_id,

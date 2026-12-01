@@ -18,7 +18,6 @@ defmodule Rail.Issues.Actions.EditIssue do
   def edit_issue(%Scope{} = scope, %Issue{id: id, project_id: project_id}, %{} = attrs) do
     if Scope.can_access_project?(scope, project_id) do
       fn ->
-        # Read again under the row lock the issue chat's pass writes under, so the two take turns.
         query = from(i in Issue, where: i.id == ^id and i.project_id == ^project_id, lock: "FOR UPDATE")
 
         with %Issue{} = current <- Repo.one(query) || {:error, :not_found},
@@ -44,7 +43,6 @@ defmodule Rail.Issues.Actions.EditIssue do
     do: {:ok, put_change(changeset, :parent_id, nil)}
 
   defp put_parent(changeset, %Issue{} = current, %{"parent_id" => parent_id}) when is_binary(parent_id) do
-    # Two tabs making two issues each other's parent take turns here, so the second sees the first's parent.
     Repo.one!(from(p in Project, where: p.id == ^current.project_id, lock: "FOR UPDATE", select: p.id))
     parent = Repo.one(from(i in Issue, where: i.id == ^parent_id and i.project_id == ^current.project_id))
 
@@ -58,7 +56,6 @@ defmodule Rail.Issues.Actions.EditIssue do
 
   defp put_parent(changeset, %Issue{}, %{}), do: {:ok, changeset}
 
-  # The chain from the picked parent up to its root; `union` stops on a loop already in the data.
   defp below_issue?(%Issue{id: issue_id}, %Issue{id: parent_id}) do
     initial = from(i in Issue, where: i.id == ^parent_id, select: %{id: i.id, parent: i.parent_id})
     step = from(i in Issue, join: c in "chain", on: i.id == c.parent, select: %{id: i.id, parent: i.parent_id})

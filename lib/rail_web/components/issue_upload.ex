@@ -38,7 +38,6 @@ defmodule RailWeb.Components.IssueUpload do
     {:ok, socket}
   end
 
-  # Hidden while there is nothing to say, so it adds no gap to the box's layout; the input works hidden.
   def render(assigns) do
     ~H"""
     <form
@@ -61,7 +60,6 @@ defmodule RailWeb.Components.IssueUpload do
     """
   end
 
-  # The hook ties each ref to its placeholder by name, in order, so two pasted `image.png` files stay apart.
   def handle_event("upload", _params, socket) do
     %{file: upload} = socket.assigns.uploads
     new = Enum.reject(upload.entries, &Map.has_key?(socket.assigns.started, &1.ref))
@@ -83,7 +81,6 @@ defmodule RailWeb.Components.IssueUpload do
     {:noreply, Enum.reduce(refused, socket, &refuse/2)}
   end
 
-  # The hook names the files a reconnect cut off. This process never saw them, so it says they did not go up.
   def handle_event("upload_lost", %{"names" => names}, socket) when is_list(names) do
     case Enum.filter(names, &is_binary/1) do
       [] ->
@@ -111,7 +108,6 @@ defmodule RailWeb.Components.IssueUpload do
 
   def handle_async({:upload, ref}, {:ok, {:ok, url}}, socket) do
     {name, socket} = take_started(socket, ref)
-    # A PDF goes in as a link, by the same lowercased extension the stored type comes from.
     image = String.downcase(Path.extname(name)) != ".pdf"
     payload = %{form: socket.assigns.id, ref: ref, name: name, url: url, image: image}
     {:noreply, push_event(socket, "insert_file", payload)}
@@ -143,7 +139,6 @@ defmodule RailWeb.Components.IssueUpload do
     end
   end
 
-  # Named once per entry, from whichever of the form's change and its progress reaches the server first.
   defp announce(entry, socket) do
     if Map.has_key?(socket.assigns.started, entry.ref) do
       socket
@@ -172,7 +167,6 @@ defmodule RailWeb.Components.IssueUpload do
     |> push_event("upload_failed", %{form: socket.assigns.id, ref: ref})
   end
 
-  # A box that sent its comment gets a new counter, so a refusal about its files goes with the sent text.
   defp forget_refusal(%{assigns: %{nonce: nonce}} = socket, nonce), do: socket
   defp forget_refusal(socket, nonce), do: socket |> assign(:nonce, nonce) |> assign(:upload_error, nil)
 end

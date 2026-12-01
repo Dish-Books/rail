@@ -5,7 +5,6 @@ defmodule Rail.Git.Actions.CheckPush do
   do, or someone pushed to it outside Rail. Either way, merging `origin/<branch>` in is the way on.
   """
 
-  import Rail.Git.Utils.LocalCheckout
   import Rail.Git.Utils.WithCloneLock
   import Rail.Git.Utils.WorkTree
 
@@ -21,7 +20,7 @@ defmodule Rail.Git.Actions.CheckPush do
   `{:error, :history_rewritten}` when the remote's tip is a commit the branch once held; and
   `{:error, :pushed_outside_rail}` when it is one the branch never had.
   """
-  def check_push(%Task{worktree_name: branch} = task) do
+  def check_push(%Task{branch_name: branch} = task) do
     project = Repo.get!(Project, task.project_id)
 
     with {:ok, env} <- Git.credential_env(project),
@@ -34,8 +33,6 @@ defmodule Rail.Git.Actions.CheckPush do
     end
   end
 
-  # Fetched with the token into the project's clone, whose config is Rail's, then copied from there into the task's
-  # repository, and into a checkout on Rail's disk, which the agent merges it in from. The copy needs no token.
   defp fetch(%Project{clone_path: clone_path}, %Task{} = task, branch, env) do
     ref = "refs/remotes/origin/#{branch}"
     copy = ["fetch", "--quiet", "--no-tags", "--no-write-fetch-head", clone_path, "+#{ref}:#{ref}"]
@@ -47,17 +44,10 @@ defmodule Rail.Git.Actions.CheckPush do
                env: env,
                stderr_to_stdout: true
              ),
-           {_copied, 0} <- git(Task.repo_path(task), copy) do
-        case local_checkout(task) do
-          checkout when is_binary(checkout) -> git(checkout, copy)
-          nil -> {"", 0}
-        end
-      end
+           do: git(Task.repo_path(task), copy)
     end)
   end
 
-  # The branch's reflog has every tip it has been synced at, so the remote's tip is one it held when one of them
-  # reaches it: `rev-list` lists the tip only when none does.
   defp held?(repo, ref, branch) do
     {tips, 0} = git(repo, ["reflog", "show", "--format=%H", ref])
 

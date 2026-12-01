@@ -119,7 +119,6 @@ defmodule RailWeb.Components.LearningsChannelPicker do
     {:noreply, socket}
   end
 
-  # Only a channel this picker listed can be saved, whatever the click sent.
   def handle_event("pick", params, socket) do
     picked =
       for %{workspace: workspace, channels: channels} <- socket.assigns.groups || [],
@@ -252,8 +251,6 @@ defmodule RailWeb.Components.LearningsChannelPicker do
 
   defp close(socket), do: socket |> assign(:open, false) |> assign(:query, "")
 
-  # Slack is asked once, on first open; a workspace it cannot list for adds no group. Alerts never post in a
-  # channel triage marked as shared outside the team, so none is offered.
   defp load_groups(%{assigns: %{groups: nil}} = socket) do
     external = MapSet.new(Projects.list_slack_channels(external: true), &{&1.slack_workspace_id, &1.external_id})
 

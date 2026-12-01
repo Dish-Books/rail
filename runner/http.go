@@ -15,19 +15,12 @@ import (
 	"time"
 )
 
-// The runner's HTTP listener, on loopback in the sandbox: what a command
-// reaches Rail's Claude proxy and MCP server through. Each request is one
-// channel: the runner opens it with the request line and headers, sends the
-// body on stream 0 and eof; Rail answers with head, the body on stream 0, and
-// close.
 const (
 	headWait = 10 * time.Minute
-	// Claude's requests carry a conversation, images and all.
+
 	maxRequestBody = 64 << 20
 )
 
-// The headers a request keeps on its way to Rail. Everything else, cookies and
-// hop-by-hop headers included, stays in the sandbox.
 var forwardedHeaders = map[string]bool{
 	"accept":                   true,
 	"anthropic-beta":           true,
@@ -69,8 +62,6 @@ func (d *daemon) localURL() string {
 	return d.httpURL
 }
 
-// claudeToken makes the credential one process gives the Claude proxy. It
-// names that process to the runner and is worth nothing outside the sandbox.
 func claudeToken() (string, error) {
 	b := make([]byte, 24)
 	if _, err := rand.Read(b); err != nil {
@@ -97,7 +88,6 @@ func (d *daemon) forgetToken(token string) {
 	d.mu.Unlock()
 }
 
-// tokenProc is the process a request's bearer names, or nil.
 func (d *daemon) tokenProc(r *http.Request) json.RawMessage {
 	token, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
 	if !ok {
@@ -169,13 +159,12 @@ func httpError(w http.ResponseWriter, status int, kind, message string) {
 	_, _ = w.Write(b)
 }
 
-// httpChan is one request to Rail and its response.
 type httpChan struct {
 	s      *session
 	ch     uint32
 	ctx    context.Context
 	cancel context.CancelFunc
-	out    *flow // the request body we send
+	out    *flow
 
 	mu     sync.Mutex
 	head   *inMsg
@@ -270,8 +259,6 @@ func (h *httpChan) sendBody(r io.Reader) {
 	}
 }
 
-// respond writes Rail's answer as it arrives, flushing each part so a
-// stream reaches its reader as Rail sends it, and acking what it wrote.
 func (h *httpChan) respond(w http.ResponseWriter) {
 	flusher, _ := w.(http.Flusher)
 	deadline := time.NewTimer(headWait)

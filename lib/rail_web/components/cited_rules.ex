@@ -39,7 +39,6 @@ defmodule RailWeb.Components.CitedRules do
     """
   end
 
-  # In the order the line cites them, each once, and only the ones the page loaded.
   defp cited(html, rules) do
     for [_code, id] <- Regex.scan(~r/<code>(lrn_[^<\s]+)<\/code>/, html || ""),
         rule = Map.get(rules, id),

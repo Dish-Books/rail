@@ -22,7 +22,6 @@ defmodule Rail.Users.Actions.DeleteSigningKey do
          :ok <- GitHub.delete_signing_key(token, key_id) do
       forget(user)
     else
-      # A token Rail believed good and GitHub does not: they sign in again, like someone with none.
       {:error, {:github_api_error, 401, _body}} -> {:error, :no_github_token}
       error -> error
     end

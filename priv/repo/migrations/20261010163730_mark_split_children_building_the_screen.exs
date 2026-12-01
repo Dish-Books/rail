@@ -1,8 +1,6 @@
 defmodule Rail.Repo.Migrations.MarkSplitChildrenBuildingTheScreen do
   use Ecto.Migration
 
-  # Approval gave a split saved before the mark the design for every child, so each of its children is
-  # marked as building the screen. The file keeps its mtime, which `read_split/1` reads as when it was saved.
   def up do
     %{rows: rows} =
       repo().query!("""

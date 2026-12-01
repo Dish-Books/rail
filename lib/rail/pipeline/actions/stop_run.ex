@@ -32,15 +32,10 @@ defmodule Rail.Pipeline.Actions.StopRun do
     queued = run.pending_chat
     was_running = Run.running?(run)
 
-    # Take the queue off the row before the kill, not after. Stopping the process
-    # settles the run synchronously, and a settle that still saw a queued message
-    # would send it out from under the caller - twice over, racing whoever sends
-    # it next for the one copy of the text.
     {:ok, drained} = run |> Run.changeset(%{pending_chat: nil}) |> Repo.update()
 
     stop_live_process(scope, drained, opts)
 
-    # A round of plan comments handed back goes back to the tray rather than the composer.
     queued =
       if is_binary(queued) and not Keyword.get(opts, :resending, false),
         do: withdraw_plan_comments(run.task, queued),
@@ -58,8 +53,6 @@ defmodule Rail.Pipeline.Actions.StopRun do
       |> Run.changeset(%{status: :finished})
       |> Repo.update()
 
-    # A run stopped in line, or while it waited for usage, never ran, so no settle
-    # announces it: the Overview and the task page are both told here.
     Phoenix.PubSub.broadcast(Rail.PubSub, "run:#{run.id}", {:run_changed, run.id})
     broadcast_pipeline_changed(%{stopped | task: run.task})
   end

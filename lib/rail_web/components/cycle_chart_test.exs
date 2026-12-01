@@ -36,7 +36,6 @@ defmodule RailWeb.Components.CycleChartTest do
     assert ["Mon Oct 26", "Tue Oct 27"] = Floki.attribute(doc, "rect[data-day]", "data-date")
     assert ["0", "1"] = Floki.attribute(doc, "g[data-marker]", "data-marker")
     assert ["hidden", "hidden"] = Floki.attribute(doc, "g[data-marker]", "class")
-    # One day wide, and the first starts where the chart does rather than a half step before it.
     assert ["4.0", "16.0"] = Floki.attribute(doc, "rect[data-day]", "x")
     assert ["12.0", "24.0"] = Floki.attribute(doc, "rect[data-day]", "width")
     assert ["0"] = doc |> Floki.find("svg[role=img]") |> Floki.attribute("tabindex")
@@ -71,7 +70,6 @@ defmodule RailWeb.Components.CycleChartTest do
   end
 
   test "the target rises from 0 on weekdays only, reaching the latest scope by the last Saturday, with weekends hatched" do
-    # A Monday to the Sunday four weeks on.
     cycle = %{
       starts_on: ~D[2026-10-26],
       ends_on: ~D[2026-11-22],
@@ -95,7 +93,6 @@ defmodule RailWeb.Components.CycleChartTest do
     assert y.(0) == 128.0
     assert ["7 4"] = Floki.attribute(doc, "path[data-line=target]", "stroke-dasharray")
 
-    # Friday rises to Saturday, then it holds to Monday, and again on the last weekend.
     assert y.(5) < y.(4)
     assert y.(5) == y.(6)
     assert y.(6) == y.(7)
@@ -160,7 +157,6 @@ defmodule RailWeb.Components.CycleChartTest do
     assert [_first, _second, _third, {304.4, band_edge}] = bands
     assert_in_delta band_edge, 316.0, 0.1
 
-    # A tenth is what rounding each edge to one decimal can leave of an overlap.
     for {band_left, band_right} <- bands do
       read =
         for {[weekday], left, right} <- spans,

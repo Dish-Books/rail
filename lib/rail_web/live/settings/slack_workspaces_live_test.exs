@@ -37,7 +37,6 @@ defmodule RailWeb.Settings.SlackWorkspacesLiveTest do
     view |> form("#slack-workspace-form", %{"slack_workspace" => %{"name" => "Acme"}}) |> render_change()
     assert render(view) =~ "can&#39;t be blank"
 
-    # Typed tokens survive the re-render that typing in the other field causes.
     view
     |> form("#slack-workspace-form", %{"slack_workspace" => %{"name" => "Acme", "token" => "xoxb-acme"}})
     |> render_change()
@@ -90,7 +89,6 @@ defmodule RailWeb.Settings.SlackWorkspacesLiveTest do
     view |> element("#edit-slack-workspace-#{workspace.id}") |> render_click()
     assert has_element?(view, "#modal-title", "Edit Slack Workspace")
 
-    # Only what was typed here is echoed back; the saved tokens never reach the page.
     view |> form("#slack-workspace-form", %{"slack_workspace" => %{"name" => "After"}}) |> render_change()
     refute render(view) =~ "xoxb-1"
     refute render(view) =~ "xapp-1"
@@ -118,7 +116,6 @@ defmodule RailWeb.Settings.SlackWorkspacesLiveTest do
         "/api/auth.test" ->
           Req.Test.json(conn, %{"ok" => true, "team_id" => "#{team_id}#{System.unique_integer()}"})
 
-        # Asked by the socket itself before it does anything else, so here is where it joins the test's sandbox.
         "/api/apps.connections.open" ->
           Ecto.Adapters.SQL.Sandbox.allow(Repo, test, self())
           Req.Test.json(conn, %{"ok" => true, "url" => url})

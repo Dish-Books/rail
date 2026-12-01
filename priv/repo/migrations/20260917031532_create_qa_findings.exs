@@ -21,7 +21,6 @@ defmodule Rail.Repo.Migrations.CreateQaFindings do
       add :caused_by_change, :boolean, default: true, null: false
       add :evidence, :jsonb, default: "[]", null: false
 
-      # The human's alone, and nothing until they say so.
       add :decision, :text
 
       timestamps()

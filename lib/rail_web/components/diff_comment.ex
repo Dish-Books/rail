@@ -93,7 +93,6 @@ defmodule RailWeb.Components.DiffComment do
         >
           Not sent
         </span>
-        <%!-- Shown from the click on Send until its reply redraws the comment as Sent. --%>
         <span
           :if={@comment.status == :unsent}
           data-qa="diff_comment_sending"
@@ -196,7 +195,6 @@ defmodule RailWeb.Components.DiffComment do
     """
   end
 
-  # A comment of pictures alone says so on its folded line.
   defp folded_text(%{body: body, images: [_one]}) when body in [nil, ""], do: "1 picture"
 
   defp folded_text(%{body: body, images: [_first | _rest] = images}) when body in [nil, ""],

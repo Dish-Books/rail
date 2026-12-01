@@ -15,7 +15,6 @@ defmodule Rail.Issues.Actions.SetIssueCycle do
   `"issues"`. Returns the issue as it now reads, unwritten when it already has that cycle.
   """
   def set_issue_cycle(%Scope{} = scope, %Issue{id: id, project_id: project_id}, cycle_id) do
-    # Read again, both under the issue's own project: a queued pick can name a cycle the page no longer offers.
     current = Repo.one(from(i in Issue, where: i.id == ^id and i.project_id == ^project_id))
     cycle = cycle_id && Repo.one(from(c in Cycle, where: c.id == ^cycle_id and c.project_id == ^project_id))
 

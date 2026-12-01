@@ -24,11 +24,9 @@ defmodule Rail.Support.Schemas.Conversation do
     field :status, Ecto.Enum, values: @statuses, default: :waiting
     field :done_at, :utc_datetime_usec
     field :last_message_at, :utc_datetime_usec
-    # Intercom's own `updated_at`, so an older read never overwrites a newer one.
     field :intercom_updated_at, :utc_datetime_usec
     field :reply_text, :string
     field :drafting_since, :utc_datetime_usec
-    # The lock a pass holds, and the MCP token it was given while it holds it.
     field :agent_started_at, :utc_datetime_usec
     field :mcp_token_hash, :binary, redact: true
     field :agent_error, :string
@@ -146,10 +144,6 @@ defmodule Rail.Support.Schemas.Conversation do
     Path.join([root, project_id, "support", id])
   end
 
-  def worktree_path(%__MODULE__{id: id, project: %Project{clone_path: clone_path}}),
-    do: Path.join(clone_path, ".worktrees/support-#{id}")
-
-  # Quoted line by line, so a message's own Markdown stays inside its quote.
   defp transcript_entry(%Message{} = message) do
     files = Enum.map(message.attachments, &"[#{&1.name}](#{&1.url})")
     body = [message.text | files] |> Enum.reject(&(&1 == "")) |> Enum.join("\n\n")

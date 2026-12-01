@@ -17,7 +17,6 @@ defmodule RailWeb.Utils.ReadMcpFindings do
   def read_mcp_findings(scope, identifier) do
     case Issues.find_issue(scope, identifier, preload: [task: :issue]) do
       {:ok, %Issue{task: %Task{} = task} = issue} ->
-        # Read on both sides of the list, so every version it gives names the round its findings came from.
         round = length(Pipeline.read_review(task))
         findings = Pipeline.list_findings(task)
 

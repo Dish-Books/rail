@@ -23,7 +23,7 @@ defmodule RailWeb.Components.TaskPlatforms do
     ~H"""
     <div
       id="task-platforms"
-      class="shrink-0 flex flex-wrap items-center gap-2 px-5 py-2 border-b border-slate-200 dark:border-slate-700 text-xs"
+      class="shrink-0 flex flex-wrap items-center gap-2 px-5 py-2 border-t border-slate-200 dark:border-slate-700 text-xs"
     >
       <span
         :for={chip <- @chips}

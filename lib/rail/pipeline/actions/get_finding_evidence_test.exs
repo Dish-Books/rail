@@ -55,7 +55,6 @@ defmodule Rail.Pipeline.Actions.GetFindingEvidenceTest do
     %{task: task, qa: qa, shot: shot, log: log, pdf: pdf, bin: bin}
   end
 
-  # What the file holds picks the kind, because an agent wrote it and chose its name.
   test "each attached file is found by the finding's key and its place, with what it holds", %{
     task: task,
     qa: qa,
@@ -88,7 +87,6 @@ defmodule Rail.Pipeline.Actions.GetFindingEvidenceTest do
     assert {:error, :not_found} = Pipeline.get_finding_evidence(task, "no-such-finding", 0)
   end
 
-  # `lstat` rather than `stat`, so a link swapped in for the copy is never followed out of the folder.
   test "a copy gone or swapped for a symlink since it was attached is not found", %{
     task: task,
     qa: qa,

@@ -107,7 +107,7 @@ defmodule RailWeb.Components.AgentChat do
         :if={@error}
         id={"#{@id}-error"}
         role="alert"
-        class="mx-3 mt-3 rounded-lg border border-red-300 dark:border-red-800 bg-red-50 dark:bg-red-950/30 px-3 py-2 text-[12.5px] text-red-800 dark:text-red-200 flex items-start gap-2"
+        class="mx-3 my-3 rounded-lg border border-red-300 dark:border-red-800 bg-red-50 dark:bg-red-950/30 px-3 py-2 text-[12.5px] text-red-800 dark:text-red-200 flex items-start gap-2"
       >
         <.icon name="pi-warning-circle" class="size-4 mt-px shrink-0" />
         <span class="min-w-0 break-words">

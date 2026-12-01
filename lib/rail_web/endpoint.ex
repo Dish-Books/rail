@@ -11,12 +11,10 @@ defmodule RailWeb.Endpoint do
     secure: @cookie_secure
   ]
 
-  # Compressed because a large diff is sent whole, and its markup repeats itself line after line.
   socket "/live", Phoenix.LiveView.Socket,
     websocket: [connect_info: [session: @session_options], compress: true],
     longpoll: [connect_info: [session: @session_options]]
 
-  # The kit is served to pages with no origin: sandboxed frames and the file:// screenshot.
   plug Plug.Static,
     at: "/design-kit",
     from: {:rail, "priv/static/design-kit"},
@@ -27,7 +25,6 @@ defmodule RailWeb.Endpoint do
     at: "/",
     from: :rail,
     gzip: not code_reloading?,
-    # Prefixes, not names: phx.digest renames favicon.svg to favicon-<hash>.svg.
     only_matching: Enum.map(RailWeb.static_paths(), &Path.rootname/1)
 
   if code_reloading? do

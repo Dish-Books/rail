@@ -22,7 +22,6 @@ defmodule RailWeb.Components.DescriptionEditor do
   def render(assigns) do
     ~H"""
     <div id={@id} class="space-y-3">
-      <%!-- LiveView leaves the editor alone; the saved text rides on data-saved, which the hook takes when it can. --%>
       <div
         id={"issue-description-#{@issue.id}"}
         data-qa="issue-description"
@@ -53,7 +52,6 @@ defmodule RailWeb.Components.DescriptionEditor do
         current_scope={@current_scope}
       />
 
-      <%!-- The hook shows this while Rail cannot take a save, so it is rendered hidden and never by the server. --%>
       <div
         id={"#{@id}-notice"}
         role="alert"

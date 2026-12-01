@@ -107,8 +107,8 @@ defmodule Rail.Issues.Actions.SendIssueChatTest do
       %{
         issue_id: issue_id,
         stage: :plan,
-        worktree_name: "chat-#{unique}",
-        worktree_path: "/tmp/chat-#{unique}/worktree",
+        branch_name: "chat-#{unique}",
+        checkout_path: "/tmp/chat-#{unique}/worktree",
         scratch_path: "/tmp/chat-#{unique}/scratch"
       },
       issue.project_id

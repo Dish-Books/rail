@@ -18,7 +18,6 @@ defmodule Rail.Git.Actions.FastForwardBranch do
 
   @wip "refs/rail/wip"
 
-  # Fixed, as the snapshots a sync takes are, so the same work is the same commit whoever's checkout it is.
   @wip_identity %{
     "GIT_AUTHOR_NAME" => "Rail",
     "GIT_AUTHOR_EMAIL" => "rail@localhost",
@@ -36,7 +35,6 @@ defmodule Rail.Git.Actions.FastForwardBranch do
     repo = Task.repo_path(task)
 
     with :ok <- Git.sync_checkout(task, fresh: true),
-         # One that fails leaves the copy fetched last, which is still the default branch as Rail last had it.
          _copied = Git.copy_default_branch(project, task),
          {:ok, head} <- git(repo, ["rev-parse", "--verify", "refs/heads/#{task_branch(task)}^{commit}"]),
          {:ok, target} <- git(repo, ["rev-parse", "--verify", "refs/remotes/origin/#{base}^{commit}"]) do
@@ -54,7 +52,6 @@ defmodule Rail.Git.Actions.FastForwardBranch do
         {:ok, %{"kept" => "diverged"}} -> {:error, :own_commits}
         {:ok, %{"kept" => "conflicts", "paths" => paths}} -> {:error, {:conflicts, paths}}
         {:ok, %{"head" => ^target}} -> Git.sync_checkout(task, fresh: true)
-        # A runner from before `head` was read, or a checkout that moved on meanwhile.
         {:ok, %{} = stayed} -> {:error, "the sandbox's checkout stayed at #{stayed["head"] || "its commit"}"}
         {:error, :not_running} -> move_repo(task, head, target)
         {:error, reason} -> {:error, reason}
@@ -62,8 +59,6 @@ defmodule Rail.Git.Actions.FastForwardBranch do
     end
   end
 
-  # The snapshot is the checkout's work only while it sits on the branch's head; one from an earlier head is left be.
-  # The branch moves first, on the condition it is still at `head`, so a move that loses a race takes no work with it.
   defp move_repo(%Task{} = task, head, target) do
     repo = Task.repo_path(task)
 
@@ -91,7 +86,6 @@ defmodule Rail.Git.Actions.FastForwardBranch do
 
   defp carry(_repo, _earlier_snapshot, _head, _target), do: {:ok, nil}
 
-  # Merges `work`, a commit on `head`, onto `target`, as git would merge the two. Returns the merged tree.
   defp merge_work(repo, head, target, work) do
     case Tools.run(
            "git",

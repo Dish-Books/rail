@@ -1,7 +1,4 @@
 [env]
-# Load the gitignored, per-worktree .env (written by scripts/setup-worktree.sh)
-# into the environment so config/*.exs pick up the isolated ports. Missing file is
-# tolerated — the primary checkout runs on defaults.
 _.file = ".env"
 
 [tools]
@@ -13,7 +10,6 @@ pnpm = "12.23.0"
 prek = "0.5.12"
 
 [hooks]
-# Installs .git/hooks/pre-push, shared by every worktree. docs/local-ci.md.
 postinstall = "prek install -t pre-push --allow-missing-config || echo 'prek: pre-push shim not installed — run: prek install -t pre-push'"
 
 [tasks.ci]

@@ -34,8 +34,6 @@ defmodule RailWeb.DemoControllerTest do
     assert get_resp_header(conn, "accept-ranges") == ["bytes"]
   end
 
-  # A player handed the whole file plays it from the start and nothing else, so
-  # seeking to a beat needs the range it asked for.
   test "answers the range a player asks for", %{conn: conn, task: task} do
     conn = conn |> put_req_header("range", "bytes=2-5") |> get(~p"/tasks/#{task.id}/demo/video")
 
@@ -50,10 +48,7 @@ defmodule RailWeb.DemoControllerTest do
     assert get_resp_header(conn, "content-range") == ["bytes 7-9/10"]
   end
 
-  # A player hangs up on the rest of a file all the time, and an error raised past
-  # the response already sent is answered with a 500 the logs then count.
   test "a player that hangs up mid-file ends the request, not a server error", %{conn: conn, task: task} do
-    # The test adapter reads the file where Bandit writes it to the socket.
     expect(File, :open!, fn _path, _modes, _read ->
       raise Bandit.TransportError, message: "Unrecoverable error: closed", error: :closed
     end)
@@ -69,8 +64,6 @@ defmodule RailWeb.DemoControllerTest do
     assert response(conn, 200) == "0123456789"
   end
 
-  # Anything else is answered with the whole file, which is always a correct
-  # answer to a range request even when it is not the best one.
   test "a range Rail does not understand is answered with the whole file", %{conn: conn, task: task} do
     for range <- ["bytes=nonsense", "bytes=5-2", "bytes=1-2-3", "seconds=0-4"] do
       conn = conn |> put_req_header("range", range) |> get(~p"/tasks/#{task.id}/demo/video")

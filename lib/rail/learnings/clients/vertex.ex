@@ -44,8 +44,6 @@ defmodule Rail.Learnings.Clients.Vertex do
     end
   end
 
-  # Goth exits when its server is slow or gone and raises when no credentials
-  # resolve; either is an embedding that cannot be made, not a crash for the caller.
   defp token do
     case Goth.fetch(Rail.Goth) do
       {:ok, %{token: token}} -> {:ok, token}

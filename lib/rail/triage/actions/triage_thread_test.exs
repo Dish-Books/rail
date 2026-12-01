@@ -18,10 +18,6 @@ defmodule Rail.Triage.Actions.TriageThreadTest do
   alias Rail.Users
 
   setup context do
-    # A pass checks the default branch out and reads the Triage prompt from it, both through Rail.Git.
-    # The project has no clone, so these answer as git would for a default branch with no .rail/prompts.
-    stub(Git, :checkout_detached_worktree, fn _project, worktree_path -> {:ok, worktree_path} end)
-    stub(Git, :remove_worktree, fn _clone_path, _worktree_path -> :ok end)
     stub(Git, :read_default_branch_file, fn _project, path -> {:error, "fatal: path '#{path}' does not exist"} end)
 
     %{project: project, role: role} = triage_project()
@@ -83,9 +79,8 @@ defmodule Rail.Triage.Actions.TriageThreadTest do
     scratch = Path.dirname(result_path)
 
     expect(Tools, :run_agent, fn _role, _argv, opts ->
-      # The sandbox may write only the scratch folder, and reads the checkout it starts in.
-      assert %{cd: worktree, mounts: [^scratch], read_only_mounts: [worktree]} = Map.new(opts)
-      assert worktree =~ ".worktrees/triage-#{thread_id}"
+      assert %{cd: "/workspace", mounts: [^scratch]} = Map.new(opts)
+      refute Keyword.has_key?(opts, :read_only_mounts)
 
       File.write!(
         result_path,
@@ -316,7 +311,6 @@ defmodule Rail.Triage.Actions.TriageThreadTest do
     end)
 
     assert :ok = Triage.triage_thread(thread)
-    # As a Send leaves it: that round is over.
     Repo.update_all(from(i in Item, where: i.key == "switcher-resets"), set: [sent_at: DateTime.utc_now()])
 
     {:ok, thread} =
@@ -405,20 +399,16 @@ defmodule Rail.Triage.Actions.TriageThreadTest do
     assert %Thread{reply_text: nil} = Repo.get!(Thread, thread_id)
   end
 
-  test "the agent runs in a checkout of the default branch, removed after, with an MCP token the thread holds meanwhile",
+  test "the agent runs in its image's checkout of the default branch, with an MCP token the thread holds meanwhile",
        %{
-         project: %{id: project_id, clone_path: clone_path} = project,
          thread: %{id: thread_id} = thread,
          role: %{id: role_id},
          result_path: result_path
        } do
-    worktree = Thread.worktree_path(%{thread | project: project})
-    expect(Git, :checkout_detached_worktree, fn %{id: ^project_id}, ^worktree -> {:ok, worktree} end)
-
     expect(Tools, :run_agent, fn %{id: ^role_id}, argv, opts ->
       assert %{"RAIL_MCP_TOKEN" => token} = opts[:env]
       assert opts[:timeout] == to_timeout(minute: 30)
-      assert opts[:cd] == worktree
+      assert opts[:cd] == Rail.k8s().seed_checkout
       assert opts[:result_path] == result_path
       assert Enum.any?(argv, &(&1 =~ "submit_result"))
 
@@ -428,8 +418,6 @@ defmodule Rail.Triage.Actions.TriageThreadTest do
       File.write!(result_path, Jason.encode!(%{"items" => []}))
       {:ok, ""}
     end)
-
-    expect(Git, :remove_worktree, fn ^clone_path, ^worktree -> :ok end)
 
     assert :ok = Triage.triage_thread(thread)
     assert %Thread{mcp_token_hash: nil, triage_started_at: nil} = Repo.get!(Thread, thread_id)
@@ -578,7 +566,8 @@ defmodule Rail.Triage.Actions.TriageThreadTest do
 
     test "when the agent fails, times out or is not dispatched", %{thread: %{id: thread_id} = thread} do
       for {outcome, error} <- [
-            {{:error, {:exit, 2, "broke\n"}}, "Triage exited with code 2."},
+            {{:error, {:exit, 2, "broke\n"}}, "Triage exited with code 2: broke"},
+            {{:error, {:exit, 2, ""}}, "Triage exited with code 2."},
             {{:error,
               {:exit, 1,
                ~s({"type":"result","is_error":true,"error":"authentication_failed",) <>
@@ -589,26 +578,11 @@ defmodule Rail.Triage.Actions.TriageThreadTest do
             {{:error, :dispatch_disabled}, "Dispatch is switched off, so triage did not run."},
             {{:error, :backend_signed_out},
              "The Triage role's backend is signed out, so triage did not run. " <>
-               "Sign it in under Settings → Backends, then ask the agent in the chat to try again."}
+               "Sign it in under Settings → Backends, then ask the agent in the chat to try again."},
+            {{:error, "No account offers the model."}, "No account offers the model."},
+            {{:error, {:github_api_error, 500, "down"}}, ~s(Triage failed: {:github_api_error, 500, "down"})}
           ] do
         expect(Tools, :run_agent, fn _role, _argv, _opts -> outcome end)
-
-        assert :ok = Triage.triage_thread(thread)
-        assert %Thread{error: ^error} = Repo.get!(Thread, thread_id)
-      end
-    end
-
-    test "when the code cannot be checked out, in git's words or GitHub's", %{
-      thread: %{id: thread_id} = thread
-    } do
-      reject(&Tools.run_agent/3)
-
-      for {failure, error} <- [
-            {"fatal: 'origin' does not appear to be a git repository",
-             "fatal: 'origin' does not appear to be a git repository"},
-            {{:github_api_error, 500, "down"}, ~s(Triage failed: {:github_api_error, 500, "down"})}
-          ] do
-        expect(Git, :checkout_detached_worktree, fn _project, _worktree_path -> {:error, failure} end)
 
         assert :ok = Triage.triage_thread(thread)
         assert %Thread{error: ^error} = Repo.get!(Thread, thread_id)
@@ -1101,7 +1075,6 @@ defmodule Rail.Triage.Actions.TriageThreadTest do
       scope = Scope.for_user(user)
       [_bug, sent, dup_item, ignored] = thread.items
 
-      # As a Send leaves it: that item's round is over.
       Repo.update_all(from(i in Item, where: i.id == ^sent.id), set: [sent_at: DateTime.utc_now()])
       {:ok, _ignored} = Triage.update_triage_item(scope, ignored, %{"ignored" => "true"})
       {:ok, _kind} = Triage.update_triage_item(scope, dup_item, %{"kind" => "feature_request"})
@@ -1267,7 +1240,7 @@ defmodule Rail.Triage.Actions.TriageThreadTest do
     thread = triage_with(thread, triage_result([bug]))
     %{id: user_id} = slack_user(workspace.external_id)
     posted_at = ~U[2026-09-01 10:00:00.000000Z]
-    # As a Send leaves the thread, posted before the messages below.
+
     Repo.update_all(from(t in Thread, where: t.id == ^thread_id),
       set: [reply_posted_at: posted_at, reply_posted_by_id: user_id]
     )
@@ -1313,7 +1286,6 @@ defmodule Rail.Triage.Actions.TriageThreadTest do
     assert %Thread{status: :waiting, reply_text: "No date yet.", reply_posted_at: nil, reply_posted_by_id: nil} =
              Repo.get!(Thread, thread_id)
 
-    # Posted again, a chat pass that drafts a reply with nothing newer in the thread keeps what Slack has.
     Repo.update_all(from(t in Thread, where: t.id == ^thread_id),
       set: [reply_posted_at: DateTime.utc_now(), reply_posted_by_id: user_id]
     )

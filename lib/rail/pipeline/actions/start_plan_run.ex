@@ -10,13 +10,12 @@ defmodule Rail.Pipeline.Actions.StartPlanRun do
 
   import Rail.Pipeline.Utils.BroadcastPipelineChanged
   import Rail.Pipeline.Utils.ClaimForStarter
-  import Rail.Pipeline.Utils.ClaimWorktreeSlot
   import Rail.Pipeline.Utils.FormatComments
   import Rail.Pipeline.Utils.FormatStageOutputs
   import Rail.Pipeline.Utils.FormatTicket
   import Rail.Pipeline.Utils.LearningsBrief
-  import Rail.Pipeline.Utils.MakeIssueWorktree
-  import Rail.Pipeline.Utils.StartWorktreeSetup
+  import Rail.Pipeline.Utils.MakeIssueCheckout
+  import Rail.Pipeline.Utils.StartSetup
   import Rail.Pipeline.Utils.UpdatePlanBranch
 
   alias Rail.Issues
@@ -35,21 +34,20 @@ defmodule Rail.Pipeline.Actions.StartPlanRun do
   @doc """
   Creates the task for an issue at Plan and starts its run, claiming the issue for the scope's user.
 
-  A checkout no worktree can be made in leaves the issue without a task or an owner, so it can be
+  A checkout that cannot be made leaves the issue without a task or an owner, so it can be
   started again; a run that is recorded but fails to spawn keeps its task, with the failure on the
-  run. A worktree that still needs the project's setup script gets it beside the agent rather than ahead of it, so
+  run. A checkout that still needs the project's setup script gets it beside the agent rather than ahead of it, so
   planning starts at once and the browser waits for the app. Returns whatever `Tools.start_os_process/2` does,
-  `{:error, :task_exists}` for an issue with a live task, or `{:error, :no_worktree_slot}` with the run failed.
+  `{:error, :task_exists}` for an issue with a live task.
   """
   def start_plan_run(%Scope{} = scope, %Issue{} = issue) do
     %Issue{project: %Project{} = project} = issue = Repo.preload(issue, :project)
     {:ok, %Role{} = role} = Roles.get_role(project_id: project.id, stage: :plan)
 
-    with {:ok, {run, worktree_path}} <- record_run(scope, issue, project, role) do
-      # Pages showing whether an issue has a task, such as Triage, learn of it here.
+    with {:ok, {run, checkout_path}} <- record_run(scope, issue, project, role) do
       broadcast_pipeline_changed(run)
       Phoenix.PubSub.broadcast(Rail.PubSub, "issues", {:issue_changed, issue.id})
-      spawn_with_slot(%{run | role: role}, worktree_path)
+      spawn_os_process(%{run | role: role}, checkout_path)
     end
   end
 
@@ -59,21 +57,19 @@ defmodule Rail.Pipeline.Actions.StartPlanRun do
   """
   def start_plan_run(%Run{task: %Task{} = task, role: %Role{stage: :plan}} = run) do
     {:ok, _round} = issue_as_ticket(Repo.preload(task, [:project, :issue]))
-    spawn_os_process(run, task.worktree_path)
+    spawn_os_process(run, task.checkout_path)
   end
 
-  # The worktree comes first, as no transaction may wait on a git fetch. The spawn reads the run from another
-  # process, so it has to wait for the commit; everything before it rolls back together.
   defp record_run(%Scope{} = scope, %Issue{} = issue, %Project{} = project, %Role{} = role) do
-    with {:ok, worktree_path} <- make_issue_worktree(project, issue) do
+    with {:ok, checkout_path} <- make_issue_checkout(project, issue) do
       Repo.transaction(fn ->
         with {:ok, task} <- Pipeline.create_task(issue, :plan),
              {:ok, _job} <- Issues.advance_issue_state(issue),
              task = Repo.preload(task, [:project, :issue]),
              {:ok, _round} <- issue_as_ticket(task),
-             {:ok, run} <- Pipeline.start_or_resume_run(task, role, worktree_path),
+             {:ok, run} <- Pipeline.start_or_resume_run(task, role, checkout_path),
              :ok <- claim_for_starter(scope, issue) do
-          {run, worktree_path}
+          {run, checkout_path}
         else
           {:error, reason} -> Repo.rollback(reason)
         end
@@ -81,30 +77,6 @@ defmodule Rail.Pipeline.Actions.StartPlanRun do
     end
   end
 
-  # Without a slot the setup script reads a task's own clone as the main checkout, so nothing starts without one.
-  # Claimed after the commit, since a lost race for a slot inside the transaction would abort the start.
-  defp spawn_with_slot(%Run{task: %Task{} = task} = run, worktree_path) do
-    case claim_worktree_slot(task) do
-      {:ok, task} ->
-        spawn_os_process(%{run | task: task}, worktree_path)
-
-      # coveralls-ignore-start (only after five claims race each other, as in claim_worktree_slot/1)
-      {:error, :no_worktree_slot} = error ->
-        {:ok, failed} =
-          run
-          |> Run.changeset(%{
-            status: :failed,
-            error: "Rail could not give the task a slot of ports, so Plan did not start."
-          })
-          |> Repo.update()
-
-        broadcast_pipeline_changed(failed)
-        error
-        # coveralls-ignore-stop
-    end
-  end
-
-  # With Product off nobody writes a ticket, so round 1 starts out holding the issue as it.
   defp issue_as_ticket(%Task{issue: %Issue{} = issue} = task) do
     if Issue.skips_step?(issue, :product) and Pipeline.read_plan(task) == nil do
       {:ok, round} = Pipeline.create_round(task)
@@ -114,9 +86,8 @@ defmodule Rail.Pipeline.Actions.StartPlanRun do
     end
   end
 
-  defp spawn_os_process(%Run{task: %Task{} = task, role: %Role{} = role} = run, worktree_path) do
+  defp spawn_os_process(%Run{task: %Task{} = task, role: %Role{} = role} = run, checkout_path) do
     task = Repo.preload(task, [issue: [comments: :replies]], force: true)
-    # A retry, or a task back at Plan, starts on the default branch as it is now, not as it was when the task began.
     :ok = update_plan_branch(%{run | task: task})
     File.mkdir_p!(Path.join(task.scratch_path, "design"))
 
@@ -135,30 +106,23 @@ defmodule Rail.Pipeline.Actions.StartPlanRun do
         reasoning_effort: role.reasoning_effort || "high",
         system_prompt: role.system_prompt,
         conversation_id: run.conversation_id,
-        work_dir: worktree_path
+        work_dir: checkout_path
       )
 
-    # The agent joins the line first, so a setup waiting for room never holds up the plan.
     with {:ok, os_process} <- Tools.start_os_process(run, args) do
-      _setup = start_worktree_setup_beside(%{run | task: task})
+      _setup = start_setup_beside(%{run | task: task})
       {:ok, os_process}
     end
   end
 
   defp brief(%Task{issue: %Issue{} = issue} = task, %Run{} = run) do
     dir = Path.join(task.scratch_path, "design")
-    # A sandbox reaches nothing of Rail's, so its turn brings a copy of the kit into the scratch folder; beside Rail an
-    # agent dials Rail's port. Rail serves either address as its own when it shows a page.
-    kit =
-      case Rail.sandbox_runtime() do
-        :docker -> "file://#{Path.join(task.scratch_path, "design-kit")}"
-        :local -> "http://localhost:#{RailWeb.Endpoint.config(:http)[:port]}/design-kit"
-      end
+    kit = "file://#{Path.join(task.scratch_path, "design-kit")}"
 
     on? = &(not Issue.skips_step?(issue, &1))
 
     String.trim("""
-    You run Rail's Plan step for the issue below: one conversation that ends with one plan the human approves with one click. The plan is #{listing([on?.(:product) && "the ticket", on?.(:design) && "the design options when the change has a screen#{if on?.(:architect), do: ","}", on?.(:architect) && "the implementation plan"])}. You write #{if issue.skipped_steps == [], do: "all three", else: "each part this task has"} yourself, and save them with Rail's tools. You change nothing in the worktree: no application code, no tests, no branch.
+    You run Rail's Plan step for the issue below: one conversation that ends with one plan the human approves with one click. The plan is #{listing([on?.(:product) && "the ticket", on?.(:design) && "the design options when the change has a screen#{if on?.(:architect), do: ","}", on?.(:architect) && "the implementation plan"])}. You write #{if issue.skipped_steps == [], do: "all three", else: "each part this task has"} yourself, and save them with Rail's tools. You change nothing in the checkout: no application code, no tests, no branch.
     #{skipped(issue)}
     How the Plan step works:
 
@@ -185,23 +149,21 @@ defmodule Rail.Pipeline.Actions.StartPlanRun do
     """)
   end
 
-  # The steps of a Plan turn, numbered once the ones the workflow turned off are left out.
   defp steps(on?) do
     [
       on?.(:product) &&
         "The ticket first. Save it with `save_plan`, giving its `title` and `description`, as soon as you have a draft, so the human can read it while you work.",
       on?.(:design) &&
-        "Then the design, only when the change has a screen: look at the app as it is in your browser first, then three options, each saved with `save_design_option`. When nothing anyone sees changes there are no options: skip them and say so in one line.",
+        "Then the design, only when the change has a screen: look at the app as it is in your browser first, then three options, each saved with `save_design_option`. Any change a person can see on a screen counts, its copy included: a one-word change to visible text still gets its options. Only when nothing anyone sees changes are there no options: skip them and say so in one line.",
       (on?.(:architect) and on?.(:design)) &&
         "Then the implementation plan, saved with `save_plan` as `plan`. Write everything that does not hang on the screen first. Once the options are saved, either write the screen-specific details for the option you recommend, naming it as `design` when you save, or leave them until the pick. Never plan for all of them.",
       (on?.(:architect) and not on?.(:design)) &&
         "Then the implementation plan, saved with `save_plan` as `plan`.",
       on?.(:architect) &&
-        "Have the plan checked in the turn that first saves it, so the human reads a plan with nothing missing. Start one subagent on a clean context to read it against the code. It sees only what you write it, so give it the worktree path, the ticket and the implementation plan word for word as saved#{if on?.(:design), do: ", and the path of the page of the option the plan is written for"}. Ask it to report, each point with the file and line it rests on, what is missing: an acceptance criterion no step delivers, a caller, sibling or test of a changed function the plan leaves out, a migration, schema field, permission check or screen state the change needs and no step names. And what is likely wrong: a step that contradicts the code as it is, a file or function that does not exist, an approach that breaks the project's written standards or a rule you handed it, a test that would pass without the change. It changes nothing and saves nothing. Fix every point that holds, #{if on?.(:product), do: "carrying it to the ticket where it reaches, "}save again, and drop each that does not. After that, check again only in a turn that changes the plan substantially: a different approach, a step added or dropped that changes what the code does, or a change to the data, permissions or scope. Rewording, a small fix or carrying a comment through is not one. One check a turn.",
+        "Have the plan checked in the turn that first saves it, so the human reads a plan with nothing missing. Start one subagent on a clean context to read it against the code. It sees only what you write it, so give it the checkout path, the ticket and the implementation plan word for word as saved#{if on?.(:design), do: ", and the path of the page of the option the plan is written for"}. Ask it to report, each point with the file and line it rests on, what is missing: an acceptance criterion no step delivers, a caller, sibling or test of a changed function the plan leaves out, a migration, schema field, permission check or screen state the change needs and no step names. And what is likely wrong: a step that contradicts the code as it is, a file or function that does not exist, an approach that breaks the project's written standards or a rule you handed it, a test that would pass without the change. It changes nothing and saves nothing. Fix every point that holds, #{if on?.(:product), do: "carrying it to the ticket where it reaches, "}save again, and drop each that does not. After that, check again only in a turn that changes the plan substantially: a different approach, a step added or dropped that changes what the code does, or a change to the data, permissions or scope. Rewording, a small fix or carrying a comment through is not one. One check a turn.",
       "End the turn by saying what is saved#{if on?.(:architect), do: "#{if on?.(:design), do: ",", else: " and"} what the check changed, when one ran"} in a line each#{if on?.(:design), do: ", and, when there are options, which one you recommend and why, in a sentence or two. The human picks in Rail, not in the chat"}."
     ]
     |> Enum.filter(&is_binary/1)
-    # The first step listed reads as the start, not as following another.
     |> List.update_at(0, &String.replace_prefix(&1, "Then t", "T"))
   end
 
@@ -236,7 +198,6 @@ defmodule Rail.Pipeline.Actions.StartPlanRun do
     )
   end
 
-  # What stands in for each step this task's workflow turned off, so the agent reads the brief over its habit.
   defp skipped(%Issue{skipped_steps: []}), do: ""
 
   defp skipped(%Issue{} = issue) do
@@ -279,7 +240,6 @@ defmodule Rail.Pipeline.Actions.StartPlanRun do
     end
   end
 
-  # Bash has no background tasks here, and a server run in the foreground holds the command until its timeout.
   defp design_brief(%Task{scratch_path: scratch_path}, kit, on?) do
     dir = Path.join(scratch_path, "design")
     reference = Path.join(dir, "reference")
@@ -288,8 +248,8 @@ defmodule Rail.Pipeline.Actions.StartPlanRun do
 
     The app as it is, before the first option:
 
-    - Rail may still be running the worktree's setup script when your turn starts, and the app cannot run until it has finished. Plan in the meantime: the ticket and reading the code need no browser. If `browser_connect` says the setup is still running, carry on with those and call it again in a few minutes.
-    - Design from the running app, not from what you remember of its code. A phone screen is the one exception, until Rail can run the apps on a simulator: draw it from the app's own views in the code, in the look the app uses on that platform, and say so in `assumptions`. Call `browser_connect`: yours is named `plan`, signed in as its own fresh account, and is the one every browser tool uses when you name none. Check whether the worktree's app already answers at its address, and if not start its server from the worktree detached from your shell, in a foreground command such as `nohup pnpm dev > #{Path.join(scratch_path, "server.log")} 2>&1 &`, so the command returns while it keeps running. Running the app changes no code, so it is allowed; leave the server running.
+    - Rail may still be running the project's setup script when your turn starts, and the app cannot run until it has finished. Plan in the meantime: the ticket and reading the code need no browser. If `browser_connect` says the setup is still running, carry on with those and call it again in a few minutes.
+    - Design from the running app, not from what you remember of its code. A phone screen is the one exception, until Rail can run the apps on a simulator: draw it from the app's own views in the code, in the look the app uses on that platform, and say so in `assumptions`. Call `browser_connect`: yours is named `plan`, signed in as its own fresh account, and is the one every browser tool uses when you name none. Check whether the app already answers at its address, and if not start its server from the checkout detached from your shell, in a foreground command such as `nohup pnpm dev > #{Path.join(scratch_path, "server.log")} 2>&1 &`, so the command returns while it keeps running. Running the app changes no code, so it is allowed; leave the server running.
     - Go to every screen the change touches and the screens a person reaches it from, in the states the change cares about, seeding what you need through the app as a person would. Save a picture of each with the driver's `shot(path)` under #{reference}/, named for the screen and the state, at 1920 wide and, where the screen is used narrow, at that width too. Open each picture and check it shows that screen in that state.
     - Read the page itself with `evaluate`: the shell around the screen, the type scale and fonts, colors, spacing, borders, radii and shadows as computed, and the markup of the components the app already has for what the change needs.
     - Call `browser_problems` after each script and `browser_close` once you have what you need. Rail closes it anyway when your turn ends, and a later turn's `browser_connect` opens a new one signed in as a new account.
@@ -329,13 +289,11 @@ defmodule Rail.Pipeline.Actions.StartPlanRun do
     """
   end
 
-  # Joins the parts a sentence names, fewer when the workflow turned steps off.
   defp listing(parts, conjunction \\ "and") do
     {last, rest} = parts |> Enum.filter(&is_binary/1) |> List.pop_at(-1)
     if rest == [], do: last, else: "#{Enum.join(rest, ", ")} #{conjunction} #{last}"
   end
 
-  # A turn after a deploy or a retry picks up from whatever is saved, not from the start.
   defp saved(%Task{} = task, on?) do
     design = Pipeline.read_design(task, pages: false)
     round = Pipeline.read_plan(task)

@@ -24,7 +24,6 @@ defmodule Rail.Pipeline.Actions.RequestCoderabbitReview do
   alias Rail.Users
   alias Rail.Users.Schemas.User
 
-  # CodeRabbit usually answers within a few minutes; a large pull request can take longer.
   @wait {20, :minutes}
 
   @doc """
@@ -65,9 +64,9 @@ defmodule Rail.Pipeline.Actions.RequestCoderabbitReview do
   end
 
   defp head(%Task{} = task) do
-    case Task.worktree_present?(task) && Git.branch_fingerprint(task)[:head_sha] do
+    case Task.checkout_present?(task) && Git.branch_fingerprint(task)[:head_sha] do
       sha when is_binary(sha) -> {:ok, sha}
-      _no_worktree -> {:error, :no_worktree}
+      _no_checkout -> {:error, :no_checkout}
     end
   end
 
@@ -94,7 +93,6 @@ defmodule Rail.Pipeline.Actions.RequestCoderabbitReview do
     end
   end
 
-  # Review's last pass is opened again, so the lead's turn on CodeRabbit's comments belongs to it and can finish it.
   defp back_to_review(%Task{} = task) do
     {:ok, _unmarked} = task |> Task.changeset(%{marked_ready_at: nil, marked_ready_by_id: nil}) |> Repo.update()
     passes = Pipeline.read_review(task)
@@ -111,7 +109,6 @@ defmodule Rail.Pipeline.Actions.RequestCoderabbitReview do
     )
   end
 
-  # Only a review CodeRabbit finished has read the pull request, so after a skip or a failure it reads it whole again.
   defp reviewed?(%Task{} = task) do
     Repo.exists?(
       from r in CoderabbitReview, where: r.task_id == ^task.id and r.project_id == ^task.project_id and r.status == :done

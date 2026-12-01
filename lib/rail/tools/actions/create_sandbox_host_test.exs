@@ -10,12 +10,11 @@ defmodule Rail.Tools.Actions.CreateSandboxHostTest do
 
     attrs = %{
       "name" => "dishbooks-mac-mini",
-      "engine" => "mac",
       "platforms" => ["ios", "android"],
       "connection" => "access"
     }
 
-    assert {:ok, %{host: %SandboxHost{id: id, engine: :mac, platforms: [:ios, :android]}, token: token}} =
+    assert {:ok, %{host: %SandboxHost{id: id, platforms: [:ios, :android]}, token: token}} =
              Tools.create_sandbox_host(system_scope(), attrs)
 
     assert {:ok, %HostSocket{host_id: ^id}} = HostSocket.connect([{"x-rail-host-token", token}], {:access, nil}, nil)
@@ -28,7 +27,6 @@ defmodule Rail.Tools.Actions.CreateSandboxHostTest do
     assert {:error, changeset} =
              Tools.create_sandbox_host(system_scope(), %{
                "name" => "dishbooks-mac-mini",
-               "engine" => "mac",
                "platforms" => ["ios"]
              })
 

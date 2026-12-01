@@ -40,7 +40,7 @@ defmodule Rail.Git.Actions.LoadBranchHistory do
          {log, 0} <- Tools.run("git", args, cd: repo, stderr_to_stdout: true),
          {stat, 0} <- Tools.run("git", ["diff", "--numstat", "origin/#{base}...#{head_sha}"], cd: repo),
          {head, 0} <- Tools.run("git", ["rev-parse", "--short", head_sha], cd: repo, stderr_to_stdout: true) do
-      branch = %{repo: repo, base: base, name: task.worktree_name}
+      branch = %{repo: repo, base: base, name: task.branch_name}
       read = Enum.map(rounds, &read_by(repo, base, &1))
       commits = log |> String.split(@record, trim: true) |> Enum.flat_map(&commit(&1, branch, read))
 
@@ -50,7 +50,6 @@ defmodule Rail.Git.Actions.LoadBranchHistory do
     end
   end
 
-  # The branch's commits a round read; one a rebase has since replaced is no longer on the branch.
   defp read_by(repo, base, head) do
     case Tools.run("git", ["rev-list", "origin/#{base}..#{head}"], cd: repo, stderr_to_stdout: true) do
       {shas, 0} -> MapSet.new(String.split(shas))
@@ -88,8 +87,6 @@ defmodule Rail.Git.Actions.LoadBranchHistory do
     end
   end
 
-  # A merge brings in main when what it merged is on origin/<base>; otherwise it is what was pushed to the
-  # branch itself, as merged when someone pushed to it outside Rail.
   defp main?(%{repo: repo, base: base}, [_first, second | _more]) do
     match?(
       {_output, 0},
@@ -105,8 +102,6 @@ defmodule Rail.Git.Actions.LoadBranchHistory do
   defp label(_sha, [_first, _second | _more], true, _branch, _read), do: "Merge main"
   defp label(_sha, [_first, _second | _more], false, %{name: name}, _read), do: "Merge origin/#{name}"
 
-  # The first round to read a commit is the one it was made before: none is the engineer's, round N's the
-  # fix round N led to; one no round has read yet is the fix round under way.
   defp label(sha, _parents, _main?, _branch, read),
     do: read |> Enum.find_index(&MapSet.member?(&1, sha)) |> round_label(length(read))
 
@@ -115,7 +110,6 @@ defmodule Rail.Git.Actions.LoadBranchHistory do
   defp round_label(nil, rounds), do: "Fix round #{rounds}"
   defp round_label(round, _rounds), do: "Fix round #{round}"
 
-  # Git says which files the two sides changed apart; a merge with none had nothing to resolve.
   defp conflicts(repo, [first, second]) do
     case Tools.run("git", ["merge-tree", "--write-tree", "--name-only", "--no-messages", first, second],
            cd: repo,

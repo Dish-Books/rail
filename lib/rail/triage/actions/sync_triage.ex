@@ -30,7 +30,6 @@ defmodule Rail.Triage.Actions.SyncTriage do
     items = Enum.uniq_by(result.items, & &1.key)
 
     Repo.transaction(fn ->
-      # The lock Send and the edits take, so what a person settled during the pass is seen here.
       current = Repo.one!(from t in Thread, where: t.id == ^thread.id, lock: "FOR UPDATE")
       if Thread.sending?(current), do: Repo.rollback(:sending)
 
@@ -96,7 +95,6 @@ defmodule Rail.Triage.Actions.SyncTriage do
   defp next_position(existing),
     do: existing |> Map.values() |> Enum.map(& &1.position) |> Enum.max(fn -> 0 end) |> Kernel.+(1)
 
-  # A match naming no ticket of the project is left unlinked.
   defp existing_issues(%Thread{project: project}, items) do
     for identifier <- items |> Enum.map(& &1.existing_issue) |> Enum.filter(&is_binary/1) |> Enum.uniq(),
         {:ok, %Issue{id: id}} <- [Issues.get_project_issue(project, identifier)],
@@ -110,7 +108,6 @@ defmodule Rail.Triage.Actions.SyncTriage do
     |> Repo.insert!()
   end
 
-  # A ticket that covers the item takes a follow-up and no draft; a new one takes a draft and no follow-up.
   defp item_attrs(attrs, issues) do
     existing_issue_id = Map.get(issues, attrs.existing_issue)
 
@@ -124,8 +121,6 @@ defmodule Rail.Triage.Actions.SyncTriage do
       else: Map.merge(base, Map.put(Map.take(attrs, @issue_fields), :followup_text, nil))
   end
 
-  # A forwarded thread has no reply, and a null reply never clears one. A posted reply is what Slack has,
-  # until a pass drafts one for a newer message.
   defp calculate_reply(%Thread{support_conversation_id: id}, _thread, _result) when is_binary(id), do: %{}
   defp calculate_reply(%Thread{}, _thread, %{reply: nil}), do: %{}
 
@@ -137,7 +132,6 @@ defmodule Rail.Triage.Actions.SyncTriage do
 
   defp calculate_reply(%Thread{}, _thread, result), do: %{reply_text: result.reply}
 
-  # The line under the agent's answer, such as "Edited the reply · Added item 4 · Removed item 3".
   defp calculate_changes(%Thread{reply_text: old_reply}, reply, existing, written, removed) do
     edited_reply = if is_binary(old_reply) and Map.get(reply, :reply_text, old_reply) != old_reply, do: "Edited the reply"
 

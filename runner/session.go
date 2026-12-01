@@ -13,30 +13,35 @@ import (
 	"github.com/coder/websocket"
 )
 
-var errSessionClosed = errors.New("connection to Rail closed")
+var (
+	errSessionClosed   = errors.New("connection to Rail closed")
+	errControlTooLarge = errors.New("control message over the 1 MiB limit")
+)
 
-// channel is one end of a channel numbered on a session.
+const maxErrorText = 64 << 10
+
+func truncate(s string, n int) string {
+	if len(s) <= n {
+		return s
+	}
+	return s[:n] + "..."
+}
+
 type channel interface {
 	onData(stream uint8, offset uint64, payload []byte)
 	onAck(stream uint8, offset uint64)
 	onEOF(stream uint8)
 	onClose(m inMsg)
-	// stop ends the channel without telling Rail: the connection is gone, or
-	// the channel's process is done.
+
 	stop()
 }
 
-// session is one WebSocket connection to Rail. Channel numbers and pending
-// sign requests last only as long as it does.
 type session struct {
 	d      *daemon
 	c      *websocket.Conn
 	ctx    context.Context
 	cancel context.CancelFunc
 
-	// One writer takes from these. Control messages go first; data frames are
-	// handed over one at a time by each channel, and Go serves blocked senders
-	// in order, so channels take turns.
 	ctrl chan []byte
 	data chan []byte
 
@@ -48,6 +53,8 @@ type session struct {
 	nextCh   uint32
 	signSeq  int64
 	signWait map[int64]chan inMsg
+
+	puts map[uint32]chan struct{}
 }
 
 func newSession(parent context.Context, d *daemon, c *websocket.Conn) *session {
@@ -59,6 +66,7 @@ func newSession(parent context.Context, d *daemon, c *websocket.Conn) *session {
 		chans:    map[uint32]channel{},
 		nextCh:   2,
 		signWait: map[int64]chan inMsg{},
+		puts:     map[uint32]chan struct{}{},
 	}
 	s.window.Store(defaultWindow)
 	s.pingMs.Store(defaultPingMs)
@@ -68,7 +76,6 @@ func newSession(parent context.Context, d *daemon, c *websocket.Conn) *session {
 func (s *session) run() (welcomed bool, err error) {
 	defer s.c.CloseNow()
 
-	// hello goes first, before the writer starts.
 	hello, err := json.Marshal(s.d.hello())
 	if err != nil {
 		return false, err
@@ -194,11 +201,18 @@ func (s *session) teardown() {
 	}
 }
 
-// sendJSON queues a control message. It fails once the session is over.
 func (s *session) sendJSON(v any) error {
 	b, err := json.Marshal(v)
 	if err != nil {
 		return err
+	}
+	if len(b) > maxControlMsg {
+		if c, ok := v.(closeMsg); ok && len(c.Error) > maxErrorText {
+			c.Error = truncate(c.Error, maxErrorText)
+			return s.sendJSON(c)
+		}
+		s.d.log.Printf("not sending a %d-byte %T: %v", len(b), v, errControlTooLarge)
+		return errControlTooLarge
 	}
 	select {
 	case s.ctrl <- b:
@@ -208,8 +222,6 @@ func (s *session) sendJSON(v any) error {
 	}
 }
 
-// sendFrame hands one frame to the writer, waiting its turn. It fails once
-// ctx or the session is over.
 func (s *session) sendFrame(ctx context.Context, ch uint32, stream uint8, off uint64, p []byte) error {
 	b := encodeFrame(ch, stream, off, p)
 	select {
@@ -238,7 +250,6 @@ func (s *session) register(ch uint32, c channel) {
 	}
 }
 
-// unregister removes channel ch if it is still c.
 func (s *session) unregister(ch uint32, c channel) {
 	s.mu.Lock()
 	if s.chans[ch] == c {
@@ -247,7 +258,6 @@ func (s *session) unregister(ch uint32, c channel) {
 	s.mu.Unlock()
 }
 
-// openChannel numbers a runner-opened channel (even) and registers it.
 func (s *session) openChannel(newChan func(ch uint32) channel) (uint32, channel) {
 	s.mu.Lock()
 	ch := s.nextCh
@@ -258,7 +268,6 @@ func (s *session) openChannel(newChan func(ch uint32) channel) (uint32, channel)
 	return ch, c
 }
 
-// sign asks Rail to sign payload (base64) and waits for the answer.
 func (s *session) sign(payload string, timeout time.Duration) (string, error) {
 	s.mu.Lock()
 	s.signSeq++
@@ -303,20 +312,30 @@ func (s *session) signed(m inMsg) {
 	}
 }
 
-// handle acts on one control message from Rail. It runs on the reader, so
-// anything slow goes to its own goroutine.
 func (d *daemon) handle(s *session, m inMsg) {
 	switch m.T {
 	case "welcome":
-		// A second welcome changes nothing.
+
 	case "exec":
-		// Resetting a following checkout fetches over this socket, so it can't
-		// hold up the reader.
-		if m.Checkout != nil {
-			go d.exec(s, m)
+
+		if puts := s.pendingPuts(); len(puts) > 0 || m.Checkout != nil {
+			go func() {
+				for _, done := range puts {
+					select {
+					case <-done:
+					case <-s.ctx.Done():
+						return
+					}
+				}
+				d.exec(s, m)
+			}()
 		} else {
 			d.exec(s, m)
 		}
+	case "put":
+		d.put(s, m)
+	case "get":
+		d.get(s, m)
 	case "resume":
 		d.resume(s, m)
 	case "done":
@@ -345,9 +364,7 @@ func (d *daemon) handle(s *session, m inMsg) {
 			c.onClose(m)
 		}
 	case "open":
-		// Rail opens proc channels with exec and resume, and devtools ones to
-		// reach the sandbox's browser; any other kind is one this runner does
-		// not serve.
+
 		if m.Kind == "devtools" {
 			d.serveDevtools(s, m)
 			return
@@ -377,8 +394,6 @@ func (d *daemon) hello() helloMsg {
 	return h
 }
 
-// flow is one direction of one stream as seen by its sender: how far the
-// receiver has acked, so the sender keeps within the window.
 type flow struct {
 	mu     sync.Mutex
 	acked  uint64
@@ -399,7 +414,6 @@ func (f *flow) ack(off uint64) {
 	}
 }
 
-// room waits until the sender, at sent, may send more, and says how much.
 func (f *flow) room(ctx context.Context, sent uint64, window int64) (int, error) {
 	for {
 		f.mu.Lock()

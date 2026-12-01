@@ -16,14 +16,12 @@ defmodule Rail.Triage.Actions.UpdateTriageItem do
   def update_triage_item(%Scope{} = scope, %Item{id: id, thread_id: thread_id}, attrs) do
     result =
       Repo.transaction(fn ->
-        # The lock a pass's result and Send's close are written under, so an edit never lands inside either.
         thread = Repo.one!(from t in Thread, where: t.id == ^thread_id, lock: "FOR UPDATE")
         item = Repo.get(Item, id)
         changeset = item && Item.draft_changeset(item, attrs)
 
         cond do
           not Scope.can_access_project?(scope, thread.project_id) -> Repo.rollback(:not_found)
-          # A pass can drop the card between the page drawing it and this edit.
           is_nil(item) -> Repo.rollback(:gone)
           changeset.changes == %{} -> item
           is_struct(thread.dismissed_at, DateTime) -> Repo.rollback(:dismissed)

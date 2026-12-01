@@ -57,7 +57,6 @@ defmodule RailWeb.Components.StageSequence do
   defp stage_label(:engineer), do: "Implement"
   defp stage_label(:review), do: "Review"
 
-  # All three Plan steps off is no Plan at all, so it reads as one word.
   defp skips(skipped) do
     words =
       if Enum.all?(@plan_steps, &(&1 in skipped)),

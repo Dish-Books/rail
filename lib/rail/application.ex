@@ -4,8 +4,6 @@ defmodule Rail.Application do
 
   @impl true
   def start(_type, _args) do
-    # Each context supervises its own processes, so the tree lists the contexts and
-    # the infrastructure they all share.
     children =
       Enum.reject(
         [
@@ -19,8 +17,7 @@ defmodule Rail.Application do
           Rail.Tools,
           Rail.Triage,
           RailWeb.Endpoint,
-          ((Rail.sandbox_runtime() == :docker or Rail.sandbox_listen_addresses() != []) && RailWeb.SandboxListener) ||
-            nil,
+          (Rail.sandbox_listen_addresses() != [] && RailWeb.SandboxListener) || nil,
           {RailWeb.Mcp.Server, transport: {:streamable_http, start: true}}
         ],
         &is_nil/1

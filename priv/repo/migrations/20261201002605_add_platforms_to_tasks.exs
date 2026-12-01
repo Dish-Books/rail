@@ -1,7 +1,6 @@
 defmodule Rail.Repo.Migrations.AddPlatformsToTasks do
   use Ecto.Migration
 
-  # RAIL-231: a task spans the platforms its paths reach, each with its own sandbox, CI, QA and demo.
   def up do
     alter table(:projects) do
       add :platform_paths, :jsonb, null: false, default: "[]"
@@ -9,7 +8,6 @@ defmodule Rail.Repo.Migrations.AddPlatformsToTasks do
       add :ci_reserved_memory_gb, :integer
     end
 
-    # The Mac's cache command becomes iOS's and Android's toolchain command.
     execute """
     UPDATE projects SET platform_settings = jsonb_build_array(
       jsonb_build_object('id', gen_random_uuid(), 'platform', 'ios', 'toolchain_command', mac_setup_command),
@@ -38,7 +36,6 @@ defmodule Rail.Repo.Migrations.AddPlatformsToTasks do
       add :platform, :text
     end
 
-    # A task has a sandbox per platform at a time; an ended one stays for the record.
     drop unique_index(:sandboxes, [:task_id], where: "status != 'ended'")
     create unique_index(:sandboxes, [:task_id, :platform], where: "status != 'ended'")
   end

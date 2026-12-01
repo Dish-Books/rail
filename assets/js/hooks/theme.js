@@ -1,7 +1,5 @@
 const STORAGE_KEY = "theme";
 
-// The chosen theme lives on <html data-theme>, which the CSS `dark` variant keys off.
-// "system" is stored as the absence of a preference, so the OS setting keeps winning.
 export function applyTheme(theme) {
   if (theme === "system") {
     localStorage.removeItem(STORAGE_KEY);
@@ -24,7 +22,6 @@ function resolveTheme(theme) {
 
 export const Theme = {
   mounted() {
-    // The server renders a default theme it cannot know; tell it what the browser holds.
     applyTheme(storedTheme());
     this.pushEvent("theme_changed", { theme: storedTheme() });
 

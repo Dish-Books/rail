@@ -16,7 +16,6 @@ defmodule RailWeb.Components.TriageImageView do
     assigns =
       assigns
       |> assign(:src, ~p"/triage/messages/#{assigns.message_id}/images/#{assigns.image.external_id}")
-      # The server re-renders this after every step, so closing focuses the tile of the image on screen.
       |> assign(
         :close,
         JS.push(JS.focus(to: "#triage-image-open-#{assigns.message_id}-#{assigns.image.external_id}"), "close_image")

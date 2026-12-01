@@ -1,38 +1,47 @@
 defmodule Rail.Tools.Actions.FetchScratchFileTest do
   use Rail.DataCase, async: true
 
-  alias Rail.Pipeline.Schemas.Task
+  alias Rail.Issues
+  alias Rail.Pipeline
   alias Rail.Tools
+  alias Rail.Tools.RunnerRegistry
 
-  setup do
-    scratch = Path.join(System.tmp_dir!(), "fetch_scratch_#{System.unique_integer([:positive])}")
-    File.mkdir_p!(scratch)
-    on_exit(fn -> File.rm_rf(scratch) end)
-    %{task: %Task{id: "tsk_fetch", scratch_path: scratch}}
+  setup %{project: project} do
+    {:ok, issue} = Issues.create_issue(system_scope(), project, %{title: "Fetch", description: "Scratch"})
+    {:ok, task} = Pipeline.create_task(issue, :engineer)
+    on_exit(fn -> File.rm_rf(task.scratch_path) end)
+    %{task: task}
   end
 
-  test "brings what the agent wrote in the sandbox's scratch folder into Rail's", %{task: task} do
-    stub(Rail, :sandbox_runtime, fn -> :docker end)
+  test "brings what the agent wrote in the sandbox's scratch folder to the same path in Rail's", %{task: task} do
+    sandbox = running_sandbox(task.id)
     path = Path.join(task.scratch_path, "design/plan-a.html")
+    test_pid = self()
 
-    expect(Tools, :call_sandbox, fn ^task, "read", %{"path" => ^path}, [] ->
-      {:ok, %{"data" => Base.encode64("<main>")}}
+    spawn(fn ->
+      Registry.register(RunnerRegistry, sandbox.id, nil)
+      send(test_pid, :registered)
+
+      receive do
+        {:transfer, from, ref, {:get_file, ^path, ^path}} ->
+          File.mkdir_p!(Path.dirname(path))
+          File.write!(path, "<main>")
+          send(from, {ref, :ok})
+      end
+
+      receive(do: ({:transfer, from, ref, {:get_file, ^path, ^path}} -> send(from, {ref, {:error, :missing}})))
     end)
 
+    assert_receive :registered
     assert :ok = Tools.fetch_scratch_file(task, path)
     assert File.read!(path) == "<main>"
 
-    expect(Tools, :call_sandbox, fn ^task, "read", _params, [] -> {:ok, %{"missing" => true}} end)
     assert {:error, :missing} = Tools.fetch_scratch_file(task, path)
     assert File.read!(path) == "<main>"
-
-    expect(Tools, :call_sandbox, fn ^task, "read", _params, [] -> {:error, :not_running} end)
-    assert {:error, :not_running} = Tools.fetch_scratch_file(task, path)
   end
 
-  test "beside Rail the folder is the same, and a path outside it is never fetched", %{task: task} do
-    reject(Tools, :call_sandbox, 4)
-    assert :ok = Tools.fetch_scratch_file(task, Path.join(task.scratch_path, "qa/log.txt"))
+  test "fetches nothing while the sandbox is not running, nor from outside the scratch folder", %{task: task} do
+    assert {:error, :not_running} = Tools.fetch_scratch_file(task, Path.join(task.scratch_path, "qa/log.txt"))
     assert {:error, :outside_scratch} = Tools.fetch_scratch_file(task, "/etc/passwd")
   end
 end

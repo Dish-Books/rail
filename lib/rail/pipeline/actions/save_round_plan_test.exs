@@ -23,7 +23,6 @@ defmodule Rail.Pipeline.Actions.SaveRoundPlanTest do
     assert {:ok, %Round{plan: "Guard nil.", plan_version: 1, plan_saved_at: %DateTime{}, record_demo: false}} =
              Pipeline.save_round_plan(round, %{"plan" => "  Guard nil.\n"})
 
-    # The round as first read, so the version comes from the row and not the caller's copy.
     assert {:ok, %Round{plan: "Guard nil everywhere.", plan_version: 2, record_demo: true}} =
              Pipeline.save_round_plan(round, %{"plan" => "Guard nil everywhere.", "record_demo" => true})
 

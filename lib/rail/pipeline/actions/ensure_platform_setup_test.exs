@@ -18,7 +18,7 @@ defmodule Rail.Pipeline.Actions.EnsurePlatformSetupTest do
         key: "EPS#{System.unique_integer([:positive])}",
         default_branch: "main",
         clone_path: "/tmp/repos/ensure",
-        worktree_setup_script: "bin/setup",
+        setup_script: "bin/setup",
         platform_settings: [%{platform: :android, setup_script: "bin/setup-android"}]
       })
       |> Repo.insert!()
@@ -34,8 +34,8 @@ defmodule Rail.Pipeline.Actions.EnsurePlatformSetupTest do
         %{
           issue_id: issue.id,
           stage: :review,
-          worktree_name: "eps-1",
-          worktree_path: "/tmp/eps-1",
+          branch_name: "eps-1",
+          checkout_path: "/tmp/eps-1",
           scratch_path: "/tmp/eps"
         },
         project.id

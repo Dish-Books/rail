@@ -123,7 +123,6 @@ defmodule RailCredo.Checks.ActionModuleNaming do
   defp matches_name?(name, normalized_mod) do
     name
     |> to_string()
-    # we have some ! and ? functions
     |> String.trim_trailing("?")
     |> String.trim_trailing("!")
     |> normalize()

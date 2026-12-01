@@ -1,6 +1,4 @@
 defmodule Rail.Triage.RunnerTest do
-  # The runner acts on every "triage" broadcast from processes no test owns, so its
-  # stubs and sandbox are shared and nothing may run beside it.
   use Rail.DataCase, async: false
 
   alias Rail.Git
@@ -15,10 +13,6 @@ defmodule Rail.Triage.RunnerTest do
     Req.Test.set_req_test_to_shared()
     on_exit(fn -> Req.Test.set_req_test_to_private() end)
 
-    # A pass checks the default branch out and reads the Triage prompt from it, both through Rail.Git.
-    # The project has no clone, so these answer as git would for a default branch with no .rail/prompts.
-    stub(Git, :checkout_detached_worktree, fn _project, worktree_path -> {:ok, worktree_path} end)
-    stub(Git, :remove_worktree, fn _clone_path, _worktree_path -> :ok end)
     stub(Git, :read_default_branch_file, fn _project, path -> {:error, "fatal: path '#{path}' does not exist"} end)
 
     %{project: project} = triage_project()
@@ -89,8 +83,6 @@ defmodule Rail.Triage.RunnerTest do
   end
 
   test "a pass that finds its thread locked tries again", %{thread: %{id: thread_id}, result_path: result_path} do
-    # Starting frees every lock and runs every thread still Triaging, so the lock is only
-    # taken once that is over, on a thread it did not pick up.
     Repo.update_all(from(t in Thread, where: t.id == ^thread_id), set: [status: :waiting])
     runner = start_supervised!({Runner, enabled: true, retry_after: 20})
     _recovered = :sys.get_state(runner)

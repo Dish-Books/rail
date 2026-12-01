@@ -5,7 +5,7 @@ defmodule Rail.Git.Actions.LoadBranchHistoryTest do
   alias Rail.Pipeline.Schemas.Task
 
   setup do
-    create_task_checkout(task: [worktree_name: "feature"])
+    create_task_checkout(task: [branch_name: "feature"])
   end
 
   test "the branch's own commits along the first parent, newest first, each labeled by the rounds and counted", %{
@@ -25,7 +25,7 @@ defmodule Rail.Git.Actions.LoadBranchHistoryTest do
     git!(remote, ["commit", "-m", "Landed on main"])
     main = remote |> git!(["rev-parse", "--short", "HEAD"]) |> String.trim()
     :ok = Git.fetch_default_branch(project, task)
-    # It stops on a conflict in a.ex, which the next lines resolve.
+    git!(checkout, ["fetch", "--quiet", "origin"])
     {_conflicted, 1} = Rail.Tools.run("git", ["merge", "--no-edit", "origin/main"], cd: checkout, stderr_to_stdout: true)
     File.write!(Path.join(checkout, "a.ex"), "engineer\nfirst\n")
     git!(checkout, ["add", "a.ex"])
@@ -77,26 +77,26 @@ defmodule Rail.Git.Actions.LoadBranchHistoryTest do
     git!(remote, ["add", "."])
     git!(remote, ["commit", "-m", "Landed on main"])
     :ok = Git.fetch_default_branch(project, task)
+    git!(checkout, ["fetch", "--quiet", "origin"])
     git!(checkout, ["merge", "--no-edit", "origin/main"])
 
     assert %{commits: [%{label: "Merge main", conflicts: 0}, %{label: "Implement", conflicts: 0}]} =
              Git.load_branch_history(task)
   end
 
-  # Merging what someone pushed to the branch itself brings in none of main, so it is not labeled as main.
   test "a merge of the branch's own remote is labeled by that branch, with its own subject", %{
     task: task,
     checkout: checkout,
     remote: remote
   } do
     git!(checkout, ["commit", "--allow-empty", "-m", "The engineer's work"])
-    git!(checkout, ["push", "--quiet", "origin", "feature"])
+    git!(checkout, ["push", "--quiet", remote, "feature"])
     git!(remote, ["checkout", "--quiet", "feature"])
     git!(remote, ["commit", "--allow-empty", "-m", "Add Sam's review notes"])
     theirs = remote |> git!(["rev-parse", "--short", "HEAD"]) |> String.trim()
     git!(checkout, ["commit", "--allow-empty", "-m", "More of the engineer's work"])
-    git!(checkout, ["fetch", "--quiet", "origin", "feature"])
-    git!(checkout, ["merge", "--no-edit", "-m", "Merge remote-tracking branch 'origin/feature'", "origin/feature"])
+    git!(checkout, ["fetch", "--quiet", remote, "feature"])
+    git!(checkout, ["merge", "--no-edit", "-m", "Merge remote-tracking branch 'origin/feature'", "FETCH_HEAD"])
 
     assert %{
              commits: [
@@ -113,7 +113,6 @@ defmodule Rail.Git.Actions.LoadBranchHistoryTest do
            } = Git.load_branch_history(task)
   end
 
-  # A rebase replaces the commits a round read, so what is on the branch now came after it.
   test "a round whose commit a rebase replaced read nothing still on the branch", %{task: task, checkout: checkout} do
     git!(checkout, ["commit", "--allow-empty", "-m", "The engineer's work"])
     read = checkout |> git!(["rev-parse", "HEAD"]) |> String.trim()
@@ -123,7 +122,6 @@ defmodule Rail.Git.Actions.LoadBranchHistoryTest do
     assert %{commits: [%{label: "Fix round 1"}]} = Git.load_branch_history(task, ["0000000"])
   end
 
-  # A binary file has no lines to count, and a message holding the field mark cannot be read back apart.
   test "a binary file counts no lines, and a commit whose message Rail cannot read apart is left out", %{
     task: task,
     checkout: checkout

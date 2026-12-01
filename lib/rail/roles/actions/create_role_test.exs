@@ -54,17 +54,17 @@ defmodule Rail.Roles.Actions.CreateRoleTest do
              Roles.create_role(scope, project, attrs)
   end
 
-  test "reserves 1 CPU and 2 GB unless told otherwise, and refuses more than the machine has", %{
-    project: project
-  } do
+  test "reserves 1 CPU and 4 GB unless told otherwise", %{project: project} do
     attrs = %{cli: :claude, name: "Engineer", model: "claude-opus-5-5", system_prompt: "Build."}
 
-    assert {:ok, %Role{reserved_cpus: 1}} = Roles.create_role(system_scope(), project, attrs)
+    assert {:ok, %Role{reserved_cpus: 1, reserved_memory_gb: 4}} = Roles.create_role(system_scope(), project, attrs)
+  end
 
-    assert {:error, changeset} = Roles.create_role(system_scope(), project, Map.put(attrs, :reserved_cpus, 16))
+  test "saves a reservation of any size", %{project: project} do
+    attrs = %{cli: :claude, name: "Engineer", model: "claude-opus-5-5", system_prompt: "Build."}
 
-    assert %{reserved_cpus: ["This machine has 4 CPUs to reserve, so an Engineer that needs 16 could never start."]} =
-             errors_on(changeset)
+    assert {:ok, %Role{reserved_cpus: 16, reserved_memory_gb: 64}} =
+             Roles.create_role(system_scope(), project, Map.merge(attrs, %{reserved_cpus: 16, reserved_memory_gb: 64}))
   end
 
   test "returns validation errors for missing attributes", %{project: project} do

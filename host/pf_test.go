@@ -26,7 +26,6 @@ func TestLoadPF(t *testing.T) {
 		t.Fatal(env.sys.calls)
 	}
 
-	// The main ruleset doesn't evaluate Apple's anchors: it is loaded again.
 	env.sys.setOutput("pfctl -s rules", "")
 	if err := env.h.loadPF(ctx); err != nil || len(env.sys.ran("pfctl -f /etc/pf.conf")) != 1 {
 		t.Fatal(err)
@@ -69,7 +68,6 @@ func TestIsolate(t *testing.T) {
 		t.Fatal(isolated, ready, env.log.String())
 	}
 
-	// It gives up when rail-host stops.
 	env.sys.fail("pfctl -E")
 	setVar(t, &isolateRetry, time.Hour)
 	cancel()

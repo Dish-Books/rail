@@ -12,10 +12,9 @@ defmodule Rail.Tools.Schemas.Backend do
   @primary_key {:id, UXID, autogenerate: true, prefix: "bkd"}
   schema "backends" do
     field :name, Ecto.Enum, values: @names
-    # Tells apart two backends of the same kind, e.g. a work and a personal account.
     field :label, :string
     field :executable_path, :string, default: ""
-    # A model the user has made available on this backend.
+
     embeds_many :models, Model, primary_key: false, on_replace: :delete do
       @derive Jason.Encoder
       field :id, :string
@@ -27,13 +26,8 @@ defmodule Rail.Tools.Schemas.Backend do
     field :account_detail, :string
     field :fetched_at, :utc_datetime_usec
     field :unavailable_reason, :string
-    # When the backend stopped being signed in with nobody having signed it out:
-    # Claude refused its sign-in, or a probe found a ready one signed out. Cleared
-    # once a probe finds it signed in again, or it is signed out on purpose.
     field :session_lost_at, :utc_datetime_usec
 
-    # A group of quota limits the CLI reported, with the windows it measured
-    # them over carried in `details`.
     embeds_many :usage, Usage, primary_key: false, on_replace: :delete do
       @derive Jason.Encoder
       field :name, :string
@@ -55,6 +49,9 @@ defmodule Rail.Tools.Schemas.Backend do
     :unavailable_reason,
     :session_lost_at
   ]
+
+  @doc "The CLI as a pod runs it: the copy the project's image carries, on its PATH. `executable_path` is Rail's own, for sign-in and usage."
+  def command(%__MODULE__{name: name}), do: Atom.to_string(name)
 
   @doc "Returns the backends that can be configured."
   def names, do: @names
@@ -177,11 +174,9 @@ defmodule Rail.Tools.Schemas.Backend do
     |> cast_embed(:usage, with: &usage_group_changeset/2)
   end
 
-  # Java's String#hashCode over UTF-16 units, wrapped to 32 bits, as the CLI's is.
   defp project_dir_name(cwd) do
     name = String.replace(cwd, ~r/[^a-zA-Z0-9]/, "-")
 
-    # The CLI cuts a long name at 200 and adds the path's string hash, in base 36.
     if byte_size(name) <= 200,
       do: name,
       else: "#{binary_part(name, 0, 200)}-#{calculate_path_hash(cwd)}"
@@ -202,8 +197,6 @@ defmodule Rail.Tools.Schemas.Backend do
   defp windows(%{"remaining_percent" => percent} = window) when is_number(percent), do: [window]
   defp windows(_unmeasured), do: []
 
-  # A window's label is what the probe called it; anything but the three windows
-  # a run can spend is left out, as is one the CLI could not measure.
   defp measure_window(%{"label" => label, "remaining_percent" => percent} = window, model, now)
        when is_binary(label) and is_number(percent) do
     with {kind, display, hours} <- window_kind(label, model) do
@@ -245,7 +238,6 @@ defmodule Rail.Tools.Schemas.Backend do
 
   defp parse_reset(_unknown), do: nil
 
-  # A model with no display name shows as its id rather than as nothing.
   defp model_changeset(model, attrs) do
     model
     |> cast(attrs, [:id, :display_name])

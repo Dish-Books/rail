@@ -1,10 +1,17 @@
 defmodule RailTest do
-  # Not async: one test sets the app's Cloudflare Access config, which others read.
   use ExUnit.Case, async: false
 
-  # A sandbox mounts this folder read-only, so it must be the one mise itself installs into.
-  test "the toolchain a sandbox reads is where mise keeps its data" do
-    assert Rail.mise_data_dir() == System.get_env("MISE_DATA_DIR")
+  setup do
+    saved = for key <- [:k8s, :sandbox, :browser], into: %{}, do: {key, Application.fetch_env(:rail, key)}
+
+    on_exit(fn ->
+      for {key, value} <- saved do
+        case value do
+          {:ok, value} -> Application.put_env(:rail, key, value)
+          :error -> Application.delete_env(:rail, key)
+        end
+      end
+    end)
   end
 
   test "the sandbox socket's Access check needs the team's domain and the socket app's tag" do
@@ -23,8 +30,96 @@ defmodule RailTest do
     assert Rail.sandbox_access() == nil
   end
 
-  # Where `make -C runner build` puts the binaries, so a Docker host run from a checkout finds them.
-  test "the runner's binaries are the runner module's build output unless configured" do
-    assert Rail.runner_dir() == Path.expand("../runner/dist", Path.dirname(__ENV__.file))
+  test "a sandbox's pod runs in the rail-sandboxes namespace, from the image's /workspace checkout, unless configured" do
+    Application.delete_env(:rail, :k8s)
+
+    assert Rail.k8s() == %{
+             namespace: "rail-sandboxes",
+             storage_class: nil,
+             disk_gb: 20,
+             node_selector: %{},
+             tolerations: [],
+             browser_image: "chromedp/headless-shell:latest",
+             browser_command: "/headless-shell/headless-shell",
+             seed_checkout: "/workspace",
+             shm_size_gb: 2
+           }
+  end
+
+  test "the cluster's settings are what Rail is configured with" do
+    toleration = %{"key" => "sandbox", "operator" => "Exists", "effect" => "NoSchedule"}
+
+    Application.put_env(:rail, :k8s,
+      namespace: "agents",
+      storage_class: "premium-rwo",
+      disk_gb: 50,
+      node_selector: %{"pool" => "sandboxes"},
+      tolerations: [toleration],
+      browser_image: "chrome:1",
+      browser_command: "/opt/chrome/chrome",
+      seed_checkout: "/src",
+      shm_size_gb: 4
+    )
+
+    assert Rail.k8s() == %{
+             namespace: "agents",
+             storage_class: "premium-rwo",
+             disk_gb: 50,
+             node_selector: %{"pool" => "sandboxes"},
+             tolerations: [toleration],
+             browser_image: "chrome:1",
+             browser_command: "/opt/chrome/chrome",
+             seed_checkout: "/src",
+             shm_size_gb: 4
+           }
+  end
+
+  test "a sandbox dials the socket's own listener on 4001, which serves no other address, unless configured" do
+    Application.delete_env(:rail, :sandbox)
+
+    assert Rail.sandbox_url() == "ws://localhost:4001/sandbox/socket"
+    assert Rail.sandbox_listen_port() == 4001
+    assert Rail.sandbox_listen_addresses() == []
+    assert Rail.private_networks() == []
+  end
+
+  test "a pod has three minutes to come up, and an idle one is stopped after two, unless configured" do
+    Application.delete_env(:rail, :sandbox)
+
+    assert Rail.k8s_ready_ms() == 180_000
+    assert Rail.pass_ready_ms() == 180_000
+    assert Rail.sandbox_idle_minutes() == 2
+  end
+
+  test "the sandbox settings are what Rail is configured with" do
+    Application.put_env(:rail, :sandbox,
+      url: "ws://rail-socket.rail:4001/sandbox/socket",
+      listen_port: 4101,
+      listen_addresses: ["0.0.0.0"],
+      private_networks: ["10.0.0.0/8"],
+      k8s_ready_ms: 1_000,
+      pass_ready_ms: 2_000,
+      idle_minutes: 5
+    )
+
+    assert Rail.sandbox_url() == "ws://rail-socket.rail:4001/sandbox/socket"
+    assert Rail.sandbox_listen_port() == 4101
+    assert Rail.sandbox_listen_addresses() == ["0.0.0.0"]
+    assert Rail.private_networks() == ["10.0.0.0/8"]
+    assert Rail.k8s_ready_ms() == 1_000
+    assert Rail.pass_ready_ms() == 2_000
+    assert Rail.sandbox_idle_minutes() == 5
+  end
+
+  test "a task holds six browsers at once, and waits ten minutes for one, unless configured" do
+    Application.delete_env(:rail, :browser)
+
+    assert Rail.browser_max_per_task() == 6
+    assert Rail.browser_slot_wait_ms() == to_timeout(minute: 10)
+
+    Application.put_env(:rail, :browser, max_per_task: 2, slot_wait_ms: 50)
+
+    assert Rail.browser_max_per_task() == 2
+    assert Rail.browser_slot_wait_ms() == 50
   end
 end

@@ -15,26 +15,22 @@ import (
 	"time"
 )
 
-// cacheJob is a project's cache to build: its setup command, run on its
-// default branch at commit.
 type cacheJob struct {
 	Project string `json:"project"`
 	Commit  string `json:"commit"`
 	Command string `json:"command"`
 }
 
-// build is the cache build running.
 type build struct {
 	job    cacheJob
 	cancel context.CancelFunc
 	done   chan struct{}
-	// A sandbox needed the Mac, so it goes back in line.
+
 	stopped bool
 }
 
 var commitRE = regexp.MustCompile(`^[0-9a-f]{40}([0-9a-f]{24})?$`)
 
-// cache queues j unless its project's cache is at its commit already.
 func (h *Host) cache(_ context.Context, j cacheJob) (any, error) {
 	switch {
 	case !sandboxID.MatchString(j.Project):
@@ -56,7 +52,6 @@ func (h *Host) cache(_ context.Context, j cacheJob) (any, error) {
 	return map[string]string{"state": "queued"}, nil
 }
 
-// cachedAt is the commit project's cache was built at, or "".
 func (h *Host) cachedAt(project string) string {
 	entries, _ := os.ReadDir(h.dir("caches", project))
 	for _, e := range entries {
@@ -74,11 +69,8 @@ func (h *Host) wake() {
 	}
 }
 
-// How often the builder looks for work it wasn't woken for.
 var buildTick = time.Minute
 
-// runBuilds builds caches one at a time, only while no sandbox runs: the Mac
-// is the task's.
 func (h *Host) runBuilds(ctx context.Context) {
 	t := time.NewTicker(buildTick)
 	defer t.Stop()
@@ -96,7 +88,7 @@ func (h *Host) runBuilds(ctx context.Context) {
 func (h *Host) nextBuild(ctx context.Context) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	if h.building != nil || len(h.runners) > 0 || len(h.builds) == 0 || !h.isolated || time.Now().Before(h.quietUntil) {
+	if h.building != nil || h.active() || h.creating > 0 || len(h.builds) == 0 || !h.isolated {
 		return
 	}
 	var j cacheJob
@@ -132,12 +124,8 @@ func (h *Host) nextBuild(ctx context.Context) {
 	})
 }
 
-// stopBuild stops the cache build, if one runs, and waits for its user to be
-// gone, so a sandbox has the Mac to itself.
 func (h *Host) stopBuild() {
 	h.mu.Lock()
-	// Its start is on its way: a build must not take the Mac in between.
-	h.quietUntil = time.Now().Add(quietAfterCreate)
 	b := h.building
 	if b != nil {
 		b.stopped = true
@@ -149,8 +137,6 @@ func (h *Host) stopBuild() {
 	}
 }
 
-// buildCache runs j's setup command as a user of its own on a copy of the
-// default branch, then keeps what the config's cache paths name.
 func (h *Host) buildCache(ctx context.Context, j cacheJob) (err error) {
 	cfg := h.reload()
 	u, err := h.takeUser(ctx)
@@ -173,9 +159,6 @@ func (h *Host) buildCache(ctx context.Context, j cacheJob) (err error) {
 	if err := h.fetchArchive(ctx, cfg, j, *u); err != nil {
 		return err
 	}
-	if err := h.startPostgres(ctx, cfg, *u); err != nil {
-		return err
-	}
 	checkout := filepath.Join(u.Home, "checkout")
 	run, cancel := context.WithTimeout(ctx, time.Duration(cfg.CacheTimeoutMinutes)*time.Minute)
 	defer cancel()
@@ -184,17 +167,14 @@ func (h *Host) buildCache(ctx context.Context, j cacheJob) (err error) {
 	if err != nil {
 		return fmt.Errorf("the setup command failed: %w", err)
 	}
-	// Nothing of the user's may change what is kept while it is copied.
+
 	h.killUser(cleanup, u.UID, 10*time.Second)
 	return h.saveCache(ctx, cfg, j, *u, checkout)
 }
 
-// fetchArchive unpacks the project's default branch at j's commit, as Rail
-// serves it, into the user's ~/checkout. It is unpacked as the user, so
-// nothing in it can land where the user couldn't write.
 func (h *Host) fetchArchive(ctx context.Context, cfg *Config, j cacheJob, u User) error {
 	q := url.Values{"project": {j.Project}, "commit": {j.Commit}}
-	resp, err := h.get(ctx, cfg, "/host/archive?"+q.Encode(), nil)
+	resp, err := h.get(ctx, cfg, "/host/archive?"+q.Encode())
 	if err != nil {
 		return err
 	}
@@ -207,19 +187,13 @@ func (h *Host) fetchArchive(ctx context.Context, cfg *Config, j cacheJob, u User
 	return err
 }
 
-// get fetches <url><path> from Rail, as the host.
-func (h *Host) get(ctx context.Context, cfg *Config, path string, hdr http.Header) (*http.Response, error) {
+func (h *Host) get(ctx context.Context, cfg *Config, path string) (*http.Response, error) {
 	req, _ := http.NewRequestWithContext(ctx, http.MethodGet, cfg.httpURL(path), nil)
-	for k, v := range hdr {
-		req.Header[k] = v
-	}
 	setAuth(cfg, req.Header)
 	req.Header.Set("X-Rail-Host", version)
 	return h.http.Do(req)
 }
 
-// saveCache keeps what the cache paths name, as APFS clones, as the
-// project's cache at j's commit, and drops the one before.
 func (h *Host) saveCache(ctx context.Context, cfg *Config, j cacheJob, u User, checkout string) error {
 	root := h.dir("caches", j.Project)
 	tmp := filepath.Join(root, j.Commit+".new")
@@ -266,10 +240,6 @@ func (h *Host) saveCache(ctx context.Context, cfg *Config, j cacheJob, u User, c
 	return err
 }
 
-// ownedPath reports whether base/rel is a folder reached through folders
-// only uid owns, none of them a symlink. A build user could otherwise point
-// a cache path at a folder of root's, which root would then copy for the
-// next user.
 func ownedPath(base, rel string, uid int) bool {
 	p := base
 	for _, part := range strings.Split(rel, "/") {
@@ -282,15 +252,10 @@ func ownedPath(base, rel string, uid int) bool {
 	return true
 }
 
-// owner is st's owner's UID; a variable so the tests, which can't make files
-// for other users, can say whose theirs are.
 var owner = func(st fs.FileInfo) int {
 	return int(st.Sys().(*syscall.Stat_t).Uid)
 }
 
-// sanitize removes from root what a cache must not carry to the next user:
-// anything uid doesn't own, hard links (which could be to a file of root's),
-// and anything but folders, files and symlinks.
 func sanitize(root string, uid int) error {
 	return filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
 		var st fs.FileInfo
@@ -316,8 +281,6 @@ func sanitize(root string, uid int) error {
 	})
 }
 
-// cloneCache clones project's cache into u's home and the checkout's folder,
-// and gives the clones to u.
 func (h *Host) cloneCache(ctx context.Context, project string, u User, path string) error {
 	commit := h.cachedAt(project)
 	if commit == "" {
@@ -328,7 +291,7 @@ func (h *Host) cloneCache(ctx context.Context, project string, u User, path stri
 		if _, err := os.Stat(p.from); err != nil {
 			continue
 		}
-		// The trailing slash copies what is in the folder, into the one there.
+
 		if _, err := h.sys.Run(ctx, Cmd{Argv: []string{"cp", "-c", "-R", p.from + "/", p.to}}); err != nil {
 			return err
 		}

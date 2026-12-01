@@ -48,7 +48,6 @@ defmodule Rail.Mcp.Actions.AuthenticateRunToken do
 
   def authenticate_run_token(_token), do: {:error, :invalid_token}
 
-  # A pass whose result is handed in through `submit_result` registered its token while it runs.
   defp pass(hash) do
     case Registry.lookup(PassRegistry, hash) do
       [{_owner, %{} = pass}] -> pass
@@ -56,7 +55,6 @@ defmodule Rail.Mcp.Actions.AuthenticateRunToken do
     end
   end
 
-  # A curator pass has no row of its own, so its registration is the whole of what it may do.
   defp registered(%{role_id: role_id, result_path: path}) do
     case Repo.get(Role, role_id) do
       %Role{} = role -> {:ok, %RunContext{os_process: nil, role: role, user: nil, result_path: path}}
@@ -82,7 +80,6 @@ defmodule Rail.Mcp.Actions.AuthenticateRunToken do
     end
   end
 
-  # A support pass runs on the project's Triage role, as its triage user.
   defp support(hash) do
     since = DateTime.shift(DateTime.utc_now(), minute: -@triage_minutes)
 
@@ -99,7 +96,6 @@ defmodule Rail.Mcp.Actions.AuthenticateRunToken do
     end
   end
 
-  # An issue chat pass runs on its project's Triage role, as its triage user, as Support's does.
   defp issue_chat(hash) do
     since = DateTime.shift(DateTime.utc_now(), minute: -@triage_minutes)
 

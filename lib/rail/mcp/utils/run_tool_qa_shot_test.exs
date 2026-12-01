@@ -13,7 +13,6 @@ defmodule Rail.Mcp.Utils.RunToolQaShotTest do
     scratch = Path.join([System.tmp_dir!(), "rail_qa_shot_test", to_string(unique)])
     on_exit(fn -> File.rm_rf(scratch) end)
 
-    # A blank tab all one white, and Rail's Learnings with nothing to review, which is sparse but not blank.
     flat = File.read!("test/support/fixtures/flat_page.png")
     empty_list = File.read!("test/support/fixtures/empty_list_page.png")
     viewport = %{"pageX" => 0, "pageY" => 0, "clientWidth" => 1920, "clientHeight" => 1080, "scale" => 1}
@@ -27,7 +26,6 @@ defmodule Rail.Mcp.Utils.RunToolQaShotTest do
     %{task: %Task{id: "tsk_shot_#{unique}", scratch_path: scratch}, flat: flat, viewport: viewport}
   end
 
-  # The reply carries the path a report cites, and the picture itself, so checking it takes no second call.
   test "photographs the browser it names and says where it was saved, with the picture", %{task: task} do
     expect(Tools, :start_browser_session, fn ^task, "explorer-1", [{:existing, true} | _opts] -> {:ok, self()} end)
 
@@ -42,7 +40,6 @@ defmodule Rail.Mcp.Utils.RunToolQaShotTest do
     assert File.read!(saved) == "jpeg bytes"
   end
 
-  # Each agent that drives the app has a browser of its own, named for its part.
   test "a shot that names no browser photographs QA's own", %{task: task} do
     expect(Tools, :start_browser_session, fn ^task, "qa", [{:existing, false} | _opts] -> {:ok, self()} end)
 
@@ -50,7 +47,6 @@ defmodule Rail.Mcp.Utils.RunToolQaShotTest do
              run_tool_qa_shot(task, %{"name" => "Signed in"}, stage: :qa)
   end
 
-  # A blank picture from a browser nobody drove would read as evidence.
   test "a browser browser_connect never opened is refused and nothing is saved", %{task: task} do
     stub(Tools, :start_browser_session, fn _task, _name, _opts -> {:error, :no_browser} end)
 
@@ -79,7 +75,6 @@ defmodule Rail.Mcp.Utils.RunToolQaShotTest do
              run_tool_qa_shot(task, %{"name" => "Blank", "browser" => "explorer-1"}, stage: :qa)
   end
 
-  # QA hears at once, so it retakes before its report ever cites a blank picture.
   test "a picture all one color is refused and nothing is saved", %{task: task, flat: flat, viewport: viewport} do
     stub(Tools, :start_browser_session, fn _task, _name, _opts -> {:ok, self()} end)
 
@@ -107,7 +102,6 @@ defmodule Rail.Mcp.Utils.RunToolQaShotTest do
                stage: :qa
              )
 
-    # Clearing Rail's width also ends one QA's script set, which the script then has to set again.
     assert said =~ "The tab is back at its own width now, so a script holding a resize has to set it again."
   end
 
@@ -131,7 +125,6 @@ defmodule Rail.Mcp.Utils.RunToolQaShotTest do
     end
   end
 
-  # The device has one width, its own, and the picture is its screen.
   test "on Android the shot is the emulator's screen", %{task: task} do
     android = %OsProcess{platform: :android}
     reject(Tools, :start_browser_session, 3)

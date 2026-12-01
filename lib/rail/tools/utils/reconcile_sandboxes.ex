@@ -4,92 +4,62 @@ defmodule Rail.Tools.Utils.ReconcileSandboxes do
   import Ecto.Query
   import Rail.Tools.Utils.StopSandbox
 
+  alias Rail.Pipeline
   alias Rail.Repo
-  alias Rail.Tools.Clients.Docker
   alias Rail.Tools.KubeEngine
   alias Rail.Tools.Schemas.OsProcess
   alias Rail.Tools.Schemas.Sandbox
-  alias Rail.Tools.Schemas.SandboxHost
-
-  @label "dev.railai.task-sandbox"
 
   @doc """
-  Brings tasks' sandboxes in line with Docker: a sandbox whose container is gone is stopped, keeping its disk; a
-  container no live sandbox owns is removed; and a container that has run nothing for `Rail.sandbox_idle_minutes/0` is
-  stopped. A k8s host's pods are brought in line the same way, by their label. A Docker or a cluster that cannot be
-  listed changes nothing of its own; a Mac's idle sandboxes are stopped the same way. Returns `:ok`.
+  Brings tasks' sandboxes in line with their pods: a sandbox whose pod is gone or failed is stopped, keeping its
+  claim, and its processes hear why; one whose pod waits for room says so in its runs' logs, once each time why
+  changes; a pod no live sandbox owns is deleted, unless it is young enough to be one a sandbox starting now has yet to
+  record; and a pod that has run nothing for `Rail.sandbox_idle_minutes/0` is stopped. A cluster that cannot be listed
+  changes nothing. Returns `:ok`.
   """
   def reconcile_sandboxes(now \\ DateTime.utc_now()) do
-    with :docker <- Rail.sandbox_runtime() do
-      # A pass's sandbox lasts the one run its pass waits on, and ends with it.
-      live = Repo.all(from s in Sandbox, where: s.kind == :task and s.status in [:starting, :running])
+    live = Repo.all(from s in Sandbox, where: s.status in [:starting, :running])
 
-      %{docker: docker, k8s: k8s, mac: mac} =
-        Map.merge(%{docker: [], k8s: [], mac: []}, Enum.group_by(live, & &1.engine))
+    with {:ok, pods} <- KubeEngine.pods() do
+      by_name = Map.new(pods, &{&1["metadata"]["name"], &1})
+      owned = MapSet.new(live, & &1.container_id)
 
-      with {:ok, containers} <- Docker.list_containers(@label), do: in_line(docker, containers, now)
+      for %{"metadata" => %{"name" => name} = metadata} <- pods,
+          not MapSet.member?(owned, name),
+          not young?(metadata, now),
+          do: KubeEngine.delete(name)
 
-      # A browser or Postgres whose sandbox has no container any more is in a namespace that is gone.
-      with {:ok, sidecars} <- Docker.list_containers(Docker.sidecar_label()) do
-        live_ids = Repo.all(from s in Sandbox, where: s.status in [:starting, :running], select: s.id)
-
-        for %{"Id" => id, "Labels" => %{"dev.railai.sidecar" => sandbox_id}} <- sidecars,
-            sandbox_id not in live_ids,
-            do: Docker.remove_container(id, force: true)
-      end
-
-      in_cluster(k8s, now)
-
-      # A Mac says itself when a sandbox's runner goes; Rail only stops the idle ones.
-      for %Sandbox{} = sandbox <- mac, idle?(sandbox, now), do: stop_sandbox(sandbox)
+      for %Sandbox{kind: :task} = sandbox <- live, do: in_line(sandbox, by_name[sandbox.container_id], now)
     end
 
     :ok
   end
 
-  defp in_line(docker, containers, now) do
-    ours = Enum.filter(containers, &Map.has_key?(&1["Labels"] || %{}, @label))
-    running = for %{"Id" => id, "State" => "running"} <- ours, into: MapSet.new(), do: id
-    owned = MapSet.new(docker, & &1.container_id)
+  defp in_line(%Sandbox{} = sandbox, nil, _now), do: stop_sandbox(sandbox, "Its pod was gone.")
 
-    for %{"Id" => id} <- ours, not MapSet.member?(owned, id), do: Docker.remove_container(id, force: true)
+  defp in_line(%Sandbox{} = sandbox, pod, now) do
+    case KubeEngine.pod_state(pod) do
+      {:failed, why} ->
+        stop_sandbox(sandbox, "Its pod failed: #{why}")
 
-    for %Sandbox{} = sandbox <- docker do
-      cond do
-        not MapSet.member?(running, sandbox.container_id) -> gone(sandbox)
-        idle?(sandbox, now) -> stop_sandbox(sandbox)
-        true -> :ok
-      end
+      {:waiting, why} when why != sandbox.note ->
+        say_waiting(sandbox, why)
+
+      _running_or_still_waiting ->
+        if idle?(sandbox, now), do: stop_sandbox(sandbox), else: :ok
     end
   end
 
-  # Each k8s host's pods, read by their label. A pod no live sandbox owns goes, unless it is young enough to be one a
-  # sandbox starting now has yet to record.
-  defp in_cluster(live, now) do
-    hosts =
-      Repo.all(
-        from h in SandboxHost,
-          where: h.engine == :k8s and (is_nil(h.removed_at) or h.id in ^Enum.map(live, & &1.host_id))
-      )
+  defp say_waiting(%Sandbox{} = sandbox, why) do
+    sandbox |> Sandbox.changeset(%{note: why}) |> Repo.update!()
 
-    for %SandboxHost{} = host <- hosts, {:ok, pods} <- [KubeEngine.pods(host)] do
-      sandboxes = Enum.filter(live, &(&1.host_id == host.id))
-      running = for pod <- pods, KubeEngine.running?(pod), into: MapSet.new(), do: pod["metadata"]["name"]
-      owned = MapSet.new(sandboxes, & &1.container_id)
-
-      for %{"metadata" => %{"name" => name} = metadata} <- pods,
-          not MapSet.member?(owned, name),
-          not young?(metadata, now),
-          do: KubeEngine.delete(host, name)
-
-      for %Sandbox{} = sandbox <- sandboxes do
-        cond do
-          not MapSet.member?(running, sandbox.container_id) -> gone(%{sandbox | host: host})
-          idle?(sandbox, now) -> stop_sandbox(sandbox)
-          true -> :ok
-        end
-      end
+    for %OsProcess{} = os_process <-
+          Repo.all(from p in OsProcess, where: p.sandbox_id == ^sandbox.id and p.status in [:starting, :running]) do
+      Pipeline.append_run_events(os_process.run_id, os_process.id, ["[rail] Its sandbox's pod is waiting: #{why}"])
+      Phoenix.PubSub.broadcast(Rail.PubSub, "run:#{os_process.run_id}", {:run_changed, os_process.run_id})
     end
+
+    :ok
   end
 
   defp young?(%{"creationTimestamp" => created}, now) do
@@ -100,23 +70,6 @@ defmodule Rail.Tools.Utils.ReconcileSandboxes do
   end
 
   defp young?(_metadata, _now), do: false
-
-  # Its processes' Followers see the container gone and settle them; what is left is only to say so.
-  defp gone(%Sandbox{engine: :k8s} = sandbox) do
-    _deleted = KubeEngine.stop(sandbox)
-    stopped(sandbox)
-  end
-
-  defp gone(%Sandbox{container_id: id} = sandbox) do
-    if is_binary(id), do: Docker.remove_container(id, force: true)
-    stopped(sandbox)
-  end
-
-  defp stopped(%Sandbox{} = sandbox) do
-    sandbox
-    |> Sandbox.changeset(%{status: :stopped, container_id: nil, token_hash: nil, stopped_at: DateTime.utc_now()})
-    |> Repo.update!()
-  end
 
   defp idle?(%Sandbox{id: id} = sandbox, now) do
     {live, last_ended} =

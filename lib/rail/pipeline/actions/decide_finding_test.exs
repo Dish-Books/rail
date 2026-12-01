@@ -157,7 +157,6 @@ defmodule Rail.Pipeline.Actions.DecideFindingTest do
 
     assert {:error, {:invalid_stage, :finalize}} = Pipeline.decide_finding(system_scope(), finding, :fix)
 
-    # A review finished before Finalize shipped left its task at Review.
     {:ok, _legacy} = Pipeline.update_task(Repo.reload!(task), %{stage: :review})
     assert {:error, :review_finished} = Pipeline.decide_finding(system_scope(), finding, :fix)
     assert %Finding{id: ^finding_id, decision: :skip} = Repo.get!(Finding, finding_id)
@@ -232,7 +231,6 @@ defmodule Rail.Pipeline.Actions.DecideFindingTest do
         evidence: [%{name: "range", kind: :code, file: "lib/b.ex", line: 8}]
       })
 
-    # A later pass found it fixed by the work around it.
     {:ok, %Finding{id: fixed_id, status: :fixed} = fixed} =
       Pipeline.save_finding(task, %{key: "stale-cache", status: "fixed", note: "Expired now."})
 

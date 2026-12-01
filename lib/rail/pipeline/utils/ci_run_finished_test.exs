@@ -54,8 +54,8 @@ defmodule Rail.Pipeline.Utils.CiRunFinishedTest do
         %{
           issue_id: issue.id,
           stage: :engineer,
-          worktree_name: "cif-1",
-          worktree_path: Path.join(scratch, "worktree"),
+          branch_name: "cif-1",
+          checkout_path: Path.join(scratch, "worktree"),
           scratch_path: scratch,
           platforms: [:web, :ios]
         },
@@ -66,32 +66,31 @@ defmodule Rail.Pipeline.Utils.CiRunFinishedTest do
     {:ok, run} =
       Pipeline.create_run(%{task_id: task.id, role_id: role.id, status: :finished, started_at: DateTime.utc_now()})
 
-    # Each platform's CI on HEAD, with its log beside it.
     ci = fn platform, attrs ->
-      log = Path.join(scratch, "#{platform}.log")
-      File.write!(log, "#{platform} said why\n")
-
-      %OsProcess{}
-      |> OsProcess.changeset(
-        Map.merge(
-          %{
-            run_id: run.id,
-            task_id: task.id,
-            kind: :ci,
-            platform: platform,
-            command: "#{platform} ci",
-            stream_path: log,
-            status: :finished,
-            head_sha: @head,
-            started_at: DateTime.utc_now()
-          },
-          attrs
+      os_process =
+        %OsProcess{}
+        |> OsProcess.changeset(
+          Map.merge(
+            %{
+              run_id: run.id,
+              task_id: task.id,
+              kind: :ci,
+              platform: platform,
+              command: "#{platform} ci",
+              stream_path: Path.join(scratch, "#{platform}.log"),
+              status: :finished,
+              head_sha: @head,
+              started_at: DateTime.utc_now()
+            },
+            attrs
+          )
         )
-      )
-      |> Repo.insert!()
+        |> Repo.insert!()
+
+      _logged = Pipeline.append_run_events(run.id, os_process.id, ["#{platform} said why"])
+      os_process
     end
 
-    # What run_finished hands on: the run settled on this process's exit, with its task and role.
     settled = fn exit_code -> %{Repo.get!(Run, run.id) | exit_code: exit_code, task: Repo.reload!(task), role: role} end
 
     stub(Git, :branch_fingerprint, fn _task -> %{head_sha: @head} end)

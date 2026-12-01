@@ -57,8 +57,8 @@ defmodule Rail.Pipeline.Utils.PlatformCiTest do
         %{
           issue_id: issue.id,
           stage: :engineer,
-          worktree_name: "pci-1",
-          worktree_path: "/tmp/pci-1",
+          branch_name: "pci-1",
+          checkout_path: "/tmp/pci-1",
           scratch_path: "/tmp/pci-1-scratch",
           platforms: [:android, :ios, :web]
         },
@@ -133,7 +133,6 @@ defmodule Rail.Pipeline.Utils.PlatformCiTest do
 
     assert web.exit_code == 0
 
-    # A settled run's platform counts even when the project no longer runs CI on it.
     android = %OsProcess{kind: :ci, platform: :android, status: :finished, exit_code: 1, head_sha: @head}
     assert [_web, _ios, %{platform: :android, state: :failed}] = platform_ci(task, @head, [android])
   end

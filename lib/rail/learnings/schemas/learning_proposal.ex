@@ -34,10 +34,8 @@ defmodule Rail.Learnings.Schemas.LearningProposal do
     field :status, Ecto.Enum, values: @statuses, default: :pending
     field :choice, Ecto.Enum, values: @choices
     field :decided_at, :utc_datetime_usec
-    # The support agent's key for a rule it proposed, stable across its passes.
     field :support_key, :string
 
-    # The rules and sightings `target_ids` and `evidence_ids` name, loaded by `get_learning_proposal/1`.
     field :targets, {:array, :any}, virtual: true, default: []
     field :evidence, {:array, :any}, virtual: true, default: []
 
@@ -46,9 +44,7 @@ defmodule Rail.Learnings.Schemas.LearningProposal do
     belongs_to :issue, Issue
     belongs_to :decided_by, User
     belongs_to :curator_pass, CuratorPass
-    # The task whose curator conversation proposed it; nil for the daily pass's.
     belongs_to :task, Task
-    # The support conversation whose agent proposed it, and the chat line of the turn that did.
     belongs_to :support_conversation, Conversation
     belongs_to :support_chat_message, ChatMessage
 

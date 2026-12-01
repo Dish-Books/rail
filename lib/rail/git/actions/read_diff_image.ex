@@ -34,7 +34,6 @@ defmodule Rail.Git.Actions.ReadDiffImage do
     end
   end
 
-  # The sha comes from a page, so only a commit name, never an option, reaches git.
   defp known?({:commit, sha}), do: is_binary(sha) and sha =~ @sha
   defp known?(filter), do: filter in [:branch, :uncommitted]
 end

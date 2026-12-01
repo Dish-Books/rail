@@ -5,7 +5,6 @@ defmodule Rail.Issues.Actions.UploadFile do
   alias Rail.Issues.Tracker
   alias Rail.Scope
 
-  # The type comes from the name, never from the browser, so no upload is served as anything but an image or a PDF.
   @types %{
     ".png" => "image/png",
     ".jpg" => "image/jpeg",

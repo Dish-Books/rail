@@ -10,7 +10,6 @@ defmodule RailWeb.Components.DiffHunk do
   attr :rows, :list, required: true
 
   def diff_hunk(assigns) do
-    # Each row with the rows either side of it, the last padded with one that is not named.
     neighbors = Enum.chunk_every([false | Enum.map(assigns.rows, &(&1[:named?] == true))], 3, 1, [false])
     assigns = assign(assigns, :rows, Enum.zip_with(assigns.rows, neighbors, &{&1, bracket(&2)}))
 
@@ -23,7 +22,6 @@ defmodule RailWeb.Components.DiffHunk do
     """
   end
 
-  # A named row's place in the bracket is read off its neighbors, so a run of them draws one unbroken line.
   defp bracket([_before, false, _after]), do: nil
   defp bracket([false, true, false]), do: :only
   defp bracket([false, true, true]), do: :start

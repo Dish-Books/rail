@@ -9,7 +9,6 @@ defmodule Rail.Issues.Actions.AddTestingImage do
   alias Rail.Repo
   alias Rail.Scope
 
-  # The type comes from the name, never from the browser, so nothing is stored as anything but a picture.
   @types %{
     ".png" => "image/png",
     ".jpg" => "image/jpeg",
@@ -28,7 +27,6 @@ defmodule Rail.Issues.Actions.AddTestingImage do
     content_type = @types[filename |> Path.extname() |> String.downcase()]
     issue = Repo.preload(issue, :project)
 
-    # The upload is outside the lock, so a slow tracker never holds other testers' saves.
     with true <- Scope.can_access_project?(scope, project_id) || {:error, :not_found},
          true <- is_binary(content_type) || {:error, :not_accepted},
          true <- Issue.in_testing_queue?(issue) || {:error, :testing_finished},

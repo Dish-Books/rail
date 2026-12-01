@@ -31,7 +31,7 @@ defmodule Rail.Pipeline.Actions.CreateTaskTest do
 
     path = Path.join([Rail.tasks_root(), project.id, "crt-1", "repo"])
 
-    assert {:ok, %Task{issue_id: ^issue_id, stage: :plan, worktree_name: "crt-1", worktree_path: ^path}} =
+    assert {:ok, %Task{issue_id: ^issue_id, stage: :plan, branch_name: "crt-1", checkout_path: ^path}} =
              Pipeline.create_task(issue, :plan)
   end
 
@@ -40,7 +40,7 @@ defmodule Rail.Pipeline.Actions.CreateTaskTest do
 
     path = Path.join([Rail.tasks_root(), issue.project_id, "michael/crt-1-fix", "repo"])
 
-    assert {:ok, %Task{worktree_name: "michael/crt-1-fix", worktree_path: ^path}} =
+    assert {:ok, %Task{branch_name: "michael/crt-1-fix", checkout_path: ^path}} =
              Pipeline.create_task(issue, :engineer)
   end
 

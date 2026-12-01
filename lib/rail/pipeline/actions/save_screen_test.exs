@@ -7,24 +7,22 @@ defmodule Rail.Pipeline.Actions.SaveScreenTest do
 
   setup %{project: project} do
     task = learnings_task(project, "SSC-1", :review)
-    # HEAD is asked of Rail.Git, so the worktree is a plain directory and the stub names its commit.
     worktree = Path.join(task.scratch_path, "worktree")
     Enum.each([worktree, worktree <> ".git"], &File.mkdir_p!/1)
-    {:ok, task} = Pipeline.update_task(task, %{worktree_path: worktree})
+    {:ok, task} = Pipeline.update_task(task, %{checkout_path: worktree})
     on_exit(fn -> File.rm_rf(task.scratch_path) end)
     Phoenix.PubSub.subscribe(Rail.PubSub, "outputs:#{task.id}")
     head = String.duplicate("a", 40)
-    stub(Git, :branch_fingerprint, fn _worktree_path -> %{head_sha: head, dirty_digest: "clean"} end)
+    stub(Git, :branch_fingerprint, fn _checkout_path -> %{head_sha: head, dirty_digest: "clean"} end)
 
     %{task: task, head: head}
   end
 
-  # When and on which commit are Rail's to say, written beside the picture it describes.
   test "records the shot against HEAD's commit beside its picture, and tells the open page", %{
-    task: %{id: task_id, worktree_path: worktree} = task,
+    task: %{id: task_id, checkout_path: worktree} = task,
     head: head
   } do
-    expect(Git, :branch_fingerprint, fn %{worktree_path: ^worktree} -> %{head_sha: head, dirty_digest: "clean"} end)
+    expect(Git, :branch_fingerprint, fn %{checkout_path: ^worktree} -> %{head_sha: head, dirty_digest: "clean"} end)
     file = "screens/toolbar/1760000000000000.jpg"
 
     assert {:ok,
@@ -40,7 +38,6 @@ defmodule Rail.Pipeline.Actions.SaveScreenTest do
     assert_received {:output_saved, ^task_id}
   end
 
-  # The round is what Screens shows a state by, so a shot is the round's the task is on.
   test "stamps the shot with the task's current round, or 0 before it has one", %{task: task} do
     file = "screens/toolbar/1.jpg"
     assert {:ok, %{round: 0}} = Pipeline.save_screen(task, %{key: "toolbar", label: "Toolbar", file: file})
@@ -79,7 +76,7 @@ defmodule Rail.Pipeline.Actions.SaveScreenTest do
   end
 
   test "a task whose worktree is gone records a shot on no commit", %{task: task} do
-    {:ok, task} = Pipeline.update_task(task, %{worktree_path: "/tmp/gone_#{System.unique_integer([:positive])}"})
+    {:ok, task} = Pipeline.update_task(task, %{checkout_path: "/tmp/gone_#{System.unique_integer([:positive])}"})
     reject(Git, :branch_fingerprint, 1)
 
     assert {:ok, %{commit: nil}} =

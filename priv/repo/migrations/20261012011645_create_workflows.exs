@@ -1,7 +1,6 @@
 defmodule Rail.Repo.Migrations.CreateWorkflows do
   use Ecto.Migration
 
-  # One row per workflow file a project's default branch has had, kept after the file goes since issues point at it.
   def change do
     create table(:workflows) do
       add :project_id, references(:projects, on_delete: :delete_all), null: false

@@ -10,7 +10,6 @@ defmodule Rail.Repo.Migrations.AddProjectIdsToUsersAndInvites do
       add :project_ids, {:array, :text}, default: [], null: false
     end
 
-    # Everyone already in, or already invited, keeps seeing every project they see today.
     execute "UPDATE users SET project_ids = ARRAY(SELECT id FROM projects ORDER BY inserted_at)"
 
     execute """

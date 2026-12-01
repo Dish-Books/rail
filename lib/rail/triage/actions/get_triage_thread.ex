@@ -25,7 +25,6 @@ defmodule Rail.Triage.Actions.GetTriageThread do
           :forwarded_by,
           :reply_posted_by,
           slack_channel: :slack_workspace,
-          # A forwarded copy carries Intercom's whole-second times, so the id breaks ties.
           messages: ^from(m in Message, order_by: [asc: m.posted_at, asc: m.id], preload: :sent_by_user),
           items:
             ^from(i in Item,

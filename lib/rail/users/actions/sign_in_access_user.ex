@@ -33,7 +33,6 @@ defmodule Rail.Users.Actions.SignInAccessUser do
         Phoenix.PubSub.broadcast(Rail.PubSub, "users", {:users_changed, user.id})
         {:ok, user}
 
-      # Named, so the denied page can say which address Access signed in.
       {:error, :not_invited} ->
         {:error, {:not_invited, email}}
 
@@ -44,7 +43,6 @@ defmodule Rail.Users.Actions.SignInAccessUser do
     end
   end
 
-  # A service token's identity is empty, and signs nobody in.
   defp verify(assertion, keys, issuer, aud) do
     case verify_access_jwt(assertion, keys, issuer, aud) do
       {:ok, %{"email" => "" <> email}} when email != "" -> {:ok, email}
@@ -52,7 +50,6 @@ defmodule Rail.Users.Actions.SignInAccessUser do
     end
   end
 
-  # A returning person is left as they are; a new one has only the email to be named by.
   defp find_or_insert(email) do
     if user = Repo.get_by(User, email: email) do
       user

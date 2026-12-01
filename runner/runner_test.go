@@ -7,8 +7,6 @@ import (
 	"fmt"
 	"io"
 	"log"
-	"net"
-	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -20,8 +18,6 @@ import (
 	"time"
 )
 
-// runnerBin is the real binary, built once, that the daemon links its shims
-// to, so git-remote-rail and rail-sign run for real.
 var runnerBin string
 
 func TestMain(m *testing.M) {
@@ -37,14 +33,13 @@ func testMain(m *testing.M) int {
 	defer os.RemoveAll(dir)
 	runnerBin = filepath.Join(dir, "rail-runner")
 	if prebuilt := os.Getenv("RAIL_RUNNER_TEST_BIN"); prebuilt != "" {
-		// For running a compiled test binary where there is no Go toolchain.
+
 		runnerBin = prebuilt
 	} else if err := buildRunner(runnerBin); err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		return 1
 	}
-	// Keep the developer's git config out of the tests, and the caller's: Rail's
-	// CI passes the ticket owner's identity as GIT_CONFIG_*, which outranks a repo's.
+
 	for _, kv := range os.Environ() {
 		if k, _, _ := strings.Cut(kv, "="); strings.HasPrefix(k, "GIT_") {
 			os.Unsetenv(k)
@@ -73,8 +68,6 @@ func buildRunner(out string) error {
 	return nil
 }
 
-// shortTempDir is a temp folder with a short path: a unix socket's path is
-// limited to about 100 bytes, and macOS's $TMPDIR is long.
 func shortTempDir(t *testing.T) string {
 	t.Helper()
 	dir, err := os.MkdirTemp("/tmp", "rr")
@@ -103,7 +96,6 @@ func startDaemon(t *testing.T, r *fakeRail, state string, opts ...func(*config))
 	}
 	cfg := config{
 		URL: r.url(), Token: r.token, State: state,
-		UID: os.Getuid(), GID: os.Getgid(),
 		Exe: runnerBin, Version: "test",
 		MinBackoff: 20 * time.Millisecond, MaxBackoff: 200 * time.Millisecond,
 		Log: log.New(logOut, "rail-runner: ", log.Lmicroseconds),
@@ -171,21 +163,29 @@ func TestHelloAndExec(t *testing.T) {
 	if procs, ok := fc.hello["procs"].([]any); !ok || len(procs) != 0 {
 		t.Errorf("hello procs %v", fc.hello["procs"])
 	}
-	for _, name := range []string{"git-remote-rail", "rail-sign"} {
+	for _, name := range []string{"rail-runner", "git-remote-rail", "rail-sign"} {
 		if target, err := os.Readlink(filepath.Join(td.state, "bin", name)); err != nil || target != runnerBin {
 			t.Errorf("bin/%s -> %q, %v", name, target, err)
 		}
 	}
 
 	cwd := t.TempDir()
+
+	put := func(ch uint32, path string, mode int, data string) {
+		fc.send(msg{"t": "put", "ch": ch, "path": path, "mode": mode, "size": len(data), "sha256": sha256Hex([]byte(data))})
+		fc.sendFrame(ch, 0, 0, []byte(data))
+		fc.send(msg{"t": "eof", "ch": ch, "stream": 0})
+	}
+	stdin := filepath.Join(t.TempDir(), "stdin")
+	put(11, filepath.Join(cwd, "sub/f.txt"), 0o600, "world")
+	put(13, stdin, 0o600, "hello")
 	fc.send(msg{
 		"t": "exec", "id": 101, "ch": 1,
-		"argv":   []string{"sh", "-c", `cat; printf '%s' "$GREETING" >&2; cat sub/f.txt >&2; echo "$PATH" > path.txt; exit 3`},
-		"env":    map[string]string{"GREETING": "hi "},
-		"cwd":    cwd,
-		"files":  []any{map[string]any{"path": "sub/f.txt", "data": b64("world"), "mode": "0600"}},
-		"stdin":  b64("hello"),
-		"stderr": "separate",
+		"argv":       []string{"sh", "-c", `cat; printf '%s' "$GREETING" >&2; cat sub/f.txt >&2; echo "$PATH" > path.txt; exit 3`},
+		"env":        map[string]string{"GREETING": "hi "},
+		"cwd":        cwd,
+		"stdin_path": stdin,
+		"stderr":     "separate",
 	})
 	res := fc.collect(t, 1, collectOpts{})
 	if string(res.out) != "hello" || string(res.err) != "hi world" {
@@ -213,16 +213,14 @@ func TestHelloAndExec(t *testing.T) {
 		}
 	}
 
-	// stderr merged into stdout, and a string id.
 	fc.send(msg{"t": "exec", "id": "p-2", "ch": 3, "argv": []string{"sh", "-c", "echo a; echo b >&2"}, "cwd": cwd, "stderr": "merge"})
 	res = fc.collect(t, 3, collectOpts{})
 	if string(res.out) != "a\nb\n" || len(res.err) != 0 || res.exit.num("code") != 0 || res.exit["id"] != "p-2" {
 		t.Fatalf("merge: out %q err %q exit %v", res.out, res.err, res.exit)
 	}
 
-	// A known id is ignored.
 	fc.send(msg{"t": "exec", "id": 101, "ch": 5, "argv": []string{"sh", "-c", "echo again"}, "cwd": cwd})
-	// A command that can't start still exits, with why on stderr.
+
 	fc.send(msg{"t": "exec", "id": 103, "ch": 7, "argv": []string{"no-such-command-xyz"}, "cwd": cwd})
 	res = fc.collect(t, 7, collectOpts{})
 	if res.exit.num("code") != 127 || !strings.Contains(string(res.err), "not found") {
@@ -246,7 +244,6 @@ func TestLargeOutputWindowAndAcks(t *testing.T) {
 	}
 	fc.send(msg{"t": "exec", "id": 1, "ch": 1, "argv": []string{"seq", "1", strconv.Itoa(n)}, "cwd": t.TempDir()})
 
-	// With no acks, the runner stops at the window.
 	var got []byte
 	for len(got) < int(r.window) {
 		e := fc.next(t)
@@ -294,7 +291,7 @@ func TestReconnectAndResume(t *testing.T) {
 	if first.exit != nil {
 		t.Fatal("exited before the reconnect")
 	}
-	// Rail has stored the first five lines, then the connection goes.
+
 	kept := uint64(bytes.Index(first.out, []byte("line4\n")) + len("line4\n"))
 	fc.send(msg{"t": "ack", "ch": 1, "stream": 1, "offset": kept})
 	fc.drop()
@@ -312,7 +309,6 @@ func TestReconnectAndResume(t *testing.T) {
 		t.Fatalf("state %q", s)
 	}
 
-	// Rail numbers channels per connection; it resumes on a new one.
 	fc2.send(msg{"t": "resume", "id": 42, "ch": 9, "out": kept, "err": 0})
 	rest := fc2.collect(t, 9, collectOpts{out: kept})
 	if got := string(first.out[:kept]) + string(rest.out); got != want.String() {
@@ -336,7 +332,6 @@ func TestDoneRemovesSpool(t *testing.T) {
 	fc.send(msg{"t": "done", "id": 5})
 	waitFor(t, func() bool { _, err := os.Stat(dir); return os.IsNotExist(err) }, "spool removed")
 
-	// The next hello no longer lists it.
 	fc.drop()
 	fc2 := r.next(t)
 	if procs, _ := fc2.hello["procs"].([]any); len(procs) != 0 {
@@ -368,7 +363,7 @@ func TestVanishedProcessExitsMinusOne(t *testing.T) {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	// A pid that has certainly gone.
+
 	gone := exec.Command("true")
 	if err := gone.Run(); err != nil {
 		t.Fatal(err)
@@ -376,7 +371,7 @@ func TestVanishedProcessExitsMinusOne(t *testing.T) {
 	os.WriteFile(filepath.Join(dir, "spec.json"), []byte(`{"id":77,"argv":["x"]}`), 0o600)
 	os.WriteFile(filepath.Join(dir, "pid"), []byte(strconv.Itoa(gone.Process.Pid)), 0o600)
 	os.WriteFile(filepath.Join(dir, "stdout"), []byte("partial"), 0o600)
-	// A folder with no spec never started; it is dropped.
+
 	os.MkdirAll(filepath.Join(state, "procs", "78"), 0o700)
 
 	r := newFakeRail(t)
@@ -406,7 +401,7 @@ func TestAdoptsRunningProcessAfterRestart(t *testing.T) {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	// A process some earlier daemon started, still running.
+
 	sleeper := exec.Command("sleep", "1")
 	if err := sleeper.Start(); err != nil {
 		t.Fatal(err)
@@ -445,60 +440,17 @@ func TestOpenUnknownKind(t *testing.T) {
 	}
 }
 
-func TestReadAndWriteCalls(t *testing.T) {
+func TestRemovedCalls(t *testing.T) {
 	r := newFakeRail(t)
 	startDaemon(t, r, "")
 	fc := r.next(t)
-	dir := t.TempDir()
-	target := filepath.Join(dir, "a", "b", "c.txt")
-	fc.callOK(t, "write", map[string]any{"files": []any{map[string]any{"path": target, "data": b64("content"), "mode": 0o640}}})
-	if b, err := os.ReadFile(target); err != nil || string(b) != "content" {
-		t.Fatalf("%q %v", b, err)
-	}
-	if st, _ := os.Stat(target); st.Mode().Perm() != 0o640 {
-		t.Errorf("mode %o", st.Mode().Perm())
-	}
-	res := fc.callOK(t, "read", map[string]any{"path": target})
-	if res["data"] != b64("content") {
-		t.Fatalf("read %v", res)
-	}
-	res = fc.callOK(t, "read", map[string]any{"path": filepath.Join(dir, "nope")})
-	if res["missing"] != true {
-		t.Fatalf("read missing %v", res)
-	}
-	if m := fc.call(t, "write", map[string]any{"files": []any{map[string]any{"path": "relative", "data": ""}}}); m["ok"] != false {
-		t.Fatalf("relative write %v", m)
-	}
-	if m := fc.call(t, "nope", nil); m["ok"] != false || m.str("error") == "" {
-		t.Fatalf("unknown method %v", m)
+	for _, method := range []string{"read", "write", "nope"} {
+		if m := fc.call(t, method, map[string]any{"path": "/etc/hostname"}); m["ok"] != false || !strings.Contains(m.str("error"), "unknown method") {
+			t.Fatalf("%s: %v", method, m)
+		}
 	}
 }
 
-func TestRunsAsCommandUser(t *testing.T) {
-	if os.Geteuid() != 0 {
-		t.Skip("switching users needs root")
-	}
-	r := newFakeRail(t)
-	state := shortTempDir(t)
-	os.Chmod(filepath.Dir(runnerBin), 0o755)
-	startDaemon(t, r, state, func(c *config) { c.UID, c.GID = 65534, 65534 })
-	fc := r.next(t)
-	cwd := shortTempDir(t)
-	os.Chmod(cwd, 0o777)
-	fc.send(msg{"t": "exec", "id": 1, "ch": 1, "argv": []string{"sh", "-c", "id -u; id -g; cat f"}, "cwd": cwd,
-		"files": []any{map[string]any{"path": "f", "data": b64("x")}}})
-	res := fc.collect(t, 1, collectOpts{})
-	if string(res.out) != "65534\n65534\nx" {
-		t.Fatalf("out %q err %q", res.out, res.err)
-	}
-	st, _ := os.Stat(filepath.Join(cwd, "f"))
-	if st.Sys().(*syscall.Stat_t).Uid != 65534 {
-		t.Fatalf("file owner %d", st.Sys().(*syscall.Stat_t).Uid)
-	}
-}
-
-// processGone is true once pid is gone or a zombie (where the tests run as
-// PID 1, in a container, nobody reaps it).
 func processGone(pid int) bool {
 	if syscall.Kill(pid, 0) != nil {
 		return true
@@ -522,43 +474,12 @@ func waitFor(t *testing.T, cond func() bool, what string) {
 	}
 }
 
-// On the Mac the runner reaches Rail through rail-host's unix socket, whatever host the URL names.
-func TestDialsThroughAUnixSocket(t *testing.T) {
-	r := newFakeRail(t)
-	// Short, since a unix socket's path is limited to about a hundred bytes.
-	dir, err := os.MkdirTemp("/tmp", "rh")
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { os.RemoveAll(dir) })
-	sock := filepath.Join(dir, "s")
-	ln, err := net.Listen("unix", sock)
-	if err != nil {
-		t.Fatal(err)
-	}
-	srv := &http.Server{Handler: http.HandlerFunc(r.serve)}
-	go srv.Serve(ln)
-	t.Cleanup(func() { srv.Close() })
-
-	startDaemon(t, r, "", func(c *config) {
-		c.URL = "ws://rail-host/sandbox/socket"
-		c.Socket = sock
-	})
-	if fc := r.next(t); fc.hello.str("runner") != "test" {
-		t.Fatalf("hello %v", fc.hello)
-	}
-}
-
-// An ordinary user, as on the Mac, keeps its state in its home folder, not in /var/lib.
-func TestStateDirForAnOrdinaryUser(t *testing.T) {
+func TestStateDir(t *testing.T) {
 	t.Setenv("RAIL_RUNNER_STATE", "/somewhere")
 	if got := stateDir(); got != "/somewhere" {
 		t.Fatalf("stateDir %q", got)
 	}
 	t.Setenv("RAIL_RUNNER_STATE", "")
-	if os.Geteuid() == 0 {
-		t.Skip("running as root")
-	}
 	home, _ := os.UserHomeDir()
 	if got := stateDir(); got != filepath.Join(home, ".rail-runner") {
 		t.Fatalf("stateDir %q", got)

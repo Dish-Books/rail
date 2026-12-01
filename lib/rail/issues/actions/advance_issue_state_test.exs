@@ -31,7 +31,6 @@ defmodule Rail.Issues.Actions.AdvanceIssueStateTest do
     assert_enqueued(worker: AdvanceTrackerState, args: %{issue_id: issue.id})
   end
 
-  # The job reads the task's stage when it runs, so the one already queued covers the later stage too.
   test "an issue with a move already queued or running gets no second job", %{issue: issue} do
     {:ok, %Oban.Job{id: job_id}} = Issues.advance_issue_state(issue)
 
@@ -50,7 +49,6 @@ defmodule Rail.Issues.Actions.AdvanceIssueStateTest do
     assert next_id != finished_id
   end
 
-  # A job left retrying for a day is older than Oban's default window.
   test "a move queued long ago still blocks a second one", %{issue: issue} do
     {:ok, %Oban.Job{id: job_id} = queued} = Issues.advance_issue_state(issue)
 

@@ -54,7 +54,6 @@ defmodule Rail.Git.Utils.ParseDiffTest do
     assert [%{path: "lib/new.ex", display_path: "lib/old.ex → lib/new.ex", status: :renamed}] = parse_diff(raw)
   end
 
-  # The old side of a file is read at the name it had before the change.
   test "every file names the path its old side is read at" do
     raw = """
     diff --git a/lib/old.ex b/lib/new.ex
@@ -236,8 +235,6 @@ defmodule Rail.Git.Utils.ParseDiffTest do
     assert [%{path: "lib/first.ex"}, %{path: "lib/second.ex"}] = parse_diff(raw)
   end
 
-  # The digest is what a viewed mark is pinned to, so it has to ignore what a
-  # merge or rebase rewrites and notice what a code change does.
   test "the digest ignores index lines and follows the hunks" do
     with_index = """
     diff --git a/lib/x.ex b/lib/x.ex

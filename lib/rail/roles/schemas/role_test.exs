@@ -43,9 +43,7 @@ defmodule Rail.Roles.Schemas.RoleTest do
     refute :debugger in stages
     assert :demo in stages
     refute :designer in stages
-    # QA shoots the screen states itself
     refute :screens in stages
-    # Rebase is an engineer action, not a stage a role can bind to
     refute :rebase in stages
   end
 
@@ -197,20 +195,18 @@ defmodule Rail.Roles.Schemas.RoleTest do
     assert %Project{id: ^project_id} = preloaded.project
   end
 
-  test "fit_count/2 says how many fit on the machine's CPUs at once" do
-    capacity = %{cpus: 14}
+  test "a reservation of nothing is refused" do
+    changeset = Role.changeset(%Role{}, %{reserved_cpus: 0, reserved_memory_gb: 0})
 
-    assert Role.fit_count(%Role{reserved_cpus: 2}, capacity) == 7
-    assert Role.fit_count(%{reserved_cpus: 1}, capacity) == 14
-    assert Role.fit_count(%{reserved_cpus: 16}, capacity) == 0
-    assert Role.fit_count(%{reserved_cpus: 0.5}, capacity) == 28
-    assert Role.fit_count(%{reserved_cpus: 1.5}, capacity) == 9
+    assert %{reserved_cpus: ["must be greater than 0"], reserved_memory_gb: ["must be greater than 0"]} =
+             errors_on(changeset)
   end
 
-  test "a reservation of nothing is refused" do
-    changeset = Role.changeset(%Role{}, %{reserved_cpus: 0})
+  test "a role's pod asks for 4 GB of memory unless it says otherwise", %{project: project} do
+    attrs = %{project_id: project.id, name: "Big", model: "m", system_prompt: "p", cli: :claude}
 
-    assert %{reserved_cpus: ["must be greater than 0"]} = errors_on(changeset)
+    assert get_field(Role.changeset(%Role{}, attrs), :reserved_memory_gb) == 4
+    assert get_field(Role.changeset(%Role{}, Map.put(attrs, :reserved_memory_gb, 16)), :reserved_memory_gb) == 16
   end
 
   test "a reservation in quarters of a CPU is kept, and anything finer is refused" do

@@ -49,7 +49,6 @@ defmodule RailWeb.Components.RoundPlan do
     """
   end
 
-  # The section a plan that changes the ticket opens with, apart from the rest of the plan.
   defp split_changes(%Round{plan: plan}) when is_binary(plan) do
     case Regex.run(~r/\A(.*?)### Changes to the plan\n(.*?)(?=^### |\z)(.*)\z/ms, plan) do
       [_whole, before, changes, rest] -> {String.trim(changes), String.trim(before <> rest)}

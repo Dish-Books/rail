@@ -44,7 +44,6 @@ defmodule RailWeb.Settings.ConnectedAccountsLive do
 
   def render(assigns) do
     ~H"""
-    <%!-- The GitHub error shows under the GitHub row, so the layout's toast does not say it twice. --%>
     <Layouts.app
       flash={Map.delete(@flash, "github_error")}
       current_section={@current_section}
@@ -727,7 +726,6 @@ defmodule RailWeb.Settings.ConnectedAccountsLive do
         {:ok, user} ->
           socket |> apply_user(user) |> put_slack_error(kind, nil)
 
-        # Slack was disconnected in another tab, so the page catches up with it.
         {:error, %Ecto.Changeset{data: %User{} = user}} ->
           socket |> apply_user(user) |> put_slack_error(kind, nil)
 
@@ -756,7 +754,6 @@ defmodule RailWeb.Settings.ConnectedAccountsLive do
     {:noreply, assign(socket, :revoking_family_id, nil)}
   end
 
-  # One revoked elsewhere meanwhile is not found, and the list read again shows it gone.
   def handle_event("confirm_revoke_mcp", _params, %{assigns: %{revoking_family_id: family_id}} = socket)
       when is_binary(family_id) do
     _revoked_or_gone = Mcp.revoke_authorization(socket.assigns.current_scope, family_id)
@@ -784,7 +781,6 @@ defmodule RailWeb.Settings.ConnectedAccountsLive do
   def handle_info({:intercom_workspace_changed, _id}, socket),
     do: {:noreply, assign(socket, :intercom_workspaces, Support.list_intercom_workspaces())}
 
-  # A connection made, used or revoked in Claude or another tab; a modal for one now gone closes.
   def handle_info({:mcp_authorizations_changed, id}, %{assigns: %{current_user: %User{id: id}}} = socket) do
     authorizations = Mcp.list_authorizations(socket.assigns.current_scope)
     revoking = socket.assigns.revoking_family_id
@@ -918,7 +914,6 @@ defmodule RailWeb.Settings.ConnectedAccountsLive do
         {if @on, do: "On", else: "Off"}
       </span>
 
-      <%!-- A button shows only what the server rendered, where a checkbox the browser flipped can stay on. --%>
       <button
         type="button"
         role="switch"

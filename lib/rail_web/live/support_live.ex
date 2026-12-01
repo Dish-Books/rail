@@ -18,7 +18,6 @@ defmodule RailWeb.SupportLive do
   on_mount {RailWeb.UserAuth, {:require_tab, :support}}
 
   @filters ["waiting", "drafting", "done"]
-  # An import broadcasts once per conversation, so an open page reloads at most once a second.
   @reload_after 1_000
 
   @errors %{
@@ -53,7 +52,6 @@ defmodule RailWeb.SupportLive do
     {:ok, socket}
   end
 
-  # Which conversation is open and which filter the queue shows are in the URL, so either can be linked to.
   def handle_params(params, _uri, socket) do
     filter = if params["filter"] in @filters, do: String.to_existing_atom(params["filter"]), else: :waiting
 
@@ -196,11 +194,9 @@ defmodule RailWeb.SupportLive do
     {:noreply, result(socket, result)}
   end
 
-  # What is typed in the chat stays through the reloads broadcasts bring.
   def handle_event("chat_change", %{"chat_message" => attrs} = params, socket) do
     socket = assign(socket, :chat_form, Ecto.Changeset.change(%ChatMessage{}, text: attrs["text"]))
 
-    # A picture the box cannot take comes straight back out, with why, so what is left is what sends.
     socket =
       if params["_target"] == ["chat_images"] do
         {socket, error} = refuse_images(socket, :chat_images)
@@ -212,7 +208,6 @@ defmodule RailWeb.SupportLive do
     {:noreply, socket}
   end
 
-  # A reconnect while the agent works recovers the disabled chat box with no text: nothing changed.
   def handle_event("chat_change", _params, socket), do: {:noreply, socket}
 
   def handle_event("remove_chat_image", %{"ref" => ref}, socket) do
@@ -245,11 +240,9 @@ defmodule RailWeb.SupportLive do
   def handle_event("approve_rule", %{"id" => id}, socket), do: {:noreply, decide_rule(socket, id, :approved)}
   def handle_event("reject_rule", %{"id" => id}, socket), do: {:noreply, decide_rule(socket, id, :rejected)}
 
-  # What is typed to the customer stays through the reloads broadcasts bring.
   def handle_event("message_change", %{"support_message" => %{"text" => text}}, socket),
     do: {:noreply, assign(socket, :message_form, to_form(%{"text" => text}, as: :support_message))}
 
-  # A message that did not go out stays in the box, to send again.
   def handle_event("send_message", %{"support_message" => %{"text" => text}}, socket) do
     {kept, error} =
       case Support.send_support_message(socket.assigns.current_scope, socket.assigns.conversation, text) do
@@ -282,7 +275,6 @@ defmodule RailWeb.SupportLive do
   def handle_event("image_key", _other_key, socket), do: {:noreply, socket}
   def handle_event("close_image", _params, socket), do: {:noreply, assign(socket, :open_image, nil)}
 
-  # A forward that failed after the reply posted is shown from the conversation itself.
   def handle_event("send", _params, socket) do
     send_error =
       case Support.send_support_reply(socket.assigns.current_scope, socket.assigns.conversation) do
@@ -303,7 +295,6 @@ defmodule RailWeb.SupportLive do
     {:noreply, socket}
   end
 
-  # Linking or unlinking Intercom in another tab changes what Send can do here.
   def handle_info({:users_changed, id}, %{assigns: %{current_scope: %Scope{user: %{id: id}}}} = socket) do
     {:ok, user} = Users.get_user(id: id)
     socket = socket |> assign(:current_scope, Scope.for_user(user)) |> load()
@@ -318,7 +309,6 @@ defmodule RailWeb.SupportLive do
     {:noreply, socket}
   end
 
-  # The navigation hook and other users' changes broadcast things this page has no use for.
   def handle_info(_message, socket), do: {:noreply, socket}
 
   defp result(socket, {:ok, _record}), do: socket |> assign(:send_error, nil) |> load()
@@ -326,7 +316,6 @@ defmodule RailWeb.SupportLive do
   defp result(socket, {:error, reason}),
     do: socket |> assign(:send_error, Map.get(@errors, reason, "That did not save.")) |> load()
 
-  # A rule decided in another tab, or held by a pass that started, reloads to show where it stands.
   defp decide_rule(socket, id, choice) do
     case Support.decide_support_rule(socket.assigns.current_scope, socket.assigns.conversation, id, choice) do
       {:ok, _decided} -> load(socket)
@@ -339,7 +328,6 @@ defmodule RailWeb.SupportLive do
 
   defp step_image(socket, _step), do: socket
 
-  # The images of one message, in order; a step past either end stays put, and a message gone closes the view.
   defp resolve_image(conversation, message_id, index, step) do
     index = if is_binary(index), do: String.to_integer(index), else: index
 
@@ -366,7 +354,6 @@ defmodule RailWeb.SupportLive do
     scope = socket.assigns.current_scope
     project_filter = socket.assigns.project_filter
     conversations = Support.list_support_conversations(project_id: project_filter, status: socket.assigns.filter)
-    # The open conversation stays open when Send or Mark done moves it to another filter.
     open_id = socket.assigns.conversation && socket.assigns.conversation.id
     selected_id = socket.assigns.selected_id || open_id || (List.first(conversations) && List.first(conversations).id)
 
@@ -395,7 +382,6 @@ defmodule RailWeb.SupportLive do
     end)
   end
 
-  # Opening another record empties the box of its pictures as of its words, so none goes to the wrong agent.
   defp clear_chat_images(socket),
     do: Enum.reduce(socket.assigns.uploads.chat_images.entries, socket, &cancel_upload(&2, :chat_images, &1.ref))
 end

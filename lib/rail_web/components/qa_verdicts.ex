@@ -6,7 +6,6 @@ defmodule RailWeb.Components.QaVerdicts do
 
   attr :checklists, :list, required: true, doc: "`{platform, checklist}` for each platform QA checked, or nil"
 
-  # How many checks passed, failed and are left on each platform, and the ones that failed.
   def qa_verdicts(assigns) do
     assigns =
       assign(

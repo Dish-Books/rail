@@ -1,12 +1,6 @@
 defmodule Rail.Repo.Migrations.OneReviewStep do
   use Ecto.Migration
 
-  # Review, QA and Demo become one Review step led by a Review lead, and every task is brought to it here so
-  # no code has to know the old flow. Their roles stay, as the lead's subagents, and each project gets a lead
-  # on its Review role's CLI and model, allowed every MCP tool any of the three was.
-  #
-  # Review and QA findings become one list in round 1, kept as they read today; the limits and the evidence
-  # rule apply to new saves only. A run still going would outlive its row, so the deploy waits until none is.
   def up do
     %{rows: in_flight} =
       repo().query!("""
@@ -132,7 +126,6 @@ defmodule Rail.Repo.Migrations.OneReviewStep do
     end
   end
 
-  # A finding that names a line is its own one place, so the list can show where it is.
   defp fill_review_findings do
     execute """
     UPDATE findings SET
@@ -149,7 +142,6 @@ defmodule Rail.Repo.Migrations.OneReviewStep do
     end
   end
 
-  # A QA key the reviewer already used on the task is renamed rather than lost.
   defp copy_qa_findings do
     execute """
     INSERT INTO findings (id, task_id, key, kind, raised_by, round, title, problem, screen, steps, "check", fix,
@@ -175,7 +167,6 @@ defmodule Rail.Repo.Migrations.OneReviewStep do
     """
   end
 
-  # Raised in round 1 when it was, and ruled when it last changed, since that is all that was kept.
   defp notes(table \\ "findings") do
     """
     jsonb_build_array(jsonb_build_object('round', 1, 'kind', 'raised',
@@ -218,7 +209,6 @@ defmodule Rail.Repo.Migrations.OneReviewStep do
     end
   end
 
-  # A saved review is the task's one finished pass, and a QA verdict has nothing left to read it.
   defp rewrite_files do
     %{rows: rows} =
       repo().query!("""

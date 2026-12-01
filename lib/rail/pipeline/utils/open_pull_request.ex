@@ -42,7 +42,7 @@ defmodule Rail.Pipeline.Utils.OpenPullRequest do
   end
 
   defp find_or_create(token, %Task{project: %Project{} = project} = task) do
-    case GitHub.find_pull_request(token, project.github_repo, task.worktree_name) do
+    case GitHub.find_pull_request(token, project.github_repo, task.branch_name) do
       {:ok, nil} -> create(token, task)
       found -> found
     end
@@ -51,7 +51,7 @@ defmodule Rail.Pipeline.Utils.OpenPullRequest do
   defp create(app_token, %Task{project: %Project{} = project, issue: %Issue{} = issue} = task) do
     attrs = %{
       title: "#{issue.identifier} #{issue.title}",
-      head: task.worktree_name,
+      head: task.branch_name,
       base: project.default_branch,
       body: body(issue),
       draft: true
@@ -66,7 +66,6 @@ defmodule Rail.Pipeline.Utils.OpenPullRequest do
     end
   end
 
-  # `Closes` closes the issue when the pull request merges into the default branch, as Rail's do.
   defp body(%Issue{url: url} = issue) do
     ready = "Opened by Rail as a draft. It is marked ready for review once the change is ready to merge."
     Enum.join(Enum.filter(["Closes #{closing_ref(issue)}", url, ready], &is_binary/1), "\n\n")

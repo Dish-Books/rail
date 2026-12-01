@@ -4,9 +4,7 @@ defmodule Rail.ChatImages do
   scratch folder for the agent to open, each under a fresh name so a line never points at another's file.
   """
 
-  # What Claude Code's Read tool shows as a picture, by the name's own extension.
   @extensions [".png", ".jpg", ".jpeg", ".gif", ".webp"]
-  # The only names a save writes, so a name from a URL never reaches outside the folder.
   @name ~r/\A[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.(png|jpg|jpeg|gif|webp)\z/
 
   @doc """

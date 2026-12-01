@@ -10,8 +10,9 @@ defmodule Rail.Git.Actions.ListBranchPathsTest do
     File.write!(Path.join(checkout, "edited.ex"), "before\n")
     git!(checkout, ["add", "."])
     git!(checkout, ["commit", "-m", "base"])
-    git!(checkout, ["push", "--quiet", "origin", "HEAD:main"])
+    git!(checkout, ["push", "--quiet", context.remote, "HEAD:main"])
     :ok = Git.fetch_default_branch(context.project, context.task)
+    git!(context.checkout, ["fetch", "--quiet", "origin"])
 
     File.write!(Path.join(checkout, "shipped.ex"), "committed\n")
     git!(checkout, ["add", "."])
@@ -30,7 +31,7 @@ defmodule Rail.Git.Actions.ListBranchPathsTest do
   end
 
   test "says nil where there is no repository to ask, and asks nothing of no paths", %{task: task} do
-    assert Git.list_branch_paths(%{task | worktree_path: nil}, ["shipped.ex"]) == nil
+    assert Git.list_branch_paths(%{task | checkout_path: nil}, ["shipped.ex"]) == nil
     assert Git.list_branch_paths(task, []) == MapSet.new()
 
     File.rm_rf!(Task.repo_path(task))

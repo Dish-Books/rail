@@ -21,20 +21,15 @@ defmodule Rail.Pipeline.Actions.ReturnToPlanTest do
   alias Rail.Roles
   alias Rail.Users
 
-  @drop_worktree_databases Rail.Pipeline.Utils.DropWorktreeDatabases
-
   @plan "## Implementation plan\n\nFilter by vendor."
 
-  # Git is faked at its boundary: deleting a branch or a checkout, or making one, for real is for `Rail.Git`'s own
-  # tests. The Planner's checkout is where it belongs, with nothing on disk to fingerprint.
   setup %{project: %{github_repo: repo, github_installation_id: installation_id} = project} do
     stub(Git, :read_default_branch_file, fn _project, path -> {:error, "fatal: path '#{path}' does not exist"} end)
     stub(Git, :delete_remote_branch, fn _project, _branch -> :ok end)
     stub(Git, :remove_task_checkout, fn _project, _task -> :ok end)
-    stub(Git, :get_or_create_worktree, fn _project, task -> {:ok, task.worktree_path} end)
-    stub(Git, :branch_fingerprint, fn _worktree_path -> nil end)
+    stub(Git, :get_or_create_checkout, fn _project, task -> {:ok, task.checkout_path} end)
+    stub(Git, :branch_fingerprint, fn _checkout_path -> nil end)
 
-    # Named per test, since a login two open sandboxes both insert waits on the other's.
     n = System.unique_integer([:positive])
     pull_path = "/repos/#{repo}/pulls/212"
     token_path = "/app/installations/#{installation_id}/access_tokens"
@@ -123,19 +118,17 @@ defmodule Rail.Pipeline.Actions.ReturnToPlanTest do
          reader_scope: reader_scope,
          first_id: first_id
        } do
-    {:ok, %Task{id: task_id, worktree_name: branch, worktree_path: worktree_path} = task} =
+    {:ok, %Task{id: task_id, branch_name: branch, checkout_path: checkout_path} = task} =
       Pipeline.update_task(task, %{pr_number: 212})
 
     now = DateTime.utc_now()
 
     expect(Git, :delete_remote_branch, fn %{id: ^project_id}, ^branch -> :ok end)
-    expect(Git, :remove_task_checkout, fn %{id: ^project_id}, %Task{worktree_path: ^worktree_path} -> :ok end)
-    expect(@drop_worktree_databases, :drop_worktree_databases, fn %Task{id: ^task_id} -> [] end)
+    expect(Git, :remove_task_checkout, fn %{id: ^project_id}, %Task{checkout_path: ^checkout_path} -> :ok end)
 
-    # A fresh branch from the default, as GitHub's was deleted and the pull request let go.
-    expect(Git, :get_or_create_worktree, fn %{id: ^project_id},
-                                            %Task{id: ^task_id, worktree_path: ^worktree_path, pr_number: nil} ->
-      {:ok, worktree_path}
+    expect(Git, :get_or_create_checkout, fn %{id: ^project_id},
+                                            %Task{id: ^task_id, checkout_path: ^checkout_path, pr_number: nil} ->
+      {:ok, checkout_path}
     end)
 
     {:ok, %Run{id: old_plan_id}} =
@@ -296,7 +289,6 @@ defmodule Rail.Pipeline.Actions.ReturnToPlanTest do
     pull_path = "/repos/#{issue.project.github_repo}/pulls/212"
     test_pid = self()
 
-    # Runs in the test process, so the subscription is the test's.
     Req.Test.stub(Client, fn
       %{method: "POST", request_path: ^token_path} = conn ->
         Req.Test.json(conn, %{"token" => "ghs_return"})
@@ -324,16 +316,16 @@ defmodule Rail.Pipeline.Actions.ReturnToPlanTest do
     task: task,
     issue: %Issue{project: %{id: project_id, clone_path: clone}}
   } do
-    worktree_path = Path.join(clone, ".worktrees/rtp-1-return-me")
-    {:ok, %Task{id: task_id} = task} = Pipeline.update_task(task, %{worktree_path: worktree_path})
+    checkout_path = Path.join(clone, ".worktrees/rtp-1-return-me")
+    {:ok, %Task{id: task_id} = task} = Pipeline.update_task(task, %{checkout_path: checkout_path})
 
-    expect(Git, :remove_task_checkout, fn %{id: ^project_id}, %Task{worktree_path: ^worktree_path} -> :ok end)
+    expect(Git, :remove_task_checkout, fn %{id: ^project_id}, %Task{checkout_path: ^checkout_path} -> :ok end)
 
-    expect(Git, :get_or_create_worktree, fn %{id: ^project_id}, %Task{id: ^task_id, worktree_path: ^worktree_path} ->
-      {:ok, worktree_path}
+    expect(Git, :get_or_create_checkout, fn %{id: ^project_id}, %Task{id: ^task_id, checkout_path: ^checkout_path} ->
+      {:ok, checkout_path}
     end)
 
-    assert {:ok, %Task{stage: :plan, worktree_path: ^worktree_path}} = Pipeline.return_to_plan(scope, task)
+    assert {:ok, %Task{stage: :plan, checkout_path: ^checkout_path}} = Pipeline.return_to_plan(scope, task)
   end
 
   test "a task started without approval goes back the same way", %{scope: scope, task: task, first_id: first_id} do

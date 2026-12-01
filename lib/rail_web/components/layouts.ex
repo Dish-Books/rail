@@ -35,7 +35,6 @@ defmodule RailWeb.Layouts do
 
   def app(assigns) do
     ~H"""
-    <%!-- Clipped rather than hidden: a hidden box can still be scrolled by scrollIntoView or focus, sliding the rail off the left edge. --%>
     <div class="flex h-dvh w-full overflow-clip bg-white dark:bg-slate-900" id="app-scaffold">
       <.nav
         current_section={@current_section}

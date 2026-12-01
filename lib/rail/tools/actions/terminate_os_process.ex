@@ -23,7 +23,6 @@ defmodule Rail.Tools.Actions.TerminateOsProcess do
       wait_until_dead(pid, @kill_grace_ms)
     end
 
-    # A forked child stuck on a lock ignores TERM, and nothing is left waiting on it.
     if group?, do: kill(target, "KILL")
 
     :ok
@@ -40,7 +39,6 @@ defmodule Rail.Tools.Actions.TerminateOsProcess do
       # coveralls-ignore-stop
   end
 
-  # The grace is counted in time slept, so a slow `kill -0` on a busy machine does not use it up before the first poll.
   defp wait_until_dead(pid, remaining_ms) do
     cond do
       not Tools.os_process_alive?(pid) ->

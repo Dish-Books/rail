@@ -29,7 +29,6 @@ defmodule Rail.Pipeline.Utils.CheckRunFinished do
           {done, waiting(task) == []}
         end)
 
-      # Outside the transaction, since a spawn reads its run from another process.
       with true <- last?, {:ok, %Role{} = role} <- Roles.get_role(project_id: task.project_id, stage: :review_lead) do
         {:ok, %Run{}} = start_role_run(task, role, fresh: true)
       end
@@ -44,7 +43,6 @@ defmodule Rail.Pipeline.Utils.CheckRunFinished do
   defp report(:qa, :android), do: :qa_android
   defp report(stage, _platform), do: stage
 
-  # QA is done once each platform the task spans that QA started on has had its say.
   defp waiting(%Task{} = task) do
     stages = Repo.all(from role in Role, where: role.project_id == ^task.project_id, select: role.stage)
     task = Repo.get!(Task, task.id)
@@ -61,7 +59,6 @@ defmodule Rail.Pipeline.Utils.CheckRunFinished do
     done? = fn check -> Enum.any?(runs, &match?({^check, outcome} when outcome in [:done, :skipped], &1)) end
     started? = fn {stage, _platform} = check -> stage == :review or List.keymember?(runs, check, 0) end
 
-    # A role the project does not have checks nothing, so nothing waits on it.
     Enum.reject(owed, fn {stage, _platform} = check -> done?.(check) or not started?.(check) or stage not in stages end)
   end
 

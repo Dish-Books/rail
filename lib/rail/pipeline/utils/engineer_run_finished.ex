@@ -25,10 +25,9 @@ defmodule Rail.Pipeline.Utils.EngineerRunFinished do
   @doc "Finishes `run` as the engineer stage: the run as it now stands, or `{:open, run}` with nothing sent."
   def engineer_run_finished(%Run{task: %Task{} = task} = run, _opts) do
     cond do
-      not Task.worktree_present?(task) -> {:open, run}
+      not Task.checkout_present?(task) -> {:open, run}
       Git.branch_unpushed?(task) -> hand_over(run)
-      # A queued message is the engineer about to work again, so the round is not over yet.
-      is_binary(run.pending_chat) or Git.worktree_dirty?(task) -> {:open, run}
+      is_binary(run.pending_chat) or Git.checkout_dirty?(task) -> {:open, run}
       match?(%Round{number: number} when number > 1, Pipeline.read_plan(task)) -> send_as_it_stands(run)
       true -> {:open, run}
     end
@@ -64,7 +63,6 @@ defmodule Rail.Pipeline.Utils.EngineerRunFinished do
     end
   end
 
-  # Flagged before CI starts, so a CI that finishes fast still sends the round on.
   defp run_ci(%Run{} = run) do
     {:ok, flagged} = run |> Run.changeset(%{review_on_ci_pass: true}) |> Repo.update()
 

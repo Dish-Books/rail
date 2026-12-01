@@ -25,7 +25,6 @@ defmodule RailWeb.Mcp.FindingJSON do
   defp finding(%Finding{} = finding, %Task{} = task, round, logins) do
     %{
       key: finding.key,
-      # The round read and the row's last change, so decide_finding refuses a ruling either has moved past.
       version: "#{round}@#{DateTime.to_iso8601(finding.updated_at)}",
       title: finding.title,
       kind: finding.kind,
@@ -50,7 +49,6 @@ defmodule RailWeb.Mcp.FindingJSON do
   defp ruling(%Finding{decision: nil}, _logins), do: nil
   defp ruling(%Finding{} = finding, logins), do: %{decision: word(finding.decision), by: logins[finding.decided_by_id]}
 
-  # A code range reads as a place does, `file:line-end`.
   defp evidence({%FindingEvidence{kind: :code} = piece, _index}, _finding, _task) do
     where = FindingPlace.describe(%FindingPlace{file: piece.file, line: piece.line, end_line: piece.end_line})
     %{name: piece.name, kind: :code, where: where}

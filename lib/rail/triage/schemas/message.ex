@@ -9,7 +9,6 @@ defmodule Rail.Triage.Schemas.Message do
   alias Rail.Triage.Schemas.Thread
   alias Rail.Users.Schemas.User
 
-  # Monotonic, so a forwarded copy's messages, stamped to the second, keep their order by id.
   @primary_key {:id, UXID, autogenerate: true, prefix: "tms", monotonic: true}
   schema "triage_messages" do
     field :external_id, :string
@@ -35,7 +34,6 @@ defmodule Rail.Triage.Schemas.Message do
     end
 
     belongs_to :thread, Thread
-    # Set when a teammate posted it through Rail, which never triages its own posts.
     belongs_to :sent_by_user, User
 
     timestamps()

@@ -54,7 +54,6 @@ defmodule RailWeb.Live.DiffFileTreeTest do
     assert render_component(DiffFileTree, %{tree | rows: [%{row | viewed?: true}]}) =~ "pi-check-circle"
   end
 
-  # The end of a path is what says which file it is, so a long one loses its start.
   test "shortens a deep directory from the front", %{tree: tree} do
     [row] = tree.rows
     deep = "lib/rail_web/live/settings/components/forms/fields/deep.ex"

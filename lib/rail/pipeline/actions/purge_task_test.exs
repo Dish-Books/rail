@@ -11,11 +11,8 @@ defmodule Rail.Pipeline.Actions.PurgeTaskTest do
   alias Rail.Tools.Schemas.BrowserSession
   alias Rail.Tools.Schemas.OsProcess
 
-  # Git is faked at its boundary: removing a worktree or a branch for real is for `Rail.Git`'s own tests.
   setup do
     stub(Git, :read_default_branch_file, fn _project, path -> {:error, "fatal: path '#{path}' does not exist"} end)
-    stub(Git, :remove_worktree, fn _repo_path, _worktree_path -> :ok end)
-    stub(Git, :delete_branch, fn _repo_path, _branch -> :ok end)
     :ok
   end
 
@@ -50,7 +47,6 @@ defmodule Rail.Pipeline.Actions.PurgeTaskTest do
     assert %Task{id: ^task_id, cleaned_up_at: nil} = Repo.get(Task, task_id)
   end
 
-  # The task's delete takes the session rows with it, and the reconciler only closes contexts it has a row for.
   test "closes the task's open browser sessions", %{project: project} do
     {:ok, %Task{id: task_id} = task} =
       %Issue{}
@@ -75,7 +71,6 @@ defmodule Rail.Pipeline.Actions.PurgeTaskTest do
     assert_receive {:browser_closed, ^task_id, "qa"}
   end
 
-  # Runs have no foreign key to tasks, so nothing else would take them.
   test "deletes the task's runs with their processes and events", %{project: project} do
     [{:ok, %Task{id: task_id} = task}, {:ok, %Task{id: other_task_id}}] =
       for identifier <- ["lin_purge_rows", "lin_purge_neighbor"] do
@@ -121,8 +116,8 @@ defmodule Rail.Pipeline.Actions.PurgeTaskTest do
     assert %Run{id: ^other_run_id} = Repo.get(Run, other_run_id)
   end
 
-  test "removes the task's worktree, branch and scratch folder", %{project: %{clone_path: clone_path} = project} do
-    worktree_path = Path.join(System.tmp_dir!(), "rail_purge_wt_#{System.unique_integer([:positive])}")
+  test "removes the task's checkout and scratch folder", %{project: %{id: project_id} = project} do
+    checkout_path = Path.join(System.tmp_dir!(), "rail_purge_wt_#{System.unique_integer([:positive])}")
     scratch_dir = Path.join(System.tmp_dir!(), "rail_purge_scratch_#{System.unique_integer([:positive])}")
     File.mkdir_p!(scratch_dir)
     File.write!(Path.join(scratch_dir, "notes.md"), "temporary content")
@@ -141,12 +136,12 @@ defmodule Rail.Pipeline.Actions.PurgeTaskTest do
 
     {:ok, task} =
       Pipeline.update_task(task, %{
-        worktree_name: "purge-branch",
-        worktree_path: worktree_path,
+        branch_name: "purge-branch",
+        checkout_path: checkout_path,
         scratch_path: scratch_dir
       })
 
-    expect(Git, :remove_task_checkout, fn %{clone_path: ^clone_path}, %{worktree_path: ^worktree_path} -> :ok end)
+    expect(Git, :remove_task_checkout, fn %{id: ^project_id}, %{checkout_path: ^checkout_path} -> :ok end)
 
     assert :ok = Pipeline.purge_task(task)
 

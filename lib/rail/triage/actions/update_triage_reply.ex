@@ -14,13 +14,11 @@ defmodule Rail.Triage.Actions.UpdateTriageReply do
   def update_triage_reply(%Scope{} = scope, %Thread{id: id}, attrs) do
     result =
       Repo.transaction(fn ->
-        # The lock a pass's result and Send's close are written under, so an edit never lands inside either.
         thread = Repo.one!(from t in Thread, where: t.id == ^id, lock: "FOR UPDATE")
         changeset = Thread.reply_changeset(thread, attrs)
 
         cond do
           not Scope.can_access_project?(scope, thread.project_id) -> Repo.rollback(:not_found)
-          # A reconnect's form recovery sends back the reply as it stands, "" where the box is empty.
           same_reply?(thread, changeset) -> thread
           Thread.forwarded?(thread) -> Repo.rollback(:forwarded)
           is_struct(thread.dismissed_at, DateTime) -> Repo.rollback(:dismissed)

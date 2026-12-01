@@ -13,7 +13,6 @@ defmodule Rail.Mcp.Schemas.OauthAccessToken do
     field :verifier_hash, :binary, redact: true
     field :expires_at, :utc_datetime_usec
     field :revoked_at, :utc_datetime_usec
-    # Written by the plug at most once a minute, through `update_all`, so `updated_at` stays the token's last change.
     field :last_used_at, :utc_datetime_usec
     field :family_id, :string
 

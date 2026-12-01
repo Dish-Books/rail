@@ -18,10 +18,6 @@ defmodule Rail.Learnings.Actions.CurateLearningsTest do
   alias Rail.Tools
 
   setup do
-    # A pass checks the default branch out and reads its role's prompt from it, both through Rail.Git.
-    # The project has no clone, so these answer as git would for a default branch with no .rail/prompts.
-    stub(Git, :checkout_detached_worktree, fn _project, worktree_path -> {:ok, worktree_path} end)
-    stub(Git, :remove_worktree, fn _clone_path, _worktree_path -> :ok end)
     stub(Git, :read_default_branch_file, fn _project, path -> {:error, "fatal: path '#{path}' does not exist"} end)
 
     %{project: project} = triage_project()
@@ -77,9 +73,8 @@ defmodule Rail.Learnings.Actions.CurateLearningsTest do
 
     expect(Tools, :run_agent, fn _role, argv, opts ->
       assert Enum.any?(argv, &(&1 =~ Learning.writing_guide()))
-      # The checkout sits outside the scratch folder the curator works in, so it is mounted, to read only.
-      assert [checkout] = opts[:read_only_mounts]
-      assert checkout =~ Path.join(project.clone_path, ".worktrees/curator-")
+      assert Enum.any?(argv, &(&1 =~ "/workspace is a checkout of the default branch"))
+      refute Keyword.has_key?(opts, :read_only_mounts)
 
       send(
         test,
@@ -152,7 +147,7 @@ defmodule Rail.Learnings.Actions.CurateLearningsTest do
     observation = sighting.(one, %{})
     expect(Tools, :run_agent, fn _role, _argv, _opts -> {:error, {:exit, 2, "broke\n"}} end)
 
-    assert {:error, {{:exit, 2, nil}, %CuratorPass{finished_at: nil, error: "Curator exited with code 2."}}} =
+    assert {:error, {{:exit, 2, "broke"}, %CuratorPass{finished_at: nil, error: "Curator exited with code 2: broke"}}} =
              Learnings.curate_learnings(project)
 
     assert %Observation{curator_pass_id: nil} = Repo.reload!(observation)
@@ -535,20 +530,8 @@ defmodule Rail.Learnings.Actions.CurateLearningsTest do
     assert %LearningProposal{status: :pending} = Repo.reload!(proposal)
   end
 
-  test "the pass's folder and its checkout of the default branch are gone after it, whether it finished or failed", %{
-    project: %{id: project_id, clone_path: clone_path} = project
-  } do
+  test "the pass's folder is gone after it, whether it finished or failed", %{project: project} do
     test = self()
-
-    expect(Git, :checkout_detached_worktree, 2, fn %{id: ^project_id}, checkout ->
-      send(test, {:checked_out, checkout})
-      {:ok, checkout}
-    end)
-
-    expect(Git, :remove_worktree, 2, fn ^clone_path, checkout ->
-      send(test, {:removed, checkout})
-      :ok
-    end)
 
     expect(Tools, :run_agent, fn _role, _argv, opts ->
       send(test, {:dir, opts[:cd]})
@@ -559,8 +542,6 @@ defmodule Rail.Learnings.Actions.CurateLearningsTest do
     assert {:ok, _pass} = Learnings.curate_learnings(project)
     assert_received {:dir, dir}
     refute File.exists?(dir)
-    assert_received {:checked_out, checkout}
-    assert_received {:removed, ^checkout}
 
     expect(Tools, :run_agent, fn _role, _argv, opts ->
       send(test, {:dir, opts[:cd]})
@@ -570,8 +551,6 @@ defmodule Rail.Learnings.Actions.CurateLearningsTest do
     assert {:error, _failed} = Learnings.curate_learnings(project)
     assert_received {:dir, failed_dir}
     refute File.exists?(failed_dir)
-    assert_received {:checked_out, failed_checkout}
-    assert_received {:removed, ^failed_checkout}
   end
 
   test "an add citing a sighting that made a provisional rule leaves the sighting with that rule", %{

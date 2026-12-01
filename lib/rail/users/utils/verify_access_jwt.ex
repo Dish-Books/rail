@@ -14,7 +14,6 @@ defmodule Rail.Users.Utils.VerifyAccessJwt do
         when is_integer(exp) and exp > now ->
           if aud in List.wrap(auds), do: {:ok, fields}
 
-        # A forged token, or a string that is not a token at all, which JOSE answers with an error.
         _refused ->
           nil
       end

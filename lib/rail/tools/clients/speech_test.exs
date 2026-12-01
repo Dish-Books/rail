@@ -21,7 +21,6 @@ defmodule Rail.Tools.Clients.SpeechTest do
 
       assert ["Bearer test_token"] = Plug.Conn.get_req_header(conn, "authorization")
 
-      # Gemini 3.8 reads the text word for word, so a direction in front of the caption would be spoken too.
       assert %{
                "contents" => [
                  %{"parts" => [%{"text" => "Saved exactly as entered.", "speech_metadata" => %{"style" => style}}]}

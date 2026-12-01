@@ -313,7 +313,6 @@ defmodule RailWeb.Live.TaskActions do
 
   def handle_event("merge", _params, %{assigns: %{merging: true}} = socket), do: {:noreply, socket}
 
-  # The open diff is put away first: its update is queued ahead of every redraw the merge sends.
   def handle_event("merge", _params, socket) do
     %{current_scope: scope, task: task} = socket.assigns
     send_update(DiffView, id: "diff-view", merging: true)
@@ -323,7 +322,6 @@ defmodule RailWeb.Live.TaskActions do
       |> assign(:merging, true)
       |> assign(:error, nil)
       |> start_async(:merge, fn ->
-        # Unlinked, so leaving the page does not cut a merge off between GitHub's answer and recording it.
         Rail.TaskSupervisor
         |> Elixir.Task.Supervisor.async_nolink(fn -> Pipeline.merge_task(scope, task) end)
         |> Elixir.Task.await(:infinity)
@@ -342,7 +340,6 @@ defmodule RailWeb.Live.TaskActions do
       |> assign(:approving, true)
       |> assign(:error, nil)
       |> start_async(:approve, fn ->
-        # Unlinked, so leaving the page does not cut an approval off between GitHub's answer and telling every tab.
         approval = Elixir.Task.Supervisor.async_nolink(Rail.TaskSupervisor, fn -> Pipeline.approve_task(scope, task) end)
         {task.id, Elixir.Task.yield(approval, :infinity)}
       end)
@@ -350,7 +347,6 @@ defmodule RailWeb.Live.TaskActions do
     {:noreply, socket}
   end
 
-  # GitHub's refusal is the task's own, so the header shows it from the row like every other tab does.
   @impl true
   def handle_async(:merge, {:ok, result}, socket) do
     send(self(), :task_changed)
@@ -375,11 +371,9 @@ defmodule RailWeb.Live.TaskActions do
     {:noreply, socket}
   end
 
-  # Split children share this header: another child's answer is dropped, and its approvals come back on the broadcast.
   def handle_async(:approve, {:ok, {task_id, _outcome}}, %{assigns: %{task: %Task{id: shown_id}}} = socket)
       when task_id != shown_id, do: {:noreply, socket}
 
-  # GitHub took it but could not be read back; the broadcast has every page, this one too, read it again.
   def handle_async(:approve, {:ok, {_task_id, {:ok, {:ok, :unread}}}}, socket),
     do: {:noreply, assign(socket, :approving, false)}
 
@@ -406,7 +400,6 @@ defmodule RailWeb.Live.TaskActions do
 
   # coveralls-ignore-stop
 
-  # A read for a task the header has since left, or one GitHub failed, leaves the approvals as they were.
   def handle_async(:approvals, {:ok, {task_id, {:ok, approvals}}}, %{assigns: %{task: %Task{id: task_id}}} = socket),
     do: {:noreply, assign_approvals(socket, approvals)}
 
@@ -446,13 +439,11 @@ defmodule RailWeb.Live.TaskActions do
     )
   end
 
-  # Changes are coming while the review agent works or its fix plan waits, so nothing is ready to review or merge.
   defp revising?(%Task{runs: runs} = task) do
     Enum.any?(runs, &(match?(%Run{role: %Role{stage: :review_lead}}, &1) and Run.running?(&1))) or
       match?(%FixPlan{approved_at: nil}, Pipeline.read_fix_plan(task))
   end
 
-  # Asked from a person's own GitHub account, on a pull request still open to change and not being merged.
   defp assign_coderabbit(%{assigns: %{task: task, current_scope: scope}} = socket, state) do
     reviews = Pipeline.list_coderabbit_reviews(task)
 
@@ -486,7 +477,6 @@ defmodule RailWeb.Live.TaskActions do
 
   defp plan_run(%Task{}), do: nil
 
-  # A failed run of the step the task is at, which nothing else starts again.
   defp failed_run(%Task{runs: runs, stage: stage}) when is_list(runs) and stage in [:engineer, :review] do
     retryable = if stage == :engineer, do: [:engineer], else: [:qa, :review, :demo, :review_lead]
     Enum.find(runs, &(&1.role.stage in retryable and Run.state(&1) == :failed))
@@ -494,19 +484,15 @@ defmodule RailWeb.Live.TaskActions do
 
   defp failed_run(%Task{}), do: nil
 
-  # QA skipped on a round that changed nothing a person sees, which a person may still want walked.
   defp skipped_run(%Task{runs: runs, stage: :review} = task) when is_list(runs) do
     if not Task.running?(task), do: Enum.find(runs, &(&1.role.stage == :qa and &1.stage_outcome == :skipped))
   end
 
   defp skipped_run(%Task{}), do: nil
 
-  # What the initial plan asks of this reader. Its owner sends it or starts it; a tech lead approves it once sent,
-  # straight away when they own it, and later when the owner started it without approval.
   defp plan_actions(%Task{} = task, rounds, %Scope{} = scope, lead?) do
     none = %{send: false, start: false, approve: false, sent: false, unapproved: false}
     first = List.first(rounds)
-    # With Architect off the ticket is all there is to approve.
     written? = match?(%Round{plan: plan} when is_binary(plan), first) or Issue.skips_step?(task.issue, :architect)
 
     case first do
@@ -527,7 +513,6 @@ defmodule RailWeb.Live.TaskActions do
     end
   end
 
-  # Only at Plan does approving delete the reader's unsent comments, so only there does Approve wait on them.
   defp assign_unsent_comments(%{assigns: %{plan: %{approve: true}, task: %Task{stage: :plan}}} = socket) do
     %{current_scope: scope, task: task} = socket.assigns
     assign(socket, :unsent_comments, length(Pipeline.list_plan_comments(scope, task)))
@@ -535,7 +520,6 @@ defmodule RailWeb.Live.TaskActions do
 
   defp assign_unsent_comments(socket), do: assign(socket, :unsent_comments, 0)
 
-  # Nothing is offered while Plan works, since what would be sent or approved is still changing.
   defp initial_plan(none, _owner?, _lead?, _sent?, true), do: none
 
   defp initial_plan(none, owner?, lead?, sent?, false) do
@@ -548,7 +532,6 @@ defmodule RailWeb.Live.TaskActions do
     }
   end
 
-  # Read once a task is past Ready for review and again when an approval lands, never on every refresh of the task.
   defp read_approvals(%{assigns: %{state: state}} = socket, _reload) when state in [nil, :not_ready], do: socket
 
   defp read_approvals(socket, reload) do
@@ -582,7 +565,6 @@ defmodule RailWeb.Live.TaskActions do
     {:noreply, assign(socket, :error, nil)}
   end
 
-  # A refusal usually means the task moved under the page, so the page reads it again.
   defp respond({:error, reason}, socket) do
     send(self(), :task_changed)
     {:noreply, assign(socket, :error, message(reason))}
@@ -615,7 +597,6 @@ defmodule RailWeb.Live.TaskActions do
   defp approver(%{user: %{} = user}), do: name(user)
   defp approver(%{login: login}), do: login
 
-  # A user deleted since, or a GitHub merger with no Rail account, leaves the record with nobody's name on it.
   defp name(%{name: name, login: login}), do: if(name in [nil, ""], do: login, else: name)
   defp name(_nobody), do: "someone"
 
@@ -643,7 +624,6 @@ defmodule RailWeb.Live.TaskActions do
   defp message(reason), do: "That did not go through: #{inspect(reason)}"
   # coveralls-ignore-stop
 
-  # A learnings refusal is said once by the amber line beside the buttons, which goes when the gate opens.
   defp refused(socket, {:learnings_open, _count}, _message), do: socket |> assign(:error, nil) |> load()
 
   defp refused(socket, reason, _message) when reason in [:curator_running, :curator_failed],
@@ -667,6 +647,5 @@ defmodule RailWeb.Live.TaskActions do
   defp approve_message(:merged), do: "This task is already merged."
   defp approve_message(:no_pull_request), do: "This task has no pull request to approve."
   defp approve_message({:invalid_stage, stage}), do: "This task is at #{Task.stage_label(stage)}, not Finalize."
-  # GitHub could not be read, or never answered the approval, so the lead tries again and finds it if it landed.
   defp approve_message(_unfinished), do: "The approval did not finish. Try again."
 end

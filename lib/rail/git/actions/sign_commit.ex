@@ -32,7 +32,6 @@ defmodule Rail.Git.Actions.SignCommit do
 
   defp key(_unsigned), do: {:error, :no_signing_key}
 
-  # The headers end at the first blank line; a continuation line, as a merge's mergetag has, starts with a space.
   defp signer(payload) do
     headers = payload |> String.split("\n\n", parts: 2) |> hd() |> String.split("\n")
 
@@ -56,7 +55,6 @@ defmodule Rail.Git.Actions.SignCommit do
     end
   end
 
-  # git checks the object's whole format as it hashes it, which nothing is written by.
   defp well_formed(type, payload) do
     in_temp(payload, fn file ->
       case Tools.run("git", ["hash-object", "-t", type, "--no-filters", file], cd: Path.dirname(file)) do

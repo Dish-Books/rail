@@ -19,7 +19,7 @@ defmodule Rail.Mcp.Utils.RunToolSaveFixPlanTest do
         id: "tsk_rt_fix_plan",
         stage: :review,
         scratch_path: scratch,
-        worktree_path: Path.join(scratch, "worktree"),
+        checkout_path: Path.join(scratch, "worktree"),
         issue: %Issue{identifier: "RTF-1"}
       }
     }
@@ -43,11 +43,10 @@ defmodule Rail.Mcp.Utils.RunToolSaveFixPlanTest do
     project: project
   } do
     task = learnings_task(project, "RTF-2", :review)
-    # Git is stubbed, so the worktree is only looked for: a plain directory stands in for it.
-    worktree_path = Path.join(System.tmp_dir!(), "rail_rtf_wt_#{System.unique_integer([:positive])}")
-    Enum.each([worktree_path, worktree_path <> ".git"], &File.mkdir_p!/1)
-    on_exit(fn -> File.rm_rf(worktree_path) end)
-    {:ok, task} = Pipeline.update_task(task, %{worktree_path: worktree_path})
+    checkout_path = Path.join(System.tmp_dir!(), "rail_rtf_wt_#{System.unique_integer([:positive])}")
+    Enum.each([checkout_path, checkout_path <> ".git"], &File.mkdir_p!/1)
+    on_exit(fn -> File.rm_rf(checkout_path) end)
+    {:ok, task} = Pipeline.update_task(task, %{checkout_path: checkout_path})
     on_exit(fn -> File.rm_rf(task.scratch_path) end)
     stub(Git, :base_status, fn _path, "main" -> %{behind: true, conflicts: ["lib/a.ex", "lib/b.ex"]} end)
     File.mkdir_p!(Path.join(task.scratch_path, "fix_plans"))

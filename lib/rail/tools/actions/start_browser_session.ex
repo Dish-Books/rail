@@ -71,15 +71,11 @@ defmodule Rail.Tools.Actions.StartBrowserSession do
     end
   end
 
-  # A row that never got as far as a tab stands for nothing, and only one live row
-  # is allowed per name; it is then as if there were none, so `existing: true` still opens nothing.
   defp resume(%Task{} = task, name, %Session{} = session, opts) do
     settle(session, :no_tab)
     resume(task, name, nil, opts)
   end
 
-  # A tool acting on a browser the agent named opens nothing when there is none,
-  # so a slip in the name is said rather than answered from a blank tab.
   defp resume(%Task{} = task, name, nil, opts) do
     cond do
       not Keyword.get(opts, :existing, false) -> launch(task, name, opts)
@@ -88,7 +84,6 @@ defmodule Rail.Tools.Actions.StartBrowserSession do
     end
   end
 
-  # The name's last browser went with a Chrome that restarted, and nothing has been opened under it since.
   defp lost?(%Task{id: task_id}, name) do
     last =
       from s in Session,
@@ -100,8 +95,6 @@ defmodule Rail.Tools.Actions.StartBrowserSession do
     Repo.one(last) == :browser_gone
   end
 
-  # Two callers that both found nothing both insert, and the live-name index lets one
-  # through; only that refusal is retried, finding the session the other is starting.
   defp launch(%Task{} = task, name, opts) do
     %Session{}
     |> Session.changeset(%{task_id: task.id, name: name, status: :starting, started_at: DateTime.utc_now()})
@@ -129,7 +122,6 @@ defmodule Rail.Tools.Actions.StartBrowserSession do
     case DynamicSupervisor.start_child(BrowserSupervisor, child) do
       {:ok, pid} -> {:ok, record(session, pid)}
       # coveralls-ignore-start (two callers that both looked and both found
-      # nothing, which is a window a test cannot stand inside)
       {:error, {:already_started, pid}} -> {:ok, pid}
       # coveralls-ignore-stop
       {:error, reason} -> {:error, reason}
@@ -145,9 +137,6 @@ defmodule Rail.Tools.Actions.StartBrowserSession do
     pid
   end
 
-  # The browser never came up, or the tab the row pointed at is gone. Either way
-  # this row stands for nothing that is open, and a live row nobody settles is
-  # what stops the task ever getting a browser again.
   defp settle(%Session{} = session, outcome) do
     ended_reason = if outcome == :tab_gone, do: :browser_gone
 

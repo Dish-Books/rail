@@ -29,10 +29,8 @@ defmodule Rail.Triage.SlackSocket do
   @timing %{
     ping_interval: to_timeout(second: 15),
     idle_timeout: to_timeout(second: 45),
-    # How long a connection Slack said it would close is still read.
     drain: to_timeout(second: 30),
     backfill_interval: to_timeout(minute: 10),
-    # How long Slack may take to deliver a message before a backfill finding it first counts as missed.
     delivery_grace: to_timeout(minute: 2)
   }
 
@@ -56,7 +54,6 @@ defmodule Rail.Triage.SlackSocket do
   """
   def start_link(opts) do
     %SlackWorkspace{id: id} = Keyword.fetch!(opts, :workspace)
-    # The registry value is the connection's state, which the Slack settings page shows.
     value = %{status: :connecting, last_frame_at: nil}
     GenServer.start_link(__MODULE__, opts, name: {:via, Registry, {SocketRegistry, id, value}})
   end
@@ -109,7 +106,6 @@ defmodule Rail.Triage.SlackSocket do
 
   def handle_info({:drain, ref}, state), do: {:noreply, drop(state, ref, :drained)}
 
-  # With no connection too: what the socket cannot deliver is still filed on the interval.
   def handle_info(:backfill, state), do: {:noreply, backfill(state)}
 
   def handle_info({task, filed}, %__MODULE__{backfill: {:running, task}} = state) do
@@ -118,7 +114,6 @@ defmodule Rail.Triage.SlackSocket do
     connected = DateTime.to_unix(state.connected_at, :microsecond)
     delivered_by = System.os_time(:microsecond) - state.timing.delivery_grace * 1_000
 
-    # Only what was posted on this connection's watch counts: older than that is the gap a backfill is for.
     missed =
       Enum.filter(filed, fn ts ->
         posted = round(String.to_float(ts) * 1_000_000)
@@ -179,9 +174,6 @@ defmodule Rail.Triage.SlackSocket do
     end
   end
 
-  # Only this connection's own messages are taken out of the mailbox: a plain `receive` would take
-  # another caller's message, or one for the connection still draining. Slack may send its
-  # first frames in the same packet as the upgrade, so everything read here is handed back to decode.
   defp await_upgrade(conn, ref, status \\ nil, headers \\ nil, early \\ [])
 
   defp await_upgrade(conn, ref, status, headers, early) when is_integer(status) and is_list(headers) do
@@ -285,8 +277,6 @@ defmodule Rail.Triage.SlackSocket do
     end
   end
 
-  # Slack closes the connection some seconds after saying it will, and delivers down it until then,
-  # so it is read until it closes or the drain runs out while a new one opens.
   defp retire(%__MODULE__{active: ref} = state, ref) do
     Logger.info("[slack] reconnecting #{state.workspace.name}: :disconnect")
     drain = Process.send_after(self(), {:drain, ref}, state.timing.drain)
@@ -315,7 +305,6 @@ defmodule Rail.Triage.SlackSocket do
     end
   end
 
-  # A connection is opened whenever none is the active one, unless a retry is already waiting on its backoff.
   defp resume(%__MODULE__{active: nil, retry: nil} = state), do: {:noreply, state, {:continue, :connect}}
   defp resume(state), do: {:noreply, state}
 
@@ -326,7 +315,6 @@ defmodule Rail.Triage.SlackSocket do
     {:noreply, %{state | retry: retry, backoff: min(backoff * 2, @max_backoff)}}
   end
 
-  # Off this process, which has pings to answer and envelopes to ack while Slack's history is read.
   defp backfill(%__MODULE__{backfill: {:running, _task}} = state), do: state
 
   defp backfill(%__MODULE__{workspace: workspace} = state) do

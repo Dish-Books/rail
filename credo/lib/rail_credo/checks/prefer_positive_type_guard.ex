@@ -65,16 +65,12 @@ defmodule RailCredo.Checks.PreferPositiveTypeGuard do
 
     {_ast, set} =
       Macro.prewalk(ast, MapSet.new(), fn
-        # Qualified call: Ecto.Query.where(...), Ecto.Query.from(...), etc. Always Ecto.
         {{:., _dot_meta, [{:__aliases__, _aliases_meta, [:Ecto, :Query]}, fun]}, _meta, args} =
             node,
         acc
         when fun in @ecto_query_funs and is_list(args) ->
           {node, collect_is_nil_metas(args, acc)}
 
-        # Unqualified call: where(...), from(...), etc. Only treat as Ecto when the
-        # file actually has the query macros in scope, so a local function that
-        # happens to share a name (e.g. RailWeb.Utils.Join.join/3) is not exempted.
         {fun, _meta, args} = node, acc when fun in @ecto_query_funs and is_list(args) ->
           if ecto_available?, do: {node, collect_is_nil_metas(args, acc)}, else: {node, acc}
 
@@ -85,11 +81,8 @@ defmodule RailCredo.Checks.PreferPositiveTypeGuard do
     set
   end
 
-  # `use` of these modules brings `Ecto.Query` into scope (each imports it).
   @ecto_query_scope_uses [[:Rail, :Schema], [:Rail, :DataCase]]
 
-  # Detects whether `Ecto.Query`'s macros are in scope - either imported directly
-  # or pulled in via a `use` that imports it (e.g. `use Rail.Schema`).
   defp ecto_query_available?(ast) do
     {_ast, available?} =
       Macro.prewalk(ast, false, fn

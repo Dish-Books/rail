@@ -42,7 +42,6 @@ defmodule Rail.Git.Utils.WorkTree do
     {name, {sha, parents}}
   end
 
-  # A wip left from an earlier head is no longer the checkout's, so the branch stands for it.
   defp work(%{@wip => {wip, [head]}}, head), do: wip
   defp work(_refs, head), do: head
 end

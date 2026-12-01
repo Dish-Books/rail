@@ -7,7 +7,7 @@ defmodule Rail.Git.Actions.CiEnv do
   alias Rail.Projects.Schemas.Project
 
   @doc """
-  Returns the environment `project`'s CI runs `task`'s worktree in: a git
+  Returns the environment `project`'s CI runs `task`'s checkout in: a git
   identity for a CI that commits, as its receipt does, and no credential.
 
   CI runs the branch's own scripts, which an agent wrote, so it gets nothing to

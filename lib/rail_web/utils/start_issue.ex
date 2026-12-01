@@ -12,8 +12,6 @@ defmodule RailWeb.Utils.StartIssue do
   alias Rail.Users
   alias Rail.Users.Schemas.User
 
-  # Read again rather than trusted from the page: the id comes from the browser, and a start from a stale page finds
-  # the task another tab made.
   def start_issue(%Scope{} = scope, issue_id) do
     with {:ok, %User{github_id: github_id}} when is_binary(github_id) <- Users.get_user(id: scope.user.id),
          {:ok, %Issue{} = issue} <- Issues.get_issue(issue_id, preload: [:project, :task]),
@@ -34,8 +32,8 @@ defmodule RailWeb.Utils.StartIssue do
 
   defp start_error(%Changeset{errors: [issue_id: _taken]}), do: someone_else()
   defp start_error(:task_exists), do: someone_else()
-  defp start_error({:worktree_failed, reason}) when is_binary(reason), do: "Could not create the worktree: #{reason}"
-  defp start_error({:worktree_failed, reason}), do: "Could not create the worktree: #{inspect(reason)}"
+  defp start_error({:checkout_failed, reason}) when is_binary(reason), do: "Could not create the checkout: #{reason}"
+  defp start_error({:checkout_failed, reason}), do: "Could not create the checkout: #{inspect(reason)}"
   defp start_error({:spawn_failed, reason, _run}), do: "Could not start the agent: #{inspect(reason)}"
   defp start_error(:dispatch_disabled), do: "Dispatch is switched off, so no agent was started."
   defp start_error(reason), do: "Could not start: #{inspect(reason)}"
@@ -48,6 +46,5 @@ defmodule RailWeb.Utils.StartIssue do
   defp adopt_error(reason) when is_binary(reason), do: "Could not check out the pull request: #{reason}"
   defp adopt_error(reason), do: "Could not start: #{inspect(reason)}"
 
-  # Another tab's start committed first: the create found its task, or the unique index refused the insert.
   defp someone_else, do: "Someone else just started this issue."
 end

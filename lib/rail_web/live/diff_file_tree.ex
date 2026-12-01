@@ -9,8 +9,6 @@ defmodule RailWeb.Live.DiffFileTree do
   import RailWeb.Utils.DiffFileName
   import RailWeb.Utils.DiffStatusStyle
 
-  # Enough of a directory to tell two files apart, cut from the front because the
-  # end of a path is the part that says which file this is.
   @dir_limit 26
 
   @impl true
@@ -98,8 +96,6 @@ defmodule RailWeb.Live.DiffFileTree do
   attr :viewed?, :boolean, required: true
   attr :status, :atom, required: true
 
-  # Read is worth a mark of its own; until then the dot says what became of the
-  # file, which is what tells two rows of the same name apart.
   defp file_mark(assigns) do
     ~H"""
     <.icon :if={@viewed?} name="pi-check-circle" class="mt-0.5 size-4 shrink-0 text-emerald-500" />
@@ -114,7 +110,6 @@ defmodule RailWeb.Live.DiffFileTree do
   attr :additions, :integer, required: true
   attr :deletions, :integer, required: true
 
-  # The proportions at a glance, in the five squares every code host draws.
   defp diff_bar(assigns) do
     assigns = assign(assigns, :blocks, Enum.with_index(blocks(assigns.additions, assigns.deletions)))
 

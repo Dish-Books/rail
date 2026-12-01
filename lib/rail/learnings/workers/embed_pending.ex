@@ -14,7 +14,6 @@ defmodule Rail.Learnings.Workers.EmbedPending do
 
   @impl Oban.Worker
   def perform(%Oban.Job{}) do
-    # With Goth off every job would only cancel itself, an hour of noise at a time.
     if Rail.goth_enabled?() do
       model = Vertex.model()
 

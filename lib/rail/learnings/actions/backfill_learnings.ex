@@ -45,8 +45,6 @@ defmodule Rail.Learnings.Actions.BackfillLearnings do
     end
   end
 
-  # Claude keeps a project's memory under its config dir, in a folder named for
-  # the checkout's path with every other character turned into a dash.
   defp import_memories(%Project{clone_path: clone_path} = project) do
     folder = String.replace(clone_path, ~r/[^A-Za-z0-9]/, "-")
 
@@ -65,7 +63,6 @@ defmodule Rail.Learnings.Actions.BackfillLearnings do
     end)
   end
 
-  # A file that cannot be read as a memory is left where it is rather than lost.
   defp import_memory(%Project{id: project_id}, path) do
     with {:ok, content} <- File.read(path),
          true <- String.valid?(content),

@@ -19,13 +19,11 @@ defmodule RailWeb.Components.IssueCard do
   attr :current_scope, :any, required: true
   attr :task, :map, default: nil
   attr :run, :any, default: nil
-  # A parent can show more than once on a page, so each row brings its own key; it defaults to the issue's id.
   attr :row_key, :string, default: nil
   attr :nested, :boolean, default: false
   attr :dimmed, :boolean, default: false
   attr :open_blockers, :list, default: []
   attr :actionable, :boolean, default: false
-  # The cycle the issue is in, as `Rail.Issues.get_cycles/1` reads it, when the row names it.
   attr :cycle, :map, default: nil
   attr :starting, :boolean, default: false
 
@@ -35,7 +33,6 @@ defmodule RailWeb.Components.IssueCard do
     run = assigns.run && %{assigns.run | task: task}
     needs = actionable and run != nil and Run.needs_attention?(run)
     finished = Issue.finished_state?(issue.state)
-    # A reopened issue's merged task is history, so with no task of its own the row is Start or No task by its status.
     started = Enum.find([issue.task, finished && issue.merged_task], &match?(%Task{}, &1))
     no_task = actionable and not assigns.dimmed and is_nil(issue.task) and not finished
     show_start = no_task and not Issue.started_state?(issue.state)
@@ -133,7 +130,6 @@ defmodule RailWeb.Components.IssueCard do
         </span>
       </span>
 
-      <%!-- LiveView reads clicks at the window, so a stop here would silence Start: an actionable row's links stop for themselves. --%>
       <div
         class="flex items-center gap-2 shrink-0"
         onclick={!@actionable && "event.stopPropagation()"}
@@ -198,7 +194,6 @@ defmodule RailWeb.Components.IssueCard do
           <span>{stage_label(@task, @run)}</span>
         </.link>
 
-        <%!-- Starting stays enabled, since LiveView passes a disabled button's click up to the row, which opens the issue. --%>
         <button
           :if={@show_start}
           type="button"

@@ -9,13 +9,11 @@ defmodule RailWeb.Components.SplitBoard do
 
   alias Rail.Pipeline.Schemas.Task
 
-  # Each entry is `RailWeb.Utils.ChildStatus.child_status/2` for one child, in order.
   attr :statuses, :list, required: true
   attr :parent_id, :string, required: true
 
   def split_board(assigns) do
     identifiers = Enum.map(assigns.statuses, & &1.identifier)
-    # Longest first, so SPL-10 is not read as SPL-1 followed by a 0.
     alternatives = identifiers |> Enum.sort_by(&(-byte_size(&1))) |> Enum.map_join("|", &Regex.escape/1)
 
     assigns =
@@ -25,7 +23,6 @@ defmodule RailWeb.Components.SplitBoard do
 
     ~H"""
     <div id="split-board" data-qa="split-board">
-      <%!-- Relative so the screen-reader text in each cell scrolls with the frame instead of widening the page. --%>
       <div class="relative rounded-xl border border-slate-200 dark:border-slate-700 overflow-x-auto">
         <table class="w-full min-w-[60rem] table-fixed text-left">
           <colgroup>

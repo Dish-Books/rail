@@ -13,13 +13,12 @@ defmodule Rail.Pipeline.Actions.CreateDiffComment do
 
   @doc """
   Saves `attrs` as the scope user's comment on `task`. Returns `{:ok, comment}`, `{:error, changeset}`, or
-  `{:error, :cleaned_up}` once the task's worktree and branch are gone.
+  `{:error, :cleaned_up}` once the task's checkout and branch are gone.
 
   `images` are the `%{name:, data:}` pictures from the comment's box, saved in the task's attachments folder; with
   any, the body may be blank.
   """
   def create_diff_comment(%Scope{user: %{id: user_id}}, %Task{id: task_id}, attrs, images \\ []) do
-    # Read again, so a page drawn before the cleanup cannot write after it.
     with %Task{cleaned_up_at: nil} = task <- Repo.get!(Task, task_id),
          {:ok, changeset} <-
            %DiffComment{task_id: task_id, user_id: user_id}

@@ -16,23 +16,21 @@ Two halves, both required:
 ## What Rail is
 
 Rail is an Elixir/Phoenix LiveView app that takes Linear issues through a pipeline of AI agent
-stages (plan, then engineer, then a review of each round: QA and a code reviewer check the change, QA also keeping each screen state's picture current, a review agent turns what they report into findings and the next round's plan, and a demo recorder records when the plan asks), each a CLI agent run in a sandbox on
-the task's own git worktree, plus a Slack triage agent. Its users are a small invited team who
+stages (plan, then engineer, then a review of each round: QA and a code reviewer check the change, QA also keeping each screen state's picture current, a review agent turns what they report into findings and the next round's plan, and a demo recorder records when the plan asks), each a CLI agent run in the task's own
+sandbox, a Kubernetes pod with its own checkout of the repo, plus a Slack triage agent. Its users are a small invited team who
 watch runs, answer agents' questions, approve plans and rule on findings. There is no tenancy:
 `Rail.Scope` is a user plus a system flag, and only the settings screens are admin-only.
 
-Rail builds Rail. The production Rail on port 4000 is the one running you, and its database
-`rail_prod` sits on the same Postgres as yours with the team's real tasks in it. You test the branch
-on your own worktree's server and database, and never touch production, another worktree, or its
-database.
+Rail builds Rail. The production Rail is the one running you, and its database `rail_prod` holds
+the team's real tasks. Your pod reaches neither it nor any other task's database: you test the
+branch on your own checkout's server and the pod's own Postgres, and never write to `rail_prod`.
 
 ## Start the app
 
 ```bash
-PORT=$(grep -m1 '^PORT=' .env | cut -d= -f2); DB_SUFFIX=$(grep -m1 '^DB_SUFFIX=' .env | cut -d= -f2)
+PORT=${PORT:-4000}
 env | grep -E '^(MIX_ENV|DATABASE_URL)='   # must print nothing; if it prints, stop and say so
-[ -d assets/node_modules ] || (cd assets && mise exec -- pnpm install --frozen-lockfile)
-mise exec -- mix deps.get && mise exec -- mix ecto.migrate
+mise exec -- mix ecto.migrate   # setup already ran; run `mix deps.get` first only if the branch changed deps
 N=qa$(basename "$PWD" | tr -dc a-z0-9)$RANDOM
 RAIL_NO_DISPATCH=1 nohup mise exec -- elixir --sname $N --cookie qa -S mix phx.server > <scratch>/qa/env/server.log 2>&1 &
 until curl -sf -o /dev/null localhost:$PORT/sign-in; do sleep 3; done
@@ -42,16 +40,16 @@ until curl -sf -o /dev/null localhost:$PORT/sign-in; do sleep 3; done
 turns reuse them.
 
 - **Confirm the database before you drive anything.** Over rpc, `Rail.Repo.config()[:database]`
-  must be `rail_dev$DB_SUFFIX`. If it is anything else, stop the server and say so. A bare
+  must be `rail_dev`. If it is anything else, stop the server and say so. A bare
   `mix phx.server` has booted against `rail_prod` before and taken over a live run.
 - **Run code in the node** with `mise exec -- elixir --sname x$RANDOM --cookie qa --rpc-eval
   $N@$(hostname -s) 'Code.eval_file("<scratch>/qa/env/seed.exs")'`. Print the lines you care about
   with a prefix and grep for it; the output is noisy with SQL.
 - **Query your database** with `PGPASSWORD=postgres psql -h localhost -U postgres -d
-  rail_dev$DB_SUFFIX`.
+  rail_dev`.
 - **Stop only what you started,** by its PID or node name. Never `pkill -f` a pattern that also
   appears in your own command line. If a node name is taken, pick a new one.
-- If a server is already on your worktree's port and `/proc/<pid>/cwd` is your worktree, reuse it.
+- If a server is already on `$PORT` and `/proc/<pid>/cwd` is your checkout, reuse it.
   If the port belongs to something else, say so.
 - `RAIL_NO_DISPATCH=1` keeps the branch's server from starting real agents. Turn dispatch on with
   `Application.put_env(:rail, :no_dispatch, false)` over rpc only while a stand-in agent of yours
@@ -72,7 +70,7 @@ typed password, and never the real GitHub or Google sign-in.
 
 ## Seed and fake
 
-The worktree's database starts with little or nothing in it. Build what each check needs:
+Your pod's `rail_dev` starts with little or nothing in it. Build what each check needs:
 
 - **Records**: through the contexts where you can, and with `Repo.insert!` the way
   `lib/test_helper.exs` does where you cannot. Issues go in through `Issue.linear_changeset`, with
@@ -92,8 +90,7 @@ The worktree's database starts with little or nothing in it. Build what each che
   make it finish, ask, fail or hang on cue. It asks as a real agent does, with a `tools/call` of
   `ask_questions` POSTed to the `/mcp/internal` URL in its `--mcp-config`, bearing `$RAIL_MCP_TOKEN`.
 - **Keep it all re-runnable** under `<scratch>/qa/env/` (`seed.exs`, `config.exs`, `rpc.sh`,
-  `q.sh`, `bin/fake-agent`). Another task's `qa/env/` under the same scratch root is a fair place
-  to start from rather than writing these again.
+  `q.sh`, `bin/fake-agent`), so a later turn or round reuses them rather than writing them again.
 - **Seed fresh records per scenario,** with names from Rail's world: a project called "Rail" or
   "Acme Web", issues like `RAIL-12 Answers stay editable until the round is sent`.
 
@@ -196,9 +193,9 @@ accordingly. A nit inflated to a blocker costs the engineer the same as a blocke
 
 ## Data hygiene
 
-Your worktree's database is yours, and records a pass created are expected: do not tidy them away
-at the end. Never reset, drop or migrate any other database, never write to `rail_prod`, and never
-send anything to a real Linear, GitHub or Slack.
+Your pod's database is yours, and records a pass created are expected: do not tidy them away
+at the end. The pod reaches no other task's database and no production one; never write to
+`rail_prod`, and never send anything to a real Linear, GitHub or Slack.
 
 ## Style
 

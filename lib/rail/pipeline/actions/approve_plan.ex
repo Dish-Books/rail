@@ -41,7 +41,6 @@ defmodule Rail.Pipeline.Actions.ApprovePlan do
   defp sent(%Scope{} = scope, %Task{} = task, %Round{}),
     do: if(Task.owned_by?(task, scope), do: :ok, else: {:error, :plan_not_ready})
 
-  # The initial plan is the first round's, whatever round the work has reached since.
   defp approve_started(%Scope{} = scope, %Task{} = task, %Run{} = run) do
     with true <- Scope.can_access_project?(scope, task.project_id) || {:error, :not_found},
          [%Round{approved_at: nil} = round | _later] <- Pipeline.list_rounds(task) do

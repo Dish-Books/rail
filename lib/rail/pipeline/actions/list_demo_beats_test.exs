@@ -25,8 +25,6 @@ defmodule Rail.Pipeline.Actions.ListDemoBeatsTest do
            ] = Pipeline.list_demo_beats(task)
   end
 
-  # Once the video is encoded, where a caption plays is not where it was said:
-  # the encode squeezed out the time nothing happened. The player wants the first.
   test "a beat plays where the video put it, and remembers where it was said", %{task: task, captions: captions} do
     File.write!(captions, ~s({"at_ms": 95000, "video_ms": 31000, "text": "Saved exactly as entered"}\n))
 
@@ -37,8 +35,6 @@ defmodule Rail.Pipeline.Actions.ListDemoBeatsTest do
     assert Pipeline.list_demo_beats(task) == []
   end
 
-  # Appended while the run works, so its last line can be half written when the
-  # recording stops.
   test "a half-written line is one beat short rather than a crash", %{task: task, captions: captions} do
     File.write!(captions, """
     {"at_ms": 0, "text": "Starting"}

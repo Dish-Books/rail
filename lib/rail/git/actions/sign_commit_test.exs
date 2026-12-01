@@ -61,7 +61,6 @@ defmodule Rail.Git.Actions.SignCommitTest do
     assert git!(checkout, ["-c", "gpg.ssh.allowedSignersFile=#{allowed}", "verify-commit", sha]) =~
              ~s(Good "git" signature)
 
-    # The key stays in the task's repository folder, where no sandbox reaches.
     assert File.regular?(Path.join([Task.repo_path(task), "rail", "signing", "key"]))
   end
 

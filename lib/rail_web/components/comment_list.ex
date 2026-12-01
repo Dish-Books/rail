@@ -195,7 +195,6 @@ defmodule RailWeb.Components.CommentList do
     """
   end
 
-  # A row written before comments named their stage has none, so it reads as the output it is on.
   defp place(%{entry: %{kind: :plan, comment: %{target: :output} = comment}} = assigns) do
     assigns = assign(assigns, :what, comment.custom_stage || "Output")
 
@@ -224,7 +223,6 @@ defmodule RailWeb.Components.CommentList do
 
   defp author(%{user: %{id: id}}, id), do: "You"
   defp author(%{user: %{} = user}, _reader_id), do: user.name || user.login
-  # A message whose sender has since been removed.
   defp author(%{user: nil}, _reader_id), do: "Someone"
 
   defp opens(%{kind: :message}, _screen_keys), do: "Open the conversation"
@@ -249,7 +247,6 @@ defmodule RailWeb.Components.CommentList do
   defp shot_gone?(%{kind: :screen, comment: %{key: key}}, screen_keys), do: key not in screen_keys
   defp shot_gone?(_entry, _screen_keys), do: false
 
-  # The row is a button, so a comment's pictures are counted rather than drawn as links inside it.
   defp pictures_note(%{images: [_some | _more] = images}),
     do: if(length(images) == 1, do: "1 picture", else: "#{length(images)} pictures")
 

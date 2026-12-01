@@ -10,6 +10,7 @@ defmodule Rail.Git.Actions.BaseStatusTest do
     git!(remote, ["add", "."])
     git!(remote, ["commit", "-m", "the base"])
     :ok = Git.fetch_default_branch(context.project, context.task)
+    git!(context.checkout, ["fetch", "--quiet", "origin"])
     git!(context.checkout, ["merge", "--quiet", "origin/main"])
     context
   end
@@ -46,11 +47,11 @@ defmodule Rail.Git.Actions.BaseStatusTest do
     File.write!(Path.join(remote, "shared.ex"), "theirs\n")
     git!(remote, ["commit", "-qam", "landed on main"])
     :ok = Git.fetch_default_branch(project, task)
+    git!(checkout, ["fetch", "--quiet", "origin"])
     File.write!(Path.join(checkout, "shared.ex"), "ours\n")
     git!(checkout, ["commit", "-qam", "the work"])
 
     assert %{behind: true, conflicts: ["shared.ex"]} = Git.base_status(task, "main")
-    # Worked out in the task's repository, so the checkout is as the agent left it.
     assert File.read!(Path.join(checkout, "shared.ex")) == "ours\n"
   end
 

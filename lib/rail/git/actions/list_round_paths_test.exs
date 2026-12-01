@@ -11,6 +11,7 @@ defmodule Rail.Git.Actions.ListRoundPathsTest do
     git!(remote, ["add", "."])
     git!(remote, ["commit", "-m", "base"])
     :ok = Git.fetch_default_branch(context.project, context.task)
+    git!(context.checkout, ["fetch", "--quiet", "origin"])
     git!(checkout, ["merge", "--quiet", "origin/main"])
     File.write!(Path.join(checkout, "bill.ex"), "ONE\ntwo\nthree\nfour\nfive\n")
     git!(checkout, ["commit", "-am", "round 1"])
@@ -27,7 +28,6 @@ defmodule Rail.Git.Actions.ListRoundPathsTest do
     assert {:ok, ["test/bill_test.exs"]} = Git.list_round_paths(task, %{base: base, merged: false})
   end
 
-  # The default branch's own work is checked there, so only what it changed in the branch's files counts.
   test "a merge counts only what it changed in the files the branch had touched", %{
     task: task,
     project: project,
@@ -39,6 +39,7 @@ defmodule Rail.Git.Actions.ListRoundPathsTest do
     File.write!(Path.join(remote, "vendor.ex"), "vendors\n")
     git!(remote, ["commit", "-am", "the default branch's work"])
     :ok = Git.fetch_default_branch(project, task)
+    git!(checkout, ["fetch", "--quiet", "origin"])
     git!(checkout, ["merge", "--quiet", "--no-edit", "origin/main"])
     File.write!(Path.join(checkout, "notes.md"), "notes\n")
     git!(checkout, ["add", "."])

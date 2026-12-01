@@ -17,12 +17,9 @@ defmodule Rail.Pipeline.Schemas.Round do
     field :plan, :string
     field :plan_version, :integer, default: 0
     field :plan_saved_at, :utc_datetime_usec
-    # Whether the plan asks for a new demo once the round is reviewed.
     field :record_demo, :boolean, default: false
-    # When its plan was sent to a tech lead, which saving the plan again undoes.
     field :ready_at, :utc_datetime_usec
     field :approved_at, :utc_datetime_usec
-    # The branch's HEAD when the round started, and the one its review read.
     field :base_head, :string
     field :head, :string
     field :reviewed_at, :utc_datetime_usec
@@ -35,7 +32,6 @@ defmodule Rail.Pipeline.Schemas.Round do
       field :estimate, :integer
     end
 
-    # The design option the plan is written for, kept by name since the pick deletes the others.
     embeds_one :design, Design, primary_key: false, on_replace: :delete do
       field :key, :string
       field :title, :string
@@ -156,7 +152,6 @@ defmodule Rail.Pipeline.Schemas.Round do
     |> validate_number(:estimate, greater_than_or_equal_to: 0, message: "must be zero or more")
   end
 
-  # A blank casts to nil, which would otherwise clear a saved plan rather than be refused.
   defp validate_plan_given(changeset) do
     case fetch_change(changeset, :plan) do
       {:ok, nil} -> add_error(changeset, :plan, "can't be blank")

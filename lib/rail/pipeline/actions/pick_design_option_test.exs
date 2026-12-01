@@ -11,7 +11,7 @@ defmodule Rail.Pipeline.Actions.PickDesignOptionTest do
 
   setup %{project: project} do
     stub(Git, :read_default_branch_file, fn _project, path -> {:error, "fatal: path '#{path}' does not exist"} end)
-    stub(Git, :get_or_create_worktree, fn _project, task -> {:ok, task.worktree_path} end)
+    stub(Git, :get_or_create_checkout, fn _project, task -> {:ok, task.checkout_path} end)
 
     scope = system_scope()
 
@@ -19,11 +19,10 @@ defmodule Rail.Pipeline.Actions.PickDesignOptionTest do
 
     {:ok, issue} = Issues.create_issue(scope, project, %{title: "Issue", description: "Pick Design"})
     {:ok, task} = Pipeline.create_task(issue, :plan)
-    # Git is stubbed, so the worktree is only ever looked for: a plain directory stands in for it.
-    worktree_path = Path.join(System.tmp_dir!(), "rail_pkd_wt_#{System.unique_integer([:positive])}")
-    Enum.each([worktree_path, worktree_path <> ".git"], &File.mkdir_p!/1)
-    on_exit(fn -> File.rm_rf(worktree_path) end)
-    {:ok, task} = Pipeline.update_task(task, %{worktree_path: worktree_path})
+    checkout_path = Path.join(System.tmp_dir!(), "rail_pkd_wt_#{System.unique_integer([:positive])}")
+    Enum.each([checkout_path, checkout_path <> ".git"], &File.mkdir_p!/1)
+    on_exit(fn -> File.rm_rf(checkout_path) end)
+    {:ok, task} = Pipeline.update_task(task, %{checkout_path: checkout_path})
     design_dir = Path.join(task.scratch_path, "design")
     File.mkdir_p!(design_dir)
     on_exit(fn -> File.rm_rf(task.scratch_path) end)

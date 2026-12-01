@@ -7,8 +7,6 @@ defmodule RailWeb.McpControllerTest do
   alias Rail.Roles.Schemas.Role
 
   setup %{conn: conn} do
-    # A role's prompt is read from the project's clone, which another test may have made, so reading it here
-    # would spawn git: these see no prompt file on the default branch, as when there is no clone.
     stub(Rail.Git, :read_default_branch_file, fn _project, path -> {:error, "fatal: path '#{path}' does not exist"} end)
 
     context = %RunContext{role: %Role{mcp_tools: ["open__*"]}}
@@ -168,7 +166,6 @@ defmodule RailWeb.McpControllerTest do
              conn |> post(~p"/mcp/internal", Jason.encode!(message)) |> json_response(200)
   end
 
-  # Only a proxied server's failure is the server's; Rail's own tools fail as Rail.
   test "a Rail tool that fails says Rail could not run it", %{authed: conn, context: context} do
     stub(Mcp, :call_run_tool, fn ^context, "qa_shot", _arguments ->
       {:error, {:rail_failed, {:browser_unavailable, :chrome_not_found}}}

@@ -36,7 +36,6 @@ defmodule RailWeb.Components.CommentBoxTest do
     assert Floki.attribute(form, "data-reopen") == []
   end
 
-  # A reconnect starts the box's component over; the event named here opens it again.
   test "names the event that opens it again, when given one" do
     html =
       render_component(&CommentBox.comment_box/1,
@@ -55,7 +54,6 @@ defmodule RailWeb.Components.CommentBoxTest do
     assert Jason.decode!(reopen) == %{"event" => "edit"}
   end
 
-  # A box in a narrow column, as the screen view's, gives its hint a line of its own rather than cut it.
   test "a narrow box puts its hint on a line of its own" do
     attrs = [
       id: "box",

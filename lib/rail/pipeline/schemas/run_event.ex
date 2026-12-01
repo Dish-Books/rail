@@ -11,8 +11,6 @@ defmodule Rail.Pipeline.Schemas.RunEvent do
   schema "run_events" do
     belongs_to :run, Run
     belongs_to :os_process, OsProcess
-    # Assigned by the database, so concurrent writers on one run cannot pick the
-    # same position in its log.
     field :seq, :integer, read_after_writes: true
     field :line, :string
 

@@ -1,11 +1,6 @@
 defmodule Rail.Repo.Migrations.RewriteStageReportsToSavedShapes do
   use Ecto.Migration
 
-  # Reports agents wrote before saves went through Rail's tools are rewritten in
-  # the shape the tools save, since the readers now refuse any other shape: a
-  # review or QA pass that finished before the deploy, and had its findings
-  # turned into rows then, stays closed. A report an old-brief agent writes after
-  # the deploy is not rewritten, and reads as not saved.
   def up do
     %{rows: rows} =
       repo().query!("""

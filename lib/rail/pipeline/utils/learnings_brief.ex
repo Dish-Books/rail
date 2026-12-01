@@ -49,7 +49,6 @@ defmodule Rail.Pipeline.Utils.LearningsBrief do
     """
   end
 
-  # Only Plan sees the ids, so only Plan is told what they are for.
   defp citing(:plan) do
     "\n\nWhere the reason a file card gives in its `Why:` paragraph, or a `Decision:` in the plan, follows one of " <>
       "these rules, end it with the rule's id in backticks, such as `lrn_01m7tj53pk5a9sen7g4bwxstsf`. The Plan tab " <>

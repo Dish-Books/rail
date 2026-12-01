@@ -3,16 +3,12 @@ defmodule Rail.Tools.Actions.RefreshUsageTest do
 
   import ExUnit.CaptureLog
 
-  # The backend lib/test_helper.exs seeds for the shared project's roles is the oldest, so
-  # it heads every list as `_seeded`.
-
   alias Rail.Projects
   alias Rail.Repo
   alias Rail.Tools
   alias Rail.Tools.Schemas.Backend
 
   test "probes each backend at its configured path and upserts what it reports" do
-    # The path the probe runs comes off the backend row, so it must exist.
     claude = System.find_executable("sh")
     Repo.insert!(Backend.changeset(%Backend{}, %{name: :claude, executable_path: claude}))
 
@@ -40,10 +36,8 @@ defmodule Rail.Tools.Actions.RefreshUsageTest do
               }
             ]} = Tools.refresh_usage()
 
-    # Refreshing again updates the same row rather than inserting a new one.
     assert {:ok, [_seeded, %Backend{id: ^claude_id}]} = Tools.refresh_usage()
 
-    # The config the user owns survives a refresh.
     assert %Backend{executable_path: ^claude, status: :ready} = Repo.get!(Backend, claude_id)
   end
 
@@ -57,7 +51,6 @@ defmodule Rail.Tools.Actions.RefreshUsageTest do
 
     work_dir = Backend.config_dir(work)
 
-    # Each CLI call answers as whichever account its environment points at.
     stub(Tools, :run, fn _exe, _args, opts ->
       email = if opts[:env]["CLAUDE_CONFIG_DIR"] == work_dir, do: "work@example.com", else: "home@example.com"
       {~s({"loggedIn":true,"email":"#{email}"}), 0}
@@ -87,7 +80,6 @@ defmodule Rail.Tools.Actions.RefreshUsageTest do
     scope = system_scope()
     claude = System.find_executable("sh")
 
-    # It offers the model the project's roles run, which is how the project is told.
     backend =
       Repo.insert!(
         Backend.changeset(%Backend{}, %{
@@ -98,9 +90,8 @@ defmodule Rail.Tools.Actions.RefreshUsageTest do
         })
       )
 
-    # Ready on its row, yet signed out when the CLI is asked: nobody signed it out.
     backend = Repo.update!(Backend.usage_changeset(backend, %{status: :ready, account_label: "me@example.com"}))
-    # The seeded account answers as unreadable, which loses it nothing.
+
     stub(Tools, :run, fn
       ^claude, ["auth" | _rest], _opts -> {~s({"loggedIn":false}), 0}
       _seeded, _args, _opts -> {"", 1}
@@ -130,12 +121,10 @@ defmodule Rail.Tools.Actions.RefreshUsageTest do
     assert text =~ "Rail's work backend lost its sign-in."
     assert text =~ "/settings/backends"
 
-    # Still signed out on the next probe: nothing new to say.
     assert {:ok, _refreshed} = Tools.refresh_usage()
     assert %Backend{session_lost_at: ^lost_at} = Repo.get!(Backend, backend.id)
     refute_received {:posted, _again}
 
-    # Signed in again, the next probe finds it ready and forgets the loss.
     stub(Tools, :run, fn
       ^claude, ["auth" | _rest], _opts -> {~s({"loggedIn":true,"email":"me@example.com"}), 0}
       _usage_or_seeded, _args, _opts -> {"", 1}
@@ -146,7 +135,6 @@ defmodule Rail.Tools.Actions.RefreshUsageTest do
     assert %Backend{status: :ready, session_lost_at: nil} = Repo.get!(Backend, backend.id)
     refute_received {:posted, _again}
 
-    # A channel that cannot be posted to does not stop the refresh.
     Req.Test.stub(Rail.Slack, &Req.Test.json(&1, %{"ok" => false, "error" => "channel_not_found"}))
 
     stub(Tools, :run, fn

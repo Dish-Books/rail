@@ -60,7 +60,7 @@ defmodule RailWeb.Mcp.Tools.ListTasksTest do
     {:ok, %{identifier: mine} = issue} =
       Issues.create_issue(system_scope(), local, %{title: "Mine at Review", owner_user_id: user.id})
 
-    {:ok, %Task{worktree_name: branch} = task} = Pipeline.create_task(issue, :review)
+    {:ok, %Task{branch_name: branch} = task} = Pipeline.create_task(issue, :review)
     {:ok, _opened} = Pipeline.update_task(task, %{pr_number: 7, pr_url: "https://github.com/example/pull/7"})
 
     {:ok, implementing} =
@@ -100,7 +100,7 @@ defmodule RailWeb.Mcp.Tools.ListTasksTest do
     {:ok, split} = Pipeline.create_task(first, :plan)
     {:ok, _split} = Pipeline.update_task(split, %{stage: :split})
     {:ok, %{identifier: newer} = second} = Issues.create_issue(system_scope(), local, %{title: "Newer"})
-    {:ok, %Task{worktree_name: branch}} = Pipeline.create_task(second, :engineer)
+    {:ok, %Task{branch_name: branch}} = Pipeline.create_task(second, :engineer)
 
     assert {:ok,
             %{

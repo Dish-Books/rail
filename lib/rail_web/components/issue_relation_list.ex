@@ -11,10 +11,8 @@ defmodule RailWeb.Components.IssueRelationList do
   attr :id, :string, required: true
   attr :title, :string, required: true
   attr :count, :string, required: true
-  # Each `%{issue: issue, in_project: boolean}`.
   attr :entries, :list, required: true
   attr :blocked, :boolean, default: false
-  # Each entry then also carries `remove: %{blocker_id: id, blocked_id: id}`.
   attr :removable, :boolean, default: false
 
   def issue_relation_list(assigns) do
@@ -36,7 +34,6 @@ defmodule RailWeb.Components.IssueRelationList do
   attr :entry, :map, required: true
   attr :removable, :boolean, required: true
 
-  # A button cannot sit inside a link, so a removable row links only its identifier and title.
   defp relation_row(%{entry: %{issue: issue, in_project: true, remove: remove}, removable: true} = assigns) do
     assigns = assigns |> assign(:issue, issue) |> assign(:remove, remove)
 

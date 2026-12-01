@@ -83,7 +83,6 @@ defmodule RailWeb.ChatImageControllerTest do
     end
   end
 
-  # Only a name in the shape a send writes is read, so the worst an invented one gets is a 404.
   test "serves nothing a send did not write", %{conn: conn, ids: ids} do
     for prefix <- ["/issues/#{ids.issue}", "/support/#{ids.support}", "/triage/#{ids.triage}"] do
       assert conn |> get("#{prefix}/chat-images/#{Ecto.UUID.generate()}.png") |> response(404)

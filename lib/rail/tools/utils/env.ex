@@ -3,12 +3,6 @@ defmodule Rail.Tools.Utils.Env do
 
   import Rail.Tools.Utils.MergedPath
 
-  # Rail's environment is Rail's configuration, which is no business of the tools
-  # it runs: compose loads all of Rail's .env into it. An agent or CI command that
-  # inherited MIX_ENV=prod and Rail's DATABASE_URL set out to create rail_prod on
-  # its first `mix test`, and a denylist kept by hand let through the Slack app
-  # and tunnel credentials added after it was written. So a tool gets only what
-  # this machine's tools read, named here, and what Rail sets for it on purpose.
   @tool_vars [
     "COLORTERM",
     "DISABLE_AUTOUPDATER",
@@ -36,8 +30,6 @@ defmodule Rail.Tools.Utils.Env do
   ]
   @tool_prefixes ["GIT_", "LC_", "MISE_", "XDG_"]
 
-  # A missing tool fails where it is asked for. Left to install it, mise compiles
-  # Erlang inside a sandbox, with a build cache that is thrown away.
   @mise_vars %{
     "MISE_AUTO_INSTALL" => "false",
     "MISE_EXEC_AUTO_INSTALL" => "false",

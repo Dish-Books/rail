@@ -28,7 +28,6 @@ defmodule RailWeb.Components.DiffPane do
 
   def diff_pane(assigns) do
     ~H"""
-    <%!-- Send marks the pane loading until its reply lands, which each unsent comment reads as Sending. --%>
     <div
       id="diff-pane"
       data-qa="diff-pane diff_pane"
@@ -67,8 +66,6 @@ defmodule RailWeb.Components.DiffPane do
           data-qa="diff_row_list"
           class="flex-1 min-w-0 flex flex-col bg-slate-50 dark:bg-slate-800/30"
         >
-          <%!-- A reader arriving from a finding is arriving at one file, so the
-          scroller is told which section to put in front of them. --%>
           <div
             class="flex-1 overflow-y-auto px-3 pb-3 space-y-3 selection:bg-blue-500/20"
             phx-hook="DiffScroller"
@@ -110,8 +107,6 @@ defmodule RailWeb.Components.DiffPane do
   attr :reader_id, :string, required: true
   attr :target, :any, required: true
 
-  # A file this view does not draw, such as a committed one under Uncommitted,
-  # still has its comments counted and sent, so they are shown after the rest.
   defp stray_comments(assigns) do
     assigns =
       assign(assigns, :unsent, Enum.count(assigns.comments, fn {comment, _open?} -> comment.status == :unsent end))

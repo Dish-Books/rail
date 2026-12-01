@@ -51,7 +51,6 @@ defmodule RailWeb.Live.DiffFileTest do
     assert html =~ ~s(data-kind="added")
   end
 
-  # Wrap is keyed off these classes, so a utility on the markup would beat it.
   test "its lines sit in the body wrap reaches", %{section: section} do
     html = DiffFile |> render_component(section) |> Floki.parse_fragment!()
 
@@ -240,7 +239,6 @@ defmodule RailWeb.Live.DiffFileTest do
       assert html =~ ~s(phx-click="cancel_diff_comment")
       assert html =~ "Save comment"
 
-      # A reconnect opens it again as a click on the line would, with the numbers as the page sends them.
       [reopen] = html |> Floki.parse_fragment!() |> Floki.attribute("form[data-qa='diff_comment_form']", "data-reopen")
 
       assert Jason.decode!(reopen) == %{

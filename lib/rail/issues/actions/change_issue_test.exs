@@ -32,7 +32,6 @@ defmodule Rail.Issues.Actions.ChangeIssueTest do
 
     teammate = teammate |> Ecto.Changeset.change(project_ids: [local.id]) |> Repo.update!()
 
-    # Cycle 1 runs Nov 10 to 23, and the cycles after it follow.
     :ok = Issues.close_cycle_day(~D[2026-11-10])
     stub(Date, :utc_today, fn -> ~D[2026-11-12] end)
 
@@ -92,7 +91,6 @@ defmodule Rail.Issues.Actions.ChangeIssueTest do
     assert [%IssueRelation{blocker_issue_id: ^other_id}] =
              Repo.all(from(r in IssueRelation, where: r.blocked_issue_id == ^id))
 
-    # The assignee reaches open pages through the sync job, as the issue page's own assign does.
     [job] = all_enqueued(worker: SyncIssue, args: %{issue_id: id})
     Phoenix.PubSub.subscribe(Rail.PubSub, "issues")
     assert :ok = perform_job(SyncIssue, job.args)

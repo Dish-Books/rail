@@ -46,8 +46,6 @@ defmodule Rail.Pipeline.Actions.ReadDemoTest do
     assert Pipeline.read_demo(task) == nil
   end
 
-  # The file is the agent's word rather than Rail's, so anything that is not the
-  # shape agreed reads as no demo instead of a crash.
   test "a file that is not the shape agreed is no demo at all", %{task: task, write_up: write_up} do
     File.write!(write_up, "half a fi")
     assert Pipeline.read_demo(task) == nil

@@ -17,13 +17,10 @@ defmodule RailWeb.GithubWebhookController do
       else: conn |> put_status(:unauthorized) |> json(%{error: "Invalid signature"})
   end
 
-  # A delivery for a repository Rail does not track is answered as received, so GitHub does not
-  # count it a failure.
   defp handle_event(conn, params) do
     repo = get_in(params, ["repository", "full_name"]) || ""
     event = List.first(get_req_header(conn, "x-github-event"))
 
-    # A merged pull request finishes the tickets it belongs to, and CodeRabbit's check run ends a review Rail asked for.
     with true <- event in ["pull_request", "check_run"],
          {:ok, %Project{} = project} <- Projects.get_project(github_repo: repo),
          true <- get_in(params, ["installation", "id"]) == project.github_installation_id do

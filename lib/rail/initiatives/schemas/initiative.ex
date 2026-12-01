@@ -12,7 +12,6 @@ defmodule Rail.Initiatives.Schemas.Initiative do
     field :name, :string
     field :notes, :string, default: ""
     field :expected_on, :date
-    # Set only by `list_initiatives/2` and `get_initiative/3`: Done tickets, and every ticket not Canceled.
     field :done_count, :integer, virtual: true, default: 0
     field :ticket_count, :integer, virtual: true, default: 0
 

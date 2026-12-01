@@ -83,7 +83,6 @@ defmodule RailWeb.Utils.McpErrorResponse do
   defp message(:finding_fixed), do: "That finding is fixed, so its ruling can no longer change."
   defp message(:suppressed), do: "A rule already leaves that finding alone, so the only ruling it takes is fix."
   defp message(reason) when is_binary(reason), do: reason
-  # A failure with no sentence of its own, in whatever shape it came.
   defp message(reason), do: "Rail could not do that: #{inspect(reason)}."
 
   defp join(fields), do: Enum.map_join(fields, ", ", &to_string/1)

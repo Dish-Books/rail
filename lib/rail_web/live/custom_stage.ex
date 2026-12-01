@@ -17,7 +17,6 @@ defmodule RailWeb.Live.CustomStage do
   alias Rail.Pipeline.Schemas.Run
   alias Rail.Pipeline.Schemas.Task
 
-  # The open comment box's pictures, pasted, dropped or attached.
   @impl true
   def mount(socket) do
     socket =
@@ -32,11 +31,9 @@ defmodule RailWeb.Live.CustomStage do
     {:ok, socket}
   end
 
-  # Another of the reader's tabs saved, removed or sent comments on the file. Only the markers moved.
   @impl true
   def update(%{reload_comments: true}, socket), do: {:ok, assign_comments(socket)}
 
-  # A save or a finished turn the page heard of; the file is read again.
   def update(%{reload: true}, socket), do: {:ok, load(socket)}
 
   def update(assigns, socket) do
@@ -125,7 +122,6 @@ defmodule RailWeb.Live.CustomStage do
     """
   end
 
-  # The line is read off this item's own copy of the file by its key, so only a line it shows can be commented on.
   @impl true
   def handle_event("open_document_comment", %{"doc" => "output", "key" => key}, socket) do
     socket =
@@ -150,7 +146,6 @@ defmodule RailWeb.Live.CustomStage do
     {:noreply, socket}
   end
 
-  # A picture the box cannot take comes straight back out, with why, so what is left is what saves.
   def handle_event("change_plan_comment", params, socket) do
     socket =
       if params["_target"] == ["comment_images"] do
@@ -179,8 +174,6 @@ defmodule RailWeb.Live.CustomStage do
     {:noreply, socket}
   end
 
-  # A blank comment with no pictures is refused and the box stays open on what was typed. One whose pictures are still
-  # uploading waits for them.
   def handle_event("save_plan_comment", %{"body" => body}, %{assigns: %{draft: %{} = draft}} = socket) do
     attrs = %{
       target: :output,
@@ -205,7 +198,6 @@ defmodule RailWeb.Live.CustomStage do
         {:ok, _removed} = Pipeline.delete_plan_comment(socket.assigns.current_scope, comment)
         {:noreply, assign_comments(socket)}
 
-      # Another tab removed or sent it already.
       nil ->
         {:noreply, assign_comments(socket)}
     end
@@ -228,13 +220,11 @@ defmodule RailWeb.Live.CustomStage do
     end
   end
 
-  # Pictures waiting in the box were for the line it was open on. Not after a save, whose pictures it consumed.
   defp cancel_comment_images(socket) do
     socket = assign(socket, :comment_image_error, nil)
     Enum.reduce(socket.assigns.uploads.comment_images.entries, socket, &cancel_upload(&2, :comment_images, &1.ref))
   end
 
-  # The file is read again on every update, so a save, an approval or a turn ending shows the moment it lands.
   defp load(socket) do
     %{task: task, run: run, name: name} = socket.assigns
     output = Enum.find(Pipeline.read_stage_outputs(task), &(&1.name == name))
@@ -254,7 +244,6 @@ defmodule RailWeb.Live.CustomStage do
     |> assign_comments()
   end
 
-  # Numbered in round order, so a card on a line carries the number the tray gives it.
   defp assign_comments(%{assigns: %{current_scope: scope, task: task}} = socket) do
     comments = Pipeline.list_plan_comments(scope, task)
     numbered = comments |> Enum.with_index(1) |> Enum.filter(&(elem(&1, 0).target == :output))

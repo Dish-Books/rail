@@ -43,7 +43,6 @@ defmodule Rail.Pipeline.Actions.DeleteScreenCommentTest do
     assert_received {:screen_comments_changed, ^task_id}
   end
 
-  # A send that got there first, or another tab, leaves the row as it is.
   test "leaves a comment that was sent meanwhile", %{comment: %{id: id} = comment, ada: ada} do
     {1, nil} = Repo.update_all(from(c in ScreenComment, where: c.id == ^id), set: [status: :sent])
 

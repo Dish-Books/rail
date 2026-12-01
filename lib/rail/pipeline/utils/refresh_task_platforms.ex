@@ -26,7 +26,7 @@ defmodule Rail.Pipeline.Utils.RefreshTaskPlatforms do
       )
 
     touched =
-      case Task.worktree_present?(task) && Git.list_diff_paths(task, :base) do
+      case Task.checkout_present?(task) && Git.list_diff_paths(task, :base) do
         {:ok, paths} -> path_platforms(project, paths)
         _none -> []
       end

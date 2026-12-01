@@ -29,11 +29,7 @@ defmodule Rail.Git.Utils.HighlightLines do
     end
   end
 
-  # A diff carries whatever the file carries, including bytes that are not text
-  # at all, and a highlighter handed those raises. Nothing about drawing a diff
-  # is worth a crash, so anything that goes wrong here is plain text instead.
   defp highlight(lines, language) do
-    # Each line terminated, because Lumis draws no line after a final newline.
     {:ok, html} = lines |> Enum.map_join(&(&1 <> "\n")) |> Lumis.highlight(formatter: {:html_linked, language: language})
 
     split(html, lines)
@@ -44,8 +40,6 @@ defmodule Rail.Git.Utils.HighlightLines do
       unhighlighted(lines)
   end
 
-  # Lumis wraps each line in its own element, which is the split point: no token
-  # of its own ever spans two lines, and the text inside is already escaped.
   defp split(html, lines) do
     [_opening | highlighted] = String.split(html, ~r/<span class="l-line"[^>]*>/)
     highlighted = Enum.map(highlighted, &String.replace(&1, ~r|</span>\n?(?:</code></pre>)?\z|, ""))

@@ -16,8 +16,6 @@ defmodule Rail.Issues.Actions.RunIssueChatTest do
   alias Rail.Users
 
   setup do
-    stub(Git, :checkout_detached_worktree, fn _project, worktree_path -> {:ok, worktree_path} end)
-    stub(Git, :remove_worktree, fn _clone_path, _worktree_path -> :ok end)
     stub(Git, :read_default_branch_file, fn _project, path -> {:error, "fatal: path '#{path}' does not exist"} end)
 
     %{project: project, role: role} = triage_project()
@@ -57,9 +55,8 @@ defmodule Rail.Issues.Actions.RunIssueChatTest do
     Phoenix.PubSub.subscribe(Rail.PubSub, "issue_chats")
 
     expect(Tools, :run_agent, fn _role, _argv, opts ->
-      # The sandbox may write only the scratch folder, and reads the checkout it starts in.
-      assert %{cd: worktree, mounts: [^dir], read_only_mounts: [worktree]} = Map.new(opts)
-      assert worktree =~ ".worktrees/issue-chat-#{issue_id}"
+      assert %{cd: "/workspace", mounts: [^dir]} = Map.new(opts)
+      refute Keyword.has_key?(opts, :read_only_mounts)
 
       File.write!(
         result_path,
@@ -269,8 +266,8 @@ defmodule Rail.Issues.Actions.RunIssueChatTest do
         %{
           issue_id: issue_id,
           stage: :plan,
-          worktree_name: "chat-#{unique}",
-          worktree_path: "/tmp/chat-#{unique}/worktree",
+          branch_name: "chat-#{unique}",
+          checkout_path: "/tmp/chat-#{unique}/worktree",
           scratch_path: "/tmp/chat-#{unique}/scratch"
         },
         issue.project_id
@@ -503,7 +500,6 @@ defmodule Rail.Issues.Actions.RunIssueChatTest do
       assert %Issue{chat_requested_at: nil, chat_started_at: nil, chat_error: "The agent's pass crashed: boom."} =
                Repo.get!(Issue, issue_id)
 
-      # The expect above allows one call, so a second pass would fail the test here.
       assert :ok = Issues.run_issue_chat(issue)
     end
 

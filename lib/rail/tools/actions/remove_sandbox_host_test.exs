@@ -13,7 +13,6 @@ defmodule Rail.Tools.Actions.RemoveSandboxHostTest do
     assert :error = Tools.HostSocket.connect([{"x-rail-host-token", token}], {:access, nil}, "203.0.113.7")
     refute Enum.any?(Tools.list_sandbox_hosts(), &(&1.host && &1.host.id == host.id))
 
-    # Its name is free again.
     assert {_again, _token} = mac_host(%{"name" => "dishbooks-mac-mini"})
   end
 

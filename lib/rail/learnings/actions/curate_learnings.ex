@@ -13,7 +13,6 @@ defmodule Rail.Learnings.Actions.CurateLearnings do
   import Rail.Learnings.Utils.RunCuratorRole
   import Rail.Learnings.Utils.WriteRulesFile
 
-  alias Rail.Git
   alias Rail.Learnings.Schemas.CuratorPass
   alias Rail.Learnings.Schemas.Learning
   alias Rail.Learnings.Schemas.LearningProposal
@@ -43,14 +42,7 @@ defmodule Rail.Learnings.Actions.CurateLearnings do
     now = DateTime.utc_now()
     pass = Repo.insert!(%CuratorPass{project_id: project_id, started_at: now})
     since = if last, do: last.started_at, else: DateTime.shift(now, day: -1)
-    checkout = Path.join(project.clone_path, ".worktrees/curator-#{pass.id}")
-
-    outcome =
-      try do
-        run(project, pass, since, checkout)
-      after
-        _removed = Git.remove_worktree(project.clone_path, checkout)
-      end
+    outcome = run(project, pass, since, Rail.k8s().seed_checkout)
 
     case outcome do
       :ok ->
@@ -80,9 +72,8 @@ defmodule Rail.Learnings.Actions.CurateLearnings do
 
     try do
       with {:ok, _queued} <- enqueue_pull_requests(project, since),
-           {:ok, checkout} <- Git.checkout_detached_worktree(project, checkout),
            :ok <- write_files(project, dir, observations, since),
-           {:ok, result} <- run_curator_role(project, dir, brief(project, dir, checkout), [checkout]) do
+           {:ok, result} <- run_curator_role(project, dir, brief(project, dir, checkout)) do
         fold(project, pass, observations, result)
       end
     after
@@ -191,7 +182,6 @@ defmodule Rail.Learnings.Actions.CurateLearnings do
         |> Enum.filter(&backed?/1)
         |> Enum.each(&activate/1)
 
-        # After activation, so a rule this pass confirmed is active and waits on a person to retire.
         delete_provisional_retires(project_id)
 
         Repo.update_all(from(o in Observation, where: o.id in ^MapSet.to_list(read)), set: [curator_pass_id: pass_id])
@@ -203,8 +193,6 @@ defmodule Rail.Learnings.Actions.CurateLearnings do
     :ok
   end
 
-  # The curator's word is an agent's, so a proposal naming anything outside this
-  # project, or anything this pass did not read, is dropped whole, as is one already waiting.
   defp propose(%{"action" => action} = attrs, project_id, pass_id, read, rules, pending) when is_binary(action) do
     action = Enum.find(@proposed, &(Atom.to_string(&1) == action))
     subject = attrs["learning"]
@@ -230,7 +218,6 @@ defmodule Rail.Learnings.Actions.CurateLearnings do
         })
         |> Repo.insert!()
 
-      # A sighting that already made or joined a rule stays that rule's source; the proposal keeps it as evidence.
       if action == :add do
         Repo.update_all(from(o in Observation, where: o.id in ^evidence and is_nil(o.learning_id)),
           set: [learning_id: learning.id]
@@ -251,17 +238,14 @@ defmodule Rail.Learnings.Actions.CurateLearnings do
     |> MapSet.new(&same/1)
   end
 
-  # What makes two proposals the same: a merge or rewrite drafts a new rule each time, so its targets are what it is about.
   defp same(%LearningProposal{action: action, target_ids: targets}) when action in [:merge, :rewrite],
     do: same(action, nil, targets)
 
   defp same(%LearningProposal{action: action, learning_id: id, target_ids: targets}), do: same(action, id, targets)
 
-  # An add drafting a new rule has nothing to be the same as but its wording, which an agent rewords.
   defp same(:add, nil, _targets), do: make_ref()
   defp same(action, id, targets), do: {action, id, MapSet.new(targets)}
 
-  # An add names a provisional rule to confirm, or drafts a new one; so do merge and rewrite.
   defp subject(:add, id, _attrs, _project_id, rules, _targets) when is_binary(id) do
     if Map.get(rules, id) == :provisional, do: {:ok, Repo.get!(Learning, id)}, else: :foreign
   end
@@ -306,8 +290,6 @@ defmodule Rail.Learnings.Actions.CurateLearnings do
     }
   end
 
-  # A sighting of a pending draft is more evidence for its add, which is what can activate it. A support rule waits on
-  # the support person in its chat, so no sighting here can activate it.
   defp link(%{"observation" => id, "outcome" => "link", "learning" => learning_id}, project_id, read, rules)
        when is_binary(id) and is_binary(learning_id) do
     if MapSet.member?(read, id) and Map.has_key?(rules, learning_id) do
@@ -342,8 +324,6 @@ defmodule Rail.Learnings.Actions.CurateLearnings do
     tasks >= @auto_tasks
   end
 
-  # No person confirmed a provisional rule, so one a pass proposed retiring is deleted, its proposals with it, and its
-  # sightings and findings let go of it. An active rule's retire waits on a person, and a task's waits on its merge.
   defp delete_provisional_retires(project_id) do
     learnings =
       Repo.all(
@@ -358,7 +338,6 @@ defmodule Rail.Learnings.Actions.CurateLearnings do
     :ok
   end
 
-  # A rule retired since its add was proposed stays retired.
   defp activate(%LearningProposal{id: id} = proposal) do
     case apply_proposal(Scope.for_system(), proposal) do
       {:ok, _applied} ->

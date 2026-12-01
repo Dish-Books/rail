@@ -315,7 +315,6 @@ defmodule Rail.GitHub.Client do
     end
   end
 
-  # An App never granted Issues, and a repository with Issues turned off, each need a person to act.
   defp app_id do
     case config()[:app_id] do
       id when is_binary(id) and id != "" -> {:ok, id}
@@ -324,8 +323,6 @@ defmodule Rail.GitHub.Client do
     end
   end
 
-  # The key is configured either as the PEM itself or as a path to it, because
-  # one deployment mounts a file and another sets an environment variable.
   defp private_key do
     case config()[:private_key] do
       key when is_binary(key) and key != "" ->

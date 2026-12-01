@@ -4,31 +4,31 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/hex"
+	"errors"
 	"fmt"
+	"io/fs"
 	"os"
+	"path/filepath"
 	"sort"
 	"strconv"
 	"strings"
 	"time"
 )
 
-// User is a sandbox's macOS user: standard, never an admin, hidden from the
-// login window, with a home of its own that only it can read.
 type User struct {
 	Name string `json:"name"`
 	UID  int    `json:"uid"`
 	Home string `json:"home"`
 }
 
-// The folder sandbox users' homes go in; a variable so tests can use their own.
 var homesDir = "/Users"
 
-// How often a stop looks again for the user's processes.
 var killPoll = 100 * time.Millisecond
+
+const sandboxGroup = "rail-sandbox"
 
 func userName(uid int) string { return "rail" + strconv.Itoa(uid) }
 
-// listUsers returns every local user's name by UID.
 func (h *Host) listUsers(ctx context.Context) (map[int]string, error) {
 	out, err := h.sys.Run(ctx, Cmd{Argv: []string{"dscl", ".", "-list", "/Users", "UniqueID"}})
 	if err != nil {
@@ -47,8 +47,6 @@ func (h *Host) listUsers(ctx context.Context) (map[int]string, error) {
 	return users, nil
 }
 
-// addUser makes a new sandbox user, on the lowest UID in the range that is
-// free and that nothing of rail-host's holds.
 func (h *Host) addUser(ctx context.Context) (*User, error) {
 	cfg := h.config()
 	taken, err := h.listUsers(ctx)
@@ -62,7 +60,7 @@ func (h *Host) addUser(ctx context.Context) (*User, error) {
 	h.mu.Lock()
 	uid := 0
 	for id := cfg.UIDMin; id <= cfg.UIDMax; id++ {
-		// A user of the same name on another UID is left alone, too.
+
 		if _, ok := taken[id]; !ok && !names[userName(id)] && !h.reserved[id] {
 			uid = id
 			break
@@ -77,7 +75,7 @@ func (h *Host) addUser(ctx context.Context) (*User, error) {
 
 	u := &User{Name: userName(uid), UID: uid, Home: homesDir + "/" + userName(uid)}
 	if err := h.makeUser(ctx, u); err != nil {
-		// Whatever got made goes again.
+
 		_ = h.removeUser(context.WithoutCancel(ctx), *u)
 		return nil, fmt.Errorf("making sandbox user %s: %w", u.Name, err)
 	}
@@ -86,16 +84,14 @@ func (h *Host) addUser(ctx context.Context) (*User, error) {
 }
 
 func (h *Host) makeUser(ctx context.Context, u *User) error {
-	// dscl, not sysadminctl: macOS 27's sysadminctl ignores -UID, and the pf
-	// rule knows sandbox users only by their UIDs.
-	// Nobody ever logs in as it: its password is thrown away.
+
 	secret := make([]byte, 24)
 	_, _ = rand.Read(secret)
 	record := "/Users/" + u.Name
 	steps := [][]string{
 		{"dscl", ".", "-create", record},
 		{"dscl", ".", "-create", record, "UniqueID", strconv.Itoa(u.UID)},
-		// staff, as every standard user's.
+
 		{"dscl", ".", "-create", record, "PrimaryGroupID", "20"},
 		{"dscl", ".", "-create", record, "UserShell", "/bin/zsh"},
 		{"dscl", ".", "-create", record, "RealName", "Rail sandbox"},
@@ -103,9 +99,9 @@ func (h *Host) makeUser(ctx context.Context, u *User) error {
 		{"dscl", ".", "-create", record, "IsHidden", "1"},
 		{"dscl", ".", "-passwd", record, hex.EncodeToString(secret)},
 		{"createhomedir", "-c", "-u", u.Name},
-		// A home is group-readable by staff by default, and every sandbox user
-		// is in staff.
+
 		{"chmod", "700", u.Home},
+		{"dseditgroup", "-o", "edit", "-a", u.Name, "-t", "user", sandboxGroup},
 	}
 	for _, argv := range steps {
 		if _, err := h.sys.Run(ctx, Cmd{Argv: argv}); err != nil {
@@ -121,8 +117,6 @@ func (h *Host) makeUser(ctx context.Context, u *User) error {
 	return nil
 }
 
-// userUID reads name's UID from the local directory itself, not through the
-// cache id reads, which can lag behind a change.
 func (h *Host) userUID(ctx context.Context, name string) (int, bool) {
 	out, err := h.sys.Run(ctx, Cmd{Argv: []string{"dscl", ".", "-read", "/Users/" + name, "UniqueID"}})
 	if err != nil {
@@ -136,14 +130,17 @@ func (h *Host) userUID(ctx context.Context, name string) (int, bool) {
 	return uid, err == nil
 }
 
-// removeUser stops the user's processes, deletes it and its home, and clears
-// what it left in the shared temporary folders, so a user that gets its UID
-// later finds nothing of it.
 func (h *Host) removeUser(ctx context.Context, u User) error {
+
+	perr := os.Remove(filepath.Join(principalsDir, u.Name))
+	if errors.Is(perr, fs.ErrNotExist) {
+		perr = nil
+	}
 	h.killUser(ctx, u.UID, 2*time.Second)
 	uid := strconv.Itoa(u.UID)
-	// Its launchd domain, where the simulator's services run; there may be none.
+
 	_, _ = h.sys.Run(ctx, Cmd{Argv: []string{"launchctl", "bootout", "user/" + uid}})
+	_, _ = h.sys.Run(ctx, Cmd{Argv: []string{"dseditgroup", "-o", "edit", "-d", u.Name, "-t", "user", sandboxGroup}})
 	_, _ = h.sys.Run(ctx, Cmd{Argv: []string{"dscl", ".", "-delete", "/Users/" + u.Name}})
 	if _, ok := h.userUID(ctx, u.Name); ok {
 		return fmt.Errorf("sandbox user %s is still there after dscl -delete", u.Name)
@@ -157,11 +154,9 @@ func (h *Host) removeUser(ctx context.Context, u User) error {
 	delete(h.reserved, u.UID)
 	h.mu.Unlock()
 	h.logf("deleted sandbox user %s", u.Name)
-	return nil
+	return perr
 }
 
-// killUser sends TERM to every process of uid's, and KILL to what is left
-// after grace.
 func (h *Host) killUser(ctx context.Context, uid int, grace time.Duration) {
 	id := strconv.Itoa(uid)
 	_, _ = h.sys.Run(ctx, Cmd{Argv: []string{"pkill", "-TERM", "-u", id}})
@@ -172,12 +167,10 @@ func (h *Host) killUser(ctx context.Context, uid int, grace time.Duration) {
 	h.waitGone(ctx, id, 5*time.Second)
 }
 
-// waitGone waits up to d for uid to have no processes, and reports whether it
-// has none.
 func (h *Host) waitGone(ctx context.Context, uid string, d time.Duration) bool {
 	deadline := time.Now().Add(d)
 	for {
-		// pgrep exits 1 when nothing matches.
+
 		if _, err := h.sys.Run(ctx, Cmd{Argv: []string{"pgrep", "-u", uid}}); err != nil {
 			return true
 		}
@@ -192,8 +185,6 @@ func (h *Host) waitGone(ctx context.Context, uid string, d time.Duration) bool {
 	}
 }
 
-// asUser is argv run as u in u's own launchd domain, as a user that logged in
-// would run it, from dir, with only env set.
 func asUser(u User, dir string, env []string, argv ...string) []string {
 	a := []string{"launchctl", "asuser", strconv.Itoa(u.UID), "sudo", "-u", u.Name, "-H", "/usr/bin/env", "-i"}
 	a = append(a, env...)
@@ -203,8 +194,6 @@ func asUser(u User, dir string, env []string, argv ...string) []string {
 
 const defaultPath = "/opt/rail/bin:/opt/homebrew/bin:/opt/homebrew/sbin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
 
-// userEnv is the environment for u's commands: the basics a login would set,
-// the config's, then extra's.
 func userEnv(cfg *Config, u User, extra map[string]string) []string {
 	m := map[string]string{
 		"HOME":    u.Home,

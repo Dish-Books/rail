@@ -3,7 +3,6 @@ defmodule Rail.Tools.Actions.StopOsProcessTest do
 
   alias Rail.Pipeline
   alias Rail.Tools
-  alias Rail.Tools.FollowerSupervisor
   alias Rail.Tools.Schemas.OsProcess
 
   setup do
@@ -22,8 +21,7 @@ defmodule Rail.Tools.Actions.StopOsProcessTest do
         task_id: run.task_id,
         stream_path: "/tmp/stop_os_process.ndjson",
         status: :running,
-        started_at: DateTime.utc_now(),
-        reserved_cpus: 4
+        started_at: DateTime.utc_now()
       })
       |> Repo.insert!()
 
@@ -49,7 +47,7 @@ defmodule Rail.Tools.Actions.StopOsProcessTest do
     assert {:error, :os_process_not_active} = Tools.get_active_os_process(run)
   end
 
-  describe "with a run waiting in line" do
+  describe "with a run waiting for its sandbox" do
     setup %{run: run} do
       spec = %{
         "executable" => "/bin/true",
@@ -75,16 +73,6 @@ defmodule Rail.Tools.Actions.StopOsProcessTest do
       %{waiting: waiting}
     end
 
-    test "a stopped sandbox frees what it held, and the oldest in line starts", %{
-      os_process: os_process,
-      waiting: %OsProcess{id: waiting_id}
-    } do
-      expect(FollowerSupervisor, :start_follower, fn %OsProcess{id: ^waiting_id}, _opts -> {:ok, self()} end)
-
-      assert {:ok, %OsProcess{status: :finished}} = Tools.stop_os_process(system_scope(), os_process, grace_period: 50)
-      assert {:ok, %OsProcess{status: :running, launch: nil}} = Tools.get_os_process(waiting_id)
-    end
-
     test "a run stopped while it waits leaves the line, with nothing to kill", %{waiting: waiting} do
       reject(Tools, :terminate_os_process, 2)
 
@@ -107,7 +95,6 @@ defmodule Rail.Tools.Actions.StopOsProcessTest do
       })
 
     reject(Tools, :terminate_os_process, 2)
-    reject(Tools, :spawn_os_process, 3)
 
     assert {:ok, %OsProcess{id: ^waiting_id}} = Tools.get_active_os_process(run)
 

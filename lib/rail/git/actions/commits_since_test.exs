@@ -16,7 +16,7 @@ defmodule Rail.Git.Actions.CommitsSinceTest do
   end
 
   test "a merge since the ancestor is said", %{
-    task: %{worktree_name: branch} = task,
+    task: %{branch_name: branch} = task,
     checkout: checkout,
     base: base
   } do

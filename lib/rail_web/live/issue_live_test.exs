@@ -30,11 +30,7 @@ defmodule RailWeb.IssueLiveTest do
   setup {Req.Test, :verify_on_exit!}
 
   setup %{conn: conn, project: project} do
-    # A role's prompt is read from the project's clone, which another test may have made, so reading it here
-    # would spawn git: these see no prompt file on the default branch, as when there is no clone. A deleted task
-    # takes its worktree and branch in that clone with it.
     stub(Git, :read_default_branch_file, fn _project, path -> {:error, "fatal: path '#{path}' does not exist"} end)
-    stub(Git, :remove_worktree, fn _clone_path, _worktree_path -> :ok end)
     stub(Git, :delete_branch, fn _clone_path, _branch -> :ok end)
 
     {:ok, user} =
@@ -47,9 +43,7 @@ defmodule RailWeb.IssueLiveTest do
 
     {:ok, user} = Users.update_user(system_scope(), user, %{project_ids: [project.id]})
 
-    # An issue with no task looks for a pull request to start at Review on, which no test here has unless it says.
     stub(Issues, :link_pull_request, fn _scope, _issue -> {:ok, nil} end)
-    # Blockers are read only when a test here asks.
     stub(Issues, :get_blockers, fn _issues -> %{} end)
 
     %{conn: log_in_user(conn, user), user: user, project: project}
@@ -117,7 +111,6 @@ defmodule RailWeb.IssueLiveTest do
         next_run_at: ~U[2026-10-12 09:00:00Z]
       })
 
-    # The byline reads when the issue was opened.
     stub(DateTime, :utc_now, fn -> ~U[2026-10-12 08:00:00.000000Z] end)
 
     issue =
@@ -143,7 +136,6 @@ defmodule RailWeb.IssueLiveTest do
 
     assert has_element?(view, "#issue-owner", "Unassigned")
 
-    # Only a workflow change on this issue's project reloads it.
     Phoenix.PubSub.broadcast(Rail.PubSub, "workflows", {:workflows_changed, "prj_elsewhere"})
 
     workflow
@@ -213,7 +205,6 @@ defmodule RailWeb.IssueLiveTest do
 
     teammate |> Ecto.Changeset.change(project_ids: [project.id]) |> Repo.update!()
 
-    # Only people who can open the issue are offered: admins and those granted its project.
     person = fn login, attrs ->
       {:ok, other} =
         Users.register_oauth_user(%{
@@ -405,7 +396,7 @@ defmodule RailWeb.IssueLiveTest do
       })
       |> Repo.insert!()
 
-    expect(Git, :get_or_create_worktree, fn _project, task -> {:ok, task.worktree_path} end)
+    expect(Git, :get_or_create_checkout, fn _project, task -> {:ok, task.checkout_path} end)
 
     expect(Tools, :start_os_process, fn %Run{} = run, _argv ->
       {:ok, %OsProcess{task_id: run.task_id, run: run}}
@@ -440,7 +431,7 @@ defmodule RailWeb.IssueLiveTest do
       })
       |> Repo.insert!()
 
-    expect(Git, :get_or_create_worktree, fn _project, task -> {:ok, task.worktree_path} end)
+    expect(Git, :get_or_create_checkout, fn _project, task -> {:ok, task.checkout_path} end)
     expect(Tools, :start_os_process, fn %Run{} = run, _argv -> {:ok, %OsProcess{task_id: run.task_id, run: run}} end)
 
     assert {:ok, view, _html} = live(conn, ~p"/issues/#{issue.identifier}")
@@ -455,7 +446,6 @@ defmodule RailWeb.IssueLiveTest do
     send(view.pid, {:pipeline_changed, "tsk_elsewhere"})
     assert has_element?(view, "#issue-task-link", "Plan running")
 
-    # The real writer, which says so on "pipeline".
     assert {:ok, %Run{status: :waiting_for_resources}} =
              Run |> Repo.get_by!(task_id: task_id) |> Pipeline.update_run(%{status: :waiting_for_resources})
 
@@ -476,13 +466,12 @@ defmodule RailWeb.IssueLiveTest do
       })
       |> Repo.insert!()
 
-    reject(&Git.get_or_create_worktree/2)
+    reject(&Git.get_or_create_checkout/2)
 
     assert {:ok, view, _html} = live(conn, ~p"/issues/#{issue.identifier}")
     render_async(view)
     assert has_element?(view, "#issue-start-plan")
 
-    # Closed elsewhere with no word to this page yet.
     issue |> Issue.tracker_changeset(%{state: :done}) |> Repo.update!()
     view |> element("#issue-start-plan") |> render_click()
 
@@ -506,7 +495,7 @@ defmodule RailWeb.IssueLiveTest do
       })
       |> Repo.insert!()
 
-    expect(Git, :get_or_create_worktree, fn _project, task -> {:ok, task.worktree_path} end)
+    expect(Git, :get_or_create_checkout, fn _project, task -> {:ok, task.checkout_path} end)
 
     expect(Tools, :start_os_process, fn %Run{} = run, _argv ->
       {:ok, %OsProcess{task_id: run.task_id, run: run}}
@@ -539,7 +528,7 @@ defmodule RailWeb.IssueLiveTest do
       })
       |> Repo.insert!()
 
-    expect(Git, :get_or_create_worktree, fn _project, task -> {:ok, task.worktree_path} end)
+    expect(Git, :get_or_create_checkout, fn _project, task -> {:ok, task.checkout_path} end)
     expect(Tools, :start_os_process, fn %Run{} = run, _argv -> {:ok, %OsProcess{task_id: run.task_id, run: run}} end)
 
     assert {:ok, starting, _html} = live(conn, ~p"/issues/#{issue.identifier}")
@@ -570,8 +559,8 @@ defmodule RailWeb.IssueLiveTest do
       })
       |> Repo.insert!()
 
-    stub(Git, :get_or_create_worktree, fn _project, task -> {:ok, task.worktree_path} end)
-    stub(Git, :branch_fingerprint, fn _worktree_path -> nil end)
+    stub(Git, :get_or_create_checkout, fn _project, task -> {:ok, task.checkout_path} end)
+    stub(Git, :branch_fingerprint, fn _checkout_path -> nil end)
     expect(Tools, :start_os_process, fn %Run{} = run, _argv -> {:ok, %OsProcess{task_id: run.task_id, run: run}} end)
 
     assert {:ok, starting, _html} = live(conn, ~p"/issues/#{issue.identifier}")
@@ -607,8 +596,6 @@ defmodule RailWeb.IssueLiveTest do
     reject(&Pipeline.start_task/2)
     allow(Pipeline, self(), view.pid)
 
-    # Sent as the stale tab sends it: the project is shared, so another test's sync or workflow change can reload this
-    # page onto the new task, and drop its Start button, before a click on the button could land.
     render_click(view, "start_task", %{})
 
     refute_redirected(view)
@@ -806,7 +793,6 @@ defmodule RailWeb.IssueLiveTest do
       assert has_element?(view, "#flash-error", said)
     end
 
-    # Starting found it closed, which let the link go, so the page offers Plan again.
     expect(Pipeline, :adopt_pull_request, fn _scope, adopted ->
       adopted |> Issue.pull_request_changeset(%{pr_number: nil, pr_url: nil}) |> Repo.update!()
       {:error, :no_pull_request}
@@ -888,7 +874,6 @@ defmodule RailWeb.IssueLiveTest do
 
     canceled = %{id: "canceled", name: "Canceled", state: :canceled}
 
-    # An unrelated issue closing leaves this page as it was.
     assert {:ok, _other} = Issues.set_issue_status(system_scope(), other, canceled)
     assert has_element?(view, "#issue-status", "Todo")
     assert has_element?(view, "#issue-start")
@@ -911,13 +896,13 @@ defmodule RailWeb.IssueLiveTest do
 
     assert {:ok, view, _html} = live(conn, ~p"/issues/#{issue.identifier}")
 
-    expect(Git, :get_or_create_worktree, fn _project, _task -> {:error, "no checkout"} end)
+    expect(Git, :get_or_create_checkout, fn _project, _task -> {:error, "no checkout"} end)
     allow(Git, self(), view.pid)
 
     render_async(view)
     view |> element("#issue-start-plan") |> render_click()
 
-    assert has_element?(view, "#flash-error", "Could not create the worktree: no checkout")
+    assert has_element?(view, "#flash-error", "Could not create the checkout: no checkout")
     assert has_element?(view, "#issue-start-plan")
     refute has_element?(view, "#issue-task-link")
     refute Repo.get_by(Task, issue_id: issue.id)
@@ -995,7 +980,6 @@ defmodule RailWeb.IssueLiveTest do
     assert %Comment{parent_id: ^thread_id} = Repo.get_by!(Comment, issue_id: issue.id, body: "A reply")
     assert has_element?(view, "#comment-#{thread_id} [id^='comment-com']", "A reply")
 
-    # A blank comment saves nothing.
     view |> element("#issue-comment-form") |> render_submit(%{"body" => "   "})
     assert [_thread, _reply] = Repo.all(from(c in Comment, where: c.issue_id == ^issue.id))
   end
@@ -1124,9 +1108,9 @@ defmodule RailWeb.IssueLiveTest do
         |> Repo.insert!()
       end
 
-    expect(Git, :get_or_create_worktree, fn _project, _task -> {:error, "no checkout"} end)
-    expect(Git, :get_or_create_worktree, fn _project, _task -> {:error, {:github_api_error, 503}} end)
-    expect(Git, :get_or_create_worktree, 3, fn _project, task -> {:ok, task.worktree_path} end)
+    expect(Git, :get_or_create_checkout, fn _project, _task -> {:error, "no checkout"} end)
+    expect(Git, :get_or_create_checkout, fn _project, _task -> {:error, {:github_api_error, 503}} end)
+    expect(Git, :get_or_create_checkout, 3, fn _project, task -> {:ok, task.checkout_path} end)
     expect(Tools, :start_os_process, fn run, _argv -> {:error, {:spawn_failed, :enoent, run}} end)
     expect(Tools, :start_os_process, fn _run, _argv -> {:error, :dispatch_disabled} end)
     expect(Tools, :start_os_process, fn _run, _argv -> {:error, :unavailable} end)
@@ -1137,10 +1121,10 @@ defmodule RailWeb.IssueLiveTest do
 
     render_async(view)
     view |> element("#issue-start-plan") |> render_click()
-    assert has_element?(view, "#flash-error", "Could not create the worktree: no checkout")
+    assert has_element?(view, "#flash-error", "Could not create the checkout: no checkout")
 
     view |> element("#issue-start-plan") |> render_click()
-    assert has_element?(view, "#flash-error", "Could not create the worktree: {:github_api_error, 503}")
+    assert has_element?(view, "#flash-error", "Could not create the checkout: {:github_api_error, 503}")
 
     view |> element("#issue-start-plan") |> render_click()
     assert has_element?(view, "#flash-error", "Could not start the agent: :enoent")
@@ -1318,7 +1302,6 @@ defmodule RailWeb.IssueLiveTest do
       |> Repo.insert!()
 
     assert {:ok, view, _html} = live(conn, ~p"/issues/#{issue.identifier}")
-    # The page's pull request check reloads the issue when it lands, so it lands before the edit.
     render_async(view)
 
     issue |> Ecto.Changeset.change(title: "After the change") |> Repo.update!()
@@ -1444,7 +1427,6 @@ defmodule RailWeb.IssueLiveTest do
     end
 
     test "a sub-issue links its parent and shows no empty sections", %{conn: conn, parent: parent, open_child: open_child} do
-      # Blockers that fail to read leave their sections out and nothing else.
       stub(Issues, :get_blockers, fn _issues -> raise "The blockers are down" end)
 
       {:ok, view, _html} = live(conn, ~p"/issues/#{open_child.identifier}")
@@ -1499,7 +1481,6 @@ defmodule RailWeb.IssueLiveTest do
       assert_received :blockers_read
       assert has_element?(view, "#issue-blocked-by h2", "0")
 
-      # An unrelated issue changing reads neither the issue nor its blockers.
       unrelated = insert.("REL-6", %{})
       send(view.pid, {:issue_changed, unrelated.id})
       render_async(view)
@@ -1523,7 +1504,6 @@ defmodule RailWeb.IssueLiveTest do
 
       {:ok, _user} = Users.update_user(system_scope(), user, %{project_ids: [project.id, local.id]})
       {:ok, issue} = Issues.create_issue(system_scope(), local, %{title: "Filed as it was", description: "Old"})
-      # Blockers come from Rail's own relations here, so they are read for real.
       stub(Issues, :get_blockers, fn issues -> call_original(Issues, :get_blockers, [issues]) end)
 
       %{local: local, issue: issue}
@@ -1651,7 +1631,6 @@ defmodule RailWeb.IssueLiveTest do
       assert has_element?(view, "#{picker}-error", "#{grandchild_identifier} is a sub-issue of this issue")
       assert %Issue{parent_id: nil} = Repo.get!(Issue, issue_id)
 
-      # Escape closes the menu and its reason.
       view |> element(picker) |> render_keydown(%{"key" => "Escape"})
       refute has_element?(view, "#{picker}-menu")
     end
@@ -1678,7 +1657,6 @@ defmodule RailWeb.IssueLiveTest do
       assert has_element?(view, "#issue-blocked-by-#{blocker_identifier}", "Goes first")
       assert has_element?(blocker_page, "#issue-blocks-#{identifier}", "Filed as it was")
 
-      # Related either way, so neither picker offers it again.
       view |> element("#issue-blocks-picker-#{issue_id}-trigger") |> render_click()
       refute has_element?(view, "#issue-blocks-picker-#{issue_id}-issue-#{blocker_id}")
 
@@ -1755,7 +1733,6 @@ defmodule RailWeb.IssueLiveTest do
       local: local,
       issue: %{id: issue_id}
     } do
-      # Cycle 1 ran Nov 10 to 23, Cycle 2 runs now, and Cycles 3 and 4 are next.
       :ok = Issues.close_cycle_day(~D[2026-11-10])
       stub(Date, :utc_today, fn -> ~D[2026-11-24] end)
       :ok = Issues.close_cycle_day(~D[2026-11-24])
@@ -1971,7 +1948,6 @@ defmodule RailWeb.IssueLiveTest do
 
   describe "the agent chat" do
     setup %{user: user, project: project} do
-      stub(Git, :checkout_detached_worktree, fn _project, worktree_path -> {:ok, worktree_path} end)
       %{project: chat_project} = triage_project()
       {:ok, user} = Users.update_user(system_scope(), user, %{project_ids: [project.id, chat_project.id]})
 
@@ -2154,7 +2130,6 @@ defmodule RailWeb.IssueLiveTest do
     } do
       {:ok, _line} = Issues.send_issue_chat(Scope.for_user(user), issue, %{"text" => "Still needed?"})
 
-      # As the adopt test in this file does: the task is made for real, without git.
       expect(Pipeline, :start_task, fn _scope, %Issue{id: ^issue_id} = started ->
         Pipeline.create_task(started, :plan)
       end)
@@ -2183,15 +2158,14 @@ defmodule RailWeb.IssueLiveTest do
       render_async(view)
       assert has_element?(view, "#issue-chat-form")
 
-      # The page has not heard of the task yet, so its Send reaches the action, which refuses it.
       %Task{id: task_id} =
         %Task{id: UXID.generate!(prefix: "tsk")}
         |> Task.changeset(
           %{
             issue_id: issue_id,
             stage: :plan,
-            worktree_name: "chat-live-#{issue_id}",
-            worktree_path: "/tmp/chat-live-#{issue_id}/worktree",
+            branch_name: "chat-live-#{issue_id}",
+            checkout_path: "/tmp/chat-live-#{issue_id}/checkout",
             scratch_path: "/tmp/chat-live-#{issue_id}/scratch"
           },
           chat_project.id
@@ -2243,8 +2217,8 @@ defmodule RailWeb.IssueLiveTest do
         %{
           issue_id: issue_id,
           stage: :plan,
-          worktree_name: "chat-started-#{issue_id}",
-          worktree_path: "/tmp/chat-started-#{issue_id}/worktree",
+          branch_name: "chat-started-#{issue_id}",
+          checkout_path: "/tmp/chat-started-#{issue_id}/checkout",
           scratch_path: "/tmp/chat-started-#{issue_id}/scratch"
         },
         chat_project.id

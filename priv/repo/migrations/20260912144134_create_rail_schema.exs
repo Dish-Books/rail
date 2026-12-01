@@ -195,8 +195,6 @@ defmodule Rail.Repo.Migrations.CreateRailSchema do
     create index(:os_processes, [:node, :status])
     create index(:os_processes, [:run_id])
 
-    # `seq` orders a run's log lines across every process that wrote them, so it
-    # is handed out by one sequence rather than computed per insert.
     create table(:run_events) do
       add :run_id, references(:runs, type: :text, on_delete: :delete_all), null: false
       add :os_process_id, references(:os_processes, type: :text, on_delete: :nilify_all)

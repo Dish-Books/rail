@@ -32,7 +32,6 @@ defmodule Rail.Initiatives.Actions.ListInitiatives do
   defp order(query, :expected), do: order_by(query, [i], asc_nulls_last: i.expected_on, asc: i.name, asc: i.id)
   defp order(query, :name), do: order_by(query, [i], asc: i.name, asc: i.id)
 
-  # An initiative with no counted tickets reads 0%, so it sorts with the others at 0.
   defp order(query, :progress) do
     order_by(query, [i, t],
       desc: fragment("COALESCE(count(?) FILTER (WHERE ? = 'done')::float / NULLIF(count(?), 0), 0)", t.id, t.state, t.id),

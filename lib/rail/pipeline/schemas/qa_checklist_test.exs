@@ -26,8 +26,6 @@ defmodule Rail.Pipeline.Schemas.QaChecklistTest do
     assert %{checks: ["a checklist needs at least one check"]} = errors_on(changeset)
   end
 
-  # A row is marked off by its key, so a second row sharing one would never be
-  # reachable.
   test "two rows cannot share a key" do
     changeset =
       QaChecklist.changeset(%QaChecklist{}, %{

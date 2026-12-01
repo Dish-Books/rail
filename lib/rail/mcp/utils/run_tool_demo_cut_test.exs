@@ -34,7 +34,6 @@ defmodule Rail.Mcp.Utils.RunToolDemoCutTest do
   test "a cut is written at the recorder's clock", %{task: task, cuts: cuts} do
     {:ok, _rolling} = run_tool_demo_start(task, %{"browser" => "demo"}, stage: :demo)
 
-    # The clock starts at the first frame, and nothing has painted here.
     assert {:ok, "Cut at 0:00. What the page does from here to your next caption is left out of the video."} =
              run_tool_demo_cut(task, %{}, [])
 

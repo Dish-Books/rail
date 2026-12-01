@@ -36,7 +36,6 @@ defmodule Rail.Workflows.Utils.OpenWorkflowIssue do
         workflow = Repo.preload(workflow, :project)
         now = DateTime.utc_now()
 
-        # A tracker error is committed with the due time moved on, so a failed start waits for the next one.
         outcome =
           with {:ok, date} <- start_date(workflow, trigger, now),
                :ok <- move_on(workflow, trigger, now),
@@ -71,7 +70,6 @@ defmodule Rail.Workflows.Utils.OpenWorkflowIssue do
     end
   end
 
-  # An assignee with no Rail account opens the issue unowned rather than not at all.
   defp owner_user_id(%Workflow{definition: %WorkflowDefinition{assignee: nil}}), do: nil
 
   defp owner_user_id(%Workflow{definition: %WorkflowDefinition{assignee: login}} = workflow) do
@@ -89,7 +87,6 @@ defmodule Rail.Workflows.Utils.OpenWorkflowIssue do
     end
   end
 
-  # The title's date: the slot's on schedule, the day it was pressed for Run now.
   defp start_date(%Workflow{definition: nil}, _trigger, _now), do: {:error, :invalid}
   defp start_date(%Workflow{removed_at: %DateTime{}}, _trigger, _now), do: {:error, :invalid}
   defp start_date(%Workflow{}, :now, now), do: {:ok, DateTime.to_date(now)}
@@ -98,7 +95,6 @@ defmodule Rail.Workflows.Utils.OpenWorkflowIssue do
     if DateTime.after?(due_at, now), do: {:error, :not_due}, else: {:ok, DateTime.to_date(due_at)}
   end
 
-  # Taken from now rather than from the slot, so a start missed while Rail was down runs once, not once per slot.
   defp move_on(%Workflow{}, :now, _now), do: :ok
 
   defp move_on(%Workflow{} = workflow, :scheduled, now) do

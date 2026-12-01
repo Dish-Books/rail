@@ -9,7 +9,7 @@ defmodule Rail.Git.Actions.CheckPushRefsTest do
   @zero String.duplicate("0", 40)
 
   setup do
-    %{task: %Task{id: "tsk_refs", worktree_name: "feature"}}
+    %{task: %Task{id: "tsk_refs", branch_name: "feature"}}
   end
 
   test "lets a push update the task's branch, its wip snapshot and CI receipts", %{task: task} do
@@ -22,7 +22,7 @@ defmodule Rail.Git.Actions.CheckPushRefsTest do
              ])
 
     assert :ok = Git.check_push_refs(task, [])
-    assert :ok = Git.check_push_refs(%{task | worktree_name: nil}, [{@old, @new, "refs/heads/tsk_refs"}])
+    assert :ok = Git.check_push_refs(%{task | branch_name: nil}, [{@old, @new, "refs/heads/tsk_refs"}])
   end
 
   test "refuses the first ref it may not update", %{task: task} do

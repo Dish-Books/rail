@@ -28,7 +28,7 @@ defmodule Rail.Pipeline.Schemas.TaskTest do
   end
 
   test "an issue has at most one task", %{project: project, issue: issue, issue_id: issue_id} do
-    attrs = %{issue_id: issue_id, worktree_name: "wt", worktree_path: "/tmp/wt", scratch_path: "/tmp/scratch"}
+    attrs = %{issue_id: issue_id, branch_name: "wt", checkout_path: "/tmp/wt", scratch_path: "/tmp/scratch"}
 
     assert {:error, changeset} = %Task{} |> Task.changeset(attrs, project.id) |> Repo.insert()
     assert %{issue_id: ["has already been taken"]} = errors_on(changeset)
@@ -44,8 +44,8 @@ defmodule Rail.Pipeline.Schemas.TaskTest do
   test "changeset accepts valid attributes and sets defaults", %{project: project, issue_id: issue_id} do
     attrs = %{
       issue_id: issue_id,
-      worktree_name: "core-feature",
-      worktree_path: "/tmp/repos/task-schema/.worktrees/core-feature",
+      branch_name: "core-feature",
+      checkout_path: "/tmp/repos/task-schema/.worktrees/core-feature",
       scratch_path: Path.join(System.tmp_dir!(), "rail_test_scratch_#{System.unique_integer([:positive])}")
     }
 
@@ -53,7 +53,7 @@ defmodule Rail.Pipeline.Schemas.TaskTest do
 
     assert changeset.valid?
     assert get_field(changeset, :stage) == :plan
-    assert get_field(changeset, :worktree_name) == "core-feature"
+    assert get_field(changeset, :branch_name) == "core-feature"
   end
 
   test "changeset validates enum types", %{project: project} do
@@ -63,8 +63,8 @@ defmodule Rail.Pipeline.Schemas.TaskTest do
   test "ignores project_id passed in attrs to prevent unverified overrides", %{project: project} do
     attrs = %{
       project_id: "prj_untrusted",
-      worktree_name: "wt",
-      worktree_path: "/tmp/wt",
+      branch_name: "wt",
+      checkout_path: "/tmp/wt",
       scratch_path: "/tmp/scratch"
     }
 
@@ -84,7 +84,7 @@ defmodule Rail.Pipeline.Schemas.TaskTest do
       })
       |> Repo.insert!()
 
-    attrs = %{issue_id: issue.id, worktree_name: "wt", worktree_path: "/tmp/wt", scratch_path: "/tmp/scratch"}
+    attrs = %{issue_id: issue.id, branch_name: "wt", checkout_path: "/tmp/wt", scratch_path: "/tmp/scratch"}
 
     assert {:error, changeset} = %Task{} |> Task.changeset(attrs, "prj_missing") |> Repo.insert()
     assert %{project_id: ["does not exist"]} = errors_on(changeset)
@@ -152,21 +152,20 @@ defmodule Rail.Pipeline.Schemas.TaskTest do
     refute Task.plan_sent?(%Task{stage: :plan})
   end
 
-  test "worktree_present?/1 answers for the task's repository, not the path or the checkout", %{task: task} do
-    refute Task.worktree_present?(task)
-    refute Task.worktree_present?(%{task | worktree_path: nil})
+  test "checkout_present?/1 answers for the task's repository, not the path or the checkout", %{task: task} do
+    refute Task.checkout_present?(task)
+    refute Task.checkout_present?(%{task | checkout_path: nil})
 
-    # Not under the seeded project's clone path, which once on disk is where every later test's real git runs.
-    task = %{task | worktree_path: Path.join(System.tmp_dir!(), "rail_wtp_#{System.unique_integer([:positive])}")}
-    refute Task.worktree_present?(task)
+    task = %{task | checkout_path: Path.join(System.tmp_dir!(), "rail_wtp_#{System.unique_integer([:positive])}")}
+    refute Task.checkout_present?(task)
 
-    File.mkdir_p!(task.worktree_path)
-    on_exit(fn -> Enum.each([task.worktree_path, Task.repo_path(task)], &File.rm_rf/1) end)
-    refute Task.worktree_present?(task)
+    File.mkdir_p!(task.checkout_path)
+    on_exit(fn -> Enum.each([task.checkout_path, Task.repo_path(task)], &File.rm_rf/1) end)
+    refute Task.checkout_present?(task)
 
-    assert Task.repo_path(task) == task.worktree_path <> ".git"
+    assert Task.repo_path(task) == task.checkout_path <> ".git"
     File.mkdir_p!(Task.repo_path(task))
-    assert Task.worktree_present?(task)
+    assert Task.checkout_present?(task)
   end
 
   test "return_to_plan_changeset/1 puts the task at Plan and clears what belonged to its work" do
@@ -177,8 +176,7 @@ defmodule Rail.Pipeline.Schemas.TaskTest do
       pr_number: 212,
       pr_url: "https://github.com/org/repo/pull/212",
       pr_is_draft: false,
-      worktree_slot: 7,
-      worktree_setup_at: now,
+      setup_finished_at: now,
       marked_ready_at: now,
       marked_ready_by_id: "usr_ready",
       base_behind: true,
@@ -188,7 +186,7 @@ defmodule Rail.Pipeline.Schemas.TaskTest do
       merge_error: "Refused",
       merge_error_at: now,
       merge_sha: "abc",
-      worktree_name: "dsc-1-kept"
+      branch_name: "dsc-1-kept"
     }
 
     assert %Task{
@@ -196,8 +194,7 @@ defmodule Rail.Pipeline.Schemas.TaskTest do
              pr_number: nil,
              pr_url: nil,
              pr_is_draft: nil,
-             worktree_slot: nil,
-             worktree_setup_at: nil,
+             setup_finished_at: nil,
              marked_ready_at: nil,
              marked_ready_by_id: nil,
              base_behind: false,
@@ -207,7 +204,7 @@ defmodule Rail.Pipeline.Schemas.TaskTest do
              merge_error: nil,
              merge_error_at: nil,
              merge_sha: nil,
-             worktree_name: "dsc-1-kept"
+             branch_name: "dsc-1-kept"
            } = task |> Task.return_to_plan_changeset() |> Ecto.Changeset.apply_changes()
   end
 
@@ -232,7 +229,6 @@ defmodule Rail.Pipeline.Schemas.TaskTest do
     assert is_nil(Task.stage_label(:nonsense))
   end
 
-  # Review is one run of the Review lead, whose subagents are the review, QA, engineer and demo roles.
   test "role_stage/1 names the Review lead for Review and Finalize and every other stage's own role" do
     assert Enum.map(Task.stages(), &Task.role_stage/1) == [
              :plan,
@@ -277,7 +273,7 @@ defmodule Rail.Pipeline.Schemas.TaskTest do
 
     {:ok, checking} = Pipeline.create_run(%{task_id: task.id, role_id: qa.id, status: :running, started_at: now})
     {:ok, recording} = Pipeline.create_run(%{task_id: task.id, role_id: demo.id, status: :running, started_at: now})
-    # Reopened when its round started, and not retaken since.
+
     {:ok, earlier_review} =
       Pipeline.create_run(%{
         task_id: task.id,
@@ -300,12 +296,10 @@ defmodule Rail.Pipeline.Schemas.TaskTest do
 
     assert Task.stage_run(%{task | runs: []}) == nil
     assert Task.stage_run(%{task | runs: runs}).id == plan_run.id
-    # The demo recorder does not hold the review agent back, so it does not stand in for it.
     assert Task.stage_run(%{task | stage: :review, runs: runs}).id == retried.id
     assert Task.stage_run(%{task | stage: :review, runs: [checking | runs]}).id == checking.id
     assert Task.stage_run(%{task | stage: :review, runs: [failed | runs]}).id == failed.id
     assert Task.stage_run(%{task | stage: :review, runs: [failed, checking | runs]}).id == checking.id
-    # A first round has no lead run yet for its checks to be newer than.
     assert Task.stage_run(%{task | stage: :review, runs: [failed]}).id == failed.id
     done = %{checking | status: :finished, stage_outcome: :done}
     assert Task.stage_run(%{task | stage: :review, runs: [done | runs]}).id == retried.id
@@ -357,7 +351,6 @@ defmodule Rail.Pipeline.Schemas.TaskTest do
     assert Task.finalize_state(%Task{stage: :merged, marked_ready_at: now, merged_at: now}) == :merged
   end
 
-  # A merge whose caller died never answers, so after a minute it no longer holds the task.
   test "finalize_state/1 reads a merge started over a minute ago as abandoned" do
     stale = DateTime.shift(DateTime.utc_now(), second: -61)
 

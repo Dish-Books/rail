@@ -155,7 +155,6 @@ defmodule RailWeb.Components.NavTest do
       assert html =~ ~r/id="nav-#{section}"[^>]*data-active="true"/
     end
 
-    # Test settings sub-sections highlight Settings nav
     for sub <- [:connected_accounts, :projects, :workflows, :slack_workspaces] do
       html =
         render_component(&Nav.nav/1,

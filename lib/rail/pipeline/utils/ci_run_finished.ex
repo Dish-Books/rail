@@ -42,7 +42,6 @@ defmodule Rail.Pipeline.Utils.CiRunFinished do
       failed != [] ->
         settle(update(run, %{exit_code: hd(failed).exit_code}), os_process, failed)
 
-      # A platform the task gained while CI ran has not run yet.
       Enum.any?(platforms, &(&1.state == :pending)) ->
         case start_ci(run) do
           {:ok, _started} -> %{Repo.get!(Run, run.id) | task: run.task, role: run.role}
@@ -54,7 +53,6 @@ defmodule Rail.Pipeline.Utils.CiRunFinished do
     end
   end
 
-  # What goes up is the commit CI ran on, with its receipt, even when the branch has moved on since.
   defp settle(%Run{exit_code: 0, task: %Task{} = task} = run, %OsProcess{} = os_process, []) do
     case Git.push_branch(Scope.for_system(), task, os_process) do
       :ok ->
@@ -70,8 +68,6 @@ defmodule Rail.Pipeline.Utils.CiRunFinished do
     end
   end
 
-  # Nothing the engineer wrote stopped it: a person did, or Rail restarted
-  # without seeing it finish.
   defp settle(%Run{exit_code: -1} = run, %OsProcess{}, _failed) do
     update(run, %{
       review_on_ci_pass: false,
@@ -102,7 +98,6 @@ defmodule Rail.Pipeline.Utils.CiRunFinished do
         error: nil
       })
 
-    # Each turn's system prompt is the one it is spawned with, so it is read as the repo has it now.
     {:ok, role} = Roles.get_role(id: run.role_id)
 
     case Pipeline.start_engineer_run(%{briefed | role: role}) do
@@ -117,8 +112,6 @@ defmodule Rail.Pipeline.Utils.CiRunFinished do
     end
   end
 
-  # A message queued while CI ran is the engineer about to work again, which review cannot see once the run
-  # has settled.
   defp review?(%Run{review_on_ci_pass: review?, pending_chat: queued}), do: review? and is_nil(queued)
 
   defp review(%Run{} = pushed) do
@@ -135,15 +128,18 @@ defmodule Rail.Pipeline.Utils.CiRunFinished do
     end
   end
 
-  defp note(%Run{} = run, %OsProcess{exit_code: exit_code, stream_path: stream_path} = os_process, named?) do
+  defp note(%Run{} = run, %OsProcess{exit_code: exit_code} = os_process, named?) do
     how = if exit_code == 124, do: "timed out and was stopped", else: "exited with code #{exit_code}"
     command = if named?, do: "#{platform_name(os_process.platform)}'s CI", else: "`#{os_process.command}`"
 
     tail =
-      case File.read(stream_path) do
-        {:ok, output} -> output |> Tools.plain_text() |> String.split("\n") |> Enum.take(-@tail_lines) |> Enum.join("\n")
-        {:error, _missing} -> ""
-      end
+      os_process.run_id
+      |> then(&Pipeline.list_run_events(%Run{id: &1}, os_process_id: os_process.id))
+      |> Enum.map_join("\n", & &1.line)
+      |> Tools.plain_text()
+      |> String.split("\n")
+      |> Enum.take(-@tail_lines)
+      |> Enum.join("\n")
 
     """
     CI failed on the last commit: #{command} #{how}.
@@ -154,7 +150,7 @@ defmodule Rail.Pipeline.Utils.CiRunFinished do
     #{String.trim(tail)}
     ```
 
-    The whole log is #{stream_path}. #{next_step(run)}
+    #{next_step(run)}
     """
   end
 

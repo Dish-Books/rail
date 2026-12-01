@@ -22,7 +22,6 @@ defmodule Rail.Pipeline.Actions.ListFindings do
 
     from(f in Finding, where: f.task_id == ^task_id, preload: [:issue])
     |> Repo.all()
-    # A `DateTime` compares field by field in term order, not by time.
     |> Enum.sort_by(
       &{-(&1.carried_round || &1.round), if(&1.carried_round, do: 1, else: 0), Map.fetch!(rank, &1.severity),
        DateTime.to_unix(&1.inserted_at, :microsecond), &1.id}

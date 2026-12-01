@@ -13,7 +13,6 @@ defmodule Rail.Tools.Utils.PumpStreamTest do
 
     assert {["first", "second"], ^size = offset, "half "} = pump_stream(stream, 0, "")
 
-    # The writer finishes the line, and the held fragment leads the next read.
     File.write!(stream, "a line\n", [:append])
 
     assert {["half a line"], _offset, ""} = pump_stream(stream, offset, "half ")

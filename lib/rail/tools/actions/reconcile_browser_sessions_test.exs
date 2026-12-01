@@ -9,8 +9,6 @@ defmodule Rail.Tools.Actions.ReconcileBrowserSessionsTest do
   alias Rail.Tools.Schemas.BrowserSession
 
   setup %{project: project} do
-    # A role's prompt is read from the project's clone, which another test may have made, so reading it here
-    # would spawn git: these see no prompt file on the default branch, as when there is no clone.
     stub(Rail.Git, :read_default_branch_file, fn _project, path -> {:error, "fatal: path '#{path}' does not exist"} end)
 
     scope = system_scope()
@@ -19,7 +17,6 @@ defmodule Rail.Tools.Actions.ReconcileBrowserSessionsTest do
     {:ok, task} = Pipeline.create_task(issue, :review)
     on_exit(fn -> File.rm_rf(task.scratch_path) end)
 
-    # No test here has a Chrome to ask, and one a browser test left up would answer for it.
     stub(Tools, :list_browser_contexts, fn _task -> :unknown end)
 
     {:ok, role} = Roles.get_role(project_id: project.id, stage: :review_lead)
@@ -34,8 +31,6 @@ defmodule Rail.Tools.Actions.ReconcileBrowserSessionsTest do
     %{task: task, project: project, running: running}
   end
 
-  # The shared Chrome outlives everything, so a tab the task no longer needs is
-  # one somebody has to close - and it is closed whatever holds it.
   test "closes every named tab of a task that has left Review", %{task: task} do
     {:ok, %BrowserSession{id: qa}} =
       %BrowserSession{}
@@ -60,8 +55,6 @@ defmodule Rail.Tools.Actions.ReconcileBrowserSessionsTest do
            ] = Tools.reconcile_browser_sessions()
   end
 
-  # Only one live session is allowed per task, so a row nobody settled is what
-  # stops that task ever being given another browser.
   test "a closed session lets its task have a browser again", %{task: task} do
     {:ok, _orphan} =
       %BrowserSession{}
@@ -78,9 +71,6 @@ defmodule Rail.Tools.Actions.ReconcileBrowserSessionsTest do
              |> Repo.insert()
   end
 
-  # Rail restarted in the middle of a round. The tab is still open in the shared
-  # Chrome, and the panel and the problems it collects are what reconnecting gets
-  # back without waiting for the agent to call.
   test "reconnects to the tab of a Review lead run that is running", %{task: task, running: running} do
     {:ok, _held} =
       %BrowserSession{}
@@ -95,14 +85,11 @@ defmodule Rail.Tools.Actions.ReconcileBrowserSessionsTest do
 
     _run = running.()
 
-    # Only the tab the row names: a blank one opened in its place would be handed to an agent mid-check.
     expect(Tools, :start_browser_session, fn %{id: id}, "qa", [existing: true] when id == task.id -> {:ok, self()} end)
 
     assert Tools.reconcile_browser_sessions() == []
   end
 
-  # Between rounds the task waits on a human at Review, for minutes or for days, and
-  # every tab kept for it is memory the running passes' tabs share. The next round signs in again.
   test "closes the tabs of a task at Review whose run is waiting on a human", %{task: task} do
     {:ok, %BrowserSession{id: waiting}} =
       %BrowserSession{}
@@ -114,7 +101,6 @@ defmodule Rail.Tools.Actions.ReconcileBrowserSessionsTest do
     assert [%BrowserSession{id: ^waiting, status: :finished, ended_reason: :closed}] = Tools.reconcile_browser_sessions()
   end
 
-  # A task cleaned up keeps the stage it stopped at, so its stage says nothing about whether it wants a browser.
   test "closes the tabs of a task that was cleaned up while still at Review", %{task: task, running: running} do
     {:ok, %BrowserSession{id: left}} =
       %BrowserSession{}
@@ -127,8 +113,6 @@ defmodule Rail.Tools.Actions.ReconcileBrowserSessionsTest do
     assert [%BrowserSession{id: ^left, status: :finished}] = Tools.reconcile_browser_sessions()
   end
 
-  # Chrome restarted under a running pass: every context it had is gone, and the row
-  # says so, which is what tells the agent when it asks for its browser again.
   test "settles a session whose context Chrome no longer has as lost", %{task: %{id: task_id} = task, running: running} do
     {:ok, %BrowserSession{id: lost}} =
       %BrowserSession{}
@@ -155,11 +139,9 @@ defmodule Rail.Tools.Actions.ReconcileBrowserSessionsTest do
     assert [%BrowserSession{id: ^lost, status: :finished, ended_reason: :browser_gone, finished_at: %DateTime{}}] =
              Tools.reconcile_browser_sessions()
 
-    # A page showing it stops offering it.
     assert_received {:browser_closed, ^task_id, "explorer-1"}
   end
 
-  # The session watching a tab that went with Chrome has nothing left to watch.
   test "a lost session's process is shut down with its row", %{task: task, running: running} do
     {:ok, _lost} =
       %BrowserSession{}
@@ -174,7 +156,6 @@ defmodule Rail.Tools.Actions.ReconcileBrowserSessionsTest do
     refute Process.alive?(holder)
   end
 
-  # A comment resumes the lead at Finalize and after the merge, and its turn keeps the tabs Review's turns would.
   test "a task at Finalize or merged keeps its tabs only while one of its runs is running", %{
     task: task,
     running: running
@@ -196,7 +177,6 @@ defmodule Rail.Tools.Actions.ReconcileBrowserSessionsTest do
     end
   end
 
-  # A session with a process is that process's while its task still wants it.
   test "leaves a session something is still driving", %{task: task, running: running} do
     {:ok, _held} =
       %BrowserSession{}

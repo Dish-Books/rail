@@ -20,8 +20,6 @@ defmodule Rail.Pipeline.Schemas.DemoBeat do
 
   defstruct [:at_ms, :recorded_ms, :text, :criterion]
 
-  # A caption is read at four words a second, and stays up under the moving
-  # picture, so even a long one is never given more than three seconds.
   @ms_per_word 250
   @min_reading_ms 1_200
   @max_reading_ms 3_000

@@ -12,7 +12,7 @@ defmodule Rail.Pipeline.Actions.AnswerQuestionTest do
 
   setup %{project: project} do
     stub(Git, :read_default_branch_file, fn _project, path -> {:error, "fatal: path '#{path}' does not exist"} end)
-    stub(Git, :get_or_create_worktree, fn _project, task -> {:ok, task.worktree_path} end)
+    stub(Git, :get_or_create_checkout, fn _project, task -> {:ok, task.checkout_path} end)
 
     {:ok, role} = Roles.get_role(project_id: project.id, stage: :engineer)
 
@@ -30,8 +30,6 @@ defmodule Rail.Pipeline.Actions.AnswerQuestionTest do
 
     test_pid = self()
 
-    # A sent round resumes the run in the background, which each test that sends one waits for, so it never outlives
-    # the test's stubs.
     stub(Tools, :start_os_process, fn spawned, _argv ->
       send(test_pid, {:resumed, spawned.id})
       {:ok, %OsProcess{run: spawned}}

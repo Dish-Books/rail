@@ -38,7 +38,6 @@ defmodule RailWeb.ChatImageController do
       {:ok, path, content_type} ->
         conn
         |> put_resp_content_type(content_type, nil)
-        # A teammate uploaded the file, so it must not run script as Rail when opened on its own.
         |> put_resp_header("x-content-type-options", "nosniff")
         |> put_resp_header("content-security-policy", "sandbox")
         |> put_resp_header("cache-control", "private, max-age=86400")

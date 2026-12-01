@@ -104,7 +104,6 @@ defmodule RailWeb.IssueAssetControllerTest do
     served = get(conn, "/issues/#{issue_id}/assets/#{name}")
     assert response(served, 200) == "PNG_BYTES"
     assert response_content_type(served, :png) =~ "image/png"
-    # A person uploads these, so none may run script as Rail when opened on its own.
     assert ["nosniff"] = get_resp_header(served, "x-content-type-options")
     assert ["sandbox"] = get_resp_header(served, "content-security-policy")
     assert [] = get_resp_header(served, "content-disposition")
@@ -120,7 +119,6 @@ defmodule RailWeb.IssueAssetControllerTest do
     assert conn |> get("/issues/#{other_id}/assets/#{issue_id}/#{name}") |> response(404) == "Not found"
     assert conn |> get("/issues/#{other_id}/assets/../#{issue_id}/#{name}") |> response(404) == "Not found"
 
-    # A query never reaches the bucket, so it cannot turn the fetch into a listing of the bucket.
     Req.Test.expect(ObjectStorage, fn r2 ->
       assert %Plug.Conn{request_path: ^path, query_string: ""} = r2
       Plug.Conn.send_resp(r2, 200, "PNG_BYTES")

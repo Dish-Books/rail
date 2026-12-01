@@ -29,9 +29,6 @@ export const Elapsed = {
     }
   },
 
-  // Total time across every turn of the run. Turns that have finished arrive as
-  // a number; a turn still going arrives as the time it began and keeps counting
-  // here, so the two are added rather than one replacing the other.
   update() {
     const settled = parseInt(this.el.dataset.elapsedSeconds, 10) || 0;
     const startedAt = this.el.dataset.startedAt;

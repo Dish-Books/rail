@@ -2,10 +2,6 @@ import Config
 
 if config_env() == :dev and File.exists?(".env"), do: Dotenv.load!()
 
-# Tests read no environment of their own. A developer whose shell (or whose
-# parent checkout's .env, which mise loads) carries a real GITHUB_APP_ID would
-# otherwise be running a different suite from CI's, and find a test failing that
-# has nothing to do with their change.
 get_env = fn name, default ->
   if config_env() == :test, do: default, else: System.get_env(name, default)
 end
@@ -22,9 +18,6 @@ config :rail, Rail.Vault,
     aes_gcm: {Cloak.Ciphers.AES.GCM, tag: "AES.GCM.V1", key: Base.decode64!(cloak_key), iv_length: 12}
   ]
 
-# Access signs people in when both are set: the team's bare host, such as `team.cloudflareaccess.com`,
-# and the application's audience tag. `sandbox_aud` is the tag of the app on /sandbox/socket, which a runner
-# reaching Rail through Cloudflare must carry a token of; it is not a secret.
 config :rail, :cloudflare_access,
   team_domain: get_env.("CF_ACCESS_TEAM_DOMAIN", nil),
   aud: get_env.("CF_ACCESS_AUD", nil),
@@ -39,16 +32,9 @@ config :rail, :github,
   private_key: get_env.("GITHUB_APP_PRIVATE_KEY", "test/support/fixtures/github_app.pem"),
   webhook_secret: get_env.("GITHUB_WEBHOOK_SECRET", "github_webhook_secret")
 
-# Goth reads GOOGLE_APPLICATION_CREDENTIALS(_JSON), or the metadata server when neither is set.
 config :rail, :goth_enabled, config_env() == :prod or get_env.("ENABLE_GOTH", nil) == "true"
-
-# The one gate on invoking an agent CLI. Read here so app code never touches the
-# environment directly.
 config :rail, :no_dispatch, get_env.("RAIL_NO_DISPATCH", nil) == "1"
 
-# The private bucket a Rail-tracked issue's screenshots and demo videos are kept in, over the S3 API: R2's endpoint
-# (https://<account>.r2.cloudflarestorage.com), GCS's (https://storage.googleapis.com) or S3's. R2 and S3 need both
-# keys. On GCS leave them unset, and Rail signs in as its own Google identity through Goth. Tests sign with SigV4.
 config :rail, :object_storage,
   endpoint: get_env.("STORAGE_ENDPOINT", "https://storage.test"),
   region: get_env.("STORAGE_REGION", "auto"),
@@ -65,10 +51,8 @@ config :ueberauth, Ueberauth.Strategy.Github.OAuth,
   client_secret: get_env.("GITHUB_CLIENT_SECRET", "github_client_secret")
 
 if config_env() == :prod do
-  # JSON lines, so the otel-collector ships level and metadata to PostHog as fields.
   config :logger, :default_handler, formatter: LoggerJSON.Formatters.Basic.new(metadata: :all)
 
-  # Shares dishbooks' PostHog project; `service` tells rail's errors apart there.
   if posthog_api_key = System.get_env("POSTHOG_API_KEY") do
     config :posthog,
       enable: true,
@@ -82,10 +66,6 @@ if config_env() == :prod do
     pool_size: String.to_integer(System.get_env("POOL_SIZE", "10")),
     socket_options: if(System.get_env("ECTO_IPV6") in ~w(true 1), do: [:inet6], else: [])
 
-  # Rail reaches Cloud SQL at its private IP, encrypted. DATABASE_CA_CERT is the instance's server CA, as the PEM itself
-  # or a path to it; with it set Rail insists on TLS and checks the server's certificate against it. Cloud SQL's
-  # certificate names no IP, so the chain is checked and the hostname is not, as libpq's verify-ca does. Unset, as for
-  # the compose Postgres on localhost, Rail connects without TLS.
   case System.get_env("DATABASE_CA_CERT", "") do
     "" ->
       :ok
@@ -104,47 +84,45 @@ if config_env() == :prod do
     secret_key_base: System.fetch_env!("SECRET_KEY_BASE"),
     server: System.get_env("PHX_SERVER") != nil
 
-  # The release bakes these roots in at build time; a host that keeps state elsewhere points them here.
   if scratch_root = System.get_env("RAIL_SCRATCH_ROOT"), do: config(:rail, scratch_root: scratch_root)
   if tasks_root = System.get_env("RAIL_TASKS_ROOT"), do: config(:rail, tasks_root: tasks_root)
   if backends_root = System.get_env("RAIL_BACKENDS_ROOT"), do: config(:rail, backends_root: backends_root)
+end
 
-  # Compose sets `docker`, so every agent, setup and CI command gets a sandbox of its own, on a network of its own whose
-  # gateway is the only address of the host it reaches: the socket's own listener there.
-  docker? = System.get_env("RAIL_SANDBOX_RUNTIME") == "docker"
-  sandbox_gateway = System.get_env("RAIL_SANDBOX_NETWORK_GATEWAY", "172.30.0.1")
-  sandbox_listen_port = String.to_integer(System.get_env("RAIL_SANDBOX_LISTEN_PORT", "4001"))
+if config_env() != :test do
+  pairs = fn name -> name |> System.get_env("") |> String.split(",", trim: true) |> Enum.map(&String.trim/1) end
 
-  sandbox_url =
-    if docker?,
-      do: "ws://#{sandbox_gateway}:#{sandbox_listen_port}/sandbox/socket",
-      else: "ws://localhost:#{System.get_env("PORT", "4000")}/sandbox/socket"
+  config :rail, :browser, max_per_task: String.to_integer(System.get_env("RAIL_BROWSER_MAX_PER_TASK", "6"))
+
+  config :rail, :k8s,
+    namespace: System.get_env("RAIL_K8S_NAMESPACE", "rail-sandboxes"),
+    storage_class: System.get_env("RAIL_K8S_STORAGE_CLASS"),
+    disk_gb: String.to_integer(System.get_env("RAIL_K8S_DISK_GB", "20")),
+    node_selector: Map.new(pairs.("RAIL_K8S_NODE_SELECTOR"), &(&1 |> String.split("=", parts: 2) |> List.to_tuple())),
+    tolerations:
+      Enum.map(pairs.("RAIL_K8S_TOLERATIONS"), fn toleration ->
+        [pair, effect] = String.split(toleration, ":", parts: 2)
+        [key, value] = String.split(pair, "=", parts: 2)
+        %{"key" => key, "operator" => "Equal", "value" => value, "effect" => effect}
+      end),
+    browser_image: System.get_env("RAIL_K8S_BROWSER_IMAGE", "chromedp/headless-shell:latest"),
+    browser_command: System.get_env("RAIL_K8S_BROWSER_COMMAND", "/headless-shell/headless-shell"),
+    seed_checkout: System.get_env("RAIL_K8S_SEED_CHECKOUT", "/workspace")
+
+  if proxy = System.get_env("RAIL_K8S_PROXY"), do: config(:rail, :kube, proxy: proxy)
 
   config :rail, :sandbox,
-    runtime: if(docker?, do: :docker, else: :local),
-    image: System.get_env("RAIL_SANDBOX_IMAGE", "rail-sandbox:latest"),
-    headroom_cpus: String.to_integer(System.get_env("RAIL_SANDBOX_HEADROOM_CPUS", "2")),
-    url: System.get_env("RAIL_SANDBOX_URL", sandbox_url),
-    network: System.get_env("RAIL_SANDBOX_NETWORK", "rail-sandboxes"),
-    network_subnet: System.get_env("RAIL_SANDBOX_NETWORK_SUBNET", "172.30.0.0/24"),
-    network_gateway: sandbox_gateway,
-    listen_port: sandbox_listen_port,
-    # 0.0.0.0 in Rail's own pod, where a k8s host's pods dial the same listener through a Service (docs/k8s-host.md).
-    listen_addresses: "RAIL_SANDBOX_LISTEN_ADDRESSES" |> System.get_env("") |> String.split([",", " "], trim: true),
+    url:
+      if(config_env() == :prod,
+        do: System.fetch_env!("RAIL_SANDBOX_URL"),
+        else: System.get_env("RAIL_SANDBOX_URL", "ws://host.docker.internal:4001/sandbox/socket")
+      ),
+    listen_port: String.to_integer(System.get_env("RAIL_SANDBOX_LISTEN_PORT", "4001")),
+    listen_addresses:
+      "RAIL_SANDBOX_LISTEN_ADDRESSES"
+      |> System.get_env(if(config_env() == :prod, do: "0.0.0.0", else: "127.0.0.1"))
+      |> String.split([",", " "], trim: true),
     k8s_ready_ms: String.to_integer(System.get_env("RAIL_K8S_READY_MS", "180000")),
-    postgres_image: System.get_env("RAIL_SANDBOX_POSTGRES_IMAGE", "pgvector/pgvector:pg17-trixie"),
-    max_sandboxes: if(max = System.get_env("RAIL_MAX_SANDBOXES"), do: String.to_integer(max)),
     idle_minutes: String.to_integer(System.get_env("RAIL_SANDBOX_IDLE_MINUTES", "2")),
-    runner_dir: System.get_env("RAIL_RUNNER_DIR", "/app/runner"),
-    toolchain_volume: System.get_env("RAIL_TOOLCHAIN_VOLUME"),
-    # CIDRs a host or runner may dial Rail from directly, without Cloudflare; loopback always may.
     private_networks: "RAIL_PRIVATE_NETWORKS" |> System.get_env("") |> String.split([",", " "], trim: true)
-
-  # Beside Rail, where the Chrome every task shares keeps its profile and the address it writes into it.
-  if browser_root = System.get_env("RAIL_BROWSER_ROOT"), do: config(:rail, :browser, root: browser_root)
-
-  # What each sandbox's Chrome is weighed at, and how many tabs one task holds open in it at once.
-  config :rail, :browser,
-    cpus: String.to_integer(System.get_env("RAIL_BROWSER_CPUS", "2")),
-    max_per_task: String.to_integer(System.get_env("RAIL_BROWSER_MAX_PER_TASK", "6"))
 end

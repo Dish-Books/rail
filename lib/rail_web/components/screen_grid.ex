@@ -101,7 +101,6 @@ defmodule RailWeb.Components.ScreenGrid do
     """
   end
 
-  # An iOS or Android state's key starts with its platform; web's carries none.
   defp device("ios-" <> _key), do: "iOS"
   defp device("android-" <> _key), do: "Android"
   defp device(_web), do: nil

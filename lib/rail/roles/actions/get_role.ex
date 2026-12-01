@@ -6,7 +6,6 @@ defmodule Rail.Roles.Actions.GetRole do
   alias Rail.Repo
   alias Rail.Roles.Schemas.Role
 
-  # The prompt is the one its project's repo has merged, where it has one.
   def get_role(by) do
     case Repo.get_by(Role, by) do
       %Role{} = role ->

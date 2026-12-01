@@ -5,10 +5,8 @@ defmodule Rail.Git.Actions.PushBranchTest do
   alias Rail.GitHub.Client
   alias Rail.Tools.Schemas.OsProcess
 
-  # As Rail lays them out: origin, the project's clone of it, the task's repository and its checkout, on a branch
-  # of its own.
   setup do
-    %{checkout: checkout} = context = create_task_checkout(task: [worktree_name: "feature"])
+    %{checkout: checkout} = context = create_task_checkout(task: [branch_name: "feature"])
     File.write!(Path.join(checkout, "feature.ex"), "one\n")
     git!(checkout, ["add", "."])
     git!(checkout, ["commit", "--quiet", "-m", "feature"])
@@ -16,11 +14,10 @@ defmodule Rail.Git.Actions.PushBranchTest do
     Map.merge(context, %{scope: system_scope(), sha: String.trim(git!(checkout, ["rev-parse", "HEAD"]))})
   end
 
-  test "mints its own token and pushes the commit as the task's branch, which the checkout then tracks", %{
+  test "mints its own token and pushes the commit as the task's branch, which its repository then has as origin's", %{
     scope: scope,
     task: task,
     repo: repo,
-    checkout: checkout,
     remote: remote,
     sha: sha
   } do
@@ -31,8 +28,6 @@ defmodule Rail.Git.Actions.PushBranchTest do
 
     assert :ok = Git.push_branch(scope, task, sha)
     assert git!(remote, ["rev-parse", "feature"]) == sha <> "\n"
-    assert git!(checkout, ["rev-parse", "origin/feature"]) == sha <> "\n"
-    assert git!(checkout, ["rev-parse", "--abbrev-ref", "feature@{upstream}"]) == "origin/feature\n"
     assert git!(repo, ["rev-parse", "refs/remotes/origin/feature"]) == sha <> "\n"
     refute Git.branch_unpushed?(task)
   end
@@ -50,14 +45,10 @@ defmodule Rail.Git.Actions.PushBranchTest do
     assert git!(remote, ["rev-parse", "feature"]) == sha <> "\n"
   end
 
-  # The checkout's .git is the sandbox's to write. Each of these would run in Rail's container, or send the push
-  # somewhere else, if Rail pushed from there or ran its hooks; the clone's hook is the project's, which Rail runs
-  # none of either.
-  test "runs no hook and reads none of the checkout's config", %{
+  test "runs none of the clone's hooks", %{
     scope: scope,
     task: task,
     clone: clone,
-    checkout: checkout,
     remote: remote,
     sha: sha
   } do
@@ -65,24 +56,18 @@ defmodule Rail.Git.Actions.PushBranchTest do
     on_exit(fn -> File.rm_rf(ran) end)
     File.mkdir_p!(ran)
 
-    for {dir, name} <- [{checkout, "checkout"}, {clone, "clone"}],
-        hook <- ["pre-push", "reference-transaction", "post-checkout"] do
-      path = Path.join([dir, ".git", "hooks", hook])
-      File.write!(path, "#!/bin/sh\ntouch #{ran}/#{name}-#{hook}\nexit 1\n")
+    for hook <- ["pre-push", "reference-transaction", "post-checkout"] do
+      path = Path.join([clone, ".git", "hooks", hook])
+      File.write!(path, "#!/bin/sh\ntouch #{ran}/#{hook}\nexit 1\n")
       File.chmod!(path, 0o755)
     end
-
-    git!(checkout, ["config", "core.fsmonitor", "touch #{ran}/fsmonitor; false"])
-    git!(checkout, ["config", "credential.helper", "!touch #{ran}/credential-helper; false"])
-    git!(checkout, ["config", "remote.origin.url", "/tmp/nowhere_#{System.unique_integer([:positive])}"])
 
     assert :ok = Git.push_branch(scope, task, sha)
     assert git!(remote, ["rev-parse", "feature"]) == sha <> "\n"
     assert File.ls!(ran) == []
 
-    # A plain git in the same checkout does run them.
-    System.cmd("git", ["update-ref", "refs/heads/probe", sha], cd: checkout, stderr_to_stdout: true, env: [])
-    assert "checkout-reference-transaction" in File.ls!(ran)
+    System.cmd("git", ["update-ref", "refs/heads/probe", sha], cd: clone, stderr_to_stdout: true, env: [])
+    assert "reference-transaction" in File.ls!(ran)
   end
 
   test "takes the checkout's receipt for the tree a passed CI run ran on, with the branch", %{
@@ -112,7 +97,6 @@ defmodule Rail.Git.Actions.PushBranchTest do
     assert git!(remote, ["for-each-ref", "refs/ci-receipts"]) == ""
   end
 
-  # git ls-remote matches the end of a ref's name, so a ref that only ends like the receipt's is not taken for it.
   test "takes only the ref named exactly for the receipt", %{
     scope: scope,
     task: task,
@@ -130,8 +114,6 @@ defmodule Rail.Git.Actions.PushBranchTest do
     refute git!(remote, ["for-each-ref", "--format=%(refname)"]) =~ "ci-receipts"
   end
 
-  # A receipt says the tree passed every gate. Rail only says so of a tree it watched CI pass on: with no CI run, or
-  # one on another commit, the checkout's receipts stay where they are, whoever wrote them.
   test "never pushes a receipt for a tree it did not see CI pass on", %{
     scope: scope,
     task: task,
@@ -148,11 +130,9 @@ defmodule Rail.Git.Actions.PushBranchTest do
     later_tree = String.trim(git!(checkout, ["rev-parse", "#{later}^{tree}"]))
     git!(checkout, ["update-ref", "refs/ci-receipts/#{later_tree}", later])
 
-    # Pushed with no CI run at all.
     assert :ok = Git.push_branch(scope, task, sha)
     assert git!(remote, ["for-each-ref", "refs/ci-receipts"]) == ""
 
-    # CI passed on the first commit only, so the later tree's receipt stays behind even as the branch moves on.
     assert :ok = Git.push_branch(scope, task, %OsProcess{kind: :ci, exit_code: 0, head_sha: sha})
     assert git!(remote, ["for-each-ref", "--format=%(refname)", "refs/ci-receipts"]) == "refs/ci-receipts/#{tree}\n"
 
@@ -220,7 +200,6 @@ defmodule Rail.Git.Actions.PushBranchTest do
     assert git!(remote, ["rev-parse", "feature"]) == sha <> "\n"
   end
 
-  # A remote that moved on outside Rail holds work Rail never saw.
   test "refuses a remote that holds someone else's push", %{
     scope: scope,
     task: task,
@@ -232,22 +211,5 @@ defmodule Rail.Git.Actions.PushBranchTest do
 
     assert {:error, output} = Git.push_branch(scope, task, sha)
     assert output =~ "[rejected]"
-  end
-
-  test "under the docker runtime records origin's branch in the task's repository alone", %{
-    scope: scope,
-    task: task,
-    repo: repo,
-    checkout: checkout,
-    remote: remote,
-    sha: sha
-  } do
-    assert :ok = Git.sync_checkout(task)
-    stub(Rail, :sandbox_runtime, fn -> :docker end)
-
-    assert :ok = Git.push_branch(scope, task, sha)
-    assert git!(remote, ["rev-parse", "feature"]) == sha <> "\n"
-    assert git!(repo, ["rev-parse", "refs/remotes/origin/feature"]) == sha <> "\n"
-    assert {_none, 128} = Rail.Tools.run("git", ["rev-parse", "--verify", "origin/feature"], cd: checkout)
   end
 end

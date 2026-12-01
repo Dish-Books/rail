@@ -25,15 +25,12 @@ func TestLoadConfigDefaults(t *testing.T) {
 	if c.controlURL() != "wss://rail.test/sandbox/socket/host" {
 		t.Fatal(c.controlURL())
 	}
-	if c.runnerURL() != "ws://rail.test/sandbox/socket" {
-		t.Fatal(c.runnerURL())
-	}
-	if c.httpURL("/host/runner") != "https://rail.test/sandbox/socket/host/runner" {
-		t.Fatal(c.httpURL("/host/runner"))
+	if c.httpURL("/host/ssh-ca") != "https://rail.test/sandbox/socket/host/ssh-ca" {
+		t.Fatal(c.httpURL("/host/ssh-ca"))
 	}
 	plain := Config{URL: "ws://127.0.0.1:4000/sandbox/socket"}
-	if plain.runnerURL() != plain.URL || plain.httpURL("") != "http://127.0.0.1:4000/sandbox/socket" {
-		t.Fatal(plain.runnerURL(), plain.httpURL(""))
+	if plain.httpURL("") != "http://127.0.0.1:4000/sandbox/socket" {
+		t.Fatal(plain.httpURL(""))
 	}
 }
 
@@ -81,7 +78,6 @@ func TestLoadConfigRootOnly(t *testing.T) {
 	path := filepath.Join(dir, "config.json")
 	writeConfig(t, path, map[string]any{"url": "wss://rail.test/sandbox/socket", "host_token": "secret-token"})
 
-	// As root, a file the test owns is someone else's.
 	if _, err := loadConfig(path, 0); err == nil || !strings.Contains(err.Error(), "must belong to root") {
 		t.Fatal(err)
 	}
@@ -92,7 +88,7 @@ func TestLoadConfigRootOnly(t *testing.T) {
 	if _, err := loadConfig(filepath.Join(dir, "missing.json"), 0); err == nil {
 		t.Fatal("a missing file loaded")
 	}
-	// A file that can be stat'ed but not read.
+
 	os.Chmod(path, 0o000)
 	defer os.Chmod(path, 0o600)
 	if os.Getuid() != 0 {

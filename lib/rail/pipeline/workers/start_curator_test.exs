@@ -11,7 +11,7 @@ defmodule Rail.Pipeline.Workers.StartCuratorTest do
   alias Rail.Tools.Schemas.OsProcess
 
   setup %{project: project} do
-    stub(Git, :get_or_create_worktree, fn _project, task -> {:ok, task.worktree_path} end)
+    stub(Git, :get_or_create_checkout, fn _project, task -> {:ok, task.checkout_path} end)
     stub(Git, :branch_fingerprint, fn _path -> nil end)
     task = learnings_task(project, "SCW-1", :finalize)
     File.mkdir_p!(Path.join(task.scratch_path, "worktree"))
@@ -19,7 +19,7 @@ defmodule Rail.Pipeline.Workers.StartCuratorTest do
 
     {:ok, task} =
       Pipeline.update_task(task, %{
-        worktree_path: Path.join(task.scratch_path, "worktree"),
+        checkout_path: Path.join(task.scratch_path, "worktree"),
         pr_number: 42,
         marked_ready_at: DateTime.utc_now()
       })

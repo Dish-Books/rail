@@ -72,7 +72,6 @@ defmodule Rail.Mcp.Utils.FetchClient do
     )
   end
 
-  # Stops reading past the cap, so a host that streams forever cannot exhaust memory.
   defp collect_capped({:data, data}, {request, response}) do
     response = %{response | body: response.body <> data}
 
@@ -81,7 +80,6 @@ defmodule Rail.Mcp.Utils.FetchClient do
       else: {:cont, {request, response}}
   end
 
-  # The document may only come from a host that resolves to public addresses, so a client cannot aim Rail at its own network.
   defp public_host(host) do
     charlist = String.to_charlist(host)
 

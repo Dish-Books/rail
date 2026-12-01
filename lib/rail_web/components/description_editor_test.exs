@@ -70,7 +70,6 @@ defmodule RailWeb.Components.DescriptionEditorTest do
   } do
     {:ok, view, _html} = live(conn, ~p"/issues/#{issue_id}")
 
-    # The hook pushes to the component that holds it.
     view
     |> with_target("#issue-description-editor-#{issue_id}")
     |> render_hook("save_description", %{"description" => "- [ ] Typed in place"})
@@ -85,7 +84,6 @@ defmodule RailWeb.Components.DescriptionEditorTest do
     issue: %Issue{id: issue_id} = issue
   } do
     {:ok, view, _html} = live(conn, ~p"/issues/#{issue_id}")
-    # The pull request lookup reloads the issue when it answers; after the delete, that would leave the page.
     render_async(view)
     Repo.delete!(issue)
 

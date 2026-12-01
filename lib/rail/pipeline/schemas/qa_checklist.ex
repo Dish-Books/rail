@@ -38,8 +38,6 @@ defmodule Rail.Pipeline.Schemas.QaChecklist do
   """
   def progress(%__MODULE__{checks: checks}), do: {Enum.count(checks, &QaCheck.run?/1), length(checks)}
 
-  # A checklist with no rows is a pass that planned nothing, and the panel would
-  # show an empty box nobody could explain.
   defp validate_listed(changeset) do
     case get_field(changeset, :checks) do
       [] -> add_error(changeset, :checks, "a checklist needs at least one check")
@@ -47,8 +45,6 @@ defmodule Rail.Pipeline.Schemas.QaChecklist do
     end
   end
 
-  # The key is how a row is marked off later, so two rows sharing one would make
-  # the second unreachable.
   defp validate_distinct(changeset) do
     keys = changeset |> get_field(:checks) |> Enum.map(& &1.key)
 

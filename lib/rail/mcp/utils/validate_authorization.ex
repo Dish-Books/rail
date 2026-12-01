@@ -19,7 +19,6 @@ defmodule Rail.Mcp.Utils.ValidateAuthorization do
     end
   end
 
-  # Exact, but an http loopback URI matches on any port, since a native client binds whichever is free (RFC 8252 §7.3).
   defp redirect_uri_registered?(registered, requested) when is_binary(requested) do
     requested = URI.parse(requested)
 
@@ -35,7 +34,6 @@ defmodule Rail.Mcp.Utils.ValidateAuthorization do
 
   defp redirect_uri_registered?(_registered, _requested), do: false
 
-  # An S256 challenge is the unpadded base64url SHA-256 of the verifier, so always 43 characters (RFC 7636 §4.2).
   defp validate_pkce(challenge, "S256") when is_binary(challenge) and byte_size(challenge) == 43 do
     case Base.url_decode64(challenge, padding: false) do
       {:ok, _digest} -> :ok

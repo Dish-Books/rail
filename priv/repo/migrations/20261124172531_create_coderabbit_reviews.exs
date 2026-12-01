@@ -5,7 +5,6 @@ defmodule Rail.Repo.Migrations.CreateCoderabbitReviews do
     create table(:coderabbit_reviews) do
       add :project_id, references(:projects, on_delete: :delete_all), null: false
       add :task_id, references(:tasks, on_delete: :delete_all), null: false
-      # A review spent stays on the task's count even if the person who asked for it is gone.
       add :requested_by_id, references(:users, on_delete: :nilify_all)
       add :pr_number, :integer, null: false
       add :round, :integer, null: false

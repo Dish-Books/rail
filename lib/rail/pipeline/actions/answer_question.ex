@@ -24,7 +24,6 @@ defmodule Rail.Pipeline.Actions.AnswerQuestion do
     images = Keyword.get(opts, :images, [])
     kept = Keyword.get(opts, :attachments, [])
 
-    # An answer given as pictures alone is saved with no words, which read back as blank.
     held = if question.status == :answered, do: {question.answer || "", question.images}
 
     case {String.trim(answer), kept, images} do

@@ -16,8 +16,6 @@ defmodule Rail.Issues.Workers.RunIssueChatTest do
   end
 
   test "runs the agent once on the issue" do
-    stub(Git, :checkout_detached_worktree, fn _project, worktree_path -> {:ok, worktree_path} end)
-    stub(Git, :remove_worktree, fn _clone_path, _worktree_path -> :ok end)
     stub(Git, :read_default_branch_file, fn _project, path -> {:error, "fatal: path '#{path}' does not exist"} end)
     %{project: project} = triage_project()
     {:ok, %{id: issue_id} = issue} = Issues.create_issue(system_scope(), project, %{title: "Up next"})

@@ -13,10 +13,6 @@ defmodule Rail.Triage.Actions.SendTriageChatTest do
   alias Rail.Users
 
   setup do
-    # A pass checks the default branch out and reads the Triage prompt from it, both through Rail.Git.
-    # The project has no clone, so these answer as git would for a default branch with no .rail/prompts.
-    stub(Git, :checkout_detached_worktree, fn _project, worktree_path -> {:ok, worktree_path} end)
-    stub(Git, :remove_worktree, fn _clone_path, _worktree_path -> :ok end)
     stub(Git, :read_default_branch_file, fn _project, path -> {:error, "fatal: path '#{path}' does not exist"} end)
 
     %{project: project} = triage_project()
@@ -109,7 +105,6 @@ defmodule Rail.Triage.Actions.SendTriageChatTest do
     {:ok, %Thread{id: thread_id} = forwarded} = Triage.create_forwarded_thread(scope, conversation, [item])
 
     {:ok, _line} = Triage.send_triage_chat(scope, forwarded, %{"text" => "Make it high priority."})
-    # Slack is never asked: any call to it would find no stub for Intercom's thread.
     Req.Test.stub(Rail.Slack, fn _conn -> raise "Slack was called" end)
 
     expect(Tools, :run_agent, fn _role, _argv, _opts ->

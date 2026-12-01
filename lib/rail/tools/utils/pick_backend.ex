@@ -7,10 +7,8 @@ defmodule Rail.Tools.Utils.PickBackend do
   alias Rail.Tools.Schemas.Backend
   alias Rail.Tools.Schemas.OsProcess
 
-  # A turn counts against its account from the moment it is stamped until it ends.
   @in_flight [:starting, :running, :waiting_for_resources]
 
-  # An account used up with no reset reported is looked at again once the next usage refresh has run.
   @unknown_reset_seconds 5 * 60
 
   @doc """

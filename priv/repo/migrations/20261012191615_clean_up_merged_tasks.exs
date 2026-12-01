@@ -2,7 +2,6 @@ defmodule Rail.Repo.Migrations.CleanUpMergedTasks do
   @moduledoc false
   use Ecto.Migration
 
-  # Tasks merged before a merge queued its own cleanup would otherwise sit on disk until someone clicked Clean up.
   def change do
     execute(
       """

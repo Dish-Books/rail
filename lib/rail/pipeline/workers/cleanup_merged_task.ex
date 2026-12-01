@@ -14,7 +14,6 @@ defmodule Rail.Pipeline.Workers.CleanupMergedTask do
 
   @impl Oban.Worker
   def perform(%Oban.Job{args: %{"task_id" => task_id}}) do
-    # Cleanup never stops a run, and a run stopped on a question is not in flight, so it does not hold this back.
     with %Task{cleaned_up_at: nil} = task <- Repo.get(Task, task_id),
          {:error, :task_busy} <- Pipeline.cleanup_task(task) do
       {:snooze, 30}

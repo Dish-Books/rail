@@ -124,7 +124,7 @@ defmodule Rail.Issues.Actions.HandleGithubWebhookTest do
   test "the issue's own branch or pull request, or its task's branch, matches only that issue", %{
     project: project,
     issue: %{id: tasked_id},
-    task: %Task{worktree_name: worktree_name},
+    task: %Task{branch_name: branch_name},
     closed: closed
   } do
     {:ok, %Issue{id: branched_id} = branched} = Issues.create_issue(system_scope(), project, %{title: "Branched"})
@@ -143,7 +143,7 @@ defmodule Rail.Issues.Actions.HandleGithubWebhookTest do
     assert %Issue{state: :done} = Repo.get!(Issue, branched_id)
     refute match?(%Issue{state: :done}, Repo.get!(Issue, tasked_id))
 
-    assert :ok = Issues.handle_github_webhook(project, "pull_request", closed.(true, 79, worktree_name, "main"))
+    assert :ok = Issues.handle_github_webhook(project, "pull_request", closed.(true, 79, branch_name, "main"))
     assert %Issue{state: :done} = Repo.get!(Issue, tasked_id)
   end
 

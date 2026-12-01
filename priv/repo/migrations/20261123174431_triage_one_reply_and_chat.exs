@@ -31,8 +31,6 @@ defmodule Rail.Repo.Migrations.TriageOneReplyAndChat do
 
     flush()
 
-    # Replies still to post become one draft, each placeholder filled with its item's ticket, or dropped
-    # where people outside the team read the reply; a thread whose replies all went out keeps them as posted.
     execute """
     UPDATE triage_threads t
     SET reply_text = r.text, reply_posted_at = r.posted_at, reply_posted_by_id = r.posted_by_id
@@ -58,14 +56,12 @@ defmodule Rail.Repo.Migrations.TriageOneReplyAndChat do
     WHERE r.thread_id = t.id
     """
 
-    # A created ticket's link already went out, and a Done thread's round is over.
     execute """
     UPDATE triage_items i SET sent_at = i.updated_at
     FROM triage_threads t
     WHERE i.thread_id = t.id AND (t.status = 'done' OR i.created_issue_id IS NOT NULL)
     """
 
-    # A note becomes its author's line in the chat.
     execute """
     INSERT INTO triage_chat_messages (id, thread_id, user_id, author, text, inserted_at, updated_at)
     SELECT 'tct_' || substring(n.id from 5), n.thread_id, n.user_id, 'person',
@@ -75,7 +71,6 @@ defmodule Rail.Repo.Migrations.TriageOneReplyAndChat do
     FROM triage_notes n JOIN triage_items i ON i.id = n.item_id
     """
 
-    # A note whose pass has not run yet keeps its line owed; every other line was answered.
     execute """
     UPDATE triage_threads t SET chat_read_at = now()
     WHERE NOT EXISTS (SELECT 1 FROM triage_items i WHERE i.thread_id = t.id AND i.retriaging)

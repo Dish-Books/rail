@@ -27,7 +27,6 @@ defmodule Rail.Pipeline.Utils.CheckPlan do
     end
   end
 
-  # With no options there is no screen, and the ticket goes out alone. With no plan, the pick is what goes out.
   defp design(%Task{} = task, %Round{design: design}) do
     manifest = Pipeline.read_design(task, pages: false)
 
@@ -43,7 +42,6 @@ defmodule Rail.Pipeline.Utils.CheckPlan do
     end
   end
 
-  # The screenshot is the published thing, so one older than its page would publish a design nobody approved.
   defp screenshot(option) do
     with {:ok, %File.Stat{mtime: html_mtime}} <- File.stat(option.html_path, time: :posix),
          {:ok, %File.Stat{mtime: screenshot_mtime}} <- File.stat(option.screenshot_path, time: :posix) do

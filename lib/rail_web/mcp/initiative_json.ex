@@ -6,7 +6,6 @@ defmodule RailWeb.Mcp.InitiativeJSON do
   alias Rail.Issues.Schemas.Issue
   alias Rail.Users.Schemas.User
 
-  # get_initiative answers with the newest few updates; the initiative's page keeps them all.
   @updates 3
 
   @doc "Each initiative's progress and expected date; its projects must be loaded."

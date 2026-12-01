@@ -158,9 +158,9 @@ defmodule RailWeb.Components.DiscardDialog do
               <p class="font-semibold">Deletes the branch here and on GitHub</p>
               <p
                 class="font-mono text-[12px] text-slate-500 dark:text-slate-400 truncate"
-                title={@task.worktree_name}
+                title={@task.branch_name}
               >
-                {@task.worktree_name}
+                {@task.branch_name}
               </p>
               <p
                 :if={@task.pr_number}
@@ -238,7 +238,7 @@ defmodule RailWeb.Components.DiscardDialog do
   defp copy(:plan, identifier) do
     %{
       title: "Take #{identifier} back to Plan?",
-      files_title: "Deletes the worktree and all the work on it",
+      files_title: "Deletes the checkout and all the work on it",
       files_detail:
         "Runs, findings, comments and later rounds go. The ticket, design and plan stay, and Plan starts a new conversation on them.",
       target: "In Progress",
@@ -249,7 +249,7 @@ defmodule RailWeb.Components.DiscardDialog do
   defp copy(:discard, identifier) do
     %{
       title: "Discard #{identifier} and start over?",
-      files_title: "Deletes the task, its worktree and scratch folder",
+      files_title: "Deletes the task, its checkout and scratch folder",
       files_detail: "Its runs, questions, findings and comments go too.",
       target: "not started",
       target_label: "Not started"

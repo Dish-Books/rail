@@ -6,7 +6,6 @@ defmodule RailWeb.Utils.IssueRelative do
   alias Rail.Issues
   alias Rail.Issues.Schemas.Issue
 
-  # Only the last needs the changed issue looked up; the rest are on the page already.
   def issue_relative?(%Issue{} = issue, blockers, changed_issue_id) when is_binary(changed_issue_id) do
     related = for %{issue: %Issue{id: id}} <- (blockers && blockers.blocked_by ++ blockers.blocks) || [], do: id
     parent = Issue.calculate_parent(issue)

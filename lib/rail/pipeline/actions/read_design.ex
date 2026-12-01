@@ -96,8 +96,6 @@ defmodule Rail.Pipeline.Actions.ReadDesign do
     end
   end
 
-  # Counted as the browser counts them: a template's content is no element, and a value is matched exactly.
-  # Floki's parser takes any bytes, so a page that is no HTML has no marks rather than an error.
   defp marks(html) when is_binary(html) do
     for element <- html |> Floki.parse_document!() |> Floki.filter_out("template") |> Floki.find("[data-screen]"),
         [screen] = Floki.attribute(element, "data-screen"),
@@ -108,7 +106,6 @@ defmodule Rail.Pipeline.Actions.ReadDesign do
 
   defp marks(nil), do: []
 
-  # The page is the agent's, and a name in another encoding would break the page that shows it.
   defp state([name | _rest]) do
     case name |> String.replace_invalid() |> String.trim() |> String.slice(0, 120) do
       "" -> nil
@@ -118,7 +115,6 @@ defmodule Rail.Pipeline.Actions.ReadDesign do
 
   defp state([]), do: nil
 
-  # The nth iOS screen and the nth Android screen are one state, named by either, iOS first.
   defp rows(marks) do
     ios = Enum.filter(marks, &(&1.screen == "ios"))
     android = Enum.filter(marks, &(&1.screen == "android"))
@@ -131,8 +127,6 @@ defmodule Rail.Pipeline.Actions.ReadDesign do
     end
   end
 
-  # Keyed on content, not mtime, so a same-second rewrite still reads as new and
-  # an unchanged one does not reload the frame.
   defp html_version(html) when is_binary(html) do
     :sha256 |> :crypto.hash(html) |> binary_part(0, 12) |> Base.url_encode64(padding: false)
   end

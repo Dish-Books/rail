@@ -19,7 +19,6 @@ defmodule Rail.Tools.Actions.StopOsProcess do
     now = DateTime.utc_now()
     opts = Keyword.put(opts, :stopped_by_id, scope.user && scope.user.id)
 
-    # Conditional, since the row may have started between being read and this.
     {left_line, _rows} =
       Repo.update_all(
         from(p in OsProcess, where: p.id == ^os_process.id and p.status in [:waiting_for_resources, :waiting_for_usage]),

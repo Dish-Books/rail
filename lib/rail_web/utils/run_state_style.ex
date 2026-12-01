@@ -56,7 +56,6 @@ defmodule RailWeb.Utils.RunStateStyle do
     end
   end
 
-  # A custom stage's stopped agent waits on a person, for its Approve or for a message to save its file.
   def run_state_style(run, %Task{stage: :custom} = task) do
     style = run_state_style(run)
 
@@ -116,7 +115,6 @@ defmodule RailWeb.Utils.RunStateStyle do
   defp pill_label(:queued), do: "Queued"
 
   defp color_for(:running), do: :primary
-  # Violet, not amber: nothing waiting for resources is waiting on a person.
   defp color_for(:waiting), do: :violet
   defp color_for(state) when state in [:blocked, :done], do: :amber
   defp color_for(:failed), do: :error

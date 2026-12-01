@@ -1,15 +1,6 @@
 defmodule Rail.Repo.Migrations.CombinePlanStage do
   use Ecto.Migration
 
-  # Product, design and architect become one Plan step, and every task is brought to
-  # it here so no code has to know the old flow. Their roles stay, as Plan's
-  # subagents, and each project gets a Plan role on its architect's CLI and
-  # model, allowed every MCP tool any of the three was.
-  #
-  # Every task that ran any of the three gets one Plan run in their place, with no
-  # conversation, and their runs and history go. A task still at one of the three
-  # moves to Plan, stopped, for Retry to start; one past it has its Plan run done.
-  # A run still going would outlive its row, so the deploy waits until none is.
   def up do
     %{rows: in_flight} =
       repo().query!("""
@@ -121,8 +112,6 @@ defmodule Rail.Repo.Migrations.CombinePlanStage do
     end
   end
 
-  # The files the Plan tab reads, written for every task whatever its stage, so an
-  # old task reads exactly as one approved after this.
   defp record_files do
     %{rows: rows} =
       repo().query!("""
@@ -142,8 +131,6 @@ defmodule Rail.Repo.Migrations.CombinePlanStage do
     end
   end
 
-  # Under the old flow the architect only started once the design was approved, so a
-  # saved plan was written for the pick.
   defp record_option(scratch_path, identifier) do
     plans = Path.join(scratch_path, "plans")
     design = Path.join(scratch_path, "design")
@@ -158,9 +145,6 @@ defmodule Rail.Repo.Migrations.CombinePlanStage do
     end
   end
 
-  # A task that never had a product run was started straight at design or architect,
-  # its issue being its ticket. The design section approving the design appended is
-  # left off, since approving the plan appends it again.
   defp record_ticket(scratch_path, identifier, [title, description, priority, estimate]) do
     path = Path.join([scratch_path, "tickets", "#{identifier}.md"])
 

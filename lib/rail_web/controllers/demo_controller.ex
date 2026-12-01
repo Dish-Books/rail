@@ -18,7 +18,6 @@ defmodule RailWeb.DemoController do
   alias Rail.Pipeline.Schemas.Task
   alias Rail.Scope
 
-  # iOS's and Android's demos are each in their platform's folder, which only a known platform names.
   def video(conn, %{"task_id" => task_id} = params) do
     platform = Map.get(%{"ios" => :ios, "android" => :android}, params["platform"])
 
@@ -57,17 +56,12 @@ defmodule RailWeb.DemoController do
     end
   end
 
-  # A player hangs up on the rest of the file whenever it seeks or has enough, which
-  # ends the request. Raising instead has the error page answer it with a 500.
   defp send_video_file(conn, status, file, offset, length) do
     send_file(conn, status, file, offset, length)
   rescue
     _hung_up in Bandit.TransportError -> %{conn | status: status, state: :sent}
   end
 
-  # Only the one form a video element actually sends: a single range, counted
-  # from the start. Anything else is answered with the whole file, which is
-  # always a correct answer to a range request even if it is not the best one.
   defp requested_range(["bytes=" <> requested], size) do
     case String.split(requested, "-") do
       [first, ""] -> bounded(first, size - 1, size)

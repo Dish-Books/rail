@@ -35,7 +35,6 @@ defmodule Rail.Pipeline.Actions.CreateFindingComment do
     piece = Ecto.Changeset.get_field(changeset, :piece)
     index = Ecto.Changeset.get_field(changeset, :index)
 
-    # Read again, so a page drawn before the task moved on cannot write after it.
     with %Task{cleaned_up_at: nil, stage: stage} = task when stage in [:review, :finalize, :merged] <-
            Repo.get!(Task, task_id),
          %Finding{} = finding <-

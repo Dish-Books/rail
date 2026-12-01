@@ -29,7 +29,6 @@ defmodule Rail.Workflows.Actions.SyncWorkflows do
           {path, read(project, path)}
         end
 
-      # Locked, so a start moving a due time on is never written back over with the one read here.
       {:ok, rows} =
         Repo.transaction(fn ->
           existing =
@@ -56,7 +55,6 @@ defmodule Rail.Workflows.Actions.SyncWorkflows do
     end
   end
 
-  # A file that cannot be read starts nothing, the same as one that does not parse.
   defp read(project, path) do
     case Git.read_default_branch_file(project, path) do
       {:ok, text} -> WorkflowDefinition.parse(text)
@@ -64,7 +62,6 @@ defmodule Rail.Workflows.Actions.SyncWorkflows do
     end
   end
 
-  # The row as it should be now, or nothing when it already is.
   defp row(project, existing, files, path, now) do
     workflow = Map.get(existing, path, %Workflow{project_id: project.id, path: path})
 

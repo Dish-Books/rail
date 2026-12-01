@@ -19,7 +19,6 @@ defmodule Rail.Pipeline.Actions.StartCuratorRun do
   def start_curator_run(%Run{task: %Task{} = task, role: %Role{stage: :curator} = role} = run, opts \\ []) do
     task = Repo.preload(task, [:project, :issue], force: true)
     dir = Path.join(task.scratch_path, "learnings")
-    # A Retry resumes a pass that never finished, so it is not told the task came back.
     again? = Keyword.get(opts, :new_pass, false) and Run.resumable?(run)
 
     prompt =
@@ -37,7 +36,7 @@ defmodule Rail.Pipeline.Actions.StartCuratorRun do
         reasoning_effort: role.reasoning_effort || "high",
         system_prompt: role.system_prompt,
         conversation_id: run.conversation_id,
-        work_dir: task.worktree_path
+        work_dir: task.checkout_path
       )
 
     Tools.start_os_process(run, args)
@@ -58,7 +57,7 @@ defmodule Rail.Pipeline.Actions.StartCuratorRun do
     - observations.md, the corrections already recorded for this task.
     - proposals.md, what you or an earlier curator proposed on this task and how each was decided. Do not propose a rejected one again.
 
-    The worktree is #{task.worktree_path}. Read it to check whether the code a rule names still exists. Change nothing in it or in #{dir}.
+    The checkout is #{task.checkout_path}. Read it to check whether the code a rule names still exists. Change nothing in it or in #{dir}.
 
     #{Learning.writing_guide()}
 

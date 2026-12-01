@@ -131,7 +131,6 @@ defmodule RailTest.TriageHelpers do
   def triage_project(_opts \\ []) do
     Req.Test.stub(Rail.GitHub.Client, &Req.Test.json(&1, %{"token" => "ghs_token"}))
     unique = System.unique_integer([:positive])
-    # unique_integer restarts per VM, so the random suffix keeps concurrent runs apart.
     salt = Base.encode32(:crypto.strong_rand_bytes(5), case: :lower, padding: false)
     clone = Path.join(System.tmp_dir!(), "rail_triage_clone_#{unique}_#{salt}")
     File.mkdir_p!(clone)

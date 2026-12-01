@@ -28,13 +28,11 @@ defmodule Rail.Support.Utils.MirrorIntercomConversation do
     last_customer_at = latest_customer && latest_customer.posted_at
     fields = fields(source, rows, fetched_at)
 
-    # Only the import may start a conversation Done; anything a webhook brings in starts Waiting.
     first_status =
       if Keyword.get(opts, :imported, false), do: Conversation.calculate_first_status(payload["state"]), else: :waiting
 
     {:ok, conversation} =
       Repo.transaction(fn ->
-        # An older read than the stored one updates nothing; allow_stale keeps that from raising.
         _row =
           Repo.insert!(
             struct(
@@ -70,8 +68,6 @@ defmodule Rail.Support.Utils.MirrorIntercomConversation do
           conflict_target: [:conversation_id, :external_id]
         )
 
-        # A customer writing after the posted reply starts the next round, with an empty draft so the sent reply is not
-        # drafted again, and takes a Done conversation back to Waiting.
         new_round =
           is_struct(conversation.reply_posted_at, DateTime) and newer?(last_customer_at, conversation.reply_posted_at)
 
@@ -85,7 +81,6 @@ defmodule Rail.Support.Utils.MirrorIntercomConversation do
         |> Repo.update!()
       end)
 
-    # Only a customer's webhook syncs with `draft: true`; the job is unique, so a resent webhook notifies nobody twice.
     if Keyword.get(opts, :draft, false) and conversation.status == :waiting and is_map(latest_customer) do
       {:ok, _job} =
         %{"conversation_id" => conversation.id, "external_id" => latest_customer.external_id}
@@ -111,12 +106,10 @@ defmodule Rail.Support.Utils.MirrorIntercomConversation do
     )
   end
 
-  # What every read refreshes; the title only when Intercom has a subject, so the agent's title stays otherwise.
   defp fields(source, rows, fetched_at) do
     title = subject(source["subject"])
     author = source["author"] || %{}
 
-    # A teammate's outbound message starts a conversation too; the customer is then whoever answers it.
     {customer_name, customer_email} =
       if Message.calculate_kind(author["type"], "source") == :customer,
         do: {author["name"], author["email"]},

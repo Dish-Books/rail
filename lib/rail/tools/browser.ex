@@ -106,7 +106,6 @@ defmodule Rail.Tools.Browser do
         {:stop, {:cdp_connect_failed, reason}, state}
 
       # coveralls-ignore-start (Mint reporting the failure against the
-      # connection, which needs a socket that breaks mid-upgrade)
       {:error, _conn, reason} ->
         {:stop, {:cdp_connect_failed, reason}, state}
         # coveralls-ignore-stop
@@ -127,15 +126,12 @@ defmodule Rail.Tools.Browser do
         {:noreply, %{state | next_id: id + 1, pending: Map.put(state.pending, id, from)}}
 
       # coveralls-ignore-start (a socket that refuses a frame it has not already
-      # closed, which ends the connection rather than returning here)
       {:error, reason} ->
         {:reply, {:error, reason}, state}
         # coveralls-ignore-stop
     end
   end
 
-  # Nothing is recorded as pending, so Chrome's reply is dropped on arrival the
-  # same way a reply to a command that timed out is.
   @impl true
   def handle_cast({:cast, method, params}, %__MODULE__{} = state) do
     id = state.next_id
@@ -158,19 +154,12 @@ defmodule Rail.Tools.Browser do
       {:ok, conn, responses} ->
         state = Enum.reduce(responses, %{state | conn: conn}, &handle_response/2)
 
-        # Chrome exiting closes the socket. A connection to a browser that is
-        # gone would go on accepting commands and time out on every one of them,
-        # so it ends here and whoever is holding it is told.
         if Enum.any?(responses, &closed?/1), do: {:stop, :normal, state}, else: {:noreply, state}
 
-      # The same thing arriving as an error rather than as the request finishing,
-      # which is how it reads when the other end closes mid-stream. Expected, so
-      # it is not logged and not an error.
       {:error, conn, %Mint.TransportError{reason: :closed}, _responses} ->
         {:stop, :normal, %{state | conn: conn}}
 
       # coveralls-ignore-start (a socket that fails in some way other than being
-      # closed, which nothing on this side can bring about)
       {:error, conn, reason, _responses} ->
         Logger.warning("CDP stream error: #{inspect(reason)}")
         {:stop, {:cdp_stream_error, reason}, %{state | conn: conn}}
@@ -183,7 +172,6 @@ defmodule Rail.Tools.Browser do
   end
 
   # coveralls-ignore-start (a message arriving in the gap between starting and
-  # connecting, which nothing on this side can time)
   def handle_info(_message, %__MODULE__{} = state), do: {:noreply, state}
   # coveralls-ignore-stop
 
@@ -195,9 +183,6 @@ defmodule Rail.Tools.Browser do
 
   def terminate(_reason, _state), do: :ok
 
-  # The session a command is addressed to rides at the top of the frame; everything
-  # else the method takes goes under `params`. Chrome refuses a frame carrying any
-  # other key, so the split is not cosmetic.
   defp command(id, method, params) do
     {session, params} = params |> Map.new() |> Map.pop_lazy(:session, fn -> nil end)
     frame = %{id: id, method: method, params: params}
@@ -208,22 +193,13 @@ defmodule Rail.Tools.Browser do
   defp path(%URI{path: path, query: nil}), do: path
   defp path(%URI{path: path, query: query}), do: path <> "?" <> query
 
-  # A websocket upgrade answers 101 and switches protocols, so Mint reports the
-  # status and the headers and never a finished response. The upgrade is complete
-  # when both have arrived, which can be in one message or two.
   defp await_upgrade(conn, ref, status \\ nil, headers \\ nil)
 
   defp await_upgrade(conn, ref, status, headers) when is_integer(status) and is_list(headers) do
     Mint.WebSocket.new(conn, ref, status, headers)
   end
 
-  # Only the socket's own messages are taken out of the mailbox. A plain `receive`
-  # here would swallow the first `GenServer.call` to arrive while the upgrade was
-  # still in flight, and that caller would then wait for a reply to a command that
-  # was never sent.
   # coveralls-ignore-start (the socket failing during the upgrade, and the
-  # upgrade never answering: both need a server that accepts a connection and
-  # then misbehaves at exactly that moment)
   defp await_upgrade(conn, ref, status, headers) do
     receive do
       {transport, _socket, _data} = message when transport in [:tcp, :ssl] ->
@@ -274,7 +250,6 @@ defmodule Rail.Tools.Browser do
       {:ok, %{state | conn: conn, websocket: websocket}}
     else
       # coveralls-ignore-start (a frame the library refuses to encode, or a
-      # socket that rejects a write without having closed)
       {:error, %Mint.WebSocket{} = websocket, reason} ->
         {:error, {reason, %{state | websocket: websocket}}}
 
@@ -290,7 +265,6 @@ defmodule Rail.Tools.Browser do
         Enum.reduce(frames, %{state | websocket: websocket}, &handle_frame/2)
 
       # coveralls-ignore-start (a frame that is not a valid websocket frame,
-      # which this side cannot make a server send)
       {:error, websocket, reason} ->
         Logger.warning("CDP decode error: #{inspect(reason)}")
         %{state | websocket: websocket}
@@ -299,7 +273,6 @@ defmodule Rail.Tools.Browser do
   end
 
   # coveralls-ignore-start (the stream reporting the request finishing rather
-  # than erroring, which is the other shape a closed socket can arrive in)
   defp handle_response(_other, state), do: state
 
   defp closed?({:done, _ref}), do: true
@@ -318,8 +291,6 @@ defmodule Rail.Tools.Browser do
   defp handle_frame({:close, _code, _reason}, %__MODULE__{} = state), do: state
   defp handle_frame(_frame, state), do: state
 
-  # A reply carries the id of the command that asked for it; anything without one
-  # is Chrome talking on its own.
   defp dispatch(%{"id" => id} = message, %__MODULE__{} = state) do
     case Map.pop(state.pending, id) do
       {nil, _pending} ->

@@ -183,8 +183,6 @@ defmodule Rail.Mcp.Client do
   defp messages(body) when is_binary(body), do: sse_messages(body)
   defp messages(_other), do: []
 
-  # A Streamable HTTP server may answer a POST with an event stream that carries
-  # the response (and possibly notifications before it) as `data:` lines.
   defp sse_messages(body) do
     body
     |> String.split(~r/\r?\n\r?\n/)

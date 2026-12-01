@@ -38,7 +38,6 @@ defmodule RailWeb.SignInControllerTest do
     assert html =~ ~s(href="/auth/github")
   end
 
-  # Signing out lands here, and a signed-in session arriving here is nothing to do.
   test "sends a signed-in user on to the app", %{conn: conn} do
     {:ok, user} =
       Users.register_oauth_user(%{github_id: "sign_in_gh", login: "sign_in_user", email: "sign_in@example.com"})

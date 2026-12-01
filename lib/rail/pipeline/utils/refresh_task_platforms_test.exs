@@ -15,7 +15,6 @@ defmodule Rail.Pipeline.Utils.RefreshTaskPlatformsTest do
   alias Rail.Tools.Schemas.OsProcess
 
   setup do
-    # The plan's cards name lib/ and priv/ files, so a rule for lib/rail_web makes it reach iOS.
     project =
       %Project{}
       |> Project.changeset(%{
@@ -42,7 +41,7 @@ defmodule Rail.Pipeline.Utils.RefreshTaskPlatformsTest do
     task =
       %Task{}
       |> Task.changeset(
-        %{issue_id: issue.id, stage: :engineer, worktree_name: "rtp-1", worktree_path: worktree, scratch_path: scratch},
+        %{issue_id: issue.id, stage: :engineer, branch_name: "rtp-1", checkout_path: worktree, scratch_path: scratch},
         project.id
       )
       |> Repo.insert!()
@@ -76,8 +75,8 @@ defmodule Rail.Pipeline.Utils.RefreshTaskPlatformsTest do
     task: task
   } do
     Repo.insert!(%Round{task_id: task.id, number: 1, plan: sheet_plan()})
-    {:ok, task} = Pipeline.update_task(task, %{worktree_setup_at: DateTime.utc_now()})
-    stub(Git, :get_or_create_worktree, fn _project, task -> {:ok, task.worktree_path} end)
+    {:ok, task} = Pipeline.update_task(task, %{setup_finished_at: DateTime.utc_now()})
+    stub(Git, :get_or_create_checkout, fn _project, task -> {:ok, task.checkout_path} end)
     stub(Git, :branch_fingerprint, fn _task -> %{head_sha: String.duplicate("a", 40), dirty_digest: "clean"} end)
     stub(Git, :list_diff_paths, fn _task, :base -> {:ok, []} end)
     stub(Pipeline, :start_engineer_run, fn %Run{} = run -> {:ok, %OsProcess{run: run}} end)
@@ -92,9 +91,8 @@ defmodule Rail.Pipeline.Utils.RefreshTaskPlatformsTest do
       })
 
     assert {:ok, %Run{}} = start_role_run(task, role)
-    assert %Task{sandbox_platform: :ios, worktree_setup_at: nil} = Repo.reload!(task)
+    assert %Task{sandbox_platform: :ios, setup_finished_at: nil} = Repo.reload!(task)
 
-    # Placed once, it stays where it is.
     assert {:ok, %Run{}} = start_role_run(Repo.reload!(task), role)
     assert %Task{sandbox_platform: :ios} = Repo.reload!(task)
   end

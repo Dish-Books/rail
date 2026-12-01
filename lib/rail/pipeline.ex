@@ -164,7 +164,7 @@ defmodule Rail.Pipeline do
   defdelegate stop_and_send_message(scope, run, opts \\ []), to: Actions.StopAndSendMessage
   defdelegate stop_run(scope, run, opts \\ []), to: Actions.StopRun
 
-  defdelegate start_or_resume_run(task, role, worktree_path, opts \\ []), to: Actions.StartOrResumeRun
+  defdelegate start_or_resume_run(task, role, checkout_path, opts \\ []), to: Actions.StartOrResumeRun
   defdelegate create_run(attrs), to: Actions.CreateRun
   defdelegate get_run(id), to: Actions.GetRun
   defdelegate list_runs(opts \\ []), to: Actions.ListRuns

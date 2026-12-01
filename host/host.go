@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"net"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -15,67 +16,54 @@ import (
 	"time"
 )
 
-// Sandbox is a sandbox rail-host holds a user for.
 type Sandbox struct {
 	ID      string `json:"id"`
 	User    User   `json:"user"`
 	Path    string `json:"path"`
 	Scratch string `json:"scratch,omitempty"`
 	Project string `json:"project,omitempty"`
-	// The runner's, while it runs; kept so a restarted rail-host knows it.
-	PID int `json:"pid,omitempty"`
+
+	Active bool `json:"active,omitempty"`
 }
 
-// state is what rail-host keeps across restarts, in <state_dir>/state.json.
 type state struct {
 	Sandboxes map[string]*Sandbox `json:"sandboxes"`
-	// A user made ahead, so a sandbox doesn't wait for one.
+
 	Ready *User `json:"ready,omitempty"`
 }
 
-// running is a sandbox's runner.
-type running struct {
-	proc Proc
-	// Rail asked for it to go, so its exit is no news.
-	expected bool
-}
-
-// Host is rail-host: the sandboxes it holds, and the work it does for Rail.
 type Host struct {
 	configPath string
 	sys        System
 	logger     *log.Logger
 	http       *http.Client
 
-	// ctx is Run's: calls outlive the connection they came on.
 	ctx context.Context
-	// bg is the work Run started, which tests wait for.
+
 	bg sync.WaitGroup
 
-	// ops runs Rail's calls one at a time.
 	ops sync.Mutex
-	// pool is held while the ready user is made or taken.
+
 	pool sync.Mutex
 
 	mu       sync.Mutex
 	cfg      *Config
 	st       state
-	runners  map[string]*running
-	relays   map[string]*relay
 	reserved map[int]bool
 	conn     *controlConn
-	// The pf anchor is loaded; no user is made until it is.
+
+	chans map[uint32]*tcpChan
+	dial  func(context.Context) (net.Conn, error)
+
 	isolated bool
-	// Sandboxes found gone at start, which Rail hears of once it says welcome.
+
 	gone []string
 
-	// Project caches: the builds waiting, by project, and the one running.
 	builds   map[string]cacheJob
 	building *build
 	kick     chan struct{}
-	// No build starts before this: a sandbox was just made, and its start is
-	// on its way.
-	quietUntil time.Time
+
+	creating int
 }
 
 var sandboxID = regexp.MustCompile(`^[A-Za-z0-9_-]{1,64}$`)
@@ -89,9 +77,9 @@ func newHost(cfg *Config, configPath string, sys System, logger *log.Logger) *Ho
 		ctx:        context.Background(),
 		cfg:        cfg,
 		st:         state{Sandboxes: map[string]*Sandbox{}},
-		runners:    map[string]*running{},
-		relays:     map[string]*relay{},
 		reserved:   map[int]bool{},
+		chans:      map[uint32]*tcpChan{},
+		dial:       dialSSH,
 		builds:     map[string]cacheJob{},
 		kick:       make(chan struct{}, 1),
 	}
@@ -105,8 +93,6 @@ func (h *Host) config() *Config {
 	return h.cfg
 }
 
-// reload reads the config file again, keeping the last one if it can't. A
-// new developer_dir or env applies from the next start.
 func (h *Host) reload() *Config {
 	cfg, err := loadConfig(h.configPath, os.Geteuid())
 	if err != nil {
@@ -128,7 +114,6 @@ func (h *Host) dir(parts ...string) string {
 	return filepath.Join(append([]string{h.config().StateDir}, parts...)...)
 }
 
-// Run serves Rail until ctx ends.
 func (h *Host) Run(ctx context.Context) error {
 	h.ctx = ctx
 	if err := h.setup(); err != nil {
@@ -141,24 +126,17 @@ func (h *Host) Run(ctx context.Context) error {
 	h.background(func() { h.isolate(ctx) })
 	h.background(func() { h.runBuilds(ctx) })
 	h.controlLoop(ctx)
-	// Runners outlive rail-host; their relays come back when it does.
-	h.mu.Lock()
-	for _, r := range h.relays {
-		r.close()
-	}
-	h.mu.Unlock()
 	return nil
 }
 
-// setup makes rail-host's folders.
 func (h *Host) setup() error {
 	for _, d := range []struct {
 		path string
 		mode os.FileMode
 	}{
-		// Sandbox users reach their relay sockets and the runner through it.
-		{h.dir(), 0o755}, {h.dir("relay"), 0o755}, {h.dir("bin"), 0o755},
-		{h.dir("logs"), 0o700}, {h.dir("caches"), 0o700},
+		{h.dir(), 0o700}, {h.dir("logs"), 0o700}, {h.dir("caches"), 0o700},
+
+		{principalsDir, 0o755},
 	} {
 		if err := os.MkdirAll(d.path, d.mode); err != nil {
 			return err
@@ -199,7 +177,6 @@ func (h *Host) load() error {
 	return nil
 }
 
-// save writes the state; the caller holds mu.
 func (h *Host) save() {
 	data, _ := json.MarshalIndent(h.st, "", "  ")
 	path := filepath.Join(h.cfg.StateDir, "state.json")
@@ -212,10 +189,6 @@ func (h *Host) save() {
 	}
 }
 
-// recover takes back what rail-host held before it restarted: runners still
-// running are watched and relayed again; sandboxes whose user went are
-// dropped, and Rail is told; users in the range that nothing holds, left by a
-// build or a crash, are deleted.
 func (h *Host) recover(ctx context.Context) {
 	users, err := h.listUsers(ctx)
 	if err != nil {
@@ -225,7 +198,6 @@ func (h *Host) recover(ctx context.Context) {
 	cfg := h.config()
 	h.mu.Lock()
 	held := map[int]bool{}
-	var relayed []*Sandbox
 	for id, s := range h.st.Sandboxes {
 		if users[s.User.UID] != s.User.Name {
 			h.logf("sandbox %s's user %s is gone", id, s.User.Name)
@@ -235,14 +207,6 @@ func (h *Host) recover(ctx context.Context) {
 		}
 		held[s.User.UID] = true
 		h.reserved[s.User.UID] = true
-		if s.PID > 0 && h.sys.Alive(s.PID) {
-			r := &running{proc: &adopted{pid: s.PID, sys: h.sys}}
-			h.runners[id] = r
-			relayed = append(relayed, s)
-			h.background(func() { h.watch(id, r) })
-		} else {
-			s.PID = 0
-		}
 	}
 	if r := h.st.Ready; r != nil {
 		if users[r.UID] == r.Name {
@@ -255,16 +219,6 @@ func (h *Host) recover(ctx context.Context) {
 	h.save()
 	h.mu.Unlock()
 
-	for _, s := range relayed {
-		rl, err := h.listenRelay(s)
-		if err != nil {
-			h.logf("relay for sandbox %s: %v", s.ID, err)
-			continue
-		}
-		h.mu.Lock()
-		h.relays[s.ID] = rl
-		h.mu.Unlock()
-	}
 	for uid, name := range users {
 		if uid >= cfg.UIDMin && uid <= cfg.UIDMax && !held[uid] && name == userName(uid) {
 			h.logf("deleting %s, which no sandbox holds", name)
@@ -275,7 +229,6 @@ func (h *Host) recover(ctx context.Context) {
 	}
 }
 
-// fillPool makes the ready user if there is none.
 func (h *Host) fillPool(ctx context.Context) {
 	h.pool.Lock()
 	defer h.pool.Unlock()
@@ -296,7 +249,6 @@ func (h *Host) fillPool(ctx context.Context) {
 	h.mu.Unlock()
 }
 
-// takeUser hands over the ready user, or makes one, and makes the next.
 func (h *Host) takeUser(ctx context.Context) (*User, error) {
 	h.mu.Lock()
 	isolated := h.isolated
@@ -331,8 +283,6 @@ type createResult struct {
 	Home string `json:"home"`
 }
 
-// create makes the sandbox's user, its checkout's and scratch folders, and
-// clones its project's cache in.
 func (h *Host) create(ctx context.Context, p createParams) (any, error) {
 	if !sandboxID.MatchString(p.Sandbox) {
 		return nil, fmt.Errorf("bad sandbox id %q", p.Sandbox)
@@ -347,13 +297,29 @@ func (h *Host) create(ctx context.Context, p createParams) (any, error) {
 		return nil, errors.New("create needs the checkout's path")
 	}
 	h.mu.Lock()
+	h.creating++
+	h.mu.Unlock()
+	defer func() {
+		h.mu.Lock()
+		h.creating--
+		h.mu.Unlock()
+		h.wake()
+	}()
+	h.stopBuild()
+	h.mu.Lock()
 	s := h.st.Sandboxes[p.Sandbox]
+	if s != nil {
+		s.Active = true
+		h.save()
+	}
 	h.mu.Unlock()
 	if s != nil {
+		if err := writePrincipals(s.User); err != nil {
+			return nil, err
+		}
 		return createResult{User: s.User.Name, Home: s.User.Home}, nil
 	}
 
-	h.stopBuild()
 	u, err := h.takeUser(ctx)
 	if err != nil {
 		return nil, err
@@ -367,7 +333,15 @@ func (h *Host) create(ctx context.Context, p createParams) (any, error) {
 			return nil, err
 		}
 	}
-	s = &Sandbox{ID: p.Sandbox, User: *u, Path: p.Path, Scratch: p.Scratch, Project: p.Project}
+	if err := writePrincipals(*u); err != nil {
+		_ = h.removeUser(ctx, *u)
+		return nil, err
+	}
+	if err := h.writeShellEnv(ctx, cfg, *u); err != nil {
+		_ = h.removeUser(ctx, *u)
+		return nil, err
+	}
+	s = &Sandbox{ID: p.Sandbox, User: *u, Path: p.Path, Scratch: p.Scratch, Project: p.Project, Active: true}
 	h.mu.Lock()
 	h.st.Sandboxes[s.ID] = s
 	h.save()
@@ -375,18 +349,13 @@ func (h *Host) create(ctx context.Context, p createParams) (any, error) {
 
 	if p.Project != "" {
 		if err := h.cloneCache(ctx, p.Project, *u, p.Path); err != nil {
-			// A task without the cache still runs, only slower.
+
 			h.logf("cloning project %s's cache for sandbox %s: %v", p.Project, s.ID, err)
 		}
 	}
 	return createResult{User: u.Name, Home: u.Home}, nil
 }
 
-// How long after a create or start no cache build starts.
-var quietAfterCreate = time.Minute
-
-// under reports whether path is a clean absolute path strictly inside one of
-// roots.
 func under(path string, roots []string) bool {
 	if !filepath.IsAbs(path) || filepath.Clean(path) != path {
 		return false
@@ -399,9 +368,6 @@ func under(path string, roots []string) bool {
 	return false
 }
 
-// ownedDir makes path, its parents root's, and gives path to uid alone. One
-// that is there already is left from a sandbox rail-host no longer holds, and
-// goes first.
 func ownedDir(path string, uid int) error {
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		return err
@@ -415,157 +381,15 @@ func ownedDir(path string, uid int) error {
 	return lchown(path, uid, staffGID)
 }
 
-// staffGID is macOS's staff group, every sandbox user's primary group.
 const staffGID = 20
 
-// lchown is os.Lchown; a variable so the tests, which aren't root, can watch
-// it.
 var lchown = os.Lchown
-
-type startParams struct {
-	Sandbox string            `json:"sandbox"`
-	Token   string            `json:"token"`
-	Env     map[string]string `json:"env"`
-}
-
-type startResult struct {
-	PID int `json:"pid"`
-}
-
-// start starts the sandbox's runner as its user, stopping one that runs.
-func (h *Host) start(ctx context.Context, p startParams) (any, error) {
-	h.mu.Lock()
-	s := h.st.Sandboxes[p.Sandbox]
-	h.mu.Unlock()
-	if s == nil {
-		return nil, fmt.Errorf("no sandbox %q: create it first", p.Sandbox)
-	}
-	if p.Token == "" {
-		return nil, errors.New("start needs the sandbox's token")
-	}
-	cfg := h.reload()
-	h.stopBuild()
-	h.stopRunner(ctx, s, 10*time.Second)
-
-	runner, err := h.runner(ctx)
-	if err != nil {
-		return nil, err
-	}
-	rl, err := h.listenRelay(s)
-	if err != nil {
-		return nil, err
-	}
-	h.mu.Lock()
-	if old := h.relays[s.ID]; old != nil {
-		old.close()
-	}
-	h.relays[s.ID] = rl
-	h.mu.Unlock()
-
-	if err := h.startPostgres(ctx, cfg, s.User); err != nil {
-		return nil, err
-	}
-	env := map[string]string{}
-	for k, v := range p.Env {
-		env[k] = v
-	}
-	env["RAIL_SANDBOX_URL"] = cfg.runnerURL()
-	env["RAIL_SANDBOX_TOKEN"] = p.Token
-	env["RAIL_SANDBOX_UNIX_SOCKET"] = rl.path
-
-	logFile, err := os.OpenFile(h.dir("logs", s.ID+".log"), os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600)
-	if err != nil {
-		return nil, err
-	}
-	defer logFile.Close()
-	proc, err := h.sys.Start(Cmd{Argv: asUser(s.User, s.User.Home, userEnv(cfg, s.User, env), runner), Stdout: logFile})
-	if err != nil {
-		return nil, fmt.Errorf("starting the runner: %w", err)
-	}
-	r := &running{proc: proc}
-	h.mu.Lock()
-	h.runners[s.ID] = r
-	s.PID = proc.Pid()
-	h.save()
-	h.mu.Unlock()
-	h.background(func() { h.watch(s.ID, r) })
-	h.logf("started sandbox %s's runner as %s, pid %d", s.ID, s.User.Name, s.PID)
-	return startResult{PID: s.PID}, nil
-}
-
-// watch waits for a runner to exit, and tells Rail when nobody asked it to.
-func (h *Host) watch(id string, r *running) {
-	err := r.proc.Wait()
-	h.mu.Lock()
-	if h.runners[id] != r {
-		h.mu.Unlock()
-		return
-	}
-	delete(h.runners, id)
-	if s := h.st.Sandboxes[id]; s != nil {
-		s.PID = 0
-		h.save()
-	}
-	expected := r.expected
-	h.mu.Unlock()
-	h.wake()
-	if expected {
-		return
-	}
-	reason := "the runner exited"
-	if err != nil {
-		reason += ": " + err.Error()
-	}
-	h.logf("sandbox %s: %s", id, reason)
-	h.emit(stateMsg{T: "state", Sandbox: id, State: "stopped", Reason: reason})
-}
-
-// How long past its grace a stopped runner's exit is waited for.
-var exitWait = 5 * time.Second
-
-// stopRunner stops s's user's processes, its runner's among them, and waits
-// for the runner's exit to be seen.
-func (h *Host) stopRunner(ctx context.Context, s *Sandbox, grace time.Duration) {
-	h.mu.Lock()
-	r := h.runners[s.ID]
-	if r != nil {
-		r.expected = true
-	}
-	h.mu.Unlock()
-	h.killUser(ctx, s.User.UID, grace)
-	if r == nil {
-		return
-	}
-	deadline := time.After(grace + exitWait)
-	for {
-		h.mu.Lock()
-		still := h.runners[s.ID] == r
-		h.mu.Unlock()
-		if !still {
-			return
-		}
-		select {
-		case <-deadline:
-			// Gone or not, it is no longer this sandbox's runner.
-			h.mu.Lock()
-			if h.runners[s.ID] == r {
-				delete(h.runners, s.ID)
-				s.PID = 0
-				h.save()
-			}
-			h.mu.Unlock()
-			return
-		case <-time.After(killPoll):
-		}
-	}
-}
 
 type stopParams struct {
 	Sandbox string `json:"sandbox"`
 	GraceMs int    `json:"grace_ms"`
 }
 
-// stop stops the sandbox's processes and keeps its user and home.
 func (h *Host) stop(ctx context.Context, p stopParams) (any, error) {
 	h.mu.Lock()
 	s := h.st.Sandboxes[p.Sandbox]
@@ -573,8 +397,12 @@ func (h *Host) stop(ctx context.Context, p stopParams) (any, error) {
 	if s == nil {
 		return struct{}{}, nil
 	}
-	h.stopRunner(ctx, s, time.Duration(p.GraceMs)*time.Millisecond)
-	h.closeRelay(s.ID)
+	h.closeChannels(func(t *tcpChan) bool { return t.sandbox == s.ID }, "the sandbox stopped")
+	h.killUser(ctx, s.User.UID, time.Duration(p.GraceMs)*time.Millisecond)
+	h.mu.Lock()
+	s.Active = false
+	h.save()
+	h.mu.Unlock()
 	h.wake()
 	return struct{}{}, nil
 }
@@ -583,8 +411,6 @@ type deleteParams struct {
 	Sandbox string `json:"sandbox"`
 }
 
-// delete stops the sandbox's processes and deletes its user, its home and its
-// folders.
 func (h *Host) delete(ctx context.Context, p deleteParams) (any, error) {
 	h.mu.Lock()
 	s := h.st.Sandboxes[p.Sandbox]
@@ -592,8 +418,7 @@ func (h *Host) delete(ctx context.Context, p deleteParams) (any, error) {
 	if s == nil {
 		return struct{}{}, nil
 	}
-	h.stopRunner(ctx, s, 2*time.Second)
-	h.closeRelay(s.ID)
+	h.closeChannels(func(t *tcpChan) bool { return t.sandbox == s.ID }, "the sandbox was deleted")
 	if err := h.removeUser(ctx, s.User); err != nil {
 		return nil, err
 	}
@@ -604,7 +429,6 @@ func (h *Host) delete(ctx context.Context, p deleteParams) (any, error) {
 			}
 		}
 	}
-	_ = os.Remove(h.dir("logs", s.ID+".log"))
 	h.mu.Lock()
 	delete(h.st.Sandboxes, s.ID)
 	h.save()
@@ -613,38 +437,60 @@ func (h *Host) delete(ctx context.Context, p deleteParams) (any, error) {
 	return struct{}{}, nil
 }
 
-func (h *Host) closeRelay(id string) {
-	h.mu.Lock()
-	rl := h.relays[id]
-	delete(h.relays, id)
-	h.mu.Unlock()
-	if rl != nil {
-		rl.close()
+func (h *Host) active() bool {
+	for _, s := range h.st.Sandboxes {
+		if s.Active {
+			return true
+		}
 	}
+	return false
 }
 
-// anyRunning reports whether any sandbox's runner runs.
-func (h *Host) anyRunning() bool {
-	h.mu.Lock()
-	defer h.mu.Unlock()
-	return len(h.runners) > 0
-}
+var principalsDir = "/etc/rail-host/principals"
 
-// adopted is a runner started before rail-host restarted, which it can't wait
-// on, only look for.
-type adopted struct {
-	pid int
-	sys System
-}
-
-// How often an adopted runner is looked for.
-var adoptPoll = 2 * time.Second
-
-func (a *adopted) Pid() int { return a.pid }
-
-func (a *adopted) Wait() error {
-	for a.sys.Alive(a.pid) {
-		time.Sleep(adoptPoll)
+func writePrincipals(u User) error {
+	if err := writeRootFile(filepath.Join(principalsDir, u.Name), []byte(u.Name+"\n")); err != nil {
+		return fmt.Errorf("writing %s's principals: %w", u.Name, err)
 	}
 	return nil
+}
+
+func (h *Host) writeShellEnv(ctx context.Context, cfg *Config, u User) error {
+	var b strings.Builder
+	for _, kv := range userEnv(cfg, u, nil) {
+		k, v, _ := strings.Cut(kv, "=")
+		switch k {
+		case "HOME", "USER", "LOGNAME", "SHELL":
+			continue
+		}
+		fmt.Fprintf(&b, "export %s=%s\n", k, shellQuote(v))
+	}
+	b.WriteString("[ -r \"$HOME/.rail-env\" ] && . \"$HOME/.rail-env\"\n")
+	argv := asUser(u, u.Home, userEnv(cfg, u, nil), "/bin/sh", "-c", "umask 022 && cat > .zshenv")
+	if _, err := h.sys.Run(ctx, Cmd{Argv: argv, Stdin: strings.NewReader(b.String())}); err != nil {
+		return fmt.Errorf("writing %s's .zshenv: %w", u.Name, err)
+	}
+	return nil
+}
+
+func shellQuote(s string) string {
+	return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'"
+}
+
+func writeRootFile(path string, data []byte) error {
+	tmp := path + ".new"
+	err := os.WriteFile(tmp, data, 0o644)
+	if err == nil {
+		err = os.Chmod(tmp, 0o644)
+	}
+	if err == nil {
+		err = lchown(tmp, 0, 0)
+	}
+	if err == nil {
+		err = os.Rename(tmp, path)
+	}
+	if err != nil {
+		_ = os.Remove(tmp)
+	}
+	return err
 }

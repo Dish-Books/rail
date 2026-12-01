@@ -11,9 +11,7 @@ defmodule Rail.Triage.Schemas.ChatMessage do
   schema "triage_chat_messages" do
     field :author, Ecto.Enum, values: [:person, :agent]
     field :text, :string
-    # What a pass changed, such as "Edited the reply · Removed item 3".
     field :changes, :string
-    # The names of the pictures sent with a person's line, in the record's chat-images folder.
     field :images, {:array, :string}, default: []
 
     belongs_to :thread, Thread

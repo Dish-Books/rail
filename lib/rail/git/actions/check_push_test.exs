@@ -4,7 +4,6 @@ defmodule Rail.Git.Actions.CheckPushTest do
   alias Rail.Git
   alias Rail.GitHub.Client
 
-  # The project's clone fetches from origin, and the task's repository and checkout from the clone, as Rail lays them out.
   setup do
     %{checkout: checkout} = context = create_task_checkout()
     git!(checkout, ["commit", "--allow-empty", "-m", "the work"])
@@ -23,7 +22,6 @@ defmodule Rail.Git.Actions.CheckPushTest do
     assert :ok = Git.check_push(task)
   end
 
-  # A rebase, an amend or a reset of a pushed commit all leave the remote's tip out of the branch, a tip it once had.
   test "a branch that rewrote a commit it pushed is refused as rewritten", %{
     task: task,
     checkout: checkout,
@@ -35,23 +33,21 @@ defmodule Rail.Git.Actions.CheckPushTest do
     assert {:error, :history_rewritten} = Git.check_push(task)
   end
 
-  # The token's fetch is the clone's, and the checkout's origin is never asked.
-  test "reads origin through the project's clone, whatever the checkout names as origin", %{
+  test "reads origin through the project's clone, whatever the repository last had of it", %{
     task: task,
     repo: repo,
     checkout: checkout,
     push: push
   } do
     assert :ok = push.()
-    git!(repo, ["update-ref", "-d", "refs/remotes/origin/#{task.worktree_name}"])
-    git!(checkout, ["remote", "set-url", "origin", "/tmp/nowhere_#{System.unique_integer([:positive])}"])
+    git!(repo, ["update-ref", "-d", "refs/remotes/origin/#{task.branch_name}"])
     git!(checkout, ["commit", "--amend", "--allow-empty", "-m", "the work, reworded"])
 
     assert {:error, :history_rewritten} = Git.check_push(task)
   end
 
   test "a remote someone else pushed to outside Rail is said so, and merging it in is the way on", %{
-    task: %{worktree_name: branch} = task,
+    task: %{branch_name: branch} = task,
     checkout: checkout,
     remote: remote,
     push: push
@@ -68,6 +64,7 @@ defmodule Rail.Git.Actions.CheckPushTest do
 
     assert {:error, :pushed_outside_rail} = Git.check_push(task)
 
+    git!(checkout, ["fetch", "--quiet", "origin"])
     git!(checkout, ["merge", "--no-edit", "origin/#{branch}"])
     assert :ok = Git.check_push(task)
   end
@@ -80,19 +77,16 @@ defmodule Rail.Git.Actions.CheckPushTest do
     assert :ok = Git.check_push(task)
   end
 
-  test "under the docker runtime the remote branch goes only into the task's repository", %{
+  test "the remote branch goes into the task's repository, where the sandbox's checkout fetches it from", %{
     task: task,
     repo: repo,
     checkout: checkout,
     push: push
   } do
     assert :ok = push.()
-    stub(Rail, :sandbox_runtime, fn -> :docker end)
-    git!(checkout, ["update-ref", "-d", "refs/remotes/origin/#{task.worktree_name}"])
-    git!(repo, ["update-ref", "-d", "refs/remotes/origin/#{task.worktree_name}"])
+    git!(repo, ["update-ref", "-d", "refs/remotes/origin/#{task.branch_name}"])
 
     assert :ok = Git.check_push(task)
-    assert git!(repo, ["rev-parse", "refs/remotes/origin/#{task.worktree_name}"]) == git!(checkout, ["rev-parse", "HEAD"])
-    assert {_none, 128} = Rail.Tools.run("git", ["rev-parse", "--verify", "origin/#{task.worktree_name}"], cd: checkout)
+    assert git!(repo, ["rev-parse", "refs/remotes/origin/#{task.branch_name}"]) == git!(checkout, ["rev-parse", "HEAD"])
   end
 end

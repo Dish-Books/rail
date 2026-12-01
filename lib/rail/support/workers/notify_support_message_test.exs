@@ -63,7 +63,6 @@ defmodule Rail.Support.Workers.NotifySupportMessageTest do
     Req.Test.expect(Intercom, &Req.Test.json(&1, payload))
     {:ok, conversation} = Support.sync_intercom_conversation(workspace, payload["id"])
 
-    # Someone who would be told: a dev on the project with Slack linked and support messages on.
     subscriber = fn attrs ->
       id = System.unique_integer([:positive])
 
@@ -119,7 +118,6 @@ defmodule Rail.Support.Workers.NotifySupportMessageTest do
     } do
       %User{id: told_id} = subscriber.(%{})
       %User{id: support_id} = subscriber.(%{role: :support})
-      # An admin sees every project, so needs none granted.
       %User{id: admin_id} = admin = subscriber.(%{admin: true, project_ids: []})
       _tester = subscriber.(%{role: :tester})
       _other_project = subscriber.(%{project_ids: ["prj_elsewhere"]})
@@ -253,7 +251,6 @@ defmodule Rail.Support.Workers.NotifySupportMessageTest do
       {:ok, admin} = Users.update_user(system_scope(), subscriber.(%{}), %{admin: true, project_ids: [project.id]})
       {:ok, _removed} = Users.remove_user(Scope.for_user(admin), removed.id)
 
-      # No Slack expectation is set, so any message would fail the test.
       for %User{id: user_id} <- [turned_off, unlinked, removed] do
         assert :ok =
                  perform_job(NotifySupportMessage, %{

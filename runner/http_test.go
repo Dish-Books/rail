@@ -8,7 +8,6 @@ import (
 	"testing"
 )
 
-// claudeEnv starts a Claude process and returns the address and token the runner gave it.
 func claudeEnv(t *testing.T, fc *fakeConn) (url, token, mcp string) {
 	t.Helper()
 	fc.send(msg{
@@ -26,7 +25,6 @@ func claudeEnv(t *testing.T, fc *fakeConn) (url, token, mcp string) {
 	return lines[0], lines[1], lines[2]
 }
 
-// request reads a request's open, body and eof as Rail would, acking the body.
 func request(t *testing.T, fc *fakeConn) (open msg, body string) {
 	t.Helper()
 	open = fc.waitMsg(t, "open")
@@ -87,7 +85,7 @@ func TestClaudeRequestGoesOverTheSocketAndStreamsBack(t *testing.T) {
 	if resp.StatusCode != 200 || resp.Header.Get("Content-Type") != "text/event-stream" {
 		t.Fatalf("response %d %v", resp.StatusCode, resp.Header)
 	}
-	// The first part arrives before the rest is sent: the answer streams.
+
 	br := bufio.NewReader(resp.Body)
 	line, err := br.ReadString('\n')
 	if err != nil || line != "event: one\n" {
@@ -124,7 +122,6 @@ func TestOnlyAProcessGivenATokenReachesClaude(t *testing.T) {
 		}
 	}
 
-	// Once Rail settles the process, its token is worth nothing.
 	fc.send(msg{"t": "done", "id": "agent-1"})
 	waitFor(t, func() bool {
 		td.mu.Lock()

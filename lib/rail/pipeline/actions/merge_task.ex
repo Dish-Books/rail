@@ -39,7 +39,6 @@ defmodule Rail.Pipeline.Actions.MergeTask do
          :ok <- plan_approved(task),
          :ok <- Pipeline.check_learnings(task),
          :ok <- claim(task) do
-      # As claimed, so clearing the claim afterwards is a change the update writes.
       task = %{Repo.reload!(task) | project: task.project}
       broadcast_pipeline_changed(task)
 
@@ -50,7 +49,6 @@ defmodule Rail.Pipeline.Actions.MergeTask do
   defp settle({:ok, sha}, %Scope{} = scope, %Task{} = task, _attempt),
     do: merged(task, %{merged_at: DateTime.utc_now(), merged_by_id: scope.user && scope.user.id, merge_sha: sha})
 
-  # Nothing was asked of GitHub as anyone, so there is no refusal to keep: the claim is let go and the lead told.
   defp settle({:error, :no_github_token}, _scope, %Task{} = task, _attempt) do
     task |> Task.changeset(%{merge_started_at: nil}) |> Repo.update!() |> broadcast_pipeline_changed()
     {:error, :no_github_token}
@@ -58,8 +56,6 @@ defmodule Rail.Pipeline.Actions.MergeTask do
 
   defp settle({:error, reason}, %Scope{} = scope, %Task{} = task, attempt), do: read_refusal(scope, task, reason, attempt)
 
-  # Work its owner started without approval merges only once a lead approved the plan. A task with no round
-  # never had a plan to approve.
   defp plan_approved(%Task{} = task) do
     case Pipeline.list_rounds(task) do
       [%Round{approved_at: nil} | _later] -> {:error, :plan_not_approved}
@@ -67,8 +63,6 @@ defmodule Rail.Pipeline.Actions.MergeTask do
     end
   end
 
-  # Taken in one statement, so of two clicks only one finds the task unclaimed; a claim older than a minute
-  # is one whose caller died, and gives way.
   defp claim(%Task{} = task) do
     now = DateTime.utc_now()
     abandoned = DateTime.shift(now, second: -Task.merge_claim_seconds())
@@ -87,7 +81,6 @@ defmodule Rail.Pipeline.Actions.MergeTask do
     if claimed == 1, do: :ok, else: {:error, unclaimable(task)}
   end
 
-  # Read again, since what turned the claim away is what another tab did after this one loaded the task.
   defp unclaimable(%Task{} = task) do
     case Repo.reload!(task) do
       %Task{merged_at: %DateTime{}} -> :merged
@@ -98,8 +91,6 @@ defmodule Rail.Pipeline.Actions.MergeTask do
     end
   end
 
-  # As the tech lead, like the pull request was opened as its owner, and as the app when GitHub will not let them.
-  # A lead GitHub does not know by their token signs in again rather than merging as the app.
   defp merge(%Scope{user: %User{}} = scope, %Task{project: %Project{} = project} = task) do
     with {:ok, token} <- Users.github_token(scope) do
       case GitHub.merge_pull_request(token, project.github_repo, task.pr_number) do
@@ -118,7 +109,6 @@ defmodule Rail.Pipeline.Actions.MergeTask do
     end
   end
 
-  # The next children start without waiting on the issue to complete, whose own job is the same one.
   defp merged(%Task{} = task, merge) do
     {:ok, task} =
       Repo.transaction(fn ->
@@ -139,8 +129,6 @@ defmodule Rail.Pipeline.Actions.MergeTask do
     Pipeline.enter_stage(task, :merged, start: false)
   end
 
-  # The pull request is read before a refusal is kept, since what GitHub turns away may be merged there already,
-  # or still a draft, which Rail opens it as and may have failed to take it out of once Review finished.
   defp read_refusal(%Scope{} = scope, %Task{project: %Project{} = project} = task, reason, attempt) do
     with {:ok, token} <- GitHub.installation_token(project.github_installation_id),
          {:ok, pull} <- GitHub.get_pull_request(token, project.github_repo, task.pr_number) do
@@ -154,7 +142,6 @@ defmodule Rail.Pipeline.Actions.MergeTask do
     end
   end
 
-  # Who merged it and when are GitHub's, not the clicker's, and a merger with no Rail account is left unnamed.
   defp merged_elsewhere(%Task{} = task, pull, reason) do
     with %{"merge_commit_sha" => "" <> sha, "merged_at" => "" <> at} <- pull,
          {:ok, merged_at, _offset} <- DateTime.from_iso8601(at) do
@@ -164,7 +151,6 @@ defmodule Rail.Pipeline.Actions.MergeTask do
     end
   end
 
-  # A draft is taken out of draft as the app, like Review does, and the merge asked for once more, still claimed.
   defp undraft(%Scope{} = scope, %Task{} = task, token, node_id) do
     case GitHub.mark_pull_request_ready(token, node_id) do
       :ok ->
@@ -185,8 +171,6 @@ defmodule Rail.Pipeline.Actions.MergeTask do
 
   defp merger_id(_unknown), do: nil
 
-  # The default branch moving under the pull request is the usual refusal, and Rail may not have fetched it yet, so
-  # the branch is checked against a fresh fetch: when it is behind, Update shows beside the refusal.
   defp refused(%Task{} = task, reason) do
     message = message(reason)
 
@@ -203,7 +187,6 @@ defmodule Rail.Pipeline.Actions.MergeTask do
     {:error, {:merge_refused, message}}
   end
 
-  # GraphQL answers a mutation it turned down with 200 and its errors, rather than a status of its own.
   defp message({:still_draft, {:github_api_error, _status, %{"errors" => [%{"message" => "" <> said} | _rest]}}}),
     do: "The pull request is a draft, and GitHub would not take it out of draft: #{said}"
 

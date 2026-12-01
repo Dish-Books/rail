@@ -1,11 +1,3 @@
-// Command rail-runner is the process inside every Rail sandbox. It holds one
-// WebSocket to Rail (docs/sandbox-socket.md) and runs commands and git for it.
-//
-// One binary answers to several names, chosen by the basename of argv[0]:
-//
-//   - rail-runner: the daemon.
-//   - git-remote-rail: git's remote helper for rail:: URLs.
-//   - rail-sign: git's gpg.ssh.program, which has Rail sign commits.
 package main
 
 import (
@@ -17,10 +9,10 @@ import (
 	"syscall"
 )
 
-// version is set at build time with -ldflags "-X main.version=...".
 var version = "dev"
 
 const (
+	daemonName       = "rail-runner"
 	remoteHelperName = "git-remote-rail"
 	signName         = "rail-sign"
 )
@@ -42,14 +34,8 @@ func run(args []string) int {
 		case "version", "--version", "-version":
 			fmt.Println(version)
 			return 0
-		case writeFilesCmd:
-			return writeFilesMain()
-		case readFileCmd:
-			if len(args) != 3 {
-				fmt.Fprintln(os.Stderr, "usage: rail-runner "+readFileCmd+" <path>")
-				return 1
-			}
-			return readFileMain(args[2])
+		case sshProxyCmd:
+			return sshProxyMain(args[2:])
 		}
 	}
 

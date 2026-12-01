@@ -1,6 +1,4 @@
 defmodule Rail.GitHub.ClientTest do
-  # Serial: some of these swap the app's key in the application env, which every
-  # test minting a token reads.
   use Rail.DataCase, async: false
 
   alias Rail.GitHub.Client

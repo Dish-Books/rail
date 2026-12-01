@@ -141,7 +141,6 @@ defmodule RailWeb.Components.DiffCommentTest do
     assert Floki.text(quote) =~ "  filters = parse()"
   end
 
-  # Everyone sees a sent comment, but only its author acts on it.
   test "someone else's comment names them and offers nothing to do but open it" do
     comment = %DiffComment{
       id: "dcm_teammates",
@@ -170,7 +169,6 @@ defmodule RailWeb.Components.DiffCommentTest do
     refute open =~ "Unresolve"
   end
 
-  # Comments are shared once sent, so a folded row still says whose it is.
   test "a folded resolved comment names its author" do
     comment = %DiffComment{
       id: "dcm_folded",

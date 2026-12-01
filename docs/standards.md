@@ -6,15 +6,15 @@ This file contains the standards for how we write code for Rail. All standards a
 
 We use Mise to manage our development environment and ensure all developers are running on the same version of all tools.
 
-`mise run ci` runs every CI gate locally and pushes a receipt the PR check verifies; `scripts/setup-worktree.sh` isolates a worktree's ports and databases. See [local-ci.md](local-ci.md).
+`mise run ci` runs every CI gate locally and pushes a receipt the PR check verifies. See [local-ci.md](local-ci.md).
 
 ## System dependencies
 
-Three things Rail needs are not Mise's to manage, because they are a database extension, browsers and codecs rather than language runtimes. [docs/machine-setup.md](machine-setup.md) walks a whole machine through setup, with a check for each step:
+Three things Rail needs are not Mise's to manage, because they are a database extension, browsers and codecs rather than language runtimes:
 
-- **pgvector**, which the learnings tables store embeddings in. The local Postgres needs the extension: `docker-compose.yml` runs `pgvector/pgvector:pg17-trixie`, and `brew install pgvector` adds it to a Homebrew Postgres.
-- **Chrome**, which the QA and demo stages drive. Rail looks for Google Chrome or Chromium in the usual places.
-- **ffmpeg**, which encodes a demo recording's frames into the video the panel plays. Without it a demo still records, but the run reports that it could not be encoded. `brew install ffmpeg` on macOS; it is in the runner image's `apt-get` list for deploys.
+- **pgvector**, which the learnings tables store embeddings in. The local Postgres needs the extension: a task's pod runs `pgvector/pgvector:pg17-trixie` (`.rail/sandbox.yml`), and `brew install pgvector` adds it to a Homebrew Postgres.
+- **Chrome**, which the QA and demo stages drive. In the cluster it is a container in each task's pod (`chromedp/headless-shell`), never in Rail's own.
+- **ffmpeg**, which encodes a demo recording's frames into the video the panel plays. Without it a demo still records, but the run reports that it could not be encoded. `brew install ffmpeg` on macOS; it is in Rail's image (`images/rail/Dockerfile`).
 
 ## Contexts
 
@@ -155,10 +155,9 @@ end
 
 ### Comments
 
-- Don't write comments that describe *what* the code is doing — the code already says that, and such comments rot as the code changes.
-- Only add a comment to explain *why* a decision was made, and only when that reasoning isn't intuitive from the code itself.
-- Keep every comment to one or two lines. Never a paragraph. This includes `@moduledoc` and `@doc` bodies.
-- Long rationale does not belong in code - cut it to the one line that matters.
+- Code carries no comments, in any language: Elixir, HEEx, Go, JavaScript, CSS, shell, Dockerfiles and YAML. Names, small functions and tests say what code does and why.
+- The only comments are tool directives: `coveralls-ignore` with its reason, `credo:`, `sobelow_skip`, a shebang, a Dockerfile's `# syntax=`, and Go's `//go:`.
+- `@moduledoc` and `@doc` are documentation, not comments. Keep each to one or two lines. Never a paragraph.
 
 ## Integrating with External Services
 

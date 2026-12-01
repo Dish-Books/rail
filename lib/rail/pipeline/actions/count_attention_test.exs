@@ -92,7 +92,6 @@ defmodule Rail.Pipeline.Actions.CountAttentionTest do
     assert Pipeline.count_attention(owner_user_id: owner.id) == 1
   end
 
-  # Review is worked by the Review lead, so it is the lead's runs that count there.
   test "only the latest run at a task's stage counts, not one it has retried", %{roles: roles, task_for: task_for} do
     now = DateTime.utc_now()
     task = task_for.(:review)
@@ -299,7 +298,6 @@ defmodule Rail.Pipeline.Actions.CountAttentionTest do
         Repo.preload(child, [:issue, :project])
       end
 
-    # The parent's own Plan run, latched done at approval.
     {:ok, _plan} =
       Pipeline.create_run(%{
         task_id: parent.id,
@@ -328,7 +326,6 @@ defmodule Rail.Pipeline.Actions.CountAttentionTest do
 
     assert Pipeline.count_attention(project_id: [project.id]) == 2
 
-    # Canceling the first takes it off its owner's list, and blocks the third, which builds on it.
     blocked.issue |> Issue.tracker_changeset(%{state: :canceled}) |> Repo.update!()
     assert Pipeline.count_attention(project_id: [project.id]) == 2
 

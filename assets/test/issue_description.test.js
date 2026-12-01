@@ -16,7 +16,6 @@ import {
   wrapLoneImages
 } from "../js/hooks/issue_description.js";
 
-// The extensions the hook edits the description with, less the ones that only draw in a browser.
 const extensions = [
   StarterKit.configure({ underline: false }),
   Image.configure({ inline: true }),

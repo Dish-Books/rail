@@ -48,7 +48,6 @@ defmodule RailWeb.DesignController do
     end
   end
 
-  # Loaded from Rail's origin like any CDN script a mockup uses, since the sandbox sets no script source.
   defp overlay_tag, do: ~s(<script src="#{~p"/assets/design_overlay.js"}" data-rail-overlay></script>\n)
 
   defp option(conn, task_id, key) do

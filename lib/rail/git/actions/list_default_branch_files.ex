@@ -9,13 +9,11 @@ defmodule Rail.Git.Actions.ListDefaultBranchFiles do
   the repository root, the listing sibling of `read_default_branch_file/2`. A directory the branch does not
   have lists as `{:ok, []}`; `{:error, output}` is for anything git could not show.
   """
-  # No clone lock, for the same reason as the read: a fetch moves the ref atomically.
   def list_default_branch_files(%Project{} = project, directory) when is_binary(directory) do
     tree = "refs/remotes/origin/#{project.default_branch}"
     directory = String.trim_trailing(directory, "/") <> "/"
 
     case Tools.run("git", ["ls-tree", "-z", tree, "--", directory], cd: project.clone_path, stderr_to_stdout: true) do
-      # NUL-separated, so a path is never quoted, and only blobs, so a subdirectory is left out.
       {output, 0} ->
         paths =
           for entry <- String.split(output, <<0>>, trim: true),

@@ -25,7 +25,6 @@ defmodule Rail.Repo.Migrations.CreateInitiativeProjects do
       )
     end
 
-    # Names become unique across projects, so a name two projects share takes its project's key.
     execute """
     UPDATE initiatives i SET name = i.name || ' (' || p.key || ')'
     FROM projects p

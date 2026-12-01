@@ -56,8 +56,6 @@ defmodule Rail.Tools.LoginSession do
         env: port_env(backend)
       ])
 
-    # A CLI that exits at once has closed its port before this asks. Its exit status
-    # is already on its way, and there is nothing left to kill.
     os_pid = with {:os_pid, os_pid} <- Port.info(port, :os_pid), do: os_pid
 
     {:ok,
@@ -91,8 +89,6 @@ defmodule Rail.Tools.LoginSession do
     {:noreply, %{state | waiting: {:url, from}}}
   end
 
-  # A CLI that has just exited may have closed its port before its exit status
-  # is handled; that status is already on its way and answers the caller.
   def handle_call({:submit_code, code}, from, state) do
     state = %{state | waiting: {:code, from}, submitted_at: byte_size(state.output)}
     Port.command(state.port, code <> "\n")
@@ -133,7 +129,6 @@ defmodule Rail.Tools.LoginSession do
 
       # coveralls-ignore-start (the CLI exited before whoever started it asked for the URL)
       {_nobody, _no_url} ->
-        # The next to ask is told why there is no URL.
         {:noreply, state}
         # coveralls-ignore-stop
     end
@@ -148,7 +143,6 @@ defmodule Rail.Tools.LoginSession do
     {:stop, :normal, state}
   end
 
-  # The port is linked, so its closing arrives as an exit this process traps.
   # coveralls-ignore-start (arrives after the exit status, usually once stopped)
   def handle_info({:EXIT, _port, _reason}, state), do: {:noreply, state}
   # coveralls-ignore-stop
@@ -169,9 +163,6 @@ defmodule Rail.Tools.LoginSession do
   defp reply_url(state), do: state
   # coveralls-ignore-stop
 
-  # What the CLI said last is why it gave up. Once a code has been sent, only
-  # what came after counts, less the prompt it answered, which ends without a
-  # newline and so shares a line with the answer.
   defp failure(%{output: output, submitted_at: submitted_at, exit_status: status}) do
     said = binary_part(output, submitted_at, byte_size(output) - submitted_at)
 

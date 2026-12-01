@@ -234,7 +234,6 @@ defmodule RailWeb.Components.SupportDraft do
       <div class="flex flex-wrap items-center gap-3">
         <span id="support-send-hint" class="min-w-0 text-xs text-slate-500 dark:text-slate-400">{@hint}</span>
         <span class="ml-auto flex flex-wrap justify-end items-center gap-2">
-          <%!-- A forward still owed after the reply posted is finished first, so no item is stranded. --%>
           <.button :if={!@posted} phx-click="mark_done" id="mark-done-button">
             <.icon name="pi-check-bold" class="size-3.5" />Mark done
           </.button>
@@ -268,7 +267,6 @@ defmodule RailWeb.Components.SupportDraft do
     end
   end
 
-  # The items this round's Send forwarded, for the line that says it was sent.
   defp forwarded_count(%Conversation{reply_posted_at: %DateTime{} = posted_at, items: items}),
     do: Enum.count(items, &(is_struct(&1.forwarded_at, DateTime) and DateTime.compare(&1.forwarded_at, posted_at) != :lt))
 

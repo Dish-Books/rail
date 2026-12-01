@@ -1,8 +1,6 @@
 defmodule Rail.Repo.Migrations.DropTodos do
   use Ecto.Migration
 
-  # The to-dos panel is gone. A database that ran the unmerged RAIL-188 branch dropped the table already. The table
-  # comes back empty on a rollback: what it held is gone.
   def up do
     drop_if_exists table(:todos)
   end

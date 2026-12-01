@@ -59,7 +59,6 @@ defmodule Rail.Tools.Actions.ListBrowserSessionsTest do
            ] = Tools.list_browser_sessions(task)
   end
 
-  # Two sessions opened in the same instant still come back in the same order every time.
   test "the id breaks a tie between sessions started and saved at the same moment", %{task: task} do
     now = DateTime.utc_now()
 

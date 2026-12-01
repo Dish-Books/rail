@@ -39,17 +39,13 @@ defmodule Rail.Pipeline.Actions.SendAnswers do
 
       true ->
         mark_delivered(round)
-        # A page open elsewhere hears nothing else when the message cannot go out.
         Phoenix.PubSub.broadcast(Rail.PubSub, "run:#{run.id}", {:run_changed, run.id})
 
         from = if Enum.all?(round, & &1.answered_by_rail), do: :past_answers
         text = Question.calculate_answers_message(round, citations(round))
 
-        # The answers' pictures go after the words, in the order asked, each named in its own answer.
         images = for %Question{status: :answered, images: images} <- round, file <- images, do: file
 
-        # A person's answers are learned from once they have gone out, since until then they can change. One given
-        # only as pictures has no words to learn.
         with {:ok, _delivery, _run} = sent <- Pipeline.send_message(scope, run, text, from: from, attachments: images) do
           answered =
             Enum.filter(round, &(&1.status == :answered and not &1.answered_by_rail and &1.answer not in [nil, ""]))
@@ -69,7 +65,6 @@ defmodule Rail.Pipeline.Actions.SendAnswers do
     )
   end
 
-  # Whose past answer each of Rail's answers came from, the latest source of the rule it answered with.
   defp citations(round) do
     ids = for %Question{answered_by_rail: true, suggested_learning_id: id} <- round, is_binary(id), do: id
     {:ok, rules} = if ids == [], do: {:ok, []}, else: Learnings.list_learnings(ids: Enum.uniq(ids), sources: true)

@@ -11,7 +11,6 @@ defmodule Rail.Pipeline.Utils.PlanRunFinishedTest do
   alias Rail.Repo
   alias Rail.Roles
 
-  # The smallest plan the structure allows: one decision, one card and one criterion, and no data changes.
   @plan """
   ## Implementation plan
 

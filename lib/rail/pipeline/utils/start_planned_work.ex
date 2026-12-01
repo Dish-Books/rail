@@ -48,7 +48,6 @@ defmodule Rail.Pipeline.Utils.StartPlannedWork do
           authors = delete_unsent_comments(task)
           {:ok, run} = run |> Run.changeset(%{stage_outcome: :done}) |> Repo.update()
           {:ok, task} = Pipeline.enter_stage(task, Issue.calculate_next_stage(task.issue, :plan), start: false)
-          # Committed with the move, so the start does not depend on the caller outliving it.
           {:ok, _job} = Oban.insert(StartEngineer.new(%{task_id: task.id}))
           {run, task, authors}
         else
@@ -75,7 +74,6 @@ defmodule Rail.Pipeline.Utils.StartPlannedWork do
     if Task.running?(task), do: {:error, :stage_running}, else: :ok
   end
 
-  # Returns whose comments went, so only their tabs are told.
   defp delete_unsent_comments(%Task{id: task_id}) do
     {_deleted, authors} =
       Repo.delete_all(
@@ -88,8 +86,6 @@ defmodule Rail.Pipeline.Utils.StartPlannedWork do
     Enum.uniq(authors)
   end
 
-  # One write carries the ticket and the design. The tracker hears about it from the sync that write enqueues.
-  # With Product off the issue is the ticket, so nothing of it is written back over what the tracker has now.
   defp publish(%Task{issue: %Issue{skipped_steps: skipped} = issue} = task, ticket, design) do
     if :product in skipped,
       do: publish_design(task, %{title: nil, description: issue.description, priority: nil, estimate: nil}, design),
@@ -118,7 +114,6 @@ defmodule Rail.Pipeline.Utils.StartPlannedWork do
     end
   end
 
-  # A priority or estimate the ticket has none of is left as the issue has it.
   defp ticket_attrs(ticket, description) do
     Map.reject(
       %{title: ticket.title, description: description, priority: ticket.priority, estimate: ticket.estimate},

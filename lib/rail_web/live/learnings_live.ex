@@ -51,8 +51,6 @@ defmodule RailWeb.LearningsLive do
     {:ok, socket}
   end
 
-  # The segment, search, filters and open item are all in the URL, so any of
-  # them can be linked to and survives a reload; the project is the switcher's.
   def handle_params(params, _uri, socket) do
     selected =
       case {socket.assigns.live_action, params["id"]} do
@@ -207,7 +205,6 @@ defmodule RailWeb.LearningsLive do
 
     result =
       case socket.assigns.form_target do
-        # Only a project the person may see, whatever the form sent.
         :new ->
           project_id = params["project_id"] || socket.assigns.form_project_id
 
@@ -240,8 +237,6 @@ defmodule RailWeb.LearningsLive do
     {:noreply, load(socket)}
   end
 
-  # Each decision names its proposal, so a second click lands on the one already
-  # decided, or is dropped when it lands on the proposal the queue opened after it.
   def handle_event("keep_rule", %{"id" => id}, socket) do
     with {:ok, proposal} <- visible_proposal(socket, id),
          {:ok, _kept} <- Learnings.reject_learning_proposal(socket.assigns.current_scope, proposal) do
@@ -265,22 +260,17 @@ defmodule RailWeb.LearningsLive do
     {:noreply, assign(socket, :show_all_suppressed, true)}
   end
 
-  # Every writer broadcasts, so a rule another tab or the curator changed shows here
-  # too; another project's change is only news under All projects.
   def handle_info({:learnings_changed, project_id}, %{assigns: %{project: project}} = socket) do
     if is_nil(project) or project.id == project_id, do: {:noreply, load(socket)}, else: {:noreply, socket}
   end
 
-  # A rename in another tab shows here too.
   def handle_info({:project_changed, id}, %{assigns: %{project: %Project{id: id}}} = socket) do
     {:ok, project} = Projects.get_project(id)
     {:noreply, assign(socket, :project, project)}
   end
 
-  # The navigation hook and the issue dialog broadcast things this page has no use for.
   def handle_info(_message, socket), do: {:noreply, socket}
 
-  # A decided proposal leaves the queue, so the next one is opened in its place.
   defp decide(socket, id, action) do
     with false <- double_click?(socket.assigns.decided, id),
          {:ok, proposal} <- visible_proposal(socket, id),
@@ -297,7 +287,6 @@ defmodule RailWeb.LearningsLive do
     end
   end
 
-  # A crafted id for another project's proposal is told what a missing one is.
   defp visible_proposal(socket, id) do
     with {:ok, proposal} <- Learnings.get_learning_proposal(id),
          true <- Scope.can_access_project?(socket.assigns.current_scope, proposal.project_id) do
@@ -316,7 +305,6 @@ defmodule RailWeb.LearningsLive do
     {:noreply, socket}
   end
 
-  # A proposal's draft is edited on the way to deciding it, so saving goes back to the proposal.
   defp saved_to(socket, %LearningProposal{id: proposal_id, learning_id: id}, %Learning{id: id}) do
     push_patch(socket, to: ~p"/learnings/proposals/#{proposal_id}?#{socket.assigns.params}")
   end
@@ -346,7 +334,6 @@ defmodule RailWeb.LearningsLive do
     |> assign_params()
   end
 
-  # A reload with the same search reuses its embedding, so a broadcast costs no Vertex request.
   defp query_embedding(%{query: ""}, _status), do: nil
   defp query_embedding(%{query: query, query_embedding: {query, {:ok, _vector}} = cached}, _status), do: cached
   defp query_embedding(%{query: query}, _status), do: {query, Learnings.embed_query(query)}
@@ -382,7 +369,6 @@ defmodule RailWeb.LearningsLive do
     {learnings, [], false}
   end
 
-  # A rule or proposal in a project the person cannot see opens as one that is not there.
   defp detail({:rule, id}, scope) do
     with {:ok, learning} <- Learnings.get_learning(id),
          true <- Scope.can_access_project?(scope, learning.project_id) do
@@ -403,7 +389,6 @@ defmodule RailWeb.LearningsLive do
 
   defp detail(nil, _scope), do: nil
 
-  # A link to a rule or proposal with no segment named opens the segment it is in.
   defp status_of({:rule, %Learning{status: :proposed}}), do: :review
   defp status_of({:rule, %Learning{status: status}}), do: status
   defp status_of(_proposal_or_nothing), do: :review
@@ -439,7 +424,6 @@ defmodule RailWeb.LearningsLive do
     |> assign(:selected_id, nil)
   end
 
-  # An override is decided on the rule it flags, so its own URL opens that rule.
   defp open_override_as_rule(%{assigns: %{proposal: %LearningProposal{action: :override} = proposal}} = socket) do
     push_patch(socket, to: ~p"/learnings/#{proposal.learning_id}?#{socket.assigns.params}")
   end

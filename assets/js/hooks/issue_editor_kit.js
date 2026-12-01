@@ -1,5 +1,3 @@
-// The TipTap pieces a Rail-tracked issue's description is edited with. The description's hook imports this module
-// dynamically, so the bundle splits TipTap into a chunk only that page loads.
 export { Editor, Extension } from "@tiptap/core";
 export { Image } from "@tiptap/extension-image";
 export { TaskItem, TaskList } from "@tiptap/extension-list";

@@ -15,18 +15,16 @@ defmodule Rail.Pipeline.Actions.RetryRunTest do
     task = learnings_task(project, "RTR-1", :review)
     on_exit(fn -> File.rm_rf(task.scratch_path) end)
 
-    # Git is only ever asked through Rail.Git, so the worktree is a plain directory, on the commit whose sha is all a's
-    # with nothing changed against main.
     worktree = Path.join(task.scratch_path, "worktree")
     Enum.each([worktree, worktree <> ".git"], &File.mkdir_p!/1)
-    {:ok, task} = Pipeline.update_task(task, %{worktree_path: worktree})
-    stub(Git, :get_or_create_worktree, fn _project, _task -> {:ok, worktree} end)
+    {:ok, task} = Pipeline.update_task(task, %{checkout_path: worktree})
+    stub(Git, :get_or_create_checkout, fn _project, _task -> {:ok, worktree} end)
 
-    stub(Git, :branch_fingerprint, fn %{worktree_path: ^worktree} ->
+    stub(Git, :branch_fingerprint, fn %{checkout_path: ^worktree} ->
       %{head_sha: String.duplicate("a", 40), dirty_digest: String.duplicate("0", 64)}
     end)
 
-    stub(Git, :load_diff, fn _scope, %{worktree_path: ^worktree}, :branch -> {:ok, []} end)
+    stub(Git, :load_diff, fn _scope, %{checkout_path: ^worktree}, :branch -> {:ok, []} end)
 
     run = fn stage, attrs ->
       {:ok, role} = Roles.get_role(project_id: project.id, stage: stage)
@@ -42,7 +40,6 @@ defmodule Rail.Pipeline.Actions.RetryRunTest do
     %{task: task, run: run}
   end
 
-  # A check is only worth what it read of the round, so it starts over rather than resuming.
   test "a failed check starts again on a clean conversation", %{run: run} do
     %Run{id: qa_id} = qa = run.(:qa, %{error: "Chrome went away", conversation_id: "sess_qa"})
 
@@ -54,7 +51,6 @@ defmodule Rail.Pipeline.Actions.RetryRunTest do
     assert {:ok, %Run{id: ^qa_id}} = Pipeline.retry_run(system_scope(), qa)
   end
 
-  # A round that changed nothing a person sees skipped QA, and a person may still want it walked.
   test "QA skipped on its round starts on a clean conversation", %{run: run} do
     %Run{id: qa_id} = qa = run.(:qa, %{stage_outcome: :skipped, conversation_id: "sess_qa"})
 
@@ -65,7 +61,6 @@ defmodule Rail.Pipeline.Actions.RetryRunTest do
     assert {:ok, %Run{id: ^qa_id, stage_outcome: :in_progress}} = Pipeline.retry_run(system_scope(), qa)
   end
 
-  # The task page's Retry sends only the run's id, so the action finds the task to lock itself.
   test "starts a run given only its id", %{run: run} do
     %Run{id: qa_id} = run.(:qa, %{error: "Chrome went away"})
 
@@ -130,7 +125,6 @@ defmodule Rail.Pipeline.Actions.RetryRunTest do
     assert {:ok, %Run{id: ^curator_id, status: :running} = retried} = Pipeline.retry_run(system_scope(), curator)
     assert_received {:spawned, retry_prompt}
 
-    # A Retry finishes the pass it failed on, so it gets the brief a first pass does.
     retried = Repo.preload(retried, [:task, :role], force: true)
     {:ok, _first} = Pipeline.start_curator_run(retried)
     assert_received {:spawned, ^retry_prompt}

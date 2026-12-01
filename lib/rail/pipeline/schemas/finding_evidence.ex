@@ -1,10 +1,10 @@
 defmodule Rail.Pipeline.Schemas.FindingEvidence do
   @moduledoc """
-  What a finding has to show for itself: a highlighted code range in the worktree, or a screenshot, log,
+  What a finding has to show for itself: a highlighted code range in the checkout, or a screenshot, log,
   query or note a pass wrote under `<scratch>/qa` and saving the finding attached, with the commit and
   browser it was taken on.
 
-  `file` is relative to the worktree and `path` to the QA folder, and neither may leave its root: `path` is
+  `file` is relative to the checkout's root and `path` to the QA folder, and neither may leave its root: `path` is
   the one string here that becomes a filename on a request from a browser.
   """
   use Rail.Schema
@@ -24,7 +24,6 @@ defmodule Rail.Pipeline.Schemas.FindingEvidence do
     field :end_line, :integer
     field :path, :string
     field :text, :string
-    # Rail's own record of when and where, never taken from the agent; `browser` is the lead's word.
     field :commit, :string
     field :browser, :string
     field :taken_at, :utc_datetime_usec
@@ -47,7 +46,7 @@ defmodule Rail.Pipeline.Schemas.FindingEvidence do
     |> validate_change(:file, fn :file, file ->
       if Path.type(file) == :relative and ".." not in Path.split(file),
         do: [],
-        else: [file: "is a path relative to the worktree, never climbing out with `..`"]
+        else: [file: "is a path relative to the checkout's root, never climbing out with `..`"]
     end)
     |> validate_shown()
     |> validate_change(:name, &plain/2)
@@ -67,7 +66,6 @@ defmodule Rail.Pipeline.Schemas.FindingEvidence do
 
   defp plain(field, value), do: if(Finding.markup?(value), do: [{field, "holds tool-call markup"}], else: [])
 
-  # A code range is read off the worktree; anything else is a filed file or a value small enough to carry.
   defp validate_shown(changeset) do
     case get_field(changeset, :kind) do
       :code ->

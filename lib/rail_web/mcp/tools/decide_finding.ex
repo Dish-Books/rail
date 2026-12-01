@@ -36,7 +36,6 @@ defmodule RailWeb.Mcp.Tools.DecideFinding do
     end
   end
 
-  # The ruling committed before this read, so a read that fails says it is saved rather than that nothing was.
   defp read_back(scope, identifier, key) do
     case read_mcp_findings(scope, identifier) do
       {:ok, reread} ->
@@ -51,7 +50,6 @@ defmodule RailWeb.Mcp.Tools.DecideFinding do
     end
   end
 
-  # The version came from Claude, so anything but `<round>@<timestamp>` is refused rather than crashed on.
   defp read_version(version) do
     with [round, at] <- String.split(version, "@", parts: 2),
          {round, ""} when round >= 0 <- Integer.parse(round),

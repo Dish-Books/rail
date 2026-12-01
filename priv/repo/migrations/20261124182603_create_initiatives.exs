@@ -22,9 +22,7 @@ defmodule Rail.Repo.Migrations.CreateInitiatives do
     create index(:initiative_comments, [:initiative_id, :inserted_at])
 
     alter table(:issues) do
-      # Deleting an initiative leaves its tickets, with none.
       add :initiative_id, references(:initiatives, on_delete: :nilify_all)
-      # A brief compares it with its own microsecond time.
       modify :completed_at, :utc_datetime_usec, from: :utc_datetime
     end
   end

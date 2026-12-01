@@ -49,11 +49,9 @@ defmodule Rail.Pipeline.Actions.SendPlanCommentsTest do
 
   setup %{project: project} do
     stub(Git, :read_default_branch_file, fn _project, path -> {:error, "fatal: path '#{path}' does not exist"} end)
-    stub(Git, :get_or_create_worktree, fn _project, task -> {:ok, task.worktree_path} end)
+    stub(Git, :get_or_create_checkout, fn _project, task -> {:ok, task.checkout_path} end)
     test_pid = self()
 
-    # A message to an idle Plan resumes it in the background, which each test that sends one waits for, so it never
-    # outlives the test's stubs.
     stub(Tools, :start_os_process, fn spawned, _argv ->
       send(test_pid, {:resumed, spawned.id})
       {:ok, %OsProcess{run: spawned}}
@@ -63,11 +61,10 @@ defmodule Rail.Pipeline.Actions.SendPlanCommentsTest do
 
     {:ok, issue} = Issues.create_issue(system_scope(), project, %{title: "Issue", description: "Plan Comments"})
     {:ok, task} = Pipeline.create_task(issue, :plan)
-    # Git is stubbed, so the worktree is only ever looked for: a plain directory stands in for it.
-    worktree_path = Path.join(System.tmp_dir!(), "rail_spc_wt_#{System.unique_integer([:positive])}")
-    Enum.each([worktree_path, worktree_path <> ".git"], &File.mkdir_p!/1)
-    on_exit(fn -> File.rm_rf(worktree_path) end)
-    {:ok, task} = Pipeline.update_task(task, %{worktree_path: worktree_path})
+    checkout_path = Path.join(System.tmp_dir!(), "rail_spc_wt_#{System.unique_integer([:positive])}")
+    Enum.each([checkout_path, checkout_path <> ".git"], &File.mkdir_p!/1)
+    on_exit(fn -> File.rm_rf(checkout_path) end)
+    {:ok, task} = Pipeline.update_task(task, %{checkout_path: checkout_path})
     dir = Path.join(task.scratch_path, "design")
     File.mkdir_p!(dir)
     on_exit(fn -> File.rm_rf(task.scratch_path) end)
@@ -144,7 +141,6 @@ defmodule Rail.Pipeline.Actions.SendPlanCommentsTest do
     assert {:ok, :sent, %Run{}} = Pipeline.send_plan_comments(ada, run)
     assert_receive {:resumed, _run_id}
 
-    # The resume says what it sent along with the comments.
     {sent, [picked]} = run |> Pipeline.list_run_events() |> Enum.map(& &1.line) |> Enum.split(-1)
     assert picked == "[rail] Sent with the pick: Lanes by what they wait on (waiting-lanes)."
 
@@ -520,7 +516,6 @@ defmodule Rail.Pipeline.Actions.SendPlanCommentsTest do
     assert for(line <- lines, String.starts_with?(line, image_tag), do: line) ==
              Enum.map([design_picture, first, second], &(image_tag <> &1))
 
-    # Read back, the card shows each comment's pictures; a comment of pictures alone has no words and teaches no rule.
     assert %{sections: [%{comments: [design]}, %{comments: [ticket]}]} = PlanComment.parse_message(text)
     assert %{body: "Turn this on by default.", images: [^design_picture]} = design
     assert %{body: "", images: [^first, ^second], text: "Group by project."} = ticket

@@ -61,7 +61,6 @@ defmodule Rail.Learnings.Actions.ListLearningProposals do
     |> limit(50)
   end
 
-  # One query for the whole list, in the first proposal's project, which is every one's when the list is one task's.
   defp load_targets([%LearningProposal{project_id: project_id} | _rest] = proposals, true) do
     ids = proposals |> Enum.flat_map(& &1.target_ids) |> Enum.uniq()
     rules = Map.new(Repo.all(from l in Learning, where: l.id in ^ids and l.project_id == ^project_id), &{&1.id, &1})

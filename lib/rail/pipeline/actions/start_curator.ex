@@ -23,9 +23,7 @@ defmodule Rail.Pipeline.Actions.StartCurator do
 
     with %Task{stage: :finalize, marked_ready_at: %DateTime{}, merged_at: nil} <- task,
          {:ok, %Role{} = role} <- Roles.get_role(project_id: task.project_id, stage: :curator),
-         # Before the files: a turn mid-read keeps them, and the job waits without calling GitHub.
          false <- curator_running?(task, role) && {:error, :curator_running} do
-      # Outside the lock: transcripts and GitHub would hold up every run finishing on the task.
       dir = Path.join(task.scratch_path, "learnings")
       :ok = Learnings.write_task_files(task, dir)
       File.write!(Path.join(dir, "proposals.md"), proposals_file(task))
@@ -42,7 +40,6 @@ defmodule Rail.Pipeline.Actions.StartCurator do
 
     with %Task{stage: :finalize, marked_ready_at: %DateTime{}, merged_at: nil} <- task,
          false <- curator_running?(task, role) && {:error, :curator_running} do
-      # The task was marked ready, so a conversation it resumes is told the task came back.
       start_role_run(task, role, new_pass: true)
     else
       {:error, :curator_running} = running -> running

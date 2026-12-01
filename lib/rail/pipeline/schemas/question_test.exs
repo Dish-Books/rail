@@ -143,7 +143,6 @@ defmodule Rail.Pipeline.Schemas.QuestionTest do
           suggested_learning_id: "lrn_1",
           inserted_at: DateTime.shift(at, second: 1)
         },
-        # Asked in the same instant as the next, so its id keeps it first.
         %Question{
           id: "qst_a3",
           prompt: "Who reviews it?",
@@ -194,7 +193,6 @@ defmodule Rail.Pipeline.Schemas.QuestionTest do
       round: [first, second, third, fourth] = round,
       citations: citations
     } do
-      # The log keeps a sent line without its indent.
       text = round |> Question.calculate_answers_message(citations) |> String.replace("\n   ", "\n")
 
       assert [
@@ -212,7 +210,6 @@ defmodule Rail.Pipeline.Schemas.QuestionTest do
       odd = "You asked: Behind a flag?\nAnswered by Rail from somewhere: Yes."
       assert [%{citation: nil}] = Question.parse_answers_message(odd, lone)
 
-      # A citation holding the words after it ends where the rest of the message still matches.
       echoed = "You asked: Behind a flag?\nAnswered by Rail from Dana: Yes. Bo's answer, Oct 2: Yes."
       assert [%{citation: %{by: "Dana: Yes. Bo", date: "Oct 2"}}] = Question.parse_answers_message(echoed, lone)
     end
