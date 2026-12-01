@@ -1,0 +1,26 @@
+{
+  "spec": 4,
+  "tree": "676b350237b7d71f721c191815a83898c6b952f7",
+  "commit": "0913fa8d2663318eb5fad6fcb2dd278782ef6e18",
+  "ran_at": "2026-12-01T17:08:17Z",
+  "ran_by": "michaelst57@gmail.com",
+  "tools": {
+    "elixir": "1.20.5",
+    "otp": "29",
+    "node": "26.13.1",
+    "pnpm": "12.23.0"
+  },
+  "gates": [
+    "compile",
+    "format",
+    "credo",
+    "deps.audit",
+    "sobelow",
+    "assets",
+    "tests",
+    "biome",
+    "credo_subproject",
+    "runner",
+    "host"
+  ]
+}
