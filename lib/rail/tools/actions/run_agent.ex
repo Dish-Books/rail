@@ -124,8 +124,8 @@ defmodule Rail.Tools.Actions.RunAgent do
   defp exec(%Backend{} = backend, argv, env, cd, checkout, writable, timeout) do
     argv =
       if is_integer(timeout),
-        do: ["timeout", "-k", "5", "#{div(timeout, 1000)}", backend.executable_path | argv],
-        else: [backend.executable_path | argv]
+        do: ["timeout", "-k", "5", "#{div(timeout, 1000)}", Backend.command(backend) | argv],
+        else: [Backend.command(backend) | argv]
 
     claude =
       Map.merge(env, %{

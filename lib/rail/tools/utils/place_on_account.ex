@@ -135,7 +135,7 @@ defmodule Rail.Tools.Utils.PlaceOnAccount do
     args = system_prompt_in_file(args, stream_path)
 
     %{
-      "executable" => backend.executable_path,
+      "executable" => Backend.command(backend),
       "args" => args,
       "env" => backend |> backend_env() |> Map.put("RAIL_MCP_TOKEN", token),
       "cwd" => task.checkout_path,

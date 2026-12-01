@@ -85,7 +85,7 @@ defmodule Rail.Tools.Utils.LaunchSandboxTest do
              Tools.start_os_process(run, ["-p", "Build it."])
 
     assert %{
-             "argv" => ["/usr/bin/true" | _args],
+             "argv" => ["claude" | _args],
              "env" => env,
              "cwd" => ^checkout_path,
              "stderr" => "separate",

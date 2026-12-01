@@ -178,7 +178,7 @@ defmodule Rail.Tools.Actions.StartOsProcessTest do
   } do
     {:ok, os_process} = Tools.start_os_process(run, ["2"])
 
-    assert %{"argv" => ["/bin/sleep", "2"], "cwd" => ^checkout_path, "stderr" => "separate"} =
+    assert %{"argv" => ["claude", "2"], "cwd" => ^checkout_path, "stderr" => "separate"} =
              Jason.decode!(Repo.reload!(os_process).launch)
   end
 

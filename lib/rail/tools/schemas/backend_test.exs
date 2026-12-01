@@ -56,6 +56,10 @@ defmodule Rail.Tools.Schemas.BackendTest do
              )
   end
 
+  test "command/1 is the CLI by its name, as a pod's image carries it, whatever Rail's own path is" do
+    assert Backend.command(%Backend{name: :claude, executable_path: "/Users/someone/.local/bin/claude"}) == "claude"
+  end
+
   test "env_var/1 names the variable the CLI reads its config directory from" do
     assert Backend.env_var(:claude) == "CLAUDE_CONFIG_DIR"
   end

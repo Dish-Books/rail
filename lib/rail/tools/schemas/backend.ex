@@ -50,6 +50,9 @@ defmodule Rail.Tools.Schemas.Backend do
     :session_lost_at
   ]
 
+  @doc "The CLI as a pod runs it: the copy the project's image carries, on its PATH. `executable_path` is Rail's own, for sign-in and usage."
+  def command(%__MODULE__{name: name}), do: Atom.to_string(name)
+
   @doc "Returns the backends that can be configured."
   def names, do: @names
 

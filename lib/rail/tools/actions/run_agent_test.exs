@@ -57,8 +57,7 @@ defmodule Rail.Tools.Actions.RunAgentTest do
   test "runs in a pod of its own on its project's image, holding no login, the pass's folder sent in as files", %{
     backend: backend,
     dir: dir,
-    role: role,
-    script: script
+    role: role
   } do
     stub_pass_pod(fn follower, id ->
       send(follower, {:runner_started, id, 42})
@@ -90,7 +89,7 @@ defmodule Rail.Tools.Actions.RunAgentTest do
     assert sandbox.mcp_token_hash == :crypto.hash(:sha256, "pass-token")
 
     assert_received {:exec, exec}
-    assert %{"argv" => ["timeout", "-k", "5", "60", ^script, "-p", "Triage it."], "cwd" => ^dir} = exec
+    assert %{"argv" => ["timeout", "-k", "5", "60", "claude", "-p", "Triage it."], "cwd" => ^dir} = exec
     assert %{"claude" => true, "stderr" => "merge", "env" => run_env} = exec
     assert %{"CLAUDE_CONFIG_DIR" => "/tmp/rail-claude", "RAIL_MCP_TOKEN" => "pass-token", "FOO" => "bar"} = run_env
     sent = Map.new(exec["files"], &{&1["path"], Base.decode64!(&1["data"])})
