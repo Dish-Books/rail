@@ -25,9 +25,15 @@ defmodule Rail.Tools.Actions.AgentFailureReasonTest do
                "Sign the backend in again under Settings → Backends."
   end
 
-  test "is nil when no line carries result text" do
+  test "is the last line the CLI printed itself when no line carries result text" do
+    assert Tools.agent_failure_reason(~s(starting\nError: Invalid model\n  \n{"type":"system"}\n)) ==
+             "Error: Invalid model"
+
+    assert Tools.agent_failure_reason(String.duplicate("x", 400)) == String.duplicate("x", 300)
+  end
+
+  test "is nil when the output says nothing" do
     assert Tools.agent_failure_reason("") == nil
-    assert Tools.agent_failure_reason("broke\n") == nil
     assert Tools.agent_failure_reason(~s({"type":"result","result":""}\n)) == nil
     assert Tools.agent_failure_reason(~s({"event":"result","result":{"status":"error"}}\n)) == nil
     assert Tools.agent_failure_reason(~s(["result"]\n)) == nil
