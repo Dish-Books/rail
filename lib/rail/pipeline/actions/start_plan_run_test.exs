@@ -28,6 +28,8 @@ defmodule Rail.Pipeline.Actions.StartPlanRunTest do
   alias Rail.Tools.Schemas.OsProcess
   alias Rail.Users
 
+  @moduletag :real_update_plan_branch
+
   # Its own project, because starting a run adds a worktree to its clone.
   # The smallest plan the structure allows: one decision, one card and one criterion, and no data changes.
   @plan """
@@ -359,7 +361,7 @@ defmodule Rail.Pipeline.Actions.StartPlanRunTest do
     roles: %{plan: role},
     issue: issue
   } do
-    {:ok, task} = Pipeline.create_task(Repo.preload(issue, :project), :plan)
+    {:ok, %Task{id: task_id} = task} = Pipeline.create_task(Repo.preload(issue, :project), :plan)
     on_exit(fn -> File.rm_rf(task.scratch_path) end)
     worktree_path = Path.join(task.scratch_path, "worktree")
     Enum.each([worktree_path, worktree_path <> ".git"], &File.mkdir_p!/1)
@@ -379,8 +381,18 @@ defmodule Rail.Pipeline.Actions.StartPlanRunTest do
     {:ok, _plan} = Pipeline.save_plan(task, %{plan: @plan, design: "rows"})
 
     {:ok, %Run{id: run_id} = run} = Pipeline.start_or_resume_run(task, role, worktree_path)
+    test_pid = self()
+
+    # A retry, or a task back at Plan, starts on the default branch as it is now, in its sandbox.
+    stub(Rail, :sandbox_runtime, fn -> :docker end)
+
+    expect(Git, :fast_forward_branch, fn %Project{}, %Task{id: ^task_id} ->
+      send(test_pid, :fast_forwarded)
+      {:ok, :up_to_date}
+    end)
 
     expect(Tools, :start_os_process, fn %Run{id: ^run_id} = spawned, ["-p", prompt | _rest] = argv ->
+      assert_received :fast_forwarded
       assert prompt =~ "- The ticket: Attachments follow"
       assert prompt =~ "- Design options: Rows (rows), Panel (panel)"
       assert prompt =~ "- The human picked rows."

@@ -17,6 +17,7 @@ defmodule Rail.Pipeline.Actions.StartPlanRun do
   import Rail.Pipeline.Utils.LearningsBrief
   import Rail.Pipeline.Utils.MakeIssueWorktree
   import Rail.Pipeline.Utils.StartWorktreeSetup
+  import Rail.Pipeline.Utils.UpdatePlanBranch
 
   alias Rail.Issues
   alias Rail.Issues.Schemas.Issue
@@ -115,6 +116,8 @@ defmodule Rail.Pipeline.Actions.StartPlanRun do
 
   defp spawn_os_process(%Run{task: %Task{} = task, role: %Role{} = role} = run, worktree_path) do
     task = Repo.preload(task, [issue: [comments: :replies]], force: true)
+    # A retry, or a task back at Plan, starts on the default branch as it is now, not as it was when the task began.
+    :ok = update_plan_branch(%{run | task: task})
     File.mkdir_p!(Path.join(task.scratch_path, "design"))
 
     prompt =

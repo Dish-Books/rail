@@ -81,6 +81,28 @@ func (d *daemon) runCall(method string, raw json.RawMessage) (any, error) {
 // git runs git as the command user in dir, on the command PATH (State/bin
 // first, so git finds git-remote-rail and rail-sign) and with no prompts.
 func (d *daemon) git(dir string, extraEnv map[string]string, args ...string) (string, error) {
+	out, code, stderr, err := d.runGit(dir, extraEnv, args...)
+	if err == nil && code != 0 {
+		err = fmt.Errorf("git %s: %s", strings.Join(args, " "), firstNonEmpty(stderr, fmt.Sprintf("exit status %d", code)))
+	}
+	return out, err
+}
+
+// gitAnswer is git for the commands whose exit 1 is an answer rather than a
+// failure (merge-base --is-ancestor, merge-tree): it returns the code, 0 or
+// 1, and fails on any other.
+func (d *daemon) gitAnswer(dir string, args ...string) (string, int, error) {
+	out, code, stderr, err := d.runGit(dir, nil, args...)
+	if err == nil && code > 1 {
+		err = fmt.Errorf("git %s: %s", strings.Join(args, " "), firstNonEmpty(stderr, fmt.Sprintf("exit status %d", code)))
+	}
+	return out, code, err
+}
+
+// runGit runs git as the command user in dir, on the command PATH (State/bin
+// first, so git finds git-remote-rail and rail-sign) and with no prompts. A
+// nonzero exit comes back as its code and stderr, not as err.
+func (d *daemon) runGit(dir string, extraEnv map[string]string, args ...string) (out string, code int, stderr string, err error) {
 	env := d.cmdEnv(nil)
 	env = envSet(env, "GIT_TERMINAL_PROMPT", "0")
 	for k, v := range extraEnv {
@@ -89,18 +111,23 @@ func (d *daemon) git(dir string, extraEnv map[string]string, args ...string) (st
 	path, _ := envGet(env, "PATH")
 	gitPath, err := lookPath("git", path)
 	if err != nil {
-		return "", err
+		return "", 0, "", err
 	}
 	cmd := exec.Command(gitPath, args...)
 	cmd.Dir = dir
 	cmd.Env = env
 	cmd.SysProcAttr = &syscall.SysProcAttr{Credential: d.cred()}
-	var stdout, stderr bytes.Buffer
-	cmd.Stdout, cmd.Stderr = &stdout, &stderr
-	if err := cmd.Run(); err != nil {
-		return "", fmt.Errorf("git %s: %s", strings.Join(args, " "), firstNonEmpty(strings.TrimSpace(stderr.String()), err.Error()))
+	var stdoutBuf, stderrBuf bytes.Buffer
+	cmd.Stdout, cmd.Stderr = &stdoutBuf, &stderrBuf
+	err = cmd.Run()
+	var exit *exec.ExitError
+	if errors.As(err, &exit) {
+		return strings.TrimSpace(stdoutBuf.String()), exit.ExitCode(), strings.TrimSpace(stderrBuf.String()), nil
 	}
-	return strings.TrimSpace(stdout.String()), nil
+	if err != nil {
+		return "", 0, "", fmt.Errorf("git %s: %w", strings.Join(args, " "), err)
+	}
+	return strings.TrimSpace(stdoutBuf.String()), 0, "", nil
 }
 
 type checkoutParams struct {
@@ -111,6 +138,9 @@ type checkoutParams struct {
 	// A sandbox other than the engineer's follows the branch and never takes
 	// the engineer's uncommitted work.
 	Follow bool `json:"follow"`
+	// Head is the commit Rail's branch is at. A checkout already on the disk
+	// whose branch is behind it moves up to it (advance).
+	Head string `json:"head"`
 }
 
 // followSpec is the commit a following sandbox's command runs against: Head,
@@ -180,7 +210,76 @@ func (d *daemon) checkout(p checkoutParams) (any, error) {
 			return nil, err
 		}
 	}
-	return map[string]bool{"created": created}, nil
+	result := map[string]any{"created": created}
+	if !created && !p.Follow && p.Head != "" {
+		kept, paths, err := d.advance(p.Path, p.Branch, p.Head)
+		if err != nil {
+			return nil, err
+		}
+		if kept != "" {
+			result["kept"] = kept
+			result["paths"] = paths
+		}
+	}
+	head, err := d.git(p.Path, nil, "rev-parse", "--verify", "HEAD")
+	if err != nil {
+		return nil, err
+	}
+	result["head"] = head
+	return result, nil
+}
+
+// advance moves a checkout's branch up to head, the commit Rail's branch is
+// at, when the branch is behind it, as Rail brings a task's branch up to the
+// default branch. Uncommitted work comes along, merged as git would merge it,
+// and is left uncommitted. Nothing moves when the branch has commits head
+// lacks ("diverged") or the work conflicts with what head changed
+// ("conflicts", in paths): the checkout keeps its work, and its next sync
+// puts its branch back in Rail's repo.
+func (d *daemon) advance(path, branch, head string) (kept string, paths []string, err error) {
+	cur, err := d.git(path, nil, "rev-parse", "--verify", "HEAD")
+	if err != nil || cur == head {
+		return "", nil, err
+	}
+	if _, err := d.git(path, nil, "fetch", "-q", "--no-tags", "origin", originGlob, "refs/heads/"+branch); err != nil {
+		return "", nil, err
+	}
+	if _, err := d.git(path, nil, "rev-parse", "-q", "--verify", head+"^{commit}"); err != nil {
+		return "", nil, fmt.Errorf("%s is not in %s", head, railURL)
+	}
+	// A checkout ahead of Rail's branch has commits it has yet to sync.
+	if _, code, err := d.gitAnswer(path, "merge-base", "--is-ancestor", head, cur); err != nil || code == 0 {
+		return "", nil, err
+	}
+	if _, code, err := d.gitAnswer(path, "merge-base", "--is-ancestor", cur, head); err != nil || code == 1 {
+		if err != nil {
+			return "", nil, err
+		}
+		return "diverged", nil, nil
+	}
+	_, work, err := d.snapshot(path)
+	if err != nil {
+		return "", nil, err
+	}
+	out, code, err := d.gitAnswer(path, "merge-tree", "--write-tree", "--name-only", "--no-messages", "--merge-base="+cur, head, work)
+	if err != nil {
+		return "", nil, err
+	}
+	lines := strings.Split(out, "\n")
+	if code == 1 {
+		return "conflicts", lines[1:], nil
+	}
+	steps := [][]string{
+		{"read-tree", "-u", "--reset", lines[0]},
+		{"update-ref", "-m", "rail: up to the default branch", "HEAD", head, cur},
+		{"reset", "-q"},
+	}
+	for _, args := range steps {
+		if _, err := d.git(path, nil, args...); err != nil {
+			return "", nil, err
+		}
+	}
+	return "", nil, nil
 }
 
 // clone makes path a checkout of rail::task on branch, with any work in
@@ -232,6 +331,12 @@ func (d *daemon) clone(path, branch string, follow bool) error {
 	}
 	if _, err := d.git(path, nil, "checkout", "-q", "-B", branch, head); err != nil {
 		return err
+	}
+	// Only a snapshot taken on the branch's head is its work; one from an
+	// earlier head would undo the commits since.
+	if hasWip {
+		parent, _ := d.git(path, nil, "rev-parse", "-q", "--verify", wip+"^")
+		hasWip = parent == head
 	}
 	if hasWip {
 		if _, err := d.git(path, nil, "checkout", wip, "--", "."); err != nil {
@@ -331,39 +436,7 @@ func (d *daemon) sync(p syncParams) (any, error) {
 	if err := validBranch(p.Branch); err != nil {
 		return nil, err
 	}
-	head, err := d.git(p.Path, nil, "rev-parse", "--verify", "HEAD")
-	if err != nil {
-		return nil, err
-	}
-	gitDir, err := d.git(p.Path, nil, "rev-parse", "--absolute-git-dir")
-	if err != nil {
-		return nil, err
-	}
-
-	// The snapshot: HEAD's tree with the working tree added over it, in an
-	// index of its own so the real one is untouched.
-	index := filepath.Join(gitDir, "rail-wip-index")
-	defer os.Remove(index)
-	_ = os.Remove(index)
-	idx := map[string]string{"GIT_INDEX_FILE": index}
-	if _, err := d.git(p.Path, idx, "read-tree", "HEAD"); err != nil {
-		return nil, err
-	}
-	if _, err := d.git(p.Path, idx, "add", "-A"); err != nil {
-		return nil, err
-	}
-	tree, err := d.git(p.Path, idx, "write-tree")
-	if err != nil {
-		return nil, err
-	}
-	var ident map[string]string
-	if email, _ := d.git(p.Path, nil, "config", "user.email"); email == "" {
-		ident = map[string]string{
-			"GIT_AUTHOR_NAME": "Rail", "GIT_AUTHOR_EMAIL": "rail@localhost",
-			"GIT_COMMITTER_NAME": "Rail", "GIT_COMMITTER_EMAIL": "rail@localhost",
-		}
-	}
-	wip, err := d.git(p.Path, ident, "commit-tree", "--no-gpg-sign", "-p", "HEAD", "-m", "Rail: uncommitted work", tree)
+	head, wip, err := d.snapshot(p.Path)
 	if err != nil {
 		return nil, err
 	}
@@ -373,4 +446,44 @@ func (d *daemon) sync(p syncParams) (any, error) {
 		return nil, err
 	}
 	return map[string]string{"head": head, "wip": wip}, nil
+}
+
+// snapshot commits the checkout's working tree on HEAD: HEAD's tree with the
+// working tree added over it, untracked files in and ignored ones out, built
+// in an index of its own so the real one is untouched.
+func (d *daemon) snapshot(path string) (head, wip string, err error) {
+	head, err = d.git(path, nil, "rev-parse", "--verify", "HEAD")
+	if err != nil {
+		return "", "", err
+	}
+	gitDir, err := d.git(path, nil, "rev-parse", "--absolute-git-dir")
+	if err != nil {
+		return "", "", err
+	}
+	index := filepath.Join(gitDir, "rail-wip-index")
+	defer os.Remove(index)
+	_ = os.Remove(index)
+	idx := map[string]string{"GIT_INDEX_FILE": index}
+	if _, err := d.git(path, idx, "read-tree", "HEAD"); err != nil {
+		return "", "", err
+	}
+	if _, err := d.git(path, idx, "add", "-A"); err != nil {
+		return "", "", err
+	}
+	tree, err := d.git(path, idx, "write-tree")
+	if err != nil {
+		return "", "", err
+	}
+	var ident map[string]string
+	if email, _ := d.git(path, nil, "config", "user.email"); email == "" {
+		ident = map[string]string{
+			"GIT_AUTHOR_NAME": "Rail", "GIT_AUTHOR_EMAIL": "rail@localhost",
+			"GIT_COMMITTER_NAME": "Rail", "GIT_COMMITTER_EMAIL": "rail@localhost",
+		}
+	}
+	wip, err = d.git(path, ident, "commit-tree", "--no-gpg-sign", "-p", "HEAD", "-m", "Rail: uncommitted work", tree)
+	if err != nil {
+		return "", "", err
+	}
+	return head, wip, nil
 }

@@ -182,6 +182,22 @@ defmodule Rail.Tools.RunnerSocketTest do
     assert [%{"t" => "done"}] = runner_frames(frames)
   end
 
+  # Its next sync puts its branch back in Rail's repo, so the work in it is never lost to Rail's move.
+  test "a checkout that stays behind Rail's branch to keep its work says so, and is ready all the same", %{
+    state: state
+  } do
+    {:push, _frames, state} = runner_hello(state, [])
+    result = %{"created" => false, "head" => "abc", "kept" => "conflicts", "paths" => ["a.ex"]}
+
+    log =
+      ExUnit.CaptureLog.capture_log(fn ->
+        assert {:push, _frames, %RunnerSocket{ready?: true}} =
+                 runner_reply(state, "c1", %{"ok" => true, "result" => result})
+      end)
+
+    assert log =~ ~s|kept its checkout behind Rail's branch (conflicts): ["a.ex"]|
+  end
+
   test "a Follower that asks before the checkout is done is answered once it is", %{
     live: %OsProcess{id: id} = live,
     state: state

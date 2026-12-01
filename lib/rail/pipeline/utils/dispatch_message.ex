@@ -17,6 +17,7 @@ defmodule Rail.Pipeline.Utils.DispatchMessage do
   import Rail.Pipeline.Utils.PrepareTurn
   import Rail.Pipeline.Utils.PrepareWorktree
   import Rail.Pipeline.Utils.StartWorktreeSetup
+  import Rail.Pipeline.Utils.UpdatePlanBranch
   import Rail.Pipeline.Utils.WithTaskLock
 
   alias Ecto.Adapters.SQL.Sandbox
@@ -139,6 +140,8 @@ defmodule Rail.Pipeline.Utils.DispatchMessage do
     {:ok, task} = task |> Task.changeset(%{worktree_path: worktree_path}) |> Repo.update()
     # The engineer, who commits to the branch, starts every turn on a fresh default branch, as the ticket's owner.
     behind = if role.stage == :engineer, do: prepare_turn(%{run | task: task}), else: ""
+    # Plan, and the setup beside it, read the default branch as it is now.
+    if role.stage == :plan, do: :ok = update_plan_branch(%{run | task: task})
     pick = if role.stage == :plan, do: unheard_pick(run, task, message), else: ""
 
     argv =
