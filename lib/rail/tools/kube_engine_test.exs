@@ -404,6 +404,15 @@ defmodule Rail.Tools.KubeEngineTest do
     assert KubeEngine.label() == "railai.dev/sandbox"
   end
 
+  test "one pod is read by its name in the namespace" do
+    Req.Test.expect(Kube, fn conn ->
+      assert {"GET", "/api/v1/namespaces/rail-sandboxes/pods/p-1"} = {conn.method, conn.request_path}
+      Req.Test.json(conn, %{"metadata" => %{"name" => "p-1"}})
+    end)
+
+    assert {:ok, %{"metadata" => %{"name" => "p-1"}}} = KubeEngine.pod("p-1")
+  end
+
   test "a cluster that can't list its pods says why" do
     Req.Test.expect(Kube, &(&1 |> Plug.Conn.put_status(503) |> Req.Test.json(%{"message" => "down"})))
     assert {:error, {:kube_api_error, 503, _body}} = KubeEngine.pods()
@@ -420,6 +429,20 @@ defmodule Rail.Tools.KubeEngineTest do
 
     assert KubeEngine.pod_state(%{"status" => %{"phase" => "Failed", "reason" => "Evicted"}}) == {:failed, "Evicted"}
     assert KubeEngine.pod_state(%{"status" => %{"phase" => "Succeeded"}}) == {:failed, "it stopped (Succeeded)"}
+
+    runner = fn terminated -> %{"name" => "runner", "state" => %{"terminated" => terminated}} end
+
+    assert KubeEngine.pod_state(%{
+             "status" => %{
+               "phase" => "Failed",
+               "containerStatuses" => [runner.(%{"exitCode" => 1, "message" => "boom\n"})]
+             }
+           }) == {:failed, "runner: boom"}
+
+    assert KubeEngine.pod_state(%{
+             "status" => %{"phase" => "Failed", "containerStatuses" => [runner.(%{"exitCode" => 2})]}
+           }) ==
+             {:failed, "runner: exited with 2"}
   end
 
   test "a pod stuck on an image or a container that will not start has failed, naming the container" do

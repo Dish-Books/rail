@@ -93,6 +93,10 @@ defmodule Rail.Tools.KubeEngine do
   end
 
   @doc "The sandbox pods in the namespace: `{:ok, pods}`, or `{:error, reason}` when the cluster can't say."
+  def pod(name) do
+    Kube.get_pod(Rail.k8s().namespace, name)
+  end
+
   def pods do
     with {:ok, %{"items" => items}} <- Kube.list_pods(Rail.k8s().namespace, @label), do: {:ok, items}
   end
@@ -117,7 +121,7 @@ defmodule Rail.Tools.KubeEngine do
 
     cond do
       status["phase"] in ["Failed", "Succeeded"] ->
-        {:failed, status["message"] || status["reason"] || "it stopped (#{status["phase"]})"}
+        {:failed, status["message"] || exited(statuses) || status["reason"] || "it stopped (#{status["phase"]})"}
 
       stuck ->
         {:failed, "#{stuck["name"]}: #{stuck["state"]["waiting"]["reason"]} #{stuck["state"]["waiting"]["message"]}"}
@@ -150,6 +154,13 @@ defmodule Rail.Tools.KubeEngine do
 
   defp failed?(%{"state" => %{"terminated" => %{"exitCode" => code}}}), do: code != 0
   defp failed?(_container), do: false
+
+  defp exited(statuses) do
+    with %{"name" => name, "state" => %{"terminated" => terminated}} <- Enum.find(statuses, &failed?/1) do
+      why = String.trim(terminated["message"] || "")
+      "#{name}: " <> if(why == "", do: "exited with #{terminated["exitCode"]}", else: why)
+    end
+  end
 
   defp named({:ok, %{"metadata" => %{"name" => name}}}), do: {:ok, name}
   defp named({:error, reason}), do: {:error, reason}
@@ -184,6 +195,7 @@ defmodule Rail.Tools.KubeEngine do
       "image" => sandbox.image,
       "command" => ["mkdir", "-p" | Enum.map(["checkout", "scratch" | data], &"/disk/#{&1}")],
       "securityContext" => restricted(),
+      "terminationMessagePolicy" => "FallbackToLogsOnError",
       "resources" => %{"requests" => %{"cpu" => "10m", "memory" => "16Mi"}},
       "volumeMounts" => [%{"name" => "disk", "mountPath" => "/disk"}]
     }
@@ -194,6 +206,7 @@ defmodule Rail.Tools.KubeEngine do
       "restartPolicy" => "Always",
       "args" => browser_args(),
       "securityContext" => restricted(),
+      "terminationMessagePolicy" => "FallbackToLogsOnError",
       "resources" => %{"requests" => @browser_requests},
       "startupProbe" => %{"tcpSocket" => %{"port" => @devtools_port}, "periodSeconds" => 1, "failureThreshold" => 60},
       "volumeMounts" => [
@@ -264,6 +277,7 @@ defmodule Rail.Tools.KubeEngine do
       ],
       "resources" => %{"requests" => %{"cpu" => cpu(requests.cpus), "memory" => "#{requests.memory_gb}Gi"}},
       "securityContext" => restricted(),
+      "terminationMessagePolicy" => "FallbackToLogsOnError",
       "volumeMounts" =>
         mounts ++ [%{"name" => "state", "mountPath" => @state_dir}, %{"name" => "shm", "mountPath" => "/dev/shm"}]
     }
@@ -285,6 +299,7 @@ defmodule Rail.Tools.KubeEngine do
       "restartPolicy" => "Always",
       "env" => Enum.map(container.env, fn {name, value} -> %{"name" => name, "value" => value} end),
       "securityContext" => restricted(),
+      "terminationMessagePolicy" => "FallbackToLogsOnError",
       "resources" => %{"requests" => %{"cpu" => cpu(container.cpu), "memory" => container.memory}},
       "volumeMounts" => [%{"name" => "shm", "mountPath" => "/dev/shm"} | mounts]
     }

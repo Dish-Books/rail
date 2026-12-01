@@ -3,6 +3,7 @@ defmodule Rail.Tools.Actions.RunAgentTest do
 
   alias Rail.Repo
   alias Rail.Tools
+  alias Rail.Tools.Clients.Kube
   alias Rail.Tools.Schemas.Backend
   alias Rail.Tools.Schemas.Sandbox
 
@@ -175,6 +176,28 @@ defmodule Rail.Tools.Actions.RunAgentTest do
     assert_received {:deleted, "p-pass"}
   end
 
+  test "a pod that fails before its runner connects is given up on at once, saying why, and goes", %{
+    dir: dir,
+    role: role
+  } do
+    Req.Test.stub(Kube, fn conn ->
+      case conn.method do
+        "POST" ->
+          conn |> Plug.Conn.put_status(201) |> Req.Test.json(%{"metadata" => %{"name" => "p-pass"}})
+
+        "GET" ->
+          runner = %{"name" => "runner", "state" => %{"terminated" => %{"exitCode" => 1, "message" => "chmod: denied\n"}}}
+          Req.Test.json(conn, %{"status" => %{"phase" => "Failed", "containerStatuses" => [runner]}})
+
+        "DELETE" ->
+          send(self(), :deleted)
+          Req.Test.json(conn, %{})
+      end
+    end)
+
+    assert {:error, "The pass's pod failed: runner: chmod: denied"} = Tools.run_agent(role, [], cd: dir)
+  end
+
   test "a pass that hands its result in gets a token for it, good while it waits on the pass", %{dir: dir, role: role} do
     result_path = Path.join(dir, "result.json")
     stub_pass_pod(fn follower, id -> send(follower, {:runner_exit, id, %{code: 0, oom: false, out: 0, err: 0}}) end)
@@ -221,7 +244,7 @@ defmodule Rail.Tools.Actions.RunAgentTest do
   end
 
   test "a pod the cluster refuses is an error, and its sandbox ends", %{dir: dir, role: role} do
-    Req.Test.expect(Rail.Tools.Clients.Kube, &(&1 |> Plug.Conn.put_status(403) |> Req.Test.json(%{"message" => "no"})))
+    Req.Test.expect(Kube, &(&1 |> Plug.Conn.put_status(403) |> Req.Test.json(%{"message" => "no"})))
 
     assert {:error, {:kube_api_error, 403, _body}} = Tools.run_agent(role, [], cd: dir)
     assert %Sandbox{status: :ended, container_id: nil} = Repo.one!(from s in Sandbox, where: s.kind == :pass)

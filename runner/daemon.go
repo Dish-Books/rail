@@ -156,10 +156,6 @@ func (d *daemon) setup() error {
 	if err := os.MkdirAll(d.cfg.State, 0o755); err != nil {
 		return err
 	}
-
-	if err := os.Chmod(d.cfg.State, 0o755); err != nil {
-		return err
-	}
 	if err := os.MkdirAll(d.procsDir(), 0o700); err != nil {
 		return err
 	}

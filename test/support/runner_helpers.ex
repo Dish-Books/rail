@@ -140,6 +140,9 @@ defmodule RailTest.RunnerHelpers do
           if answer, do: fake_pass_runner("p-pass", answer)
           conn |> Plug.Conn.put_status(201) |> Req.Test.json(%{"metadata" => %{"name" => "p-pass"}})
 
+        {"GET", "/api/v1/namespaces/" <> _pod} ->
+          Req.Test.json(conn, %{"metadata" => %{"name" => "p-pass"}, "status" => %{"phase" => "Pending"}})
+
         {"DELETE", "/api/v1/namespaces/" <> _pod} ->
           send(test, {:deleted, "p-pass"})
           Req.Test.json(conn, %{})

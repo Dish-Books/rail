@@ -17,6 +17,7 @@ defmodule Rail.Tools.Actions.RunAgent do
 
   @authentication_failed ~r/"error":\s*"authentication_failed"/
   @ready_poll_ms 200
+  @pod_check_every 10
 
   @doc """
   Runs `role`'s CLI with `argv` and waits for it, for work that has no run to
@@ -85,7 +86,7 @@ defmodule Rail.Tools.Actions.RunAgent do
 
         with {:ok, pod} <- KubeEngine.start_pass(sandbox, token, writable, requests),
              _recorded = Repo.update!(Sandbox.changeset(sandbox, %{container_id: pod})),
-             {:ok, conn} <- ready(sandbox.id, System.monotonic_time(:millisecond) + Rail.pass_ready_ms()) do
+             {:ok, conn} <- ready(sandbox.id, pod, System.monotonic_time(:millisecond) + Rail.pass_ready_ms(), 0) do
           exec = exec(backend, argv, env, cd, checkout, writable, timeout)
           RunnerSocket.follow(conn, sandbox.id, self(), 0, 0, exec)
           collect(conn, sandbox.id, "", deadline(timeout))
@@ -160,18 +161,32 @@ defmodule Rail.Tools.Actions.RunAgent do
     }
   end
 
-  defp ready(sandbox_id, deadline) do
+  defp ready(sandbox_id, pod, deadline, polls) do
     case {Repo.get!(Sandbox, sandbox_id), RunnerSocket.whereis(sandbox_id)} do
       {%Sandbox{status: :running}, conn} when is_pid(conn) ->
         {:ok, conn}
 
       _not_yet ->
-        if System.monotonic_time(:millisecond) < deadline do
-          Process.sleep(@ready_poll_ms)
-          ready(sandbox_id, deadline)
-        else
-          {:error, "The pass's pod did not connect in time"}
+        cond do
+          System.monotonic_time(:millisecond) >= deadline ->
+            {:error, "The pass's pod did not connect in time"}
+
+          failed = rem(polls, @pod_check_every) == 0 && failed(pod) ->
+            {:error, "The pass's pod failed: #{failed}"}
+
+          true ->
+            Process.sleep(@ready_poll_ms)
+            ready(sandbox_id, pod, deadline, polls + 1)
         end
+    end
+  end
+
+  defp failed(pod) do
+    with {:ok, body} <- KubeEngine.pod(pod),
+         {:failed, why} <- KubeEngine.pod_state(body) do
+      why
+    else
+      _running_or_unknown -> nil
     end
   end
 

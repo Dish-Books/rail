@@ -39,7 +39,6 @@ ENV LC_ALL=en_US.UTF-8
 RUN groupadd -g 1000 rail && \
     useradd -u 1000 -g rail -m -s /bin/bash rail
 
-COPY --from=rail-runner /usr/local/bin/ /usr/local/bin/
 ENV DISABLE_AUTOUPDATER=1
 
 ARG MISE_VERSION=v2026.12.0
@@ -67,6 +66,8 @@ RUN KERL_BUILD_DOCS=no \
   && mix local.hex --force \
   && mix local.rebar --force \
   && rm -rf /home/rail/.cache/mise
+
+COPY --from=rail-runner /usr/local/bin/ /usr/local/bin/
 
 COPY --chown=rail:rail mix.exs mix.lock ./
 COPY --chown=rail:rail config config
