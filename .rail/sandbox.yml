@@ -1,0 +1,13 @@
+# Containers each of Rail's sandboxes gets beside it, on its loopback. Said as a pod's containers are, so the same
+# file serves Docker, k8s and Mac sandboxes: `command` replaces the image's entrypoint and `args` its command,
+# `volumes` are paths kept on the sandbox's disk, `ports` are what it listens on (a Mac publishes them on its
+# loopback), and `ready` runs in the container until it exits 0.
+containers:
+  - name: postgres
+    image: pgvector/pgvector:pg17-trixie
+    args: [postgres, -c, listen_addresses=localhost, -c, max_connections=200]
+    env:
+      POSTGRES_PASSWORD: postgres
+    volumes: [/var/lib/postgresql/data]
+    ports: [5432]
+    ready: [pg_isready, -q, -h, 127.0.0.1, -U, postgres]

@@ -16,11 +16,19 @@ import (
 )
 
 // cacheJob is a project's cache to build: its setup command, run on its
-// default branch at commit.
+// default branch at commit, beside the containers its sandboxes get there.
 type cacheJob struct {
-	Project string `json:"project"`
-	Commit  string `json:"commit"`
-	Command string `json:"command"`
+	Project    string          `json:"project"`
+	Commit     string          `json:"commit"`
+	Command    string          `json:"command"`
+	Containers []containerSpec `json:"containers"`
+	ReadyMs    int             `json:"ready_ms"`
+}
+
+// same reports whether j builds what o does: the same command at the same
+// commit, which fixes what its containers are.
+func (j cacheJob) same(o cacheJob) bool {
+	return j.Project == o.Project && j.Commit == o.Commit && j.Command == o.Command
 }
 
 // build is the cache build running.
@@ -48,7 +56,7 @@ func (h *Host) cache(_ context.Context, j cacheJob) (any, error) {
 		return map[string]string{"state": "cached"}, nil
 	}
 	h.mu.Lock()
-	if b := h.building; b == nil || b.job != j {
+	if b := h.building; b == nil || !b.job.same(j) {
 		h.builds[j.Project] = j
 	}
 	h.mu.Unlock()
@@ -158,7 +166,12 @@ func (h *Host) buildCache(ctx context.Context, j cacheJob) (err error) {
 		return err
 	}
 	cleanup := context.WithoutCancel(ctx)
+	owner := "cache-" + j.Project
 	defer func() {
+		// The build's containers and data are its alone.
+		if rerr := h.removeContainers(cleanup, cfg, owner, true); err == nil {
+			err = rerr
+		}
 		if rerr := h.removeUser(cleanup, *u); err == nil {
 			err = rerr
 		}
@@ -173,7 +186,7 @@ func (h *Host) buildCache(ctx context.Context, j cacheJob) (err error) {
 	if err := h.fetchArchive(ctx, cfg, j, *u); err != nil {
 		return err
 	}
-	if err := h.startPostgres(ctx, cfg, *u); err != nil {
+	if err := h.startContainers(ctx, cfg, owner, j.Containers, j.ReadyMs); err != nil {
 		return err
 	}
 	checkout := filepath.Join(u.Home, "checkout")

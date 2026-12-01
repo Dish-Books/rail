@@ -25,7 +25,7 @@ defmodule Rail.Tools.Utils.ReconcileSandboxes do
 
       with {:ok, containers} <- Docker.list_containers(@label), do: in_line(docker, containers, now)
 
-      # A browser or Postgres whose sandbox has no container any more is in a namespace that is gone.
+      # A browser or project container whose sandbox has no container any more is in a namespace that is gone.
       with {:ok, sidecars} <- Docker.list_containers(Docker.sidecar_label()) do
         live_ids = Repo.all(from s in Sandbox, where: s.status in [:starting, :running], select: s.id)
 

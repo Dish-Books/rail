@@ -15,7 +15,7 @@ Elixir, Erlang, Node and the pre-push hook come from `mise.toml`.
 
 ## 2. Postgres 17 on localhost
 
-Rail and the projects it works on share one Postgres, user `postgres`, password `postgres`, on `localhost:5432` (`DB_PORT` overrides the port). Under Docker each sandbox has a Postgres of its own instead (docs/sandbox-socket.md), and this one is Rail's alone.
+Rail and the projects it works on share one Postgres, user `postgres`, password `postgres`, on `localhost:5432` (`DB_PORT` overrides the port). Under Docker each sandbox has the Postgres its project's `.rail/sandbox.yml` asks for instead (docs/org-setup.md), and this one is Rail's alone.
 
 - Check: `pg_isready -h localhost -p 5432` says `accepting connections`.
 - Check: `PGPASSWORD=postgres psql -h localhost -U postgres -c 'select version()'` shows PostgreSQL 17.

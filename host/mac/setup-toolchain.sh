@@ -9,12 +9,16 @@
 #   scp setup-toolchain.sh mac: && ssh mac 'bash setup-toolchain.sh < /dev/null'
 #
 # The versions are DishBooks': set ERLANG, ELIXIR, NODE, CLAUDE, ANDROID_API or MAESTRO to change one.
+# COLIMA_CPUS, COLIMA_MEMORY and COLIMA_DISK (GB) size the VM sandbox containers run in.
 set -u
 ERLANG=${ERLANG:-29.1.2}
 ELIXIR=${ELIXIR:-1.20.5-otp-29}
 NODE=${NODE:-26.13.1}
 CLAUDE=${CLAUDE:-2.1.330}
 ANDROID_API=${ANDROID_API:-36}
+COLIMA_CPUS=${COLIMA_CPUS:-2}
+COLIMA_MEMORY=${COLIMA_MEMORY:-3}
+COLIMA_DISK=${COLIMA_DISK:-60}
 
 export PATH=/opt/homebrew/bin:/opt/homebrew/sbin:$PATH HOMEBREW_NO_AUTO_UPDATE=1 NONINTERACTIVE=1
 FAILED=0
@@ -29,7 +33,7 @@ xcodebuild -version 2>&1 | head -2
 xcrun simctl list runtimes 2>&1 | grep -i ios | head -3
 
 step brew formulae
-brew install openjdk@21 mise cloudflared ffmpeg postgresql@17 autoconf openssl@3 >/tmp/rail-brew.log 2>&1
+brew install openjdk@21 mise cloudflared ffmpeg colima docker autoconf openssl@3 >/tmp/rail-brew.log 2>&1
 check $? "brew formulae, see /tmp/rail-brew.log"
 
 step brew casks
@@ -87,8 +91,23 @@ pkill -f "emulator -avd rail-check" 2>/dev/null
 adb kill-server 2>/dev/null
 avdmanager delete avd -n rail-check >/dev/null 2>&1
 
+step "colima, the Docker sandbox containers run in"
+# Made once here, so its size is saved in ~/.colima; the rail-colima daemon (install.sh) runs it from then on.
+if ! colima list 2>/dev/null | grep -q '^default'; then
+  colima start --vm-type vz --runtime docker --cpu "$COLIMA_CPUS" --memory "$COLIMA_MEMORY" --disk "$COLIMA_DISK" >/tmp/rail-colima.log 2>&1
+  check $? "colima start, see /tmp/rail-colima.log"
+  docker run --rm -p 127.0.0.1:55432:5432 -e POSTGRES_PASSWORD=x -d --name rail-check pgvector/pgvector:pg17-trixie >/dev/null
+  check $? "a container in colima"
+  for i in $(seq 1 30); do nc -z 127.0.0.1 55432 && break; sleep 1; done
+  nc -z 127.0.0.1 55432
+  check $? "a container's published port on the Mac's loopback"
+  docker rm -f rail-check >/dev/null
+  colima stop >/dev/null 2>&1
+fi
+ls -l "$HOME/.colima/default/docker.sock" 2>/dev/null
+
 step what is there
-for t in mise cloudflared ffmpeg psql sdkmanager /opt/rail/bin/maestro; do printf "%s: " "$t"; command -v "$t" || echo missing; done
+for t in mise cloudflared ffmpeg colima docker sdkmanager /opt/rail/bin/maestro; do printf "%s: " "$t"; command -v "$t" || echo missing; done
 ls -d "/Applications/Google Chrome.app"
 MISE_DATA_DIR=/opt/rail/mise mise ls 2>&1 | head -5
 du -sh /opt/rail/* 2>/dev/null

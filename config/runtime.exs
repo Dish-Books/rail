@@ -113,7 +113,6 @@ if config_env() == :prod do
     network_subnet: System.get_env("RAIL_SANDBOX_NETWORK_SUBNET", "172.30.0.0/24"),
     network_gateway: sandbox_gateway,
     listen_port: sandbox_listen_port,
-    postgres_image: System.get_env("RAIL_SANDBOX_POSTGRES_IMAGE", "pgvector/pgvector:pg17-trixie"),
     max_sandboxes: if(max = System.get_env("RAIL_MAX_SANDBOXES"), do: String.to_integer(max)),
     idle_minutes: String.to_integer(System.get_env("RAIL_SANDBOX_IDLE_MINUTES", "2")),
     runner_dir: System.get_env("RAIL_RUNNER_DIR", "/app/runner"),

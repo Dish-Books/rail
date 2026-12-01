@@ -13,12 +13,23 @@ defmodule Rail.Tools.Actions.EndTaskSandboxTest do
     %{task: task}
   end
 
-  test "takes the container and the disk away, and keeps the row as ended", %{task: task} do
+  test "takes the container, its sidecars and every disk away, and keeps the row as ended", %{task: task} do
     test_pid = self()
 
     Req.Test.stub(Docker, fn conn ->
       send(test_pid, {conn.method, conn.request_path, conn.query_string})
-      Plug.Conn.send_resp(conn, 204, "")
+
+      # Its sidecars and volumes are found by its label, whatever its project named them.
+      case {conn.method, conn.request_path} do
+        {"GET", "/containers/json"} ->
+          Req.Test.json(conn, [%{"Id" => "browser1"}, %{"Id" => "gotenberg1"}])
+
+        {"GET", "/volumes"} ->
+          Req.Test.json(conn, %{"Volumes" => [%{"Name" => "rail-v1-postgres-1a2b3c4d"}, %{"Name" => "rail-v1-postgres"}]})
+
+        _delete ->
+          Plug.Conn.send_resp(conn, 204, "")
+      end
     end)
 
     live =
@@ -32,13 +43,17 @@ defmodule Rail.Tools.Actions.EndTaskSandboxTest do
       })
 
     assert :ok = Tools.end_task_sandbox(task)
-    browser = "/containers/rail-#{live.id}-browser"
-    postgres = "/containers/rail-#{live.id}-postgres"
-    assert_received {"DELETE", ^browser, "force=true"}
-    assert_received {"DELETE", ^postgres, "force=true"}
+    sidecars = URI.encode_query(%{all: true, filters: Jason.encode!(%{label: ["dev.railai.sidecar=#{live.id}"]})})
+    volumes = URI.encode_query(%{filters: Jason.encode!(%{label: ["dev.railai.task-sandbox=#{live.id}"]})})
+    assert_received {"GET", "/containers/json", ^sidecars}
+    assert_received {"DELETE", "/containers/browser1", "force=true"}
+    assert_received {"DELETE", "/containers/gotenberg1", "force=true"}
     assert_received {"DELETE", "/containers/c1", "force=true"}
     assert_received {"DELETE", "/volumes/rail-v1", ""}
     assert_received {"DELETE", "/volumes/rail-v1-scratch", ""}
+    assert_received {"GET", "/volumes", ^volumes}
+    assert_received {"DELETE", "/volumes/rail-v1-postgres-1a2b3c4d", ""}
+    # One a sandbox's Postgres kept before projects named their containers goes as well.
     assert_received {"DELETE", "/volumes/rail-v1-postgres", ""}
     assert %Sandbox{status: :ended, container_id: nil, ended_at: %DateTime{}} = Repo.reload!(live)
 

@@ -368,6 +368,8 @@ func newTestHost(t *testing.T, edit func(*Config)) *testEnv {
 	setVar(t, &isolateRetry, time.Millisecond)
 	setVar(t, &minBackoff, time.Millisecond)
 	setVar(t, &maxBackoff, 4*time.Millisecond)
+	setVar(t, &readyPoll, time.Millisecond)
+	setVar(t, &dialPort, func(int) error { return nil })
 	var chownMu sync.Mutex
 	setVar(t, &lchown, func(path string, uid, gid int) error {
 		chownMu.Lock()

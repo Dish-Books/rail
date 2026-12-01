@@ -46,6 +46,30 @@ defmodule Rail.Tools.Clients.Docker do
   def sidecar_label, do: @sidecar_label
 
   @doc """
+  Removes every sidecar of sandbox `sandbox_id`, its browser and each container its project asks for, whatever their
+  names, and returns `:ok`. A Docker that cannot list them removes none.
+  """
+  def remove_sidecars(sandbox_id) do
+    with {:ok, sidecars} <- list_containers("#{@sidecar_label}=#{sandbox_id}") do
+      for %{"Id" => id} <- sidecars, do: remove_container(id, force: true)
+    end
+
+    :ok
+  end
+
+  @doc """
+  Removes every volume of sandbox `sandbox_id`: its checkout's, its scratch folder's and each its containers keep, and
+  returns `:ok`. A Docker that cannot list them removes none.
+  """
+  def remove_sandbox_volumes(sandbox_id) do
+    with {:ok, %{"Volumes" => volumes}} when is_list(volumes) <- list_volumes("#{@task_sandbox_label}=#{sandbox_id}") do
+      for %{"Name" => name} <- volumes, do: remove_volume(name)
+    end
+
+    :ok
+  end
+
+  @doc """
   Creates the container an agent pass runs in, named and labelled as one, so Rail can find it and nothing that sweeps
   settled sandboxes mistakes it for one.
   """
@@ -85,6 +109,35 @@ defmodule Rail.Tools.Clients.Docker do
   end
 
   def remove_volume(name), do: request(method: :delete, url: "/volumes/#{name}")
+
+  @doc """
+  Pulls `image` from its registry, `latest` when it names no tag or digest, and returns `{:ok, image}`, or
+  `{:error, {:docker_pull_failed, image, message}}` when Docker says it could not. Docker pulls with no login of its
+  own, so a private image must already be on the host.
+  """
+  def pull_image(image) when is_binary(image) do
+    tag = if tagged?(image), do: [], else: [tag: "latest"]
+
+    # Docker answers 200 and writes progress as it goes, one JSON object a line; a failure is a line with an error.
+    with {:ok, body} <-
+           request(
+             method: :post,
+             url: "/images/create",
+             params: [fromImage: image] ++ tag,
+             decode_body: false,
+             receive_timeout: to_timeout(minute: 10)
+           ) do
+      case body |> String.split("\n", trim: true) |> Enum.find_value(&pull_error/1) do
+        message when is_binary(message) -> {:error, {:docker_pull_failed, image, message}}
+        nil -> {:ok, image}
+      end
+    end
+  end
+
+  @doc "Every volume carrying `label`, a key or `key=value`, under `Volumes`."
+  def list_volumes(label) do
+    request(method: :get, url: "/volumes", params: [filters: Jason.encode!(%{label: [label]})])
+  end
 
   @doc "A network, or `{:error, {:docker_api_error, 404, body}}` when there is none."
   def inspect_network(name), do: request(method: :get, url: "/networks/#{name}")
@@ -133,7 +186,7 @@ defmodule Rail.Tools.Clients.Docker do
     request(method: :delete, url: "/containers/#{id}", params: Keyword.take(opts, [:force]))
   end
 
-  @doc "Every container carrying `label`, running or exited."
+  @doc "Every container carrying `label`, a key or `key=value`, running or exited."
   def list_containers(label) do
     request(method: :get, url: "/containers/json", params: [all: true, filters: Jason.encode!(%{label: [label]})])
   end
@@ -142,16 +195,20 @@ defmodule Rail.Tools.Clients.Docker do
   Runs `command`, an argv, inside the running container `id` as the sandbox's
   user, from `working_dir` with `env` added to the container's own, and returns
   `{:ok, %{output:, exit_code:}}`, stdout and stderr interleaved as written.
+  `user: nil` runs it as the container's own user instead.
   """
-  def exec_in_container(id, command, env, working_dir) when is_list(command) and is_map(env) do
-    body = %{
-      "Cmd" => command,
-      "Env" => Enum.map(env, fn {key, value} -> "#{key}=#{value}" end),
-      "WorkingDir" => working_dir,
-      "User" => "1000:1000",
-      "AttachStdout" => true,
-      "AttachStderr" => true
-    }
+  def exec_in_container(id, command, env, working_dir, opts \\ []) when is_list(command) and is_map(env) do
+    # Docker runs an exec with no `User` as the container's own.
+    user = Keyword.get(opts, :user, "1000:1000")
+
+    body =
+      Map.merge(if(is_binary(user), do: %{"User" => user}, else: %{}), %{
+        "Cmd" => command,
+        "Env" => Enum.map(env, fn {key, value} -> "#{key}=#{value}" end),
+        "WorkingDir" => working_dir,
+        "AttachStdout" => true,
+        "AttachStderr" => true
+      })
 
     # The caller bounds how long a command may take, so the stream is waited on for as long as it runs.
     with {:ok, %{"Id" => exec}} <- request(method: :post, url: "/containers/#{id}/exec", json: body),
@@ -172,6 +229,15 @@ defmodule Rail.Tools.Clients.Docker do
     do: demultiplex(rest, [acc, payload])
 
   defp demultiplex(_end_or_partial, acc), do: IO.iodata_to_binary(acc)
+
+  defp tagged?(image), do: String.contains?(image, "@") or image |> Path.basename() |> String.contains?(":")
+
+  defp pull_error(line) do
+    case Jason.decode(line) do
+      {:ok, %{"error" => message}} -> message
+      _progress -> nil
+    end
+  end
 
   defp request(options) do
     [base_url: "http://docker", unix_socket: Keyword.get(config(), :socket_path, "/var/run/docker.sock")]

@@ -16,8 +16,15 @@ defmodule Rail.Tools.Utils.LaunchSandboxTest do
   @gib 1024 ** 3
 
   setup do
-    # A role's prompt is read from the project's clone, which here is a plain folder rather than a repository.
-    stub(Rail.Git, :read_default_branch_file, fn _project, path -> {:error, "fatal: path '#{path}' does not exist"} end)
+    # A role's prompt and the project's sandbox containers are read from its clone, which here is a plain folder
+    # rather than a repository. Its default branch asks for a Postgres, as Rail's own does.
+    stub(Rail.Git, :list_default_branch_files, fn _project, ".rail" -> {:ok, [".rail/sandbox.yml"]} end)
+
+    stub(Rail.Git, :read_default_branch_file, fn
+      _project, ".rail/sandbox.yml" -> {:ok, File.read!(".rail/sandbox.yml")}
+      _project, path -> {:error, "fatal: path '#{path}' does not exist"}
+    end)
+
     # An engineer turn that ends asks git whether it left uncommitted work; the worktree here is a plain directory.
     stub(Rail.Git, :worktree_dirty?, fn _worktree_path -> false end)
 
@@ -41,6 +48,13 @@ defmodule Rail.Tools.Utils.LaunchSandboxTest do
         # A sandbox that has started before has its scratch folder's disk already.
         {"GET", "/volumes/" <> _name} ->
           Req.Test.json(conn, %{})
+
+        # A stopped or ended sandbox's sidecars and volumes, found by its label.
+        {"GET", "/containers/json"} ->
+          Req.Test.json(conn, [])
+
+        {"GET", "/volumes"} ->
+          Req.Test.json(conn, %{"Volumes" => []})
 
         {"GET", "/info"} ->
           Req.Test.json(conn, %{"NCPU" => 16, "MemTotal" => 64 * @gib, "Architecture" => "aarch64"})
@@ -236,35 +250,210 @@ defmodule Rail.Tools.Utils.LaunchSandboxTest do
              Repo.get!(Sandbox, sandbox_id)
   end
 
-  test "a task's sandbox is on the sandbox network, with a Postgres of its own in its namespace that answers first", %{
+  test "a task's sandbox is on the sandbox network, with the Postgres its project asks for in its namespace", %{
     run: run
   } do
     assert {:ok, %OsProcess{sandbox_id: sandbox_id}} = Tools.start_os_process(run, ["-p", "Build it."])
 
     assert_received {:created, "name=rail-" <> _sandbox, %{"HostConfig" => %{"NetworkMode" => "rail-sandboxes"}}}
     postgres = "name=rail-#{sandbox_id}-postgres"
-    volume = "rail-#{sandbox_id}-postgres"
+    volume = Sandbox.container_volume(Repo.get!(Sandbox, sandbox_id), "postgres", "/var/lib/postgresql/data")
 
     assert_received {:created, ^postgres,
                      %{
                        "Image" => "pgvector/pgvector:pg17-trixie",
                        "Cmd" => ["postgres", "-c", "listen_addresses=localhost" | _flags],
+                       "Env" => ["POSTGRES_PASSWORD=postgres"],
                        "Labels" => %{"dev.railai.sidecar" => ^sandbox_id},
                        "HostConfig" => %{
                          "NetworkMode" => "container:c0ffee",
-                         "Mounts" => [%{"Type" => "volume", "Source" => ^volume}]
+                         "Mounts" => [%{"Type" => "volume", "Source" => ^volume, "Target" => "/var/lib/postgresql/data"}]
                        }
-                     }}
+                     } = body}
 
-    assert_received {:volume, %{"Name" => ^volume}}
+    # Its args are the image's command; its entrypoint stays the image's.
+    refute Map.has_key?(body, "Entrypoint")
+    assert_received {:volume, %{"Name" => ^volume, "Labels" => %{"dev.railai.task-sandbox" => ^sandbox_id}}}
   end
 
-  test "a sandbox whose Postgres is still starting waits for it, and one that never answers starts nothing", %{
+  test "a project with no .rail/sandbox.yml gets no container beside its sandbox", %{run: run} do
+    stub(Rail.Git, :list_default_branch_files, fn _project, ".rail" -> {:ok, [".rail/prompts/engineer.md"]} end)
+
+    assert {:ok, %OsProcess{sandbox_id: sandbox_id, status: :running}} =
+             Tools.start_os_process(run, ["-p", "Build it."])
+
+    checkout = "rail-#{sandbox_id}"
+    assert_received {:created, "name=rail-sbx_" <> _sandbox, %{"Entrypoint" => ["/opt/rail/rail-runner"]}}
+    refute_received {:created, _sidecar, _body}
+    assert_received {:volume, %{"Name" => ^checkout}}
+    refute_received {:volume, _kept}
+  end
+
+  test "each container a project asks for runs beside its sandbox, said as a pod's container is", %{run: run} do
+    stub(Rail.Git, :read_default_branch_file, fn _project, ".rail/sandbox.yml" ->
+      {:ok,
+       """
+       containers:
+         - name: gotenberg
+           image: gotenberg/gotenberg:8
+           command: [gotenberg]
+           env: {API_PORT: 3001, LOG_COLORS: false}
+         - name: imaging
+           image: example/imaging
+           args: [serve, --port, "4010"]
+       """}
+    end)
+
+    assert {:ok, %OsProcess{sandbox_id: sandbox_id, status: :running}} =
+             Tools.start_os_process(run, ["-p", "Build it."])
+
+    gotenberg = "name=rail-#{sandbox_id}-gotenberg"
+    imaging = "name=rail-#{sandbox_id}-imaging"
+
+    # A command with no args runs without the image's command, as in a pod.
+    assert_received {:created, ^gotenberg,
+                     %{
+                       "Image" => "gotenberg/gotenberg:8",
+                       "Entrypoint" => ["gotenberg"],
+                       "Cmd" => [],
+                       "Env" => env,
+                       "HostConfig" => %{"NetworkMode" => "container:c0ffee", "Mounts" => []}
+                     }}
+
+    assert Enum.sort(env) == ["API_PORT=3001", "LOG_COLORS=false"]
+    assert_received {:created, ^imaging, %{"Cmd" => ["serve", "--port", "4010"]} = body}
+    refute Map.has_key?(body, "Entrypoint")
+  end
+
+  test "a container whose image the host lacks is pulled once, then created", %{run: run} do
+    test_pid = self()
+    {:ok, pulled} = Agent.start_link(fn -> false end)
+
+    stub(Rail.Git, :read_default_branch_file, fn _project, ".rail/sandbox.yml" ->
+      {:ok, "containers:\n  - {name: gotenberg, image: gotenberg/gotenberg}\n"}
+    end)
+
+    Req.Test.stub(Docker, fn conn ->
+      case {conn.method, conn.request_path} do
+        {"GET", "/info"} ->
+          Req.Test.json(conn, %{"NCPU" => 16, "MemTotal" => 64 * @gib, "Architecture" => "aarch64"})
+
+        {"GET", "/volumes/" <> _name} ->
+          Req.Test.json(conn, %{})
+
+        {"POST", "/images/create"} ->
+          send(test_pid, {:pulled, conn.query_string})
+          Agent.update(pulled, fn _unpulled -> true end)
+          Plug.Conn.send_resp(conn, 200, ~s({"status":"Pulling"}\n{"status":"Downloaded newer image"}\n))
+
+        {"POST", "/containers/create"} ->
+          if conn.query_string =~ "-gotenberg" and not Agent.get(pulled, & &1),
+            do: conn |> Plug.Conn.put_status(404) |> Req.Test.json(%{"message" => "No such image"}),
+            else: conn |> Plug.Conn.put_status(201) |> Req.Test.json(%{"Id" => "c0ffee"})
+
+        {"POST", "/volumes/create"} ->
+          conn |> Plug.Conn.put_status(201) |> Req.Test.json(%{})
+
+        {_method, "/containers/c0ffee/" <> _action} ->
+          Plug.Conn.send_resp(conn, 204, "")
+
+        {"DELETE", _container} ->
+          Plug.Conn.send_resp(conn, 204, "")
+      end
+    end)
+
+    assert {:ok, %OsProcess{status: :running}} = Tools.start_os_process(run, ["-p", "Build it."])
+    # With no tag it pulls latest, not every tag the image has.
+    assert_received {:pulled, "fromImage=gotenberg%2Fgotenberg&tag=latest"}
+  end
+
+  test "a disk Docker will not make for a container's kept path starts nothing", %{run: run} do
+    Req.Test.stub(Docker, fn conn ->
+      case {conn.method, conn.request_path} do
+        {"GET", "/info"} ->
+          Req.Test.json(conn, %{"NCPU" => 16, "MemTotal" => 64 * @gib, "Architecture" => "aarch64"})
+
+        {"GET", "/volumes/" <> _name} ->
+          Req.Test.json(conn, %{})
+
+        {"POST", "/volumes/create"} ->
+          {:ok, body, conn} = Plug.Conn.read_body(conn)
+
+          if Jason.decode!(body)["Name"] =~ "-postgres-",
+            do: conn |> Plug.Conn.put_status(500) |> Req.Test.json(%{"message" => "no space left on device"}),
+            else: conn |> Plug.Conn.put_status(201) |> Req.Test.json(%{})
+
+        {"POST", "/containers/create"} ->
+          conn |> Plug.Conn.put_status(201) |> Req.Test.json(%{"Id" => "c0ffee"})
+
+        {_method, "/containers/c0ffee/" <> _action} ->
+          Plug.Conn.send_resp(conn, 204, "")
+
+        {"DELETE", _container} ->
+          Plug.Conn.send_resp(conn, 204, "")
+      end
+    end)
+
+    assert {:error, {:spawn_failed, {:docker_api_error, 500, %{"message" => "no space left on device"}}, _run}} =
+             Tools.start_os_process(run, ["-p", "Build it."])
+  end
+
+  test "an image Docker cannot pull, or a .rail/sandbox.yml Rail cannot read, starts nothing and says why", %{
+    run: run
+  } do
+    stub(Rail.Git, :read_default_branch_file, fn _project, ".rail/sandbox.yml" ->
+      {:ok, "containers:\n  - {name: imaging, image: ghcr.io/example/imaging:1}\n"}
+    end)
+
+    Req.Test.stub(Docker, fn conn ->
+      case {conn.method, conn.request_path} do
+        {"GET", "/info"} ->
+          Req.Test.json(conn, %{"NCPU" => 16, "MemTotal" => 64 * @gib, "Architecture" => "aarch64"})
+
+        {"GET", "/volumes/" <> _name} ->
+          Req.Test.json(conn, %{})
+
+        {"POST", "/images/create"} ->
+          Plug.Conn.send_resp(conn, 200, ~s({"status":"Pulling"}\n{"error":"unauthorized"}\n))
+
+        {"POST", "/containers/create"} ->
+          if conn.query_string =~ "-imaging",
+            do: conn |> Plug.Conn.put_status(404) |> Req.Test.json(%{"message" => "No such image"}),
+            else: conn |> Plug.Conn.put_status(201) |> Req.Test.json(%{"Id" => "c0ffee"})
+
+        {"POST", "/volumes/create"} ->
+          conn |> Plug.Conn.put_status(201) |> Req.Test.json(%{})
+
+        {_method, "/containers/c0ffee/" <> _action} ->
+          Plug.Conn.send_resp(conn, 204, "")
+
+        {"DELETE", _container_or_volume} ->
+          Plug.Conn.send_resp(conn, 204, "")
+
+        {"GET", _listing} ->
+          Req.Test.json(conn, [])
+      end
+    end)
+
+    assert {:error, {:spawn_failed, {:docker_pull_failed, "ghcr.io/example/imaging:1", "unauthorized"}, _run}} =
+             Tools.start_os_process(run, ["-p", "Build it."])
+
+    Tools.end_task_sandbox(Repo.preload(run, :task).task)
+
+    stub(Rail.Git, :read_default_branch_file, fn _project, ".rail/sandbox.yml" ->
+      {:ok, "containers:\n  - {name: browser, image: chrome}\n"}
+    end)
+
+    assert {:error, {:spawn_failed, ".rail/sandbox.yml: container browser name is Rail's own", _run}} =
+             Tools.start_os_process(run, ["-p", "Build it."])
+  end
+
+  test "a sandbox whose Postgres is still starting waits for its check, and one that never answers starts nothing", %{
     run: run
   } do
     test_pid = self()
     {:ok, answers} = Agent.start_link(fn -> [2, 0] end)
-    stub(Rail, :sandbox_postgres_ready_ms, fn -> 5_000 end)
+    stub(Rail, :sandbox_container_ready_ms, fn -> 5_000 end)
 
     Req.Test.stub(Docker, fn conn ->
       case {conn.method, conn.request_path} do
@@ -289,9 +478,15 @@ defmodule Rail.Tools.Utils.LaunchSandboxTest do
         {"DELETE", "/" <> _container_or_volume} ->
           Plug.Conn.send_resp(conn, 204, "")
 
+        {"GET", "/containers/json"} ->
+          Req.Test.json(conn, [])
+
+        {"GET", "/volumes"} ->
+          Req.Test.json(conn, %{"Volumes" => []})
+
         {"POST", "/containers/c0ffee/exec"} ->
           {:ok, body, conn} = Plug.Conn.read_body(conn)
-          send(test_pid, {:asked, Jason.decode!(body)["Cmd"]})
+          send(test_pid, {:asked, Map.take(Jason.decode!(body), ["Cmd", "User"])})
           Req.Test.json(conn, %{"Id" => "pg"})
 
         {"POST", "/exec/pg/start"} ->
@@ -306,16 +501,17 @@ defmodule Rail.Tools.Utils.LaunchSandboxTest do
     end)
 
     assert {:ok, %OsProcess{status: :running}} = Tools.start_os_process(run, ["-p", "Build it."])
-    # As the exec's UID, which the image has no user for, pg_isready needs a role named.
-    assert_received {:asked, ["pg_isready", "-q", "-h", "127.0.0.1", "-U", "postgres"]}
+    # The project's check, as the container's own user, as a pod's probe runs.
+    assert_received {:asked, %{"Cmd" => ["pg_isready", "-q", "-h", "127.0.0.1", "-U", "postgres"]} = asked}
+    refute Map.has_key?(asked, "User")
     assert_received {:asked, _again}
 
     Agent.update(answers, fn _ready -> [2] end)
-    stub(Rail, :sandbox_postgres_ready_ms, fn -> 0 end)
+    stub(Rail, :sandbox_container_ready_ms, fn -> 0 end)
     task = Repo.preload(run, :task).task
     Tools.end_task_sandbox(task)
 
-    assert {:error, {:spawn_failed, "The sandbox's Postgres did not answer in time", _run}} =
+    assert {:error, {:spawn_failed, "The sandbox's postgres did not answer in time", _run}} =
              Tools.start_os_process(run, ["-p", "Build it."])
 
     # A Docker that cannot run the check fails the start too.

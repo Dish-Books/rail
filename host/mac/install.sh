@@ -39,6 +39,19 @@ chmod 600 "$CONFIG"
 # Says what it read, never the tokens.
 /usr/local/libexec/rail-host -config "$CONFIG" -check
 
+# colima, the Docker sandbox containers run in, as the admin who ran this, at boot. setup-toolchain.sh made it.
+COLIMA=com.dishbooks.rail-colima
+ADMIN=${SUDO_USER:?run it with sudo as the admin}
+if [ -x /opt/homebrew/bin/colima ]; then
+  sed "s/__ADMIN__/$ADMIN/g" "$HERE/$COLIMA.plist" >"/Library/LaunchDaemons/$COLIMA.plist"
+  chown root:wheel "/Library/LaunchDaemons/$COLIMA.plist"
+  chmod 644 "/Library/LaunchDaemons/$COLIMA.plist"
+  # One the admin started by hand would hold the VM.
+  sudo -u "$ADMIN" -H /opt/homebrew/bin/colima stop >/dev/null 2>&1 || true
+  launchctl bootout "system/$COLIMA" 2>/dev/null || true
+  launchctl bootstrap system "/Library/LaunchDaemons/$COLIMA.plist"
+fi
+
 install -o root -g wheel -m 644 "$HERE/$LABEL.plist" "/Library/LaunchDaemons/$LABEL.plist"
 # Runners keep running while rail-host restarts; it takes them back.
 launchctl bootout "system/$LABEL" 2>/dev/null || true

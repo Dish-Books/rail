@@ -38,7 +38,39 @@ defmodule Rail.Tools.Actions.RefreshHostCachesTest do
 
     assert :ok = Tools.refresh_host_caches(project)
 
-    assert_receive {:host_got, {:tell, "cache", %{project: ^project_id, commit: ^head, command: "bin/setup"}}}
+    assert_receive {:host_got,
+                    {:tell, "cache", %{project: ^project_id, commit: ^head, command: "bin/setup", containers: []}}}
+
+    refute_receive {:host_got, _message}
+  end
+
+  test "the build gets the containers the project's sandboxes do, and a file Rail cannot read builds nothing", %{
+    project: project,
+    clone: clone
+  } do
+    {host, _token} = mac_host()
+    connect_host(host.id, self())
+
+    commit = fn text ->
+      File.mkdir_p!(Path.join(clone, ".rail"))
+      File.write!(Path.join(clone, ".rail/sandbox.yml"), text)
+      git!(clone, ["add", ".rail"])
+      git!(clone, ["commit", "-q", "-m", "Containers"])
+      git!(clone, ["update-ref", "refs/remotes/origin/main", "HEAD"])
+    end
+
+    commit.("containers:\n  - {name: postgres, image: pgvector/pgvector:pg17-trixie, ports: [5432]}\n")
+    assert :ok = Tools.refresh_host_caches(project)
+
+    assert_receive {:host_got,
+                    {:tell, "cache",
+                     %{
+                       containers: [%{name: "postgres", image: "pgvector/pgvector:pg17-trixie", ports: [5432]}],
+                       ready_ms: _ms
+                     }}}
+
+    commit.("containers: {postgres: {}}\n")
+    assert :ok = Tools.refresh_host_caches(project)
     refute_receive {:host_got, _message}
   end
 

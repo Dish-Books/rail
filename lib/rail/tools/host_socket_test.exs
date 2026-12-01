@@ -317,6 +317,8 @@ defmodule Rail.Tools.HostSocketTest do
 
       stub(Tools, :run, fn
         "git", ["rev-parse", "--verify", "--quiet", "refs/remotes/origin/main"], _opts -> {head <> "\n", 0}
+        # The branch has no .rail/sandbox.yml.
+        "git", ["ls-tree" | _tree], _opts -> {"", 0}
       end)
 
       {:ok, %{id: project_id}} =

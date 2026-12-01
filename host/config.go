@@ -44,9 +44,11 @@ type Config struct {
 	CPUs     int `json:"cpus"`
 	MemoryGB int `json:"memory_gb"`
 
-	// Postgres's bin folder, to start a Postgres for each sandbox user on its
-	// loopback; empty for none.
-	PostgresBin string `json:"postgres_bin"`
+	// The docker CLI rail-host runs, as root, for the containers a project's
+	// .rail/sandbox.yml asks for, and the daemon it talks to (colima's socket);
+	// empty for none, and a project that asks for any fails to start.
+	Docker     string `json:"docker"`
+	DockerHost string `json:"docker_host"`
 	// The Xcode every sandbox uses, as DEVELOPER_DIR; empty for xcode-select's.
 	// Read again before each start, so a new Xcode takes effect at the next task.
 	DeveloperDir string `json:"developer_dir"`
@@ -195,7 +197,7 @@ func (c *Config) summary() string {
 		keys = append(keys, k)
 	}
 	sort.Strings(keys)
-	return fmt.Sprintf("url %s\naccess %s\nstate %s\npaths %s\nuids %d-%d\nslots %d\npostgres %q\ndeveloper_dir %q\nenv %s",
-		c.URL, access, c.StateDir, strings.Join(c.PathRoots, " "), c.UIDMin, c.UIDMax, c.Slots, c.PostgresBin,
+	return fmt.Sprintf("url %s\naccess %s\nstate %s\npaths %s\nuids %d-%d\nslots %d\ndocker %q at %q\ndeveloper_dir %q\nenv %s",
+		c.URL, access, c.StateDir, strings.Join(c.PathRoots, " "), c.UIDMin, c.UIDMax, c.Slots, c.Docker, c.DockerHost,
 		c.DeveloperDir, strings.Join(keys, " "))
 }

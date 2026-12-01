@@ -64,7 +64,38 @@ port = String.to_integer(System.get_env("PORT") || System.get_env("RAIL_PORT_BAS
 
 Outside Rail none of these is set, so nothing changes for people.
 
-Each sandbox has a Postgres of its own on its loopback, `localhost:5432`, user `postgres`, password `postgres`, so a config that names those works as it is. It is the sandbox's alone, and goes with its checkout. A sandbox reaches nothing else on Rail's host: a service the project needs besides Postgres is started in the sandbox by the setup script, or reached over the internet.
+**Sandbox containers.** Rail starts nothing beside a sandbox that the project doesn't ask for, Postgres included. A project lists the services its sandboxes need in `.rail/sandbox.yml` on its default branch, read each time a sandbox starts:
+
+```yaml
+containers:
+  - name: postgres
+    image: pgvector/pgvector:pg17-trixie
+    args: [postgres, -c, listen_addresses=localhost, -c, max_connections=200]
+    env:
+      POSTGRES_PASSWORD: postgres
+    volumes: [/var/lib/postgresql/data]
+    ports: [5432]
+    ready: [pg_isready, -q, -h, 127.0.0.1, -U, postgres]
+  - name: gotenberg
+    image: gotenberg/gotenberg:8
+    args: [gotenberg, --api-port=3001]
+    ports: [3001]
+```
+
+Each entry is said the way a Kubernetes pod's container is, so the same file serves every engine. On Rail's Docker host each is a container of its own in the sandbox's network namespace; on a k8s host it maps one to one onto a container in the sandbox's pod; on a Mac host it runs in the Mac's Docker with its `ports` published on the Mac's loopback (docs/mac-host.md). Every way, the project's config reaches it on `localhost` at the port it listens on, and no two may listen on the same port.
+
+| Key | |
+|---|---|
+| `name` | required; lowercase letters, digits and dashes. `browser` is Rail's own |
+| `image` | required. Rail pulls a public image the host lacks; a private one must already be on the host |
+| `command` | replaces the image's entrypoint, as in a pod. With no `args`, the image's command goes too |
+| `args` | replaces the image's command |
+| `env` | a map of names to values |
+| `volumes` | paths in the container kept on the sandbox's disk, so they outlive the container and go when the task's checkout does |
+| `ports` | the ports it listens on, as a pod's `containerPort`s. A Mac publishes them and waits for each to answer, so list every one the sandbox reaches |
+| `ready` | a command run in the container, as its own user, until it exits 0. The sandbox runs nothing until every container with one has passed it, for up to a minute in all |
+
+A file Rail can't read, or that asks for something it can't run, fails the sandbox's start with what is wrong with it. A change to the file reaches sandboxes once it is merged, at their next start. A sandbox reaches nothing else on Rail's host: a service the project needs is in this file, started in the sandbox by the setup script, or reached over the internet.
 
 **A setup script.** It runs once in each new task's checkout, from its root, before any agent starts there, except Plan's, which starts beside it. It should leave a checkout that can compile, test and serve: fetch dependencies, install assets, create and migrate the databases. The checkout stays on the sandbox's disk between turns, so it runs once per task. There is no project clone beside it to copy a build cache from: a project that wants a fast first compile names a **sandbox image** with its toolchain and warmed `deps` and `_build`, which its own CI builds from the default branch and pushes. Never treat a checkout as the main one while `RAIL_WORKTREE_SLOT` is set. Commit it executable (`chmod +x`); Rail runs it as `./<path>`.
 

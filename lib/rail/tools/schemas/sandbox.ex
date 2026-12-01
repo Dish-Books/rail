@@ -90,8 +90,14 @@ defmodule Rail.Tools.Schemas.Sandbox do
   @doc "The volume a sandbox keeps its scratch folder on, beside its checkout's: Rail's own scratch is never mounted."
   def scratch_volume(%__MODULE__{volume: volume}), do: "#{volume}-scratch"
 
-  @doc "The volume a Docker sandbox's own Postgres keeps its data on."
-  def postgres_volume(%__MODULE__{volume: volume}), do: "#{volume}-postgres"
+  @doc """
+  The volume a Docker sandbox keeps `path` of its container `name` on, which its `.rail/sandbox.yml` asks to keep.
+  Named after the path rather than its place in the list, so reordering the list keeps each path's data.
+  """
+  def container_volume(%__MODULE__{volume: volume}, name, path) do
+    hash = :sha256 |> :crypto.hash(path) |> Base.encode16(case: :lower) |> binary_part(0, 8)
+    "#{volume}-#{name}-#{hash}"
+  end
 
   @doc """
   Whether `sandbox` can run a command for `platform`: Rail's own host runs web only, and another host what it offers.

@@ -17,7 +17,7 @@ import (
 const commit = "0123456789abcdef0123456789abcdef01234567"
 
 func job() cacheJob {
-	return cacheJob{Project: "prj_1", Commit: commit, Command: "bin/setup"}
+	return cacheJob{Project: "prj_1", Commit: commit, Command: "bin/setup", Containers: []containerSpec{postgres()}}
 }
 
 // cacheHost is a host whose Rail serves an archive, and whose setup command
@@ -34,7 +34,7 @@ func cacheHost(t *testing.T) (*testEnv, *fakeRail) {
 	}
 	env := newTestHost(t, func(c *Config) {
 		c.URL = rail.url()
-		c.PostgresBin = "/pg/bin"
+		withDocker(c)
 	})
 	me := os.Getuid()
 	setVar(t, &owner, func(st fs.FileInfo) int {
@@ -94,7 +94,8 @@ func TestBuildCache(t *testing.T) {
 		}
 	}
 	log, _ := os.ReadFile(env.h.dir("logs", "cache-prj_1.log"))
-	if !strings.Contains(string(log), "setup ran") || len(env.sys.ran("pg_ctl")) != 1 {
+	if !strings.Contains(string(log), "setup ran") || len(env.sys.ran("run -d --name rail-cache-prj_1-postgres")) != 1 ||
+		len(env.sys.ran("volume ls -q --filter label=dev.railai.task-sandbox=cache-prj_1")) != 1 {
 		t.Fatal(string(log))
 	}
 	// The build user is gone, and the cache is there for the next ask.
@@ -160,7 +161,7 @@ func TestBuildCacheFails(t *testing.T) {
 		},
 		"rail down":  func(e *testEnv, r *fakeRail) { r.srv.Close() },
 		"unpacking":  func(e *testEnv, _ *fakeRail) { e.sys.fail("/usr/bin/tar") },
-		"postgres":   func(e *testEnv, _ *fakeRail) { e.sys.fail("pg_ctl") },
+		"postgres":   func(e *testEnv, _ *fakeRail) { e.sys.fail("run -d") },
 		"no user":    func(e *testEnv, _ *fakeRail) { e.sys.fail("dscl . -list") },
 		"no log":     func(e *testEnv, _ *fakeRail) { os.Chmod(e.h.dir("logs"), 0o500) },
 		"cp":         func(e *testEnv, _ *fakeRail) { e.sys.fail("cp -c -R") },
@@ -246,7 +247,7 @@ func TestBuildGivesWay(t *testing.T) {
 	}()
 	setVar(t, &quietAfterCreate, time.Hour)
 	env.create(t, "sbx_1")
-	if env.h.building != nil || env.h.builds["prj_1"] != job() || !strings.Contains(env.log.String(), "gave way") {
+	if env.h.building != nil || !env.h.builds["prj_1"].same(job()) || !strings.Contains(env.log.String(), "gave way") {
 		t.Fatal(env.h.builds, env.log.String())
 	}
 	// It waits while a sandbox runs.

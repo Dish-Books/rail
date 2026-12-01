@@ -32,17 +32,16 @@ defmodule Rail.Tools.Actions.EndTaskSandbox do
     :ok
   end
 
-  # Its browser and Postgres live only beside its container, in its network namespace.
+  # Its browser and its project's containers live only beside its container, in its network namespace. Its volumes are
+  # found by its label, so one a container no longer in the project's .rail/sandbox.yml kept goes too.
   defp remove_docker(%Sandbox{} = sandbox) do
     if is_binary(sandbox.container_id) do
-      for sidecar <- ["browser", "postgres"],
-          do: Docker.remove_container("rail-#{sandbox.id}-#{sidecar}", force: true)
-
+      Docker.remove_sidecars(sandbox.id)
       Docker.remove_container(sandbox.container_id, force: true)
     end
 
     _removed = Docker.remove_volume(sandbox.volume)
     _removed = Docker.remove_volume(Sandbox.scratch_volume(sandbox))
-    _removed = Docker.remove_volume(Sandbox.postgres_volume(sandbox))
+    Docker.remove_sandbox_volumes(sandbox.id)
   end
 end

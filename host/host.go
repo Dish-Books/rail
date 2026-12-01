@@ -426,13 +426,18 @@ type startParams struct {
 	Sandbox string            `json:"sandbox"`
 	Token   string            `json:"token"`
 	Env     map[string]string `json:"env"`
+	// What the project's .rail/sandbox.yml asks for, and how long they have to
+	// answer.
+	Containers []containerSpec `json:"containers"`
+	ReadyMs    int             `json:"ready_ms"`
 }
 
 type startResult struct {
 	PID int `json:"pid"`
 }
 
-// start starts the sandbox's runner as its user, stopping one that runs.
+// start starts the sandbox's containers in the Mac's Docker, waits for them,
+// and starts its runner as its user, stopping one that runs.
 func (h *Host) start(ctx context.Context, p startParams) (any, error) {
 	h.mu.Lock()
 	s := h.st.Sandboxes[p.Sandbox]
@@ -462,7 +467,7 @@ func (h *Host) start(ctx context.Context, p startParams) (any, error) {
 	h.relays[s.ID] = rl
 	h.mu.Unlock()
 
-	if err := h.startPostgres(ctx, cfg, s.User); err != nil {
+	if err := h.startContainers(ctx, cfg, s.ID, p.Containers, p.ReadyMs); err != nil {
 		return nil, err
 	}
 	env := map[string]string{}
@@ -565,7 +570,8 @@ type stopParams struct {
 	GraceMs int    `json:"grace_ms"`
 }
 
-// stop stops the sandbox's processes and keeps its user and home.
+// stop stops the sandbox's processes and containers, and keeps its user, its
+// home and its containers' volumes.
 func (h *Host) stop(ctx context.Context, p stopParams) (any, error) {
 	h.mu.Lock()
 	s := h.st.Sandboxes[p.Sandbox]
@@ -575,6 +581,10 @@ func (h *Host) stop(ctx context.Context, p stopParams) (any, error) {
 	}
 	h.stopRunner(ctx, s, time.Duration(p.GraceMs)*time.Millisecond)
 	h.closeRelay(s.ID)
+	// Its next start, or the next sandbox's, sweeps any left.
+	if err := h.removeContainers(ctx, h.config(), s.ID, false); err != nil {
+		h.logf("sandbox %s: %v", s.ID, err)
+	}
 	h.wake()
 	return struct{}{}, nil
 }
@@ -583,8 +593,8 @@ type deleteParams struct {
 	Sandbox string `json:"sandbox"`
 }
 
-// delete stops the sandbox's processes and deletes its user, its home and its
-// folders.
+// delete stops the sandbox's processes and deletes its user, its home, its
+// folders, and its containers and their volumes.
 func (h *Host) delete(ctx context.Context, p deleteParams) (any, error) {
 	h.mu.Lock()
 	s := h.st.Sandboxes[p.Sandbox]
@@ -594,6 +604,11 @@ func (h *Host) delete(ctx context.Context, p deleteParams) (any, error) {
 	}
 	h.stopRunner(ctx, s, 2*time.Second)
 	h.closeRelay(s.ID)
+	// A Docker that can't be reached keeps them, which the log says; the user
+	// and its home go all the same.
+	if err := h.removeContainers(ctx, h.config(), s.ID, true); err != nil {
+		h.logf("sandbox %s: %v", s.ID, err)
+	}
 	if err := h.removeUser(ctx, s.User); err != nil {
 		return nil, err
 	}

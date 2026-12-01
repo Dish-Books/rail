@@ -17,10 +17,12 @@ defmodule Rail.Tools.Utils.AdmitSandboxesTest do
 
   setup do
     test_pid = self()
+    # The project's clone is a plain folder; its default branch asks for no containers beside a sandbox.
+    stub(Rail.Git, :list_default_branch_files, fn _project, ".rail" -> {:ok, []} end)
 
     Req.Test.stub(Docker, fn conn ->
       case {conn.method, conn.request_path} do
-        # A sandbox's own Postgres, beside it, answers as soon as it is asked.
+        # A container beside a sandbox answers its check as soon as it is asked.
         {"DELETE", "/containers/rail-sbx_" <> _sidecar} ->
           Plug.Conn.send_resp(conn, 204, "")
 
@@ -135,13 +137,28 @@ defmodule Rail.Tools.Utils.AdmitSandboxesTest do
     runs: [run | _rest]
   } do
     connect_host(mac.id, self(), replies)
+    # The project's containers run in the Mac's Docker, which rail-host starts before the runner.
+    stub(Rail.Git, :list_default_branch_files, fn _project, ".rail" -> {:ok, [".rail/sandbox.yml"]} end)
+
+    stub(Rail.Git, :read_default_branch_file, fn _project, ".rail/sandbox.yml" ->
+      {:ok, File.read!(".rail/sandbox.yml")}
+    end)
 
     assert {:ok, %OsProcess{status: :running, sandbox_id: sandbox_id, container_id: nil}} =
              Tools.start_command_process(run, :setup, "./setup.sh", reserved_cpus: 4)
 
     worktree_path = Repo.preload(run, :task).task.worktree_path
     assert_received {:host_call, "create", %{sandbox: ^sandbox_id, path: ^worktree_path}}
-    assert_received {:host_call, "start", %{sandbox: ^sandbox_id, token: token, env: %{}}}
+
+    assert_received {:host_call, "start",
+                     %{
+                       sandbox: ^sandbox_id,
+                       token: token,
+                       env: %{},
+                       containers: [%{name: "postgres", ports: [5432], ready: ["pg_isready" | _check]}],
+                       ready_ms: 60_000
+                     }}
+
     refute_received :docker_created
 
     home = "/Users/#{sandbox_id}"

@@ -24,5 +24,5 @@ Everything that touches macOS goes through `System` (`system.go`): its users (`d
 | `pf.go` | the anchor that keeps sandbox users off the local network |
 | `cache.go` | project caches: building on the default branch, keeping, cloning in |
 | `runnerbin.go` | fetching Rail's darwin runner |
-| `postgres.go` | each sandbox user's own Postgres |
+| `containers.go` | the containers a project's `.rail/sandbox.yml` asks for, in the Mac's Docker |
 | `mac/` | the launchd daemon, its installer, an example config, the toolchain installer and the user-per-task proof |

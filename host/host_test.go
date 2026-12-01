@@ -24,7 +24,8 @@ func (e *testEnv) create(t *testing.T, id string) createResult {
 
 func (e *testEnv) start(t *testing.T, id string) int {
 	t.Helper()
-	res, err := e.h.start(context.Background(), startParams{Sandbox: id, Token: "sandbox-token", Env: map[string]string{"FROM_RAIL": "1", "RAIL_SANDBOX_TOKEN": "spoofed"}})
+	res, err := e.h.start(context.Background(), startParams{Sandbox: id, Token: "sandbox-token",
+		Env: map[string]string{"FROM_RAIL": "1", "RAIL_SANDBOX_TOKEN": "spoofed"}, Containers: []containerSpec{postgres()}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -33,8 +34,21 @@ func (e *testEnv) start(t *testing.T, id string) int {
 
 func withRunner(c *Config) {
 	c.Runner = "/opt/rail/bin/rail-runner"
-	c.PostgresBin = "/opt/homebrew/opt/postgresql@17/bin"
+	withDocker(c)
 	c.DeveloperDir = "/Applications/Xcode.app/Contents/Developer"
+}
+
+func withDocker(c *Config) {
+	c.Docker = "/opt/homebrew/bin/docker"
+	c.DockerHost = "unix:///Users/dishbooks/.colima/default/docker.sock"
+}
+
+// postgres is the Postgres Rail's own .rail/sandbox.yml asks for.
+func postgres() containerSpec {
+	return containerSpec{Name: "postgres", Image: "pgvector/pgvector:pg17-trixie",
+		Args: []string{"postgres", "-c", "listen_addresses=localhost"}, Env: map[string]string{"POSTGRES_PASSWORD": "postgres"},
+		Volumes: []string{"/var/lib/postgresql/data"}, Ports: []int{5432},
+		Ready: []string{"pg_isready", "-q", "-h", "127.0.0.1", "-U", "postgres"}}
 }
 
 func TestCreateStartStopDelete(t *testing.T) {
@@ -69,7 +83,7 @@ func TestCreateStartStopDelete(t *testing.T) {
 			t.Fatalf("no %q in %s", want, joined)
 		}
 	}
-	if strings.Contains(joined, "spoofed") || len(env.sys.ran("pg_ctl")) != 1 {
+	if strings.Contains(joined, "spoofed") || len(env.sys.ran("run -d --name rail-sbx_1-postgres")) != 1 {
 		t.Fatal(joined)
 	}
 	var saved state
@@ -226,8 +240,10 @@ func TestStartFails(t *testing.T) {
 		t.Fatal("started without a token")
 	}
 
-	env.sys.fail("pg_ctl")
-	if _, err := env.h.start(ctx, startParams{Sandbox: "sbx_1", Token: "t"}); err == nil || !strings.Contains(err.Error(), "Postgres") {
+	env.sys.fail("run -d")
+	pg := []containerSpec{postgres()}
+	if _, err := env.h.start(ctx, startParams{Sandbox: "sbx_1", Token: "t", Containers: pg}); err == nil ||
+		!strings.Contains(err.Error(), "starting the sandbox's postgres") || len(env.sys.started) != 0 {
 		t.Fatal(err)
 	}
 	env.sys.fails = map[string]error{}
@@ -482,17 +498,5 @@ func TestRunTakesBackAndClosesRelays(t *testing.T) {
 	}
 	if _, err := os.Stat(env.h.dir("relay", "sbx_run.sock")); !os.IsNotExist(err) {
 		t.Fatal("relay socket left", err)
-	}
-}
-
-func TestStartPostgres(t *testing.T) {
-	env := newTestHost(t, nil)
-	u := User{Name: "rail700", UID: 700, Home: "/Users/rail700"}
-	if err := env.h.startPostgres(context.Background(), &Config{}, u); err != nil || len(env.sys.calls) != 0 {
-		t.Fatal(err, env.sys.calls)
-	}
-	if err := env.h.startPostgres(context.Background(), &Config{PostgresBin: "/pg"}, u); err != nil ||
-		!strings.Contains(strings.Join(env.sys.calls[0], " "), "PG=/pg") {
-		t.Fatal(err, env.sys.calls)
 	}
 }

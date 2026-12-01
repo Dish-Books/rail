@@ -2,6 +2,7 @@ defmodule Rail.Tools.Utils.StartSandbox do
   @moduledoc false
 
   import Ecto.Query
+  import Rail.Tools.Utils.LoadSandboxConfig
   import Rail.Tools.Utils.RunnerArchive
 
   alias Rail.Pipeline.Schemas.Task
@@ -11,13 +12,16 @@ defmodule Rail.Tools.Utils.StartSandbox do
   alias Rail.Tools.HostSocket
   alias Rail.Tools.Schemas.OsProcess
   alias Rail.Tools.Schemas.Sandbox
+  alias Rail.Tools.Schemas.SandboxConfig
+  alias Rail.Tools.Schemas.SandboxContainer
   alias Rail.Tools.Schemas.SandboxHost
   alias Rail.Types.Cpus
 
   @gib 1024 ** 3
   @runner "/opt/rail/rail-runner"
   @seed_poll_ms 500
-  @postgres_poll_ms 250
+  @ready_poll_ms 250
+  @mac_start_timeout_ms to_timeout(minute: 15)
 
   @doc """
   Makes sure `os_process`'s task has a container running on the disk of its sandbox for `os_process`'s platform, and
@@ -75,7 +79,8 @@ defmodule Rail.Tools.Utils.StartSandbox do
   end
 
   # A Mac sandbox is a macOS user of its own that the host's rail-host makes once and starts the runner as, with the
-  # env every platform it runs adds, such as DEVELOPER_DIR and ANDROID_HOME.
+  # env every platform it runs adds, such as DEVELOPER_DIR and ANDROID_HOME. Its project's containers run in the Mac's
+  # Docker, which rail-host starts and waits on before the runner, so the start is given time to pull their images.
   defp start(
          %Sandbox{engine: :mac} = sandbox,
          %OsProcess{task: %Task{project: %Project{} = project} = task},
@@ -90,8 +95,16 @@ defmodule Rail.Tools.Utils.StartSandbox do
           reduce: %{},
           do: (env -> Map.merge(env, Project.platform_settings(project, platform).env))
 
-    with {:ok, %{"home" => home}} <- HostSocket.call(sandbox.host_id, "create", create),
-         {:ok, _started} <- HostSocket.call(sandbox.host_id, "start", %{sandbox: sandbox.id, token: token, env: env}) do
+    with {:ok, %SandboxConfig{containers: containers}} <- load_sandbox_config(project),
+         start = %{
+           sandbox: sandbox.id,
+           token: token,
+           env: env,
+           containers: Enum.map(containers, &SandboxContainer.to_host/1),
+           ready_ms: Rail.sandbox_container_ready_ms()
+         },
+         {:ok, %{"home" => home}} <- HostSocket.call(sandbox.host_id, "create", create),
+         {:ok, _started} <- HostSocket.call(sandbox.host_id, "start", start, @mac_start_timeout_ms) do
       sandbox
       |> Sandbox.changeset(%{
         status: :starting,
@@ -106,18 +119,19 @@ defmodule Rail.Tools.Utils.StartSandbox do
     end
   end
 
-  defp start(%Sandbox{} = sandbox, %OsProcess{task: %Task{} = task} = os_process, cpus, new?) do
+  defp start(%Sandbox{} = sandbox, %OsProcess{task: %Task{project: %Project{} = project} = task} = os_process, cpus, new?) do
     token = 32 |> :crypto.strong_rand_bytes() |> Base.url_encode64(padding: false)
     File.mkdir_p!(task.scratch_path)
 
-    with {:ok, tar} <- runner_archive(),
+    with {:ok, config} <- load_sandbox_config(project),
+         {:ok, tar} <- runner_archive(),
          {:ok, _volume} <- Docker.create_volume(sandbox.volume, sandbox.id),
          :ok <- if(new?, do: seed(sandbox, task), else: :ok),
          :ok <- scratch(sandbox, task),
          body = body(sandbox, os_process, task, token, cpus),
          {:ok, %{"Id" => id}} <- Docker.create_sandbox_container(sandbox.id, body),
          {:ok, _started} <- put_and_start(id, tar),
-         :ok <- postgres(sandbox, id) do
+         :ok <- containers(sandbox, config, id) do
       sandbox
       |> Sandbox.changeset(%{
         status: :starting,
@@ -163,46 +177,104 @@ defmodule Rail.Tools.Utils.StartSandbox do
     }
   end
 
-  # Each sandbox has a Postgres of its own on its loopback, where a project's config looks for one, its data on a disk
-  # beside the checkout's. A sandbox's commands start only once it answers.
-  defp postgres(%Sandbox{} = sandbox, container_id) do
-    name = "rail-#{sandbox.id}-postgres"
-    # One left from the sandbox's last container is in that container's namespace, which is gone.
-    _removed = Docker.remove_container(name, force: true)
+  # The containers the project's .rail/sandbox.yml asks for, such as its Postgres, run beside the sandbox in its network
+  # namespace, so on its loopback where a project's config looks, each path it keeps on a disk beside the checkout's.
+  # All of them start, then the sandbox's commands wait until each with a check answers it.
+  defp containers(%Sandbox{} = sandbox, %SandboxConfig{containers: containers}, container_id) do
+    deadline = System.monotonic_time(:millisecond) + Rail.sandbox_container_ready_ms()
 
-    body = %{
-      "Image" => Rail.sandbox_postgres_image(),
-      "Cmd" => ["postgres", "-c", "listen_addresses=localhost", "-c", "max_connections=200"],
-      "Env" => ["POSTGRES_PASSWORD=postgres"],
-      "HostConfig" => %{
-        "NetworkMode" => "container:#{container_id}",
-        "Mounts" => [
-          %{"Type" => "volume", "Source" => Sandbox.postgres_volume(sandbox), "Target" => "/var/lib/postgresql/data"}
-        ],
-        "OomScoreAdj" => 500
-      }
-    }
-
-    with {:ok, _volume} <- Docker.create_volume(Sandbox.postgres_volume(sandbox), sandbox.id),
-         {:ok, %{"Id" => id}} <- Docker.create_sidecar(name, sandbox.id, body),
-         {:ok, _started} <- Docker.start_container(id) do
-      ready(id, System.monotonic_time(:millisecond) + Rail.sandbox_postgres_ready_ms())
+    with {:ok, started} <- start_each(sandbox, containers, container_id) do
+      Enum.reduce_while(started, :ok, fn {container, id}, :ok ->
+        case ready(container, id, deadline) do
+          :ok -> {:cont, :ok}
+          {:error, reason} -> {:halt, {:error, reason}}
+        end
+      end)
     end
   end
 
-  # The check runs as the exec's UID, which the image has no user for, so it names the role: without one, pg_isready
-  # can't pick a default and answers "no attempt" forever.
-  defp ready(id, deadline) do
-    case Docker.exec_in_container(id, ["pg_isready", "-q", "-h", "127.0.0.1", "-U", "postgres"], %{}, "/") do
+  defp start_each(sandbox, containers, container_id) do
+    containers
+    |> Enum.reduce_while({:ok, []}, fn container, {:ok, started} ->
+      case start_container(sandbox, container, container_id) do
+        {:ok, id} -> {:cont, {:ok, [{container, id} | started]}}
+        {:error, reason} -> {:halt, {:error, reason}}
+      end
+    end)
+    |> case do
+      {:ok, started} -> {:ok, Enum.reverse(started)}
+      {:error, reason} -> {:error, reason}
+    end
+  end
+
+  defp start_container(%Sandbox{} = sandbox, %SandboxContainer{name: name} = container, container_id) do
+    sidecar = "rail-#{sandbox.id}-#{name}"
+    # One left from the sandbox's last container is in that container's namespace, which is gone.
+    _removed = Docker.remove_container(sidecar, force: true)
+    volumes = Enum.map(container.volumes, &{Sandbox.container_volume(sandbox, name, &1), &1})
+    body = sidecar_body(container, volumes, container_id)
+
+    with :ok <- create_volumes(volumes, sandbox.id),
+         {:ok, %{"Id" => id}} <- create_sidecar(sidecar, sandbox.id, body),
+         {:ok, _started} <- Docker.start_container(id) do
+      {:ok, id}
+    end
+  end
+
+  # As in a pod: `command` replaces the entrypoint, and with no `args` the image's command goes too.
+  defp sidecar_body(%SandboxContainer{} = container, volumes, container_id) do
+    entrypoint =
+      case container do
+        %SandboxContainer{command: nil, args: nil} -> %{}
+        %SandboxContainer{command: nil, args: args} -> %{"Cmd" => args}
+        %SandboxContainer{command: command, args: args} -> %{"Entrypoint" => command, "Cmd" => args || []}
+      end
+
+    Map.merge(entrypoint, %{
+      "Image" => container.image,
+      "Env" => Enum.map(container.env, fn {key, value} -> "#{key}=#{value}" end),
+      "HostConfig" => %{
+        "NetworkMode" => "container:#{container_id}",
+        "Mounts" => for({volume, path} <- volumes, do: %{"Type" => "volume", "Source" => volume, "Target" => path}),
+        "OomScoreAdj" => 500
+      }
+    })
+  end
+
+  defp create_volumes(volumes, sandbox_id) do
+    Enum.reduce_while(volumes, :ok, fn {volume, _path}, :ok ->
+      case Docker.create_volume(volume, sandbox_id) do
+        {:ok, _volume} -> {:cont, :ok}
+        {:error, reason} -> {:halt, {:error, reason}}
+      end
+    end)
+  end
+
+  # Rail pulls an image the host does not have yet, once, the first time a sandbox asks for it.
+  defp create_sidecar(name, sandbox_id, %{"Image" => image} = body) do
+    case Docker.create_sidecar(name, sandbox_id, body) do
+      {:error, {:docker_api_error, 404, _body}} ->
+        with {:ok, _pulled} <- Docker.pull_image(image), do: Docker.create_sidecar(name, sandbox_id, body)
+
+      created ->
+        created
+    end
+  end
+
+  defp ready(%SandboxContainer{ready: nil}, _id, _deadline), do: :ok
+
+  # The check runs as the container's own user, as a pod's probe does.
+  defp ready(%SandboxContainer{ready: check} = container, id, deadline) do
+    case Docker.exec_in_container(id, check, %{}, "/", user: nil) do
       {:ok, %{exit_code: 0}} ->
         :ok
 
       {:ok, %{exit_code: _starting}} ->
         if System.monotonic_time(:millisecond) < deadline do
-          Process.sleep(@postgres_poll_ms)
-          ready(id, deadline)
+          Process.sleep(@ready_poll_ms)
+          ready(container, id, deadline)
         else
-          {:error, "The sandbox's Postgres did not answer in time"}
+          {:error, "The sandbox's #{container.name} did not answer in time"}
         end
 
       {:error, reason} ->

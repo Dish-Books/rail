@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!--
+  colima, the Docker that runs the containers a project's .rail/sandbox.yml asks for, as the Mac's admin, at boot,
+  with nobody logged in. mac/install.sh puts it in /Library/LaunchDaemons, with __ADMIN__ as the admin who ran it.
+  Only root (rail-host) and the admin reach its socket; sandbox users can't. docs/mac-host.md.
+-->
+<plist version="1.0">
+<dict>
+  <key>Label</key>
+  <string>com.dishbooks.rail-colima</string>
+  <key>UserName</key>
+  <string>__ADMIN__</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>/opt/homebrew/bin/colima</string>
+    <string>start</string>
+    <string>--foreground</string>
+  </array>
+  <key>EnvironmentVariables</key>
+  <dict>
+    <key>HOME</key>
+    <string>/Users/__ADMIN__</string>
+    <key>PATH</key>
+    <string>/opt/homebrew/bin:/usr/bin:/bin:/usr/sbin:/sbin</string>
+  </dict>
+  <key>RunAtLoad</key>
+  <true/>
+  <key>KeepAlive</key>
+  <true/>
+  <key>ThrottleInterval</key>
+  <integer>10</integer>
+  <key>StandardOutPath</key>
+  <string>/var/log/rail-colima.log</string>
+  <key>StandardErrorPath</key>
+  <string>/var/log/rail-colima.log</string>
+</dict>
+</plist>

@@ -18,12 +18,12 @@ A sandbox is a task's **disk** and, while the task has work, its **compute**.
 
 **A network of its own.** Under Docker every sandbox, a pass's included, is on `rail-sandboxes`, a Docker bridge network Rail makes on its own bridge of that name (`Tools.ensure_sandbox_network/0`; `172.30.0.0/24` by default), with its sandboxes cut off from each other (`enable_icc=false`). Of the host they reach only the socket's own listener on the network's gateway, `172.30.0.1:4001`, which serves `/sandbox/socket` and nothing else (`RailWeb.SandboxListener`); `scripts/deploy.sh` firewalls the rest of the host from that bridge, so a sandbox reaches neither Rail's port nor the shared Postgres. A runner on that network is let into the socket by its peer address, as one on loopback is. A sandbox still reaches the internet, for its dependencies.
 
-**Its own Postgres and browser.** Beside a task's container, in its network namespace, so on its loopback where a project's config looks:
+**Its project's containers and its browser.** Beside a task's container, in its network namespace, so on its loopback where a project's config looks:
 
-- a Postgres of its own (`pgvector/pgvector:pg17-trixie`, `postgres`/`postgres`), its data on a volume beside the checkout's, started with the container, which Rail waits for before the sandbox is used;
+- each container the project's `.rail/sandbox.yml` asks for (docs/org-setup.md), such as its Postgres, each path it keeps on a volume beside the checkout's, started with the container; Rail waits for each one's `ready` check before the sandbox is used;
 - once an agent asks for a browser, a headless Chrome of its own, listening on `127.0.0.1:9222`, which reads the sandbox's scratch folder so a page an agent wrote there opens from its path. The agent's scripts drive it there. Rail drives it over `devtools` channels: `Rail.Tools.DevtoolsBridge` listens on a loopback port of Rail's own for the sandbox and carries each connection to it over a channel of its own, so `Rail.Tools.Browser` speaks to it as to a Chrome beside Rail.
 
-Both go when the container does, and their volumes when the checkout's does. Rail beside a project's own checkout, with no Docker, keeps one Chrome for every task and the machine's Postgres.
+They go when the container does, and their volumes when the checkout's does: Rail finds both by the sandbox's label, so one the project no longer asks for goes too. Rail beside a project's own checkout, with no Docker, keeps one Chrome for every task and the machine's Postgres.
 
 **The design kit.** A design page loads Rail's design kit (Tailwind, Phosphor, the phone frames). A sandbox cannot reach Rail's port, so a Plan or Review lead turn gets a copy in `<scratch>/design-kit` with its `exec`, and its brief has the page load it from `file://` there; Rail serves either address as its own `/design-kit` when it shows a page.
 
