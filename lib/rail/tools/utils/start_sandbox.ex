@@ -2,31 +2,56 @@ defmodule Rail.Tools.Utils.StartSandbox do
   @moduledoc false
 
   import Ecto.Query
+  import Rail.Tools.Utils.StopSandbox
 
   alias Rail.Git
   alias Rail.Pipeline.Schemas.Task
   alias Rail.Projects.Schemas.Project
   alias Rail.Repo
   alias Rail.Tools.KubeEngine
+  alias Rail.Tools.RunnerSocket
   alias Rail.Tools.Schemas.OsProcess
   alias Rail.Tools.Schemas.Sandbox
   alias Rail.Tools.Schemas.SandboxContainer
 
   @doc """
   Makes sure `os_process`'s task has a pod, and returns `{:ok, sandbox}`, or `{:error, reason}` when none could be
-  made. A task has one sandbox, its claim kept between pods. A live one is used as it is; one with no pod gets one,
-  asking the cluster for `os_process`'s CPUs and memory, with the containers its branch's `.rail/sandbox.yml` declares
-  beside it. It carries no account's login: Claude reaches its account through Rail's proxy, whatever account each
-  turn is on. `os_process` carries its task down to the project.
+  made. A live sandbox is used as it is unless its pod went or failed, when it gets a new pod at once on the claim it
+  keeps, with the CPUs and memory `os_process` asks for and the containers its branch's `.rail/sandbox.yml` declares.
   """
   def start_sandbox(%OsProcess{task: %Task{project: %Project{} = project} = task} = os_process) do
     with {:ok, image} <- image(project) do
       sandbox =
         Repo.one(from s in Sandbox, where: s.task_id == ^task.id and s.status != :ended) || insert(task, image)
 
-      if Sandbox.live?(sandbox), do: {:ok, sandbox}, else: start(sandbox, os_process, task, image)
+      case live(sandbox) do
+        {:ok, live} -> {:ok, live}
+        {:stopped, stopped} -> start(stopped, os_process, task, image)
+      end
     end
   end
+
+  defp live(%Sandbox{} = sandbox) do
+    cond do
+      not Sandbox.live?(sandbox) -> {:stopped, sandbox}
+      is_pid(RunnerSocket.whereis(sandbox.id)) -> {:ok, sandbox}
+      gone = gone(sandbox) -> {:stopped, stop_sandbox(sandbox, gone)}
+      true -> {:ok, sandbox}
+    end
+  end
+
+  defp gone(%Sandbox{container_id: pod}) when is_binary(pod) do
+    case KubeEngine.pod(pod) do
+      {:ok, body} -> failed(KubeEngine.pod_state(body))
+      {:error, {:kube_api_error, 404, _body}} -> "Its pod was gone."
+      {:error, _unknown} -> nil
+    end
+  end
+
+  defp gone(%Sandbox{}), do: nil
+
+  defp failed({:failed, why}), do: "Its pod failed: #{why}"
+  defp failed(_running_or_waiting), do: nil
 
   defp image(%Project{sandbox_image: image}) when is_binary(image) and image != "", do: {:ok, image}
 

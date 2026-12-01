@@ -128,7 +128,66 @@ defmodule Rail.Tools.Utils.StartSandboxTest do
     )
 
     assert {:ok, %OsProcess{sandbox_id: sandbox_id}} = Tools.start_command_process(run, :setup, "./setup.sh")
+
+    Req.Test.expect(Kube, fn conn ->
+      assert {"GET", "/api/v1/namespaces/rail-sandboxes/pods/rail-pod-x1"} = {conn.method, conn.request_path}
+      Req.Test.json(conn, %{"status" => %{"phase" => "Pending"}})
+    end)
+
     assert {:ok, %OsProcess{sandbox_id: ^sandbox_id}} = Tools.start_command_process(run, :ci, "mix test")
+  end
+
+  test "a task whose pod went or failed gets a new one at once, the old one's sandbox stopped saying why", %{run: run} do
+    Req.Test.expect(Kube, &(&1 |> Plug.Conn.put_status(201) |> Req.Test.json(%{})))
+
+    Req.Test.expect(
+      Kube,
+      &(&1 |> Plug.Conn.put_status(201) |> Req.Test.json(%{"metadata" => %{"name" => "rail-pod-x1"}}))
+    )
+
+    assert {:ok, %OsProcess{sandbox_id: sandbox_id}} = Tools.start_command_process(run, :setup, "./setup.sh")
+
+    for {answer, pod} <- [
+          {&(&1 |> Plug.Conn.put_status(404) |> Req.Test.json(%{"message" => "not found"})), "rail-pod-x2"},
+          {&Req.Test.json(&1, %{"status" => %{"phase" => "Failed", "reason" => "Evicted"}}), "rail-pod-x3"}
+        ] do
+      Req.Test.expect(Kube, answer)
+      Req.Test.expect(Kube, &(&1 |> Plug.Conn.put_status(404) |> Req.Test.json(%{})))
+      Req.Test.expect(Kube, &(&1 |> Plug.Conn.put_status(409) |> Req.Test.json(%{"message" => "already exists"})))
+      Req.Test.expect(Kube, &(&1 |> Plug.Conn.put_status(201) |> Req.Test.json(%{"metadata" => %{"name" => pod}})))
+
+      assert {:ok, %OsProcess{sandbox_id: ^sandbox_id}} = Tools.start_command_process(run, :ci, "mix test")
+      assert %Sandbox{status: :starting, container_id: ^pod, note: nil} = Repo.get!(Sandbox, sandbox_id)
+    end
+  end
+
+  test "a task whose runner is connected joins its pod without asking the cluster", %{run: run} do
+    Req.Test.expect(Kube, &(&1 |> Plug.Conn.put_status(201) |> Req.Test.json(%{})))
+
+    Req.Test.expect(
+      Kube,
+      &(&1 |> Plug.Conn.put_status(201) |> Req.Test.json(%{"metadata" => %{"name" => "rail-pod-x1"}}))
+    )
+
+    assert {:ok, %OsProcess{sandbox_id: sandbox_id}} = Tools.start_command_process(run, :setup, "./setup.sh")
+    {:ok, _owner} = Registry.register(Rail.Tools.RunnerRegistry, sandbox_id, nil)
+
+    assert {:ok, %OsProcess{sandbox_id: ^sandbox_id}} = Tools.start_command_process(run, :ci, "mix test")
+  end
+
+  test "a cluster that can't say how a pod is keeps the task on it", %{run: run} do
+    Req.Test.expect(Kube, &(&1 |> Plug.Conn.put_status(201) |> Req.Test.json(%{})))
+
+    Req.Test.expect(
+      Kube,
+      &(&1 |> Plug.Conn.put_status(201) |> Req.Test.json(%{"metadata" => %{"name" => "rail-pod-x1"}}))
+    )
+
+    assert {:ok, %OsProcess{sandbox_id: sandbox_id}} = Tools.start_command_process(run, :setup, "./setup.sh")
+
+    Req.Test.expect(Kube, &(&1 |> Plug.Conn.put_status(503) |> Req.Test.json(%{"message" => "down"})))
+    assert {:ok, %OsProcess{sandbox_id: ^sandbox_id}} = Tools.start_command_process(run, :ci, "mix test")
+    assert %Sandbox{container_id: "rail-pod-x1"} = Repo.get!(Sandbox, sandbox_id)
   end
 
   test "a stopped sandbox gets a new pod on the claim it kept, and what its last pod said is cleared", %{run: run} do
