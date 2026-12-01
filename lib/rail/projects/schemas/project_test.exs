@@ -99,7 +99,7 @@ defmodule Rail.Projects.Schemas.ProjectTest do
 
   test "each platform's settings: web's are the project's own, a mobile one's its embed or none" do
     project = %Project{
-      worktree_setup_script: "bin/setup",
+      setup_script: "bin/setup",
       ci_command: "mise run ci",
       ci_timeout_minutes: 30,
       ci_reserved_cpus: 2,

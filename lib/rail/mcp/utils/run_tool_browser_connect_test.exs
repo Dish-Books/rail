@@ -30,7 +30,7 @@ defmodule Rail.Mcp.Utils.RunToolBrowserConnectTest do
     {:ok, issue} = Issues.create_issue(system_scope(), project, %{title: "Issue", description: "Sign in"})
     {:ok, task} = Pipeline.create_task(issue, :review)
     # Out of the seeded project's clone, so making the worktree does not make the clone too.
-    {:ok, task} = Pipeline.update_task(task, %{worktree_path: Path.join(task.scratch_path, "worktree")})
+    {:ok, task} = Pipeline.update_task(task, %{checkout_path: Path.join(task.scratch_path, "worktree")})
 
     # The app the seed's link points at: a page served the way the worktree's server would.
     site = Path.join(task.scratch_path, "site")
@@ -44,18 +44,18 @@ defmodule Rail.Mcp.Utils.RunToolBrowserConnectTest do
 
     # A stand-in for a project's seed: each run makes the next account, logs a
     # link of its own on the way, and prints the magic link last.
-    File.mkdir_p!(Path.join(task.worktree_path, "scripts"))
+    File.mkdir_p!(Path.join(task.checkout_path, "scripts"))
 
-    File.write!(Path.join(task.worktree_path, "scripts/seed.sh"), """
+    File.write!(Path.join(task.checkout_path, "scripts/seed.sh"), """
     echo ran >> runs
     n=$(( $(cat seeded 2>/dev/null || echo 0) + 1 )); echo $n > seeded
     echo "Created explorer-$n@rail.test in Acme $n, see http://127.0.0.1:#{port}/"
     echo "Sign in: http://127.0.0.1:#{port}/signin.html?n=$n."
     """)
 
-    File.write!(Path.join(task.worktree_path, "scripts/broken.sh"), "echo 'could not reach the database'; exit 3")
-    File.write!(Path.join(task.worktree_path, "scripts/linkless.sh"), "echo 'Created someone@rail.test'")
-    File.write!(Path.join(task.worktree_path, "scripts/nameless.sh"), "echo 'http://127.0.0.1:#{port}/signin.html'")
+    File.write!(Path.join(task.checkout_path, "scripts/broken.sh"), "echo 'could not reach the database'; exit 3")
+    File.write!(Path.join(task.checkout_path, "scripts/linkless.sh"), "echo 'Created someone@rail.test'")
+    File.write!(Path.join(task.checkout_path, "scripts/nameless.sh"), "echo 'http://127.0.0.1:#{port}/signin.html'")
 
     {:ok, role} = Roles.get_role(project_id: project.id, stage: :qa)
 
@@ -82,7 +82,7 @@ defmodule Rail.Mcp.Utils.RunToolBrowserConnectTest do
       end
 
       File.rm_rf(task.scratch_path)
-      File.rm_rf(task.worktree_path)
+      File.rm_rf(task.checkout_path)
     end)
 
     %{
@@ -90,7 +90,7 @@ defmodule Rail.Mcp.Utils.RunToolBrowserConnectTest do
       project: project,
       opts: [stage: :qa, os_process: os_process],
       link: "http://127.0.0.1:#{port}/signin.html",
-      seeded: Path.join(task.worktree_path, "seeded")
+      seeded: Path.join(task.checkout_path, "seeded")
     }
   end
 
@@ -176,7 +176,7 @@ defmodule Rail.Mcp.Utils.RunToolBrowserConnectTest do
              end)
              |> Enum.uniq()
 
-    assert File.read!(Path.join(task.worktree_path, "runs")) == "ran\n"
+    assert File.read!(Path.join(task.checkout_path, "runs")) == "ran\n"
 
     assert [%Session{status: :running, target_id: "" <> _target, account: "explorer-1@rail.test"}] =
              Repo.all(from s in Session, where: s.task_id == ^task.id)
@@ -394,7 +394,7 @@ defmodule Rail.Mcp.Utils.RunToolBrowserConnectTest do
     project: project,
     opts: opts
   } do
-    task = %{task | project: %{project | worktree_setup_script: "bin/setup"}, worktree_setup_at: nil}
+    task = %{task | project: %{project | setup_script: "bin/setup"}, setup_finished_at: nil}
     plan = Keyword.put(opts, :stage, :plan)
 
     setup_process =

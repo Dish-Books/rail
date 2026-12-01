@@ -40,7 +40,7 @@ defmodule Rail.Git.Actions.LoadBranchHistory do
          {log, 0} <- Tools.run("git", args, cd: repo, stderr_to_stdout: true),
          {stat, 0} <- Tools.run("git", ["diff", "--numstat", "origin/#{base}...#{head_sha}"], cd: repo),
          {head, 0} <- Tools.run("git", ["rev-parse", "--short", head_sha], cd: repo, stderr_to_stdout: true) do
-      branch = %{repo: repo, base: base, name: task.worktree_name}
+      branch = %{repo: repo, base: base, name: task.branch_name}
       read = Enum.map(rounds, &read_by(repo, base, &1))
       commits = log |> String.split(@record, trim: true) |> Enum.flat_map(&commit(&1, branch, read))
 

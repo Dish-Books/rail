@@ -32,7 +32,7 @@ defmodule Rail.Pipeline.Actions.SaveDemo do
     folder = Task.platform_folder(task, "demo", platform)
 
     with {:ok, %Demo{} = demo} <- %Demo{} |> Demo.changeset(attrs) |> apply_action(:insert) do
-      head = if Task.worktree_present?(task), do: Git.branch_fingerprint(task)[:head_sha]
+      head = if Task.checkout_present?(task), do: Git.branch_fingerprint(task)[:head_sha]
       body = %{title: demo.title, summary: demo.summary, not_shown: demo.not_shown, commit: head}
 
       write_scratch_file(Path.join(folder, "#{identifier}.json"), Jason.encode!(body, pretty: true))

@@ -433,7 +433,7 @@ defmodule Rail.Git.Actions.LoadDiffTest do
   test "a branch with no merge base falls back to what is uncommitted", %{scope: scope, task: task, checkout: checkout} do
     git!(checkout, ["checkout", "--quiet", "--orphan", "unrelated"])
     git!(checkout, ["commit", "--quiet", "-m", "unrelated"])
-    git!(checkout, ["checkout", "--quiet", "-B", task.worktree_name])
+    git!(checkout, ["checkout", "--quiet", "-B", task.branch_name])
     File.write!(Path.join(checkout, "tracked.txt"), "changed\n")
 
     assert {:ok, files} = Git.load_diff(scope, task, :branch)
@@ -442,10 +442,10 @@ defmodule Rail.Git.Actions.LoadDiffTest do
   end
 
   test "a repository without the task's branch has no diff to read", %{scope: scope, task: task} do
-    git!(Task.repo_path(task), ["update-ref", "-d", "refs/heads/#{task.worktree_name}"])
-    File.rm_rf!(task.worktree_path)
+    git!(Task.repo_path(task), ["update-ref", "-d", "refs/heads/#{task.branch_name}"])
+    File.rm_rf!(task.checkout_path)
 
-    assert {:error, :no_worktree} = Git.load_diff(scope, task)
+    assert {:error, :no_checkout} = Git.load_diff(scope, task)
   end
 
   test "an untracked file that cannot be read contributes nothing", %{scope: scope, task: task, checkout: checkout} do
@@ -480,9 +480,9 @@ defmodule Rail.Git.Actions.LoadDiffTest do
   end
 
   test "a task whose worktree is gone has no diff to read", %{scope: scope, task: task} do
-    {:ok, task} = Pipeline.update_task(task, %{worktree_path: "/tmp/gone_#{System.unique_integer([:positive])}"})
+    {:ok, task} = Pipeline.update_task(task, %{checkout_path: "/tmp/gone_#{System.unique_integer([:positive])}"})
 
-    assert {:error, :no_worktree} = Git.load_diff(scope, task)
+    assert {:error, :no_checkout} = Git.load_diff(scope, task)
   end
 
   test "a file that has not moved keeps the rows it was drawn with", %{scope: scope, task: task} do

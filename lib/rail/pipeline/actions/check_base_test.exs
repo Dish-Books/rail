@@ -10,10 +10,10 @@ defmodule Rail.Pipeline.Actions.CheckBaseTest do
   setup %{project: project} do
     task = learnings_task(project, "CKB-1", :review)
     # Git is stubbed, so the worktree is only looked for: a plain directory stands in for it.
-    worktree_path = Path.join(System.tmp_dir!(), "rail_ckb_wt_#{System.unique_integer([:positive])}")
-    Enum.each([worktree_path, worktree_path <> ".git"], &File.mkdir_p!/1)
-    on_exit(fn -> File.rm_rf(worktree_path) end)
-    {:ok, task} = Pipeline.update_task(task, %{worktree_path: worktree_path})
+    checkout_path = Path.join(System.tmp_dir!(), "rail_ckb_wt_#{System.unique_integer([:positive])}")
+    Enum.each([checkout_path, checkout_path <> ".git"], &File.mkdir_p!/1)
+    on_exit(fn -> File.rm_rf(checkout_path) end)
+    {:ok, task} = Pipeline.update_task(task, %{checkout_path: checkout_path})
     on_exit(fn -> File.rm_rf(task.scratch_path) end)
     %{task: task}
   end
@@ -83,7 +83,7 @@ defmodule Rail.Pipeline.Actions.CheckBaseTest do
     on_exit(fn -> File.rm_rf(Path.join(Rail.tasks_root(), project.id)) end)
     task = learnings_task(project, "CKB-2", :review)
     on_exit(fn -> File.rm_rf(task.scratch_path) end)
-    assert {:ok, path} = Git.get_or_create_worktree(project, task)
+    assert {:ok, path} = Git.get_or_create_checkout(project, task)
     # Only the project's clone can bring the task a newer default.
     git!(path, ["remote", "set-url", "origin", "/tmp/nowhere_#{System.unique_integer([:positive])}"])
 
@@ -100,6 +100,6 @@ defmodule Rail.Pipeline.Actions.CheckBaseTest do
   test "a task with no worktree is left as it is", %{task: task} do
     reject(&Git.base_status/2)
 
-    assert {:ok, %Task{base_checked_at: nil}} = Pipeline.check_base(%{task | worktree_path: "/nonexistent/ckb"})
+    assert {:ok, %Task{base_checked_at: nil}} = Pipeline.check_base(%{task | checkout_path: "/nonexistent/ckb"})
   end
 end

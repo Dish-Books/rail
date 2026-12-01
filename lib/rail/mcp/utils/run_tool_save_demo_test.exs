@@ -14,7 +14,7 @@ defmodule Rail.Mcp.Utils.RunToolSaveDemoTest do
 
     # A task always has a worktree path, though its directory may be gone.
     worktree = Path.join(scratch, "worktree")
-    %{task: %Task{id: "tsk_rt_demo", scratch_path: scratch, worktree_path: worktree, issue: %Issue{identifier: "RTD-1"}}}
+    %{task: %Task{id: "tsk_rt_demo", scratch_path: scratch, checkout_path: worktree, issue: %Issue{identifier: "RTD-1"}}}
   end
 
   test "a good save is receipted by its title", %{task: task} do

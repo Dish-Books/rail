@@ -505,12 +505,12 @@ defmodule RailWeb.Live.DiffView do
         do: {:branch, diff(scope, task, :branch, previous)},
         else: {view, files}
 
-    present? = Task.worktree_present?(task)
+    present? = Task.checkout_present?(task)
 
     socket
     |> assign(:view, view)
     |> assign(:history, history)
-    |> assign(:dirty?, present? and Git.worktree_dirty?(task))
+    |> assign(:dirty?, present? and Git.checkout_dirty?(task))
     |> assign(:fingerprint, fingerprint(task))
     |> fold_away_read_files(files)
     |> assign(:files, files)
@@ -664,7 +664,7 @@ defmodule RailWeb.Live.DiffView do
   defp written_in(filter), do: %{filter: filter}
 
   defp fingerprint(%Task{} = task) do
-    if Task.worktree_present?(task), do: Git.branch_fingerprint(task)
+    if Task.checkout_present?(task), do: Git.branch_fingerprint(task)
   end
 
   # A file already read is folded away the first time it is seen that way, and
@@ -693,7 +693,7 @@ defmodule RailWeb.Live.DiffView do
   defp diff(scope, task, view, previous_files) do
     case Git.load_diff(scope, task, view, previous_files) do
       {:ok, files} -> files
-      {:error, :no_worktree} -> []
+      {:error, :no_checkout} -> []
     end
   end
 

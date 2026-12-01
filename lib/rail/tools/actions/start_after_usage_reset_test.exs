@@ -17,7 +17,7 @@ defmodule Rail.Tools.Actions.StartAfterUsageResetTest do
     # would spawn git: these see no prompt file on the default branch, as when there is no clone.
     stub(Rail.Git, :read_default_branch_file, fn _project, path -> {:error, "fatal: path '#{path}' does not exist"} end)
     # An engineer turn that ends asks git whether it left uncommitted work; the worktree here is a plain directory.
-    stub(Rail.Git, :worktree_dirty?, fn _worktree_path -> false end)
+    stub(Rail.Git, :checkout_dirty?, fn _checkout_path -> false end)
 
     unique = System.unique_integer([:positive])
     tmp_dir = Path.join(System.tmp_dir!(), "usage_reset_test_#{unique}")
@@ -73,8 +73,8 @@ defmodule Rail.Tools.Actions.StartAfterUsageResetTest do
         %{
           issue_id: issue.id,
           stage: :engineer,
-          worktree_name: "reset-#{unique}",
-          worktree_path: Path.join(tmp_dir, "worktree"),
+          branch_name: "reset-#{unique}",
+          checkout_path: Path.join(tmp_dir, "worktree"),
           scratch_path: Path.join(tmp_dir, "scratch")
         },
         project.id

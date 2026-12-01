@@ -60,8 +60,8 @@ defmodule Rail.Pipeline.Actions.RunPlatformCheckTest do
         %{
           issue_id: issue.id,
           stage: :engineer,
-          worktree_name: "rpc-1",
-          worktree_path: "/tmp/rpc-1",
+          branch_name: "rpc-1",
+          checkout_path: "/tmp/rpc-1",
           scratch_path: scratch
         },
         project.id

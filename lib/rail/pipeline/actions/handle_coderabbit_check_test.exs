@@ -23,7 +23,7 @@ defmodule Rail.Pipeline.Actions.HandleCoderabbitCheckTest do
     {:ok, task} = Pipeline.create_task(issue, :review)
 
     {:ok, task} =
-      Pipeline.update_task(task, %{pr_number: 152, worktree_path: worktree, scratch_path: Path.join(scratch, "scratch")})
+      Pipeline.update_task(task, %{pr_number: 152, checkout_path: worktree, scratch_path: Path.join(scratch, "scratch")})
 
     {:ok, _round} = Pipeline.create_round(task)
 

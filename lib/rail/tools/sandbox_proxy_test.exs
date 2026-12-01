@@ -37,8 +37,8 @@ defmodule Rail.Tools.SandboxProxyTest do
         %{
           issue_id: issue.id,
           stage: :engineer,
-          worktree_name: "p-1",
-          worktree_path: "/w/#{key}",
+          branch_name: "p-1",
+          checkout_path: "/w/#{key}",
           scratch_path: "/s/#{key}"
         },
         project.id

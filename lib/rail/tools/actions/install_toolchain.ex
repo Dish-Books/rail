@@ -35,7 +35,7 @@ defmodule Rail.Tools.Actions.InstallToolchain do
   end
 
   defp run(%ToolchainInstall{project: %Project{} = project, command: command} = install) do
-    with {:ok, checkout} <- Git.checkout_detached_worktree(project, ToolchainInstall.checkout_path(project)),
+    with {:ok, checkout} <- Git.clone_default_branch(project, ToolchainInstall.checkout_path(project)),
          {_output, 0} <-
            Tools.run("/bin/sh", ["-c", command], cd: checkout, stderr_to_stdout: true, timeout: @timeout_ms) do
       update(install, %{status: :finished, ended_at: DateTime.utc_now()})

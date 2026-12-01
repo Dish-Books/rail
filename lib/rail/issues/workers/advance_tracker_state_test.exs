@@ -21,7 +21,7 @@ defmodule Rail.Issues.Workers.AdvanceTrackerStateTest do
 
   # A cleaned-up task's worktree and branch are removed from the project's clone through Rail.Git.
   setup do
-    stub(Rail.Git, :remove_worktree, fn _clone_path, _worktree_path -> :ok end)
+    stub(Rail.Git, :remove_clone, fn _clone_path, _checkout_path -> :ok end)
     stub(Rail.Git, :delete_branch, fn _clone_path, _branch -> :ok end)
 
     :ok

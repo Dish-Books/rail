@@ -22,8 +22,8 @@ defmodule RailWeb.SupportLiveTest do
   alias Rail.Users
 
   setup %{conn: conn} do
-    stub(Git, :checkout_detached_worktree, fn _project, worktree_path -> {:ok, worktree_path} end)
-    stub(Git, :remove_worktree, fn _clone_path, _worktree_path -> :ok end)
+    stub(Git, :clone_default_branch, fn _project, checkout_path -> {:ok, checkout_path} end)
+    stub(Git, :remove_clone, fn _clone_path, _checkout_path -> :ok end)
 
     %{project: project} = triage_project()
     unique = System.unique_integer([:positive])

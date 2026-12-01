@@ -38,8 +38,8 @@ defmodule Rail.Tools.HostSocketTest do
           %{
             issue_id: issue.id,
             stage: :engineer,
-            worktree_name: "host-#{n}",
-            worktree_path: "/tmp/#{key}/host-#{n}",
+            branch_name: "host-#{n}",
+            checkout_path: "/tmp/#{key}/host-#{n}",
             scratch_path: "/tmp/#{key}/scratch-#{n}"
           },
           project.id

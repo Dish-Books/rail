@@ -21,8 +21,8 @@ defmodule Rail.Pipeline.Actions.StartOrResumeRun do
   The row comes back with its task and its role loaded: the run is
   the handle the spawn path works from, and it has to be enough on its own.
   """
-  def start_or_resume_run(task, role, worktree_path, opts \\ []) do
-    {head_sha, dirty_digest} = fingerprint(task, worktree_path)
+  def start_or_resume_run(task, role, checkout_path, opts \\ []) do
+    {head_sha, dirty_digest} = fingerprint(task, checkout_path)
 
     attrs = %{
       status: :running,
@@ -63,12 +63,12 @@ defmodule Rail.Pipeline.Actions.StartOrResumeRun do
     {:ok, Repo.preload(run, [:task, :role])}
   end
 
-  defp fingerprint(task, worktree_path) when is_binary(worktree_path) and worktree_path != "" do
-    case Git.branch_fingerprint(Map.put(task, :worktree_path, worktree_path)) do
+  defp fingerprint(task, checkout_path) when is_binary(checkout_path) and checkout_path != "" do
+    case Git.branch_fingerprint(Map.put(task, :checkout_path, checkout_path)) do
       %{head_sha: sha, dirty_digest: digest} -> {sha, digest}
       _other -> {nil, nil}
     end
   end
 
-  defp fingerprint(_task, _worktree_path), do: {nil, nil}
+  defp fingerprint(_task, _checkout_path), do: {nil, nil}
 end

@@ -13,12 +13,12 @@ defmodule Rail.Git.Actions.CheckoutParamsTest do
     File.mkdir_p!(clone)
     on_exit(fn -> Enum.each([clone, task.scratch_path], &File.rm_rf/1) end)
 
-    %{task: task, issue: issue, project: %{project | clone_path: clone, worktree_setup_script: nil}}
+    %{task: task, issue: issue, project: %{project | clone_path: clone, setup_script: nil}}
   end
 
   test "names the checkout's path and branch, and has it commit unsigned as the bot for a ticket with nobody on it", %{
     project: project,
-    task: %{worktree_path: path, worktree_name: branch} = task
+    task: %{checkout_path: path, branch_name: branch} = task
   } do
     assert {:ok,
             %{
@@ -75,7 +75,7 @@ defmodule Rail.Git.Actions.CheckoutParamsTest do
     assert Base.decode64!(env) =~ "\nFOO=bar\n# <<< Rail: the project's .env <<<\n"
 
     assert {:ok, %{"files" => [%{"path" => ".git/info/exclude"}]}} =
-             Git.checkout_params(%{project | worktree_setup_script: "bin/setup"}, task)
+             Git.checkout_params(%{project | setup_script: "bin/setup"}, task)
   end
 
   test "says which file it could not read", %{project: project, task: task} do

@@ -74,7 +74,7 @@ defmodule Rail.Pipeline.Utils.StartChecks do
 
   defp check_platforms(%Task{} = task), do: Enum.map(Task.ordered_platforms(task), &if(&1 == :web, do: nil, else: &1))
 
-  defp set_up?(%Task{worktree_setup_at: %DateTime{}}), do: true
+  defp set_up?(%Task{setup_finished_at: %DateTime{}}), do: true
 
   defp set_up?(%Task{project_id: project_id} = task),
     do: Project.platform_settings(Repo.get!(Project, project_id), Task.sandbox_platform(task)).setup_script in [nil, ""]

@@ -82,7 +82,7 @@ defmodule RailWeb.TaskLiveTest do
     stub(Git, :read_default_branch_file, fn _project, path -> {:error, "fatal: path '#{path}' does not exist"} end)
     stub(Git, :list_default_branch_paths, fn _project, paths -> if paths == [], do: MapSet.new() end)
     # A task discarded, cleaned up or sent back to Plan takes its worktree and branch in that clone with it.
-    stub(Git, :remove_worktree, fn _clone_path, _worktree_path -> :ok end)
+    stub(Git, :remove_clone, fn _clone_path, _checkout_path -> :ok end)
     stub(Git, :delete_branch, fn _clone_path, _branch -> :ok end)
     # The Issue tab reads blockers only when a test here asks.
     stub(Issues, :get_blockers, fn _issues -> %{} end)
@@ -187,7 +187,7 @@ defmodule RailWeb.TaskLiveTest do
 
     assert has_element?(view, "[data-qa='task_detail_title']", "Task Live Issue")
     assert has_element?(view, "[data-qa='task_issue_identifier']", "TLV-1")
-    assert has_element?(view, "[data-qa='task_branch_name']", task.worktree_name)
+    assert has_element?(view, "[data-qa='task_branch_name']", task.branch_name)
     assert has_element?(view, "[data-qa='task_status_chip']", "Review the plan")
   end
 
@@ -299,7 +299,7 @@ defmodule RailWeb.TaskLiveTest do
            )
 
     refute has_element?(view, "#task-issue-identifier")
-    assert has_element?(view, "span[data-qa='task_branch_name']", task.worktree_name)
+    assert has_element?(view, "span[data-qa='task_branch_name']", task.branch_name)
   end
 
   test "the header reads the task's own stage, not the tab a stage with no run falls back to", %{
@@ -312,7 +312,7 @@ defmodule RailWeb.TaskLiveTest do
     # Git is only ever asked through Rail.Git, so the worktree is a directory, on a branch git cannot read.
     worktree = Path.join(task.scratch_path, "worktree")
     Enum.each([worktree, worktree <> ".git"], &File.mkdir_p!/1)
-    {:ok, task} = Pipeline.update_task(task, %{stage: :review, worktree_path: worktree})
+    {:ok, task} = Pipeline.update_task(task, %{stage: :review, checkout_path: worktree})
 
     stub(Git, :load_branch_history, fn _task, _rounds ->
       %{base: "main", head: nil, commits: [], files: 0, additions: 0, deletions: 0}
@@ -345,15 +345,15 @@ defmodule RailWeb.TaskLiveTest do
     # Git is only ever asked through Rail.Git, so the worktree is a directory, on a branch git cannot read.
     worktree = Path.join(task.scratch_path, "worktree")
     Enum.each([worktree, worktree <> ".git"], &File.mkdir_p!/1)
-    {:ok, task} = Pipeline.update_task(task, %{stage: :engineer, worktree_path: worktree})
+    {:ok, task} = Pipeline.update_task(task, %{stage: :engineer, checkout_path: worktree})
 
     stub(Git, :load_branch_history, fn _task, _rounds ->
       %{base: "main", head: nil, commits: [], files: 0, additions: 0, deletions: 0}
     end)
 
     stub(Git, :load_diff, fn _scope, _task, _filter, _previous -> {:ok, []} end)
-    stub(Git, :branch_fingerprint, fn _worktree_path -> nil end)
-    stub(Git, :worktree_dirty?, fn _worktree_path -> false end)
+    stub(Git, :branch_fingerprint, fn _checkout_path -> nil end)
+    stub(Git, :checkout_dirty?, fn _checkout_path -> false end)
 
     now = DateTime.utc_now()
 
@@ -394,15 +394,15 @@ defmodule RailWeb.TaskLiveTest do
     # Git is only ever asked through Rail.Git, so the worktree is a directory, on a branch git cannot read.
     worktree = Path.join(task.scratch_path, "worktree")
     Enum.each([worktree, worktree <> ".git"], &File.mkdir_p!/1)
-    {:ok, task} = Pipeline.update_task(task, %{stage: :engineer, worktree_path: worktree})
+    {:ok, task} = Pipeline.update_task(task, %{stage: :engineer, checkout_path: worktree})
 
     stub(Git, :load_branch_history, fn _task, _rounds ->
       %{base: "main", head: nil, commits: [], files: 0, additions: 0, deletions: 0}
     end)
 
     stub(Git, :load_diff, fn _scope, _task, _filter, _previous -> {:ok, []} end)
-    stub(Git, :branch_fingerprint, fn _worktree_path -> nil end)
-    stub(Git, :worktree_dirty?, fn _worktree_path -> false end)
+    stub(Git, :branch_fingerprint, fn _checkout_path -> nil end)
+    stub(Git, :checkout_dirty?, fn _checkout_path -> false end)
 
     reset = DateTime.utc_now() |> DateTime.shift(hour: 2) |> DateTime.truncate(:second)
 
@@ -499,15 +499,15 @@ defmodule RailWeb.TaskLiveTest do
     # Git is only ever asked through Rail.Git, so the worktree is a directory, on a branch git cannot read.
     worktree = Path.join(task.scratch_path, "worktree")
     Enum.each([worktree, worktree <> ".git"], &File.mkdir_p!/1)
-    {:ok, task} = Pipeline.update_task(task, %{stage: :engineer, worktree_path: worktree})
+    {:ok, task} = Pipeline.update_task(task, %{stage: :engineer, checkout_path: worktree})
 
     stub(Git, :load_branch_history, fn _task, _rounds ->
       %{base: "main", head: nil, commits: [], files: 0, additions: 0, deletions: 0}
     end)
 
     stub(Git, :load_diff, fn _scope, _task, _filter, _previous -> {:ok, []} end)
-    stub(Git, :branch_fingerprint, fn _worktree_path -> nil end)
-    stub(Git, :worktree_dirty?, fn _worktree_path -> false end)
+    stub(Git, :branch_fingerprint, fn _checkout_path -> nil end)
+    stub(Git, :checkout_dirty?, fn _checkout_path -> false end)
 
     {:ok, _run} =
       Pipeline.create_run(%{
@@ -535,7 +535,7 @@ defmodule RailWeb.TaskLiveTest do
     # Git is only ever asked through Rail.Git, so the worktree is a directory, on a branch git cannot read.
     worktree = Path.join(task.scratch_path, "worktree")
     Enum.each([worktree, worktree <> ".git"], &File.mkdir_p!/1)
-    {:ok, task} = Pipeline.update_task(task, %{stage: :engineer, worktree_path: worktree})
+    {:ok, task} = Pipeline.update_task(task, %{stage: :engineer, checkout_path: worktree})
 
     stub(Git, :load_branch_history, fn _task, _rounds ->
       %{base: "main", head: nil, commits: [], files: 0, additions: 0, deletions: 0}
@@ -632,7 +632,7 @@ defmodule RailWeb.TaskLiveTest do
       })
       |> Repo.insert!()
 
-    expect(Git, :get_or_create_worktree, fn _project, task -> {:ok, task.worktree_path} end)
+    expect(Git, :get_or_create_checkout, fn _project, task -> {:ok, task.checkout_path} end)
     expect(Tools, :start_os_process, fn %Run{} = run, _argv -> {:ok, %OsProcess{task_id: run.task_id, run: run}} end)
 
     {:ok, %Task{id: task_id}} = Pipeline.start_task(scope, issue)
@@ -731,7 +731,7 @@ defmodule RailWeb.TaskLiveTest do
     {:ok, stopped} =
       Pipeline.create_run(%{task_id: task.id, role_id: lead.id, status: :finished, started_at: DateTime.utc_now()})
 
-    stub(Git, :get_or_create_worktree, fn _project, _task -> {:ok, task.worktree_path} end)
+    stub(Git, :get_or_create_checkout, fn _project, _task -> {:ok, task.checkout_path} end)
 
     expect(Tools, :start_os_process, fn spawned, argv ->
       refute "--agents" in argv
@@ -992,7 +992,7 @@ defmodule RailWeb.TaskLiveTest do
       third = Repo.insert!(%Question{task_id: blocked.task_id, run_id: blocked.id, prompt: "Who reviews it?"})
 
       # A sent round resumes the conversation in the background, from the task's worktree.
-      stub(Git, :get_or_create_worktree, fn _project, task -> {:ok, task.worktree_path} end)
+      stub(Git, :get_or_create_checkout, fn _project, task -> {:ok, task.checkout_path} end)
 
       %{questions: [first, second, third]}
     end
@@ -1414,11 +1414,11 @@ defmodule RailWeb.TaskLiveTest do
     test "is offered with no Clean up beside it, and confirming stops the runs, deletes the task and opens the issue", %{
       conn: conn,
       project: %{clone_path: clone_path},
-      task: %{worktree_path: worktree_path, worktree_name: branch} = task,
+      task: %{checkout_path: checkout_path, branch_name: branch} = task,
       running: %Run{id: run_id}
     } do
       expect(Git, :delete_remote_branch, fn _project, ^branch -> :ok end)
-      expect(Git, :remove_task_checkout, fn %{clone_path: ^clone_path}, %{worktree_path: ^worktree_path} -> :ok end)
+      expect(Git, :remove_task_checkout, fn %{clone_path: ^clone_path}, %{checkout_path: ^checkout_path} -> :ok end)
       assert File.dir?(task.scratch_path)
 
       assert {:ok, view, _html} = live(conn, ~p"/tasks/#{task.id}")
@@ -1647,7 +1647,7 @@ defmodule RailWeb.TaskLiveTest do
         Pipeline.create_run(%{task_id: task.id, role_id: lead.id, status: :running, started_at: DateTime.utc_now()})
 
       stub(Git, :delete_remote_branch, fn _project, _branch -> :ok end)
-      stub(Git, :get_or_create_worktree, fn _project, task -> {:ok, task.worktree_path} end)
+      stub(Git, :get_or_create_checkout, fn _project, task -> {:ok, task.checkout_path} end)
       %{task: task}
     end
 
@@ -1699,14 +1699,14 @@ defmodule RailWeb.TaskLiveTest do
       {:ok, %Task{id: task_id} = task} = Pipeline.create_task(issue, {:custom, "License check"})
       worktree = Path.join(task.scratch_path, "worktree")
       Enum.each([worktree, worktree <> ".git"], &File.mkdir_p!/1)
-      {:ok, task} = Pipeline.update_task(task, %{worktree_path: worktree})
+      {:ok, task} = Pipeline.update_task(task, %{checkout_path: worktree})
       on_exit(fn -> File.rm_rf(task.scratch_path) end)
 
       stub(Git, :load_branch_history, fn _task, _rounds ->
         %{base: "main", head: nil, commits: [], files: 0, additions: 0, deletions: 0}
       end)
 
-      stub(Git, :branch_fingerprint, fn _worktree_path -> nil end)
+      stub(Git, :branch_fingerprint, fn _checkout_path -> nil end)
 
       Repo.insert!(%Round{
         task_id: task_id,
@@ -2356,7 +2356,7 @@ defmodule RailWeb.TaskLiveTest do
       # Git is only ever asked through Rail.Git, so the worktree is a directory, on a branch git cannot read.
       worktree = Path.join(task.scratch_path, "worktree")
       Enum.each([worktree, worktree <> ".git"], &File.mkdir_p!/1)
-      {:ok, _moved} = Pipeline.update_task(task, %{stage: :engineer, worktree_path: worktree})
+      {:ok, _moved} = Pipeline.update_task(task, %{stage: :engineer, checkout_path: worktree})
 
       stub(Git, :load_branch_history, fn _task, _rounds ->
         %{base: "main", head: nil, commits: [], files: 0, additions: 0, deletions: 0}
@@ -2468,7 +2468,7 @@ defmodule RailWeb.TaskLiveTest do
         })
 
       {:ok, _failed} = Pipeline.update_run(curator_run, %{status: :failed, error: "Exited with code 1"})
-      stub(Git, :get_or_create_worktree, fn _project, task -> {:ok, task.worktree_path} end)
+      stub(Git, :get_or_create_checkout, fn _project, task -> {:ok, task.checkout_path} end)
       stub(Git, :branch_fingerprint, fn _path -> nil end)
 
       expect(Tools, :start_os_process, fn %Run{id: ^curator_id} = spawned, _argv -> {:ok, %OsProcess{run: spawned}} end)
@@ -2502,7 +2502,7 @@ defmodule RailWeb.TaskLiveTest do
       # Git is only ever asked through Rail.Git, so the worktree is a directory, on a branch git cannot read.
       worktree = Path.join(task.scratch_path, "worktree")
       Enum.each([worktree, worktree <> ".git"], &File.mkdir_p!/1)
-      {:ok, task} = Pipeline.update_task(task, %{worktree_path: worktree})
+      {:ok, task} = Pipeline.update_task(task, %{checkout_path: worktree})
 
       stub(Git, :load_branch_history, fn _task, _rounds ->
         %{base: "main", head: nil, commits: [], files: 0, additions: 0, deletions: 0}
@@ -2512,7 +2512,7 @@ defmodule RailWeb.TaskLiveTest do
       design_dir = Path.join(task.scratch_path, "design")
       File.mkdir_p!(design_dir)
       stub(Tools, :start_os_process, fn spawned, _argv -> {:ok, %OsProcess{run: spawned}} end)
-      stub(Git, :get_or_create_worktree, fn _project, task -> {:ok, task.worktree_path} end)
+      stub(Git, :get_or_create_checkout, fn _project, task -> {:ok, task.checkout_path} end)
 
       roles =
         Map.new([:plan, :engineer], fn stage ->
@@ -3144,7 +3144,7 @@ defmodule RailWeb.TaskLiveTest do
       # Git is only ever asked through Rail.Git, so the worktree is a directory, on a branch git cannot read.
       worktree = Path.join(task.scratch_path, "worktree")
       Enum.each([worktree, worktree <> ".git"], &File.mkdir_p!/1)
-      {:ok, task} = Pipeline.update_task(task, %{worktree_path: worktree})
+      {:ok, task} = Pipeline.update_task(task, %{checkout_path: worktree})
 
       stub(Git, :load_branch_history, fn _task, _rounds ->
         %{base: "main", head: nil, commits: [], files: 0, additions: 0, deletions: 0}
@@ -3154,7 +3154,7 @@ defmodule RailWeb.TaskLiveTest do
       dir = Path.join(task.scratch_path, "design")
       File.mkdir_p!(dir)
       stub(Tools, :start_os_process, fn spawned, _argv -> {:ok, %OsProcess{run: spawned}} end)
-      stub(Git, :get_or_create_worktree, fn _project, task -> {:ok, task.worktree_path} end)
+      stub(Git, :get_or_create_checkout, fn _project, task -> {:ok, task.checkout_path} end)
 
       for key <- ["waiting-lanes", "one-queue"] do
         File.write!(Path.join(dir, "#{key}.html"), ~s(<label id="group-by-project">Group by project</label>))
@@ -3846,7 +3846,7 @@ defmodule RailWeb.TaskLiveTest do
       # Git is only ever asked through Rail.Git, so the worktree is a directory, on a branch git cannot read.
       worktree = Path.join(task.scratch_path, "worktree")
       Enum.each([worktree, worktree <> ".git"], &File.mkdir_p!/1)
-      {:ok, task} = Pipeline.update_task(task, %{worktree_path: worktree})
+      {:ok, task} = Pipeline.update_task(task, %{checkout_path: worktree})
 
       stub(Git, :load_branch_history, fn _task, _rounds ->
         %{base: "main", head: nil, commits: [], files: 0, additions: 0, deletions: 0}
@@ -3856,7 +3856,7 @@ defmodule RailWeb.TaskLiveTest do
       dir = Path.join(task.scratch_path, "design")
       File.mkdir_p!(dir)
       stub(Tools, :start_os_process, fn spawned, _argv -> {:ok, %OsProcess{run: spawned}} end)
-      stub(Git, :get_or_create_worktree, fn _project, task -> {:ok, task.worktree_path} end)
+      stub(Git, :get_or_create_checkout, fn _project, task -> {:ok, task.checkout_path} end)
 
       File.write!(Path.join(dir, "waiting-lanes.html"), ~s(<label id="group-by-project">Group by project</label>))
       File.write!(Path.join(dir, "waiting-lanes.png"), "png bytes")
@@ -4226,7 +4226,7 @@ defmodule RailWeb.TaskLiveTest do
 
         patch =
           File.read!(
-            Path.join(task.worktree_path, if(filter == :uncommitted, do: "uncommitted.diff", else: "branch.diff"))
+            Path.join(task.checkout_path, if(filter == :uncommitted, do: "uncommitted.diff", else: "branch.diff"))
           )
 
         {:ok,
@@ -4236,17 +4236,17 @@ defmodule RailWeb.TaskLiveTest do
          end}
       end)
 
-      stub(Git, :branch_fingerprint, fn %{worktree_path: worktree_path} ->
-        :erlang.phash2(for patch <- ["branch.diff", "uncommitted.diff"], do: File.read!(Path.join(worktree_path, patch)))
+      stub(Git, :branch_fingerprint, fn %{checkout_path: checkout_path} ->
+        :erlang.phash2(for patch <- ["branch.diff", "uncommitted.diff"], do: File.read!(Path.join(checkout_path, patch)))
       end)
 
-      stub(Git, :worktree_dirty?, fn %{worktree_path: worktree_path} ->
-        File.read!(Path.join(worktree_path, "uncommitted.diff")) != ""
+      stub(Git, :checkout_dirty?, fn %{checkout_path: checkout_path} ->
+        File.read!(Path.join(checkout_path, "uncommitted.diff")) != ""
       end)
 
-      stub(Git, :branch_unpushed?, fn _worktree_path -> false end)
+      stub(Git, :branch_unpushed?, fn _checkout_path -> false end)
 
-      {:ok, task} = Pipeline.update_task(task, %{stage: :engineer, worktree_path: repo})
+      {:ok, task} = Pipeline.update_task(task, %{stage: :engineer, checkout_path: repo})
 
       # Every push opens the task's pull request if it has none.
       Req.Test.stub(Client, fn conn ->
@@ -4284,7 +4284,7 @@ defmodule RailWeb.TaskLiveTest do
       engineer_run: run
     } do
       stub(Tools, :start_os_process, fn spawned, _argv -> {:ok, %OsProcess{run: spawned}} end)
-      stub(Git, :get_or_create_worktree, fn _project, task -> {:ok, task.worktree_path} end)
+      stub(Git, :get_or_create_checkout, fn _project, task -> {:ok, task.checkout_path} end)
       {:ok, running} = Pipeline.update_run(run, %{status: :running, stage_outcome: :in_progress})
 
       os_process =
@@ -4351,7 +4351,7 @@ defmodule RailWeb.TaskLiveTest do
       assert {:ok, view, _html} = live(conn, ~p"/tasks/#{task.id}?item=plan&agent=engineer")
       reject(&Git.load_diff/3)
       reject(&Git.load_diff/4)
-      reject(&Git.worktree_dirty?/1)
+      reject(&Git.checkout_dirty?/1)
       reject(&Git.branch_unpushed?/1)
       reject(&Pipeline.get_ci_status/1)
 
@@ -4880,8 +4880,8 @@ defmodule RailWeb.TaskLiveTest do
     end
 
     test "a cleaned-up worktree has no diff left to read", %{conn: conn, task: task} do
-      {:ok, _gone} = Pipeline.update_task(task, %{worktree_path: "/tmp/gone_#{System.unique_integer([:positive])}"})
-      stub(Git, :load_diff, fn _scope, _task, _filter, _previous -> {:error, :no_worktree} end)
+      {:ok, _gone} = Pipeline.update_task(task, %{checkout_path: "/tmp/gone_#{System.unique_integer([:positive])}"})
+      stub(Git, :load_diff, fn _scope, _task, _filter, _previous -> {:error, :no_checkout} end)
 
       assert {:ok, view, _html} = live(conn, ~p"/tasks/#{task.id}")
 
@@ -5508,7 +5508,7 @@ defmodule RailWeb.TaskLiveTest do
       # Git is only ever asked through Rail.Git, so the worktree is a directory, on a branch git cannot read.
       worktree = Path.join(task.scratch_path, "worktree")
       Enum.each([worktree, worktree <> ".git"], &File.mkdir_p!/1)
-      {:ok, task} = Pipeline.update_task(task, %{worktree_path: worktree})
+      {:ok, task} = Pipeline.update_task(task, %{checkout_path: worktree})
 
       stub(Git, :load_branch_history, fn _task, _rounds ->
         %{base: "main", head: nil, commits: [], files: 0, additions: 0, deletions: 0}
@@ -6024,15 +6024,15 @@ defmodule RailWeb.TaskLiveTest do
       worktree = Path.join(task.scratch_path, "worktree")
       File.mkdir_p!(worktree)
       git!(System.tmp_dir!(), ["init", "--quiet", "--bare", worktree <> ".git"])
-      git!(worktree, ["init", "--quiet", "-b", task.worktree_name])
+      git!(worktree, ["init", "--quiet", "-b", task.branch_name])
       identity = ["-c", "user.name=Rail Test", "-c", "user.email=test@rail.local", "-c", "commit.gpgsign=false"]
       git!(worktree, identity ++ ["commit", "--quiet", "--allow-empty", "-m", "base"])
       File.write!(Path.join(worktree, "branch.diff"), "")
       # The seeded project's clone is not a repository, so there is no origin to write into the checkout's config.
       stub(Git, :write_checkout_config, fn _project, _task -> :ok end)
-      {:ok, task} = Pipeline.update_task(task, %{stage: :review, worktree_path: worktree})
+      {:ok, task} = Pipeline.update_task(task, %{stage: :review, checkout_path: worktree})
 
-      stub(Git, :branch_fingerprint, fn _worktree_path ->
+      stub(Git, :branch_fingerprint, fn _checkout_path ->
         %{head_sha: String.duplicate("b", 40), dirty_digest: "clean"}
       end)
 
@@ -6045,7 +6045,7 @@ defmodule RailWeb.TaskLiveTest do
         viewed = Git.list_viewed_files(scope, task, :diff)
 
         {:ok,
-         for file <- task.worktree_path |> Path.join("branch.diff") |> File.read!() |> parse_diff() do
+         for file <- task.checkout_path |> Path.join("branch.diff") |> File.read!() |> parse_diff() do
            rows = Enum.map(file.rows, &Map.put(&1, :html, nil))
            Map.merge(file, %{rows: rows, viewed?: viewed[file.path] == file.digest})
          end}
@@ -6053,7 +6053,7 @@ defmodule RailWeb.TaskLiveTest do
 
       stub(Git, :load_diff, fn scope, task, _filter -> read_diff.(scope, task) end)
       stub(Git, :load_diff, fn scope, task, _filter, _previous -> read_diff.(scope, task) end)
-      stub(Git, :worktree_dirty?, fn _worktree_path -> false end)
+      stub(Git, :checkout_dirty?, fn _checkout_path -> false end)
 
       {:ok, _engineer_run} =
         Pipeline.create_run(%{
@@ -6541,17 +6541,17 @@ defmodule RailWeb.TaskLiveTest do
         %{base: "main", head: "bbbbbbb", commits: [commit], files: 1, additions: 1, deletions: 1}
       end)
 
-      File.mkdir_p!(Path.join(task.worktree_path, "lib/rail"))
+      File.mkdir_p!(Path.join(task.checkout_path, "lib/rail"))
 
       File.write!(
-        Path.join(task.worktree_path, "lib/rail/example.ex"),
+        Path.join(task.checkout_path, "lib/rail/example.ex"),
         Enum.map_join(1..20, "", fn
           12 -> "the line the finding points at\n"
           n -> "line #{n}\n"
         end)
       )
 
-      File.write!(Path.join(task.worktree_path, "branch.diff"), """
+      File.write!(Path.join(task.checkout_path, "branch.diff"), """
       diff --git a/lib/rail/example.ex b/lib/rail/example.ex
       --- a/lib/rail/example.ex
       +++ b/lib/rail/example.ex
@@ -6593,12 +6593,12 @@ defmodule RailWeb.TaskLiveTest do
           n -> "line #{n}\n"
         end)
 
-      File.mkdir_p!(Path.join(task.worktree_path, "lib/rail"))
-      File.write!(Path.join(task.worktree_path, "lib/rail/example.ex"), after_change)
+      File.mkdir_p!(Path.join(task.checkout_path, "lib/rail"))
+      File.write!(Path.join(task.checkout_path, "lib/rail/example.ex"), after_change)
 
       # The patch git writes for it: two hunks, each with three lines either side.
       File.write!(
-        Path.join(task.worktree_path, "branch.diff"),
+        Path.join(task.checkout_path, "branch.diff"),
         "diff --git a/lib/rail/example.ex b/lib/rail/example.ex\n--- a/lib/rail/example.ex\n+++ b/lib/rail/example.ex\n" <>
           "@@ -5,39 +5,39 @@ line 4\n" <>
           Enum.map_join(5..7, "", &" line #{&1}\n") <>
@@ -7471,7 +7471,7 @@ defmodule RailWeb.TaskLiveTest do
 
       assert has_element?(view, "[data-qa='task_detail_title']", "Child TLV-11")
       assert has_element?(view, "#review-pane[data-item='diff']")
-      assert has_element?(view, "[data-qa='task_branch_name']", first.worktree_name)
+      assert has_element?(view, "[data-qa='task_branch_name']", first.branch_name)
     end
 
     test "a child's own path lands on its parent's with it selected, and a reload keeps it", %{
@@ -7495,7 +7495,7 @@ defmodule RailWeb.TaskLiveTest do
       # whose history git cannot read. Rows come back unhighlighted, which the pane draws as their text.
       repo = Path.join(first.scratch_path, "worktree")
       File.mkdir_p!(repo)
-      {:ok, _child} = Pipeline.update_task(first, %{worktree_path: repo})
+      {:ok, _child} = Pipeline.update_task(first, %{checkout_path: repo})
 
       shipped =
         for file <-
@@ -7515,12 +7515,12 @@ defmodule RailWeb.TaskLiveTest do
         %{base: "main", head: nil, commits: [], files: 0, additions: 0, deletions: 0}
       end)
 
-      stub(Git, :branch_fingerprint, fn _worktree_path ->
+      stub(Git, :branch_fingerprint, fn _checkout_path ->
         %{head_sha: String.duplicate("a", 40), dirty_digest: "clean"}
       end)
 
-      stub(Git, :worktree_dirty?, fn _worktree_path -> false end)
-      stub(Git, :branch_unpushed?, fn _worktree_path -> false end)
+      stub(Git, :checkout_dirty?, fn _checkout_path -> false end)
+      stub(Git, :branch_unpushed?, fn _checkout_path -> false end)
 
       to = ~p"/tasks/#{parent.id}?child=TLV-11&item=diff&file=shipped.ex"
 
@@ -7558,7 +7558,7 @@ defmodule RailWeb.TaskLiveTest do
       for child <- [first, third] do
         worktree = Path.join(child.scratch_path, "worktree")
         Enum.each([worktree, worktree <> ".git"], &File.mkdir_p!/1)
-        {:ok, _reviewing} = Pipeline.update_task(child, %{stage: :review, worktree_path: worktree})
+        {:ok, _reviewing} = Pipeline.update_task(child, %{stage: :review, checkout_path: worktree})
 
         {:ok, _lead} =
           Pipeline.create_run(%{
@@ -8048,14 +8048,14 @@ defmodule RailWeb.TaskLiveTest do
       # Git is only ever asked through Rail.Git, so the worktree is a directory, on a branch git cannot read.
       worktree = Path.join(task.scratch_path, "worktree")
       Enum.each([worktree, worktree <> ".git"], &File.mkdir_p!/1)
-      {:ok, task} = Pipeline.update_task(task, %{worktree_path: worktree})
+      {:ok, task} = Pipeline.update_task(task, %{checkout_path: worktree})
       on_exit(fn -> File.rm_rf(task.scratch_path) end)
 
       stub(Git, :load_branch_history, fn _task, _rounds ->
         %{base: "main", head: nil, commits: [], files: 0, additions: 0, deletions: 0}
       end)
 
-      stub(Git, :branch_fingerprint, fn _worktree_path -> nil end)
+      stub(Git, :branch_fingerprint, fn _checkout_path -> nil end)
       {:ok, role} = Roles.get_custom_stage_role(project.id, "Missing strings")
 
       {:ok, run} =
@@ -8462,9 +8462,9 @@ defmodule RailWeb.TaskLiveTest do
       # Git is only ever asked through Rail.Git, so the worktree is a directory, on one commit with no history.
       worktree = Path.join(task.scratch_path, "worktree")
       Enum.each([worktree, worktree <> ".git"], &File.mkdir_p!/1)
-      {:ok, task} = Pipeline.update_task(task, %{stage: :review, worktree_path: worktree})
+      {:ok, task} = Pipeline.update_task(task, %{stage: :review, checkout_path: worktree})
 
-      stub(Git, :branch_fingerprint, fn _worktree_path ->
+      stub(Git, :branch_fingerprint, fn _checkout_path ->
         %{head_sha: String.duplicate("b", 40), dirty_digest: "clean"}
       end)
 

@@ -57,8 +57,8 @@ defmodule Rail.Pipeline.Utils.PlatformCiTest do
         %{
           issue_id: issue.id,
           stage: :engineer,
-          worktree_name: "pci-1",
-          worktree_path: "/tmp/pci-1",
+          branch_name: "pci-1",
+          checkout_path: "/tmp/pci-1",
           scratch_path: "/tmp/pci-1-scratch",
           platforms: [:android, :ios, :web]
         },

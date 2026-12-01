@@ -32,7 +32,7 @@ defmodule RailWeb.OverviewLiveTest do
     stub(Rail.Git, :read_default_branch_file, fn _project, path -> {:error, "fatal: path '#{path}' does not exist"} end)
     stub(Rail.Git, :list_default_branch_paths, fn _project, paths -> if paths == [], do: MapSet.new() end)
     # A task cleaned up or deleted with its issue takes its worktree and branch in that clone with it.
-    stub(Rail.Git, :remove_worktree, fn _clone_path, _worktree_path -> :ok end)
+    stub(Rail.Git, :remove_clone, fn _clone_path, _checkout_path -> :ok end)
     stub(Rail.Git, :delete_branch, fn _clone_path, _branch -> :ok end)
 
     :ok
@@ -561,7 +561,7 @@ defmodule RailWeb.OverviewLiveTest do
       # Nothing here asks git, so the worktree only has to be there.
       worktree = Path.join(task.scratch_path, "worktree")
       Enum.each([worktree, worktree <> ".git"], &File.mkdir_p!/1)
-      {:ok, task} = Pipeline.update_task(task, %{worktree_path: worktree})
+      {:ok, task} = Pipeline.update_task(task, %{checkout_path: worktree})
 
       {:ok, run} =
         Pipeline.create_run(%{

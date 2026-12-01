@@ -19,7 +19,7 @@ defmodule Rail.Pipeline.Utils.PrepareTurn do
   def prepare_turn(%Run{task: %Task{} = task} = run) do
     %Project{default_branch: base} = project = Repo.get!(Project, task.project_id)
 
-    if Task.worktree_present?(task) do
+    if Task.checkout_present?(task) do
       with {:error, reason} <- Git.fetch_default_branch(project, task) do
         say(
           run,
@@ -39,7 +39,7 @@ defmodule Rail.Pipeline.Utils.PrepareTurn do
 
   # Rail never pushes over the remote branch, so what was pushed to it that the branch lacks is merged in first,
   # rather than found when Rail goes to push at the end of the turn.
-  defp pushed(%Task{worktree_name: branch} = task) do
+  defp pushed(%Task{branch_name: branch} = task) do
     case Git.check_push(task) do
       :ok ->
         ""

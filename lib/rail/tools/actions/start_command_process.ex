@@ -2,7 +2,6 @@ defmodule Rail.Tools.Actions.StartCommandProcess do
   @moduledoc false
 
   import Rail.Tools.Utils.EnqueueSandbox
-  import Rail.Tools.Utils.WorktreeEnv
 
   alias Rail.Pipeline.Schemas.Run
   alias Rail.Pipeline.Schemas.Task
@@ -28,17 +27,13 @@ defmodule Rail.Tools.Actions.StartCommandProcess do
     %Run{task: %Task{} = task, role: %Role{} = role} = run = Repo.preload(run, [:role, task: :project])
     os_process = insert_os_process(run, kind, command, opts)
 
-    env =
-      task
-      |> worktree_env()
-      |> Map.merge(Keyword.get(opts, :env, %{}))
-      |> Map.put(@exit_var, OsProcess.exit_path(os_process))
+    env = opts |> Keyword.get(:env, %{}) |> Map.put(@exit_var, OsProcess.exit_path(os_process))
 
     spec = %{
       "executable" => "/bin/sh",
       "args" => ["-c", script(command)],
       "env" => env,
-      "cwd" => task.worktree_path,
+      "cwd" => task.checkout_path,
       "stdout_path" => os_process.stream_path,
       "stderr_path" => os_process.stream_path,
       "timeout_ms" => Keyword.get(opts, :timeout_ms, @default_timeout_ms)

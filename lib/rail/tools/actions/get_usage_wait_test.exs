@@ -41,8 +41,8 @@ defmodule Rail.Tools.Actions.GetUsageWaitTest do
         %{
           issue_id: issue.id,
           stage: :engineer,
-          worktree_name: "wait-#{unique}",
-          worktree_path: Path.join(dir, "worktree"),
+          branch_name: "wait-#{unique}",
+          checkout_path: Path.join(dir, "worktree"),
           scratch_path: Path.join(dir, "scratch")
         },
         project.id

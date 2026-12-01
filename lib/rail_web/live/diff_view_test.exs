@@ -121,8 +121,8 @@ defmodule RailWeb.Live.DiffViewTest do
     ]
 
     stub(Git, :load_branch_history, fn task, _rounds ->
-      on_branch = Enum.filter(commits, &File.exists?(Path.join(task.worktree_path, "#{&1.sha}.diff")))
-      files = parse_diff(File.read!(Path.join(task.worktree_path, "branch.diff")))
+      on_branch = Enum.filter(commits, &File.exists?(Path.join(task.checkout_path, "#{&1.sha}.diff")))
+      files = parse_diff(File.read!(Path.join(task.checkout_path, "branch.diff")))
 
       %{
         base: "main",
@@ -145,24 +145,24 @@ defmodule RailWeb.Live.DiffViewTest do
         end
 
       {:ok,
-       for file <- parse_diff(File.read!(Path.join(task.worktree_path, patch))) do
+       for file <- parse_diff(File.read!(Path.join(task.checkout_path, patch))) do
          rows = Enum.map(file.rows, &Map.put(&1, :html, nil))
          Map.merge(file, %{rows: rows, viewed?: viewed[file.path] == file.digest})
        end}
     end)
 
-    stub(Git, :branch_fingerprint, fn %{worktree_path: worktree_path} ->
-      %{sha: head_sha} = Enum.find(commits, &File.exists?(Path.join(worktree_path, "#{&1.sha}.diff")))
-      dirty = File.read!(Path.join(worktree_path, "uncommitted.diff"))
+    stub(Git, :branch_fingerprint, fn %{checkout_path: checkout_path} ->
+      %{sha: head_sha} = Enum.find(commits, &File.exists?(Path.join(checkout_path, "#{&1.sha}.diff")))
+      dirty = File.read!(Path.join(checkout_path, "uncommitted.diff"))
       %{head_sha: head_sha, dirty_digest: :sha256 |> :crypto.hash(dirty) |> Base.encode16(case: :lower)}
     end)
 
-    stub(Git, :worktree_dirty?, fn %{worktree_path: worktree_path} ->
-      File.read!(Path.join(worktree_path, "uncommitted.diff")) != ""
+    stub(Git, :checkout_dirty?, fn %{checkout_path: checkout_path} ->
+      File.read!(Path.join(checkout_path, "uncommitted.diff")) != ""
     end)
 
     # Round 1 read the branch up to the merge, so what came after is the fix round it led to.
-    {:ok, task} = Pipeline.update_task(task, %{stage: :engineer, worktree_path: repo})
+    {:ok, task} = Pipeline.update_task(task, %{stage: :engineer, checkout_path: repo})
     {:ok, %{round: 1, head: ^merge}} = Pipeline.save_review(task)
 
     File.write!(Path.join(repo, "#{fix}.diff"), """

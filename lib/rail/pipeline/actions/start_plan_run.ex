@@ -10,13 +10,12 @@ defmodule Rail.Pipeline.Actions.StartPlanRun do
 
   import Rail.Pipeline.Utils.BroadcastPipelineChanged
   import Rail.Pipeline.Utils.ClaimForStarter
-  import Rail.Pipeline.Utils.ClaimWorktreeSlot
   import Rail.Pipeline.Utils.FormatComments
   import Rail.Pipeline.Utils.FormatStageOutputs
   import Rail.Pipeline.Utils.FormatTicket
   import Rail.Pipeline.Utils.LearningsBrief
-  import Rail.Pipeline.Utils.MakeIssueWorktree
-  import Rail.Pipeline.Utils.StartWorktreeSetup
+  import Rail.Pipeline.Utils.MakeIssueCheckout
+  import Rail.Pipeline.Utils.StartSetup
   import Rail.Pipeline.Utils.UpdatePlanBranch
 
   alias Rail.Issues
@@ -39,17 +38,17 @@ defmodule Rail.Pipeline.Actions.StartPlanRun do
   started again; a run that is recorded but fails to spawn keeps its task, with the failure on the
   run. A worktree that still needs the project's setup script gets it beside the agent rather than ahead of it, so
   planning starts at once and the browser waits for the app. Returns whatever `Tools.start_os_process/2` does,
-  `{:error, :task_exists}` for an issue with a live task, or `{:error, :no_worktree_slot}` with the run failed.
+  `{:error, :task_exists}` for an issue with a live task.
   """
   def start_plan_run(%Scope{} = scope, %Issue{} = issue) do
     %Issue{project: %Project{} = project} = issue = Repo.preload(issue, :project)
     {:ok, %Role{} = role} = Roles.get_role(project_id: project.id, stage: :plan)
 
-    with {:ok, {run, worktree_path}} <- record_run(scope, issue, project, role) do
+    with {:ok, {run, checkout_path}} <- record_run(scope, issue, project, role) do
       # Pages showing whether an issue has a task, such as Triage, learn of it here.
       broadcast_pipeline_changed(run)
       Phoenix.PubSub.broadcast(Rail.PubSub, "issues", {:issue_changed, issue.id})
-      spawn_with_slot(%{run | role: role}, worktree_path)
+      spawn_os_process(%{run | role: role}, checkout_path)
     end
   end
 
@@ -59,48 +58,25 @@ defmodule Rail.Pipeline.Actions.StartPlanRun do
   """
   def start_plan_run(%Run{task: %Task{} = task, role: %Role{stage: :plan}} = run) do
     {:ok, _round} = issue_as_ticket(Repo.preload(task, [:project, :issue]))
-    spawn_os_process(run, task.worktree_path)
+    spawn_os_process(run, task.checkout_path)
   end
 
   # The worktree comes first, as no transaction may wait on a git fetch. The spawn reads the run from another
   # process, so it has to wait for the commit; everything before it rolls back together.
   defp record_run(%Scope{} = scope, %Issue{} = issue, %Project{} = project, %Role{} = role) do
-    with {:ok, worktree_path} <- make_issue_worktree(project, issue) do
+    with {:ok, checkout_path} <- make_issue_checkout(project, issue) do
       Repo.transaction(fn ->
         with {:ok, task} <- Pipeline.create_task(issue, :plan),
              {:ok, _job} <- Issues.advance_issue_state(issue),
              task = Repo.preload(task, [:project, :issue]),
              {:ok, _round} <- issue_as_ticket(task),
-             {:ok, run} <- Pipeline.start_or_resume_run(task, role, worktree_path),
+             {:ok, run} <- Pipeline.start_or_resume_run(task, role, checkout_path),
              :ok <- claim_for_starter(scope, issue) do
-          {run, worktree_path}
+          {run, checkout_path}
         else
           {:error, reason} -> Repo.rollback(reason)
         end
       end)
-    end
-  end
-
-  # Without a slot the setup script reads a task's own clone as the main checkout, so nothing starts without one.
-  # Claimed after the commit, since a lost race for a slot inside the transaction would abort the start.
-  defp spawn_with_slot(%Run{task: %Task{} = task} = run, worktree_path) do
-    case claim_worktree_slot(task) do
-      {:ok, task} ->
-        spawn_os_process(%{run | task: task}, worktree_path)
-
-      # coveralls-ignore-start (only after five claims race each other, as in claim_worktree_slot/1)
-      {:error, :no_worktree_slot} = error ->
-        {:ok, failed} =
-          run
-          |> Run.changeset(%{
-            status: :failed,
-            error: "Rail could not give the task a slot of ports, so Plan did not start."
-          })
-          |> Repo.update()
-
-        broadcast_pipeline_changed(failed)
-        error
-        # coveralls-ignore-stop
     end
   end
 
@@ -114,7 +90,7 @@ defmodule Rail.Pipeline.Actions.StartPlanRun do
     end
   end
 
-  defp spawn_os_process(%Run{task: %Task{} = task, role: %Role{} = role} = run, worktree_path) do
+  defp spawn_os_process(%Run{task: %Task{} = task, role: %Role{} = role} = run, checkout_path) do
     task = Repo.preload(task, [issue: [comments: :replies]], force: true)
     # A retry, or a task back at Plan, starts on the default branch as it is now, not as it was when the task began.
     :ok = update_plan_branch(%{run | task: task})
@@ -135,12 +111,12 @@ defmodule Rail.Pipeline.Actions.StartPlanRun do
         reasoning_effort: role.reasoning_effort || "high",
         system_prompt: role.system_prompt,
         conversation_id: run.conversation_id,
-        work_dir: worktree_path
+        work_dir: checkout_path
       )
 
     # The agent joins the line first, so a setup waiting for room never holds up the plan.
     with {:ok, os_process} <- Tools.start_os_process(run, args) do
-      _setup = start_worktree_setup_beside(%{run | task: task})
+      _setup = start_setup_beside(%{run | task: task})
       {:ok, os_process}
     end
   end

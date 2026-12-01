@@ -8,7 +8,7 @@ defmodule Rail.Git.Actions.PushBranchTest do
   # As Rail lays them out: origin, the project's clone of it, the task's repository and its checkout, on a branch
   # of its own.
   setup do
-    %{checkout: checkout} = context = create_task_checkout(task: [worktree_name: "feature"])
+    %{checkout: checkout} = context = create_task_checkout(task: [branch_name: "feature"])
     File.write!(Path.join(checkout, "feature.ex"), "one\n")
     git!(checkout, ["add", "."])
     git!(checkout, ["commit", "--quiet", "-m", "feature"])

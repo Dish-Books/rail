@@ -70,7 +70,7 @@ defmodule Rail.Support.Actions.RunSupportAgent do
           finish(conversation, {:error, "The agent's pass crashed: #{Exception.message(exception)}"}, started_at)
           reraise exception, __STACKTRACE__
       after
-        _removed = Git.remove_worktree(conversation.project.clone_path, Conversation.worktree_path(conversation))
+        _removed = Git.remove_clone(conversation.project.clone_path, Conversation.checkout_path(conversation))
       end
 
     finish(conversation, outcome, started_at)
@@ -86,7 +86,7 @@ defmodule Rail.Support.Actions.RunSupportAgent do
     with {:ok, role} <- role(conversation),
          :ok <- check_tools(conversation, role),
          :ok <- write_files(conversation),
-         {:ok, worktree} <- Git.checkout_detached_worktree(conversation.project, Conversation.worktree_path(conversation)),
+         {:ok, worktree} <- Git.clone_default_branch(conversation.project, Conversation.checkout_path(conversation)),
          {:ok, _output} <- agent(conversation, role, worktree, token),
          {:ok, result} <- read_result(conversation) do
       apply_result(conversation, result)

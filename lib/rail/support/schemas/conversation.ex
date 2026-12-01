@@ -146,7 +146,7 @@ defmodule Rail.Support.Schemas.Conversation do
     Path.join([root, project_id, "support", id])
   end
 
-  def worktree_path(%__MODULE__{id: id, project: %Project{clone_path: clone_path}}),
+  def checkout_path(%__MODULE__{id: id, project: %Project{clone_path: clone_path}}),
     do: Path.join(clone_path, ".worktrees/support-#{id}")
 
   # Quoted line by line, so a message's own Markdown stays inside its quote.

@@ -349,22 +349,22 @@ defmodule RailWeb.Settings.ProjectsLive do
                 </label>
                 <input
                   type="text"
-                  name="project[worktree_setup_script]"
+                  name="project[setup_script]"
                   id="project-worktree-setup-script-input"
-                  value={Ecto.Changeset.get_field(@changeset, :worktree_setup_script)}
-                  placeholder="scripts/setup-worktree.sh"
+                  value={Ecto.Changeset.get_field(@changeset, :setup_script)}
+                  placeholder="bin/setup"
                   class="mt-1 block w-full rounded-md border-slate-200 dark:border-slate-700 shadow-sm focus:border-indigo-500 focus:ring-indigo-500 sm:text-sm"
                 />
                 <p class="mt-1 text-xs text-slate-500 dark:text-slate-400">
                   Runs once in each new task's checkout, from its root, before any agent starts there except Plan's, which starts beside it.
-                  RAIL_WORKTREE_SLOT and RAIL_PORT_BASE say which ports are its own. The checkout stays on the task's sandbox's disk between turns, so it runs once per task.
+                  The checkout stays on the task's sandbox's disk between turns, so it runs once per task.
                 </p>
                 <span
-                  :if={@changeset.errors[:worktree_setup_script]}
+                  :if={@changeset.errors[:setup_script]}
                   class="text-xs text-red-600"
                   id="project-worktree-setup-script-error"
                 >
-                  {elem(@changeset.errors[:worktree_setup_script], 0)}
+                  {elem(@changeset.errors[:setup_script], 0)}
                 </span>
               </div>
 

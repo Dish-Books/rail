@@ -54,8 +54,8 @@ defmodule Rail.Pipeline.Utils.CiRunFinishedTest do
         %{
           issue_id: issue.id,
           stage: :engineer,
-          worktree_name: "cif-1",
-          worktree_path: Path.join(scratch, "worktree"),
+          branch_name: "cif-1",
+          checkout_path: Path.join(scratch, "worktree"),
           scratch_path: scratch,
           platforms: [:web, :ios]
         },

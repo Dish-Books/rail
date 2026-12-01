@@ -309,7 +309,7 @@ defmodule Rail.Tools.KubeEngine do
             "resources" => %{"requests" => %{"cpu" => @runner_cpu, "memory" => "#{memory}Gi"}},
             "securityContext" => restricted(),
             "volumeMounts" => [
-              disk.("checkout", task.worktree_path),
+              disk.("checkout", task.checkout_path),
               %{"name" => "scratch", "mountPath" => task.scratch_path},
               %{"name" => "rail", "mountPath" => @runner_dir},
               %{"name" => "shm", "mountPath" => "/dev/shm"}

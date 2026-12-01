@@ -29,18 +29,18 @@ defmodule Rail.Pipeline.Actions.SendToNextStageTest do
 
     # Git is only ever asked through Rail.Git, so the worktree is a plain directory. A branch review can read is a
     # branch the remote has, so it answers as one that has been pushed, up to date with main, on one commit.
-    worktree_path = Path.join(task.scratch_path, "worktree")
-    Enum.each([worktree_path, worktree_path <> ".git"], &File.mkdir_p!/1)
-    {:ok, task} = Pipeline.update_task(task, %{worktree_path: worktree_path})
+    checkout_path = Path.join(task.scratch_path, "worktree")
+    Enum.each([checkout_path, checkout_path <> ".git"], &File.mkdir_p!/1)
+    {:ok, task} = Pipeline.update_task(task, %{checkout_path: checkout_path})
 
-    stub(Git, :branch_unpushed?, fn %{worktree_path: ^worktree_path} -> false end)
-    stub(Git, :base_status, fn %{worktree_path: ^worktree_path}, "main" -> %{behind: false, conflicts: []} end)
+    stub(Git, :branch_unpushed?, fn %{checkout_path: ^checkout_path} -> false end)
+    stub(Git, :base_status, fn %{checkout_path: ^checkout_path}, "main" -> %{behind: false, conflicts: []} end)
 
-    stub(Git, :branch_fingerprint, fn %{worktree_path: ^worktree_path} ->
+    stub(Git, :branch_fingerprint, fn %{checkout_path: ^checkout_path} ->
       %{head_sha: String.duplicate("a", 40), dirty_digest: String.duplicate("0", 64)}
     end)
 
-    stub(Git, :commits_since, fn %{worktree_path: ^worktree_path}, _sha -> {:ok, %{merges: false}} end)
+    stub(Git, :commits_since, fn %{checkout_path: ^checkout_path}, _sha -> {:ok, %{merges: false}} end)
 
     {:ok, run} =
       Pipeline.create_run(%{
@@ -57,7 +57,7 @@ defmodule Rail.Pipeline.Actions.SendToNextStageTest do
       project: project,
       task: task,
       run: Repo.preload(run, [:task, :role]),
-      worktree_path: worktree_path
+      checkout_path: checkout_path
     }
   end
 
@@ -65,7 +65,7 @@ defmodule Rail.Pipeline.Actions.SendToNextStageTest do
   test "hands the task to review and latches the engineer run, with work left uncommitted beside it", %{
     task: task,
     run: run,
-    worktree_path: repo
+    checkout_path: repo
   } do
     File.write!(Path.join(repo, "uncommitted.ex"), "one\n")
 
@@ -171,7 +171,7 @@ defmodule Rail.Pipeline.Actions.SendToNextStageTest do
   end
 
   describe "a later round" do
-    setup %{project: project, task: task, worktree_path: repo} do
+    setup %{project: project, task: task, checkout_path: repo} do
       {:ok, qa} = Roles.get_role(project_id: project.id, stage: :qa)
 
       {:ok, qa_run} =
@@ -204,7 +204,7 @@ defmodule Rail.Pipeline.Actions.SendToNextStageTest do
 
       # The round started at `base` and merged nothing in since, so the files it changed are asked of git from there.
       changed = fn paths ->
-        expect(Git, :list_round_paths, fn %Task{worktree_path: ^repo}, %{number: 2, base: ^base, merged: false} ->
+        expect(Git, :list_round_paths, fn %Task{checkout_path: ^repo}, %{number: 2, base: ^base, merged: false} ->
           {:ok, paths}
         end)
       end
@@ -281,8 +281,8 @@ defmodule Rail.Pipeline.Actions.SendToNextStageTest do
   end
 
   # A commit nobody else can see is not a change anyone can review.
-  test "refuses commits the remote has never been told about", %{task: task, run: run, worktree_path: repo} do
-    expect(Git, :branch_unpushed?, fn %{worktree_path: ^repo} -> true end)
+  test "refuses commits the remote has never been told about", %{task: task, run: run, checkout_path: repo} do
+    expect(Git, :branch_unpushed?, fn %{checkout_path: ^repo} -> true end)
 
     assert {:error, :unpushed_changes} = Pipeline.send_to_next_stage(run)
     assert %Task{stage: :engineer} = Repo.reload!(task)

@@ -32,9 +32,9 @@ defmodule Rail.Git.Actions.WriteCheckoutConfigTest do
 
     {:ok, issue} = Issues.create_issue(scope, project, %{title: "Issue", description: "Write Checkout Config"})
     {:ok, task} = Pipeline.create_task(issue, :engineer)
-    on_exit(fn -> Enum.each([Path.dirname(task.worktree_path), task.scratch_path], &File.rm_rf/1) end)
+    on_exit(fn -> Enum.each([Path.dirname(task.checkout_path), task.scratch_path], &File.rm_rf/1) end)
     Req.Test.stub(Client, &Req.Test.json(&1, %{"token" => "ghs_installation_token"}))
-    {:ok, checkout} = Git.get_or_create_worktree(project, task)
+    {:ok, checkout} = Git.get_or_create_checkout(project, task)
 
     # CI runs these tests with its own identity in GIT_CONFIG_* variables, which outrank every config file.
     commit = fn path, message ->
@@ -189,13 +189,13 @@ defmodule Rail.Git.Actions.WriteCheckoutConfigTest do
 
     assert git!(checkout, ["config", "--file", config, "remote.origin.url"]) == remote <> "\n"
     assert git!(checkout, ["config", "--file", config, "extensions.objectformat"]) == "sha1\n"
-    assert git!(checkout, ["branch", "--show-current"]) == task.worktree_name <> "\n"
+    assert git!(checkout, ["branch", "--show-current"]) == task.branch_name <> "\n"
     assert git!(checkout, ["status", "--porcelain"]) == ""
   end
 
   test "keeps the branch tracking origin's when Rail recorded it so, and only then", %{
     project: project,
-    task: %{worktree_name: branch} = task,
+    task: %{branch_name: branch} = task,
     checkout: checkout
   } do
     assert :ok = Git.write_checkout_config(project, task)
@@ -245,13 +245,13 @@ defmodule Rail.Git.Actions.WriteCheckoutConfigTest do
 
     assert :ok = Git.write_checkout_config(project, task)
 
-    assert Git.worktree_dirty?(task)
+    assert Git.checkout_dirty?(task)
     assert %{head_sha: ^sha} = Git.branch_fingerprint(task)
     assert "tracked.txt" in Git.list_changed_paths(task)
     assert %{head_sha: ^sha} = Git.content_fingerprint(task)
     assert %{behind: true, conflicts: ["tracked.txt"]} = Git.base_status(task, "main")
     assert :ok = Git.push_branch(scope, task, sha)
-    assert git!(remote, ["rev-parse", task.worktree_name]) == sha <> "\n"
+    assert git!(remote, ["rev-parse", task.branch_name]) == sha <> "\n"
 
     assert File.ls!(ran) == []
   end
@@ -281,7 +281,7 @@ defmodule Rail.Git.Actions.WriteCheckoutConfigTest do
 
     {:ok, _assigned} = Issues.update_issue(issue, %{owner_user_id: user.id})
 
-    assert :ok = Git.write_checkout_config(project, %{task | worktree_path: worktree})
+    assert :ok = Git.write_checkout_config(project, %{task | checkout_path: worktree})
 
     commit.(worktree, "WCC-1: the work")
     assert git!(worktree, ["log", "-1", "--pretty=%an <%ae>"]) == "Ada Lovelace <ada-wcc-legacy@example.com>\n"
@@ -308,7 +308,7 @@ defmodule Rail.Git.Actions.WriteCheckoutConfigTest do
     File.mkdir_p!(loose)
     on_exit(fn -> File.rm_rf(loose) end)
 
-    assert {:error, output} = Git.write_checkout_config(project, %{task | worktree_path: loose})
+    assert {:error, output} = Git.write_checkout_config(project, %{task | checkout_path: loose})
     assert output =~ "not in a git directory"
 
     git!(clone, ["remote", "remove", "origin"])

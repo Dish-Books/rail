@@ -30,7 +30,7 @@ defmodule Rail.Git.Actions.ListBranchPathsTest do
   end
 
   test "says nil where there is no repository to ask, and asks nothing of no paths", %{task: task} do
-    assert Git.list_branch_paths(%{task | worktree_path: nil}, ["shipped.ex"]) == nil
+    assert Git.list_branch_paths(%{task | checkout_path: nil}, ["shipped.ex"]) == nil
     assert Git.list_branch_paths(task, []) == MapSet.new()
 
     File.rm_rf!(Task.repo_path(task))

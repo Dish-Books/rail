@@ -46,7 +46,7 @@ defmodule Rail.Pipeline.Actions.StartCheckRun do
         reasoning_effort: role.reasoning_effort || "high",
         system_prompt: role.system_prompt,
         conversation_id: run.conversation_id,
-        work_dir: task.worktree_path
+        work_dir: task.checkout_path
       )
 
     Tools.start_os_process(run, args)
@@ -129,8 +129,8 @@ defmodule Rail.Pipeline.Actions.StartCheckRun do
     "Start a server detached from your shell, in a foreground command such as `nohup pnpm dev > #{Path.join(scratch_path, "server.log")} 2>&1 &`, so the command returns while it keeps running."
   end
 
-  defp rules(%Task{worktree_path: worktree_path, scratch_path: scratch_path}) do
-    "You never change it: no edits, no tests written, and no commit, push, merge or rebase. Nobody relays for you and you hand work to nobody. The worktree is #{worktree_path} and every path you touch is under it. Other agents share this repository, so never work in the main checkout and never touch another worktree. Nothing under #{scratch_path} is part of the change."
+  defp rules(%Task{checkout_path: checkout_path, scratch_path: scratch_path}) do
+    "You never change it: no edits, no tests written, and no commit, push, merge or rebase. Nobody relays for you and you hand work to nobody. The worktree is #{checkout_path} and every path you touch is under it. Other agents share this repository, so never work in the main checkout and never touch another worktree. Nothing under #{scratch_path} is part of the change."
   end
 
   # Bash has no background tasks here, and a server run in the foreground holds the command until its timeout.

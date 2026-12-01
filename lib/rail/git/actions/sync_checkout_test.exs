@@ -26,7 +26,7 @@ defmodule Rail.Git.Actions.SyncCheckoutTest do
 
     assert :ok = Git.sync_checkout(task)
 
-    assert git!(repo, ["rev-parse", "refs/heads/#{task.worktree_name}"]) == head <> "\n"
+    assert git!(repo, ["rev-parse", "refs/heads/#{task.branch_name}"]) == head <> "\n"
     assert git!(repo, ["rev-parse", "refs/ci-receipts/#{tree}"]) == head <> "\n"
     assert git!(repo, ["rev-parse", "refs/rail/wip^"]) == head <> "\n"
     assert git!(repo, ["show", "refs/rail/wip:tracked.txt"]) == "edited\n"
@@ -45,7 +45,7 @@ defmodule Rail.Git.Actions.SyncCheckoutTest do
     git!(checkout, ["commit", "--amend", "--allow-empty", "-m", "the work, reworded"])
 
     assert :ok = Git.sync_checkout(task)
-    assert git!(repo, ["log", "-1", "--format=%s", "refs/heads/#{task.worktree_name}"]) == "the work, reworded\n"
+    assert git!(repo, ["log", "-1", "--format=%s", "refs/heads/#{task.branch_name}"]) == "the work, reworded\n"
   end
 
   test "a sync started within the window counts, unless the caller wants it fresh", %{task: task, checkout: checkout} do
@@ -60,7 +60,7 @@ defmodule Rail.Git.Actions.SyncCheckoutTest do
   end
 
   test "a task with no checkout on Rail's disk has nothing to sync", %{task: task} do
-    File.rm_rf!(task.worktree_path)
+    File.rm_rf!(task.checkout_path)
 
     assert :ok = Git.sync_checkout(task)
   end
@@ -81,7 +81,7 @@ defmodule Rail.Git.Actions.SyncCheckoutTest do
     end
 
     test "asks the sandbox to sync, at the checkout's path and on the task's branch", %{
-      task: %{worktree_path: path, worktree_name: branch} = task
+      task: %{checkout_path: path, branch_name: branch} = task
     } do
       expect(Tools, :call_sandbox, fn ^task, "sync", %{"path" => ^path, "branch" => ^branch} ->
         {:ok, %{"head" => "abc", "wip" => "def"}}
@@ -94,7 +94,7 @@ defmodule Rail.Git.Actions.SyncCheckoutTest do
       assert :ok = Git.sync_checkout(task)
       # Its work is read as it last synced: here, never, so the branch alone stands for it.
       File.write!(Path.join(checkout, "new.ex"), "new\n")
-      refute Git.worktree_dirty?(task)
+      refute Git.checkout_dirty?(task)
 
       stub(Tools, :call_sandbox, fn _task, "sync", _params -> {:error, :timeout} end)
       assert {:error, :timeout} = Git.sync_checkout(task)

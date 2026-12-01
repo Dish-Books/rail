@@ -20,7 +20,7 @@ defmodule Rail.Pipeline.Actions.SaveFixPlanTest do
       id: "tsk_save_fix_plan",
       stage: :review,
       scratch_path: scratch,
-      worktree_path: Path.join(scratch, "worktree"),
+      checkout_path: Path.join(scratch, "worktree"),
       issue: %Issue{identifier: "SFP-1"}
     }
 

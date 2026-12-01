@@ -19,14 +19,14 @@ defmodule Rail.Pipeline.Actions.RetryRunTest do
     # with nothing changed against main.
     worktree = Path.join(task.scratch_path, "worktree")
     Enum.each([worktree, worktree <> ".git"], &File.mkdir_p!/1)
-    {:ok, task} = Pipeline.update_task(task, %{worktree_path: worktree})
-    stub(Git, :get_or_create_worktree, fn _project, _task -> {:ok, worktree} end)
+    {:ok, task} = Pipeline.update_task(task, %{checkout_path: worktree})
+    stub(Git, :get_or_create_checkout, fn _project, _task -> {:ok, worktree} end)
 
-    stub(Git, :branch_fingerprint, fn %{worktree_path: ^worktree} ->
+    stub(Git, :branch_fingerprint, fn %{checkout_path: ^worktree} ->
       %{head_sha: String.duplicate("a", 40), dirty_digest: String.duplicate("0", 64)}
     end)
 
-    stub(Git, :load_diff, fn _scope, %{worktree_path: ^worktree}, :branch -> {:ok, []} end)
+    stub(Git, :load_diff, fn _scope, %{checkout_path: ^worktree}, :branch -> {:ok, []} end)
 
     run = fn stage, attrs ->
       {:ok, role} = Roles.get_role(project_id: project.id, stage: stage)

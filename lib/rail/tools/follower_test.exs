@@ -57,8 +57,8 @@ defmodule Rail.Tools.FollowerTest do
         %{
           issue_id: issue.id,
           stage: :engineer,
-          worktree_name: "follower-#{System.unique_integer([:positive])}",
-          worktree_path: Path.join(tmp_dir, "worktree"),
+          branch_name: "follower-#{System.unique_integer([:positive])}",
+          checkout_path: Path.join(tmp_dir, "worktree"),
           scratch_path: Path.join(tmp_dir, "scratch")
         },
         project.id
@@ -1135,7 +1135,7 @@ defmodule Rail.Tools.FollowerTest do
     # A setup that exits 0 carries its task on into its stage, from the Follower's own process, so Mimic is
     # global for that process to read the same Rail.Git: the task's worktree cannot be made, as with no clone.
     set_mimic_global()
-    stub(Rail.Git, :get_or_create_worktree, fn _project, _task -> {:error, "fatal: not a git repository"} end)
+    stub(Rail.Git, :get_or_create_checkout, fn _project, _task -> {:error, "fatal: not a git repository"} end)
 
     port = Port.open({:spawn_executable, "/bin/sleep"}, [:binary, args: ["0.05"]])
     {:os_pid, pid} = Port.info(port, :os_pid)
@@ -1629,12 +1629,12 @@ defmodule Rail.Tools.FollowerTest do
       assert_receive {:ack_proc, ^id, 1, _offset}
       send(follower, {:runner_exit, id, %{code: 0, oom: false, out: byte_size(init), err: 0}})
 
-      path = Path.join(Backend.sandbox_session_dir(task.worktree_path), "sess-kept.jsonl")
+      path = Path.join(Backend.sandbox_session_dir(task.checkout_path), "sess-kept.jsonl")
       assert_receive {:call, from, ref, "read", %{"path" => ^path}}
       send(from, {ref, {:ok, %{"data" => Base.encode64("transcript\n")}}})
       assert_receive {:os_process_finished, %OsProcess{}, _outcome}
 
-      assert File.read!(Path.join(Backend.session_dir(backend, task.worktree_path), "sess-kept.jsonl")) ==
+      assert File.read!(Path.join(Backend.session_dir(backend, task.checkout_path), "sess-kept.jsonl")) ==
                "transcript\n"
     end
 

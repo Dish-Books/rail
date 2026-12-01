@@ -12,7 +12,7 @@ defmodule Rail.Pipeline.Actions.AnswerQuestionTest do
 
   setup %{project: project} do
     stub(Git, :read_default_branch_file, fn _project, path -> {:error, "fatal: path '#{path}' does not exist"} end)
-    stub(Git, :get_or_create_worktree, fn _project, task -> {:ok, task.worktree_path} end)
+    stub(Git, :get_or_create_checkout, fn _project, task -> {:ok, task.checkout_path} end)
 
     {:ok, role} = Roles.get_role(project_id: project.id, stage: :engineer)
 

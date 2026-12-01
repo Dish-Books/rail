@@ -103,8 +103,8 @@ defmodule Rail.Tools.Utils.AdmitSandboxesTest do
             %{
               issue_id: issue.id,
               stage: :engineer,
-              worktree_name: "admit-#{n}",
-              worktree_path: Path.join(tmp_dir, "admit-#{n}"),
+              branch_name: "admit-#{n}",
+              checkout_path: Path.join(tmp_dir, "admit-#{n}"),
               scratch_path: Path.join(tmp_dir, "scratch-#{n}")
             },
             project.id
@@ -139,8 +139,8 @@ defmodule Rail.Tools.Utils.AdmitSandboxesTest do
     assert {:ok, %OsProcess{status: :running, sandbox_id: sandbox_id, container_id: nil}} =
              Tools.start_command_process(run, :setup, "./setup.sh", reserved_cpus: 4)
 
-    worktree_path = Repo.preload(run, :task).task.worktree_path
-    assert_received {:host_call, "create", %{sandbox: ^sandbox_id, path: ^worktree_path}}
+    checkout_path = Repo.preload(run, :task).task.checkout_path
+    assert_received {:host_call, "create", %{sandbox: ^sandbox_id, path: ^checkout_path}}
     assert_received {:host_call, "start", %{sandbox: ^sandbox_id, token: token, env: %{}}}
     refute_received :docker_created
 

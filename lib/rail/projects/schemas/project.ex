@@ -22,7 +22,7 @@ defmodule Rail.Projects.Schemas.Project do
     field :clone_path, :string
     field :active, :boolean, default: true
     # Run once in each new worktree, from its root, before any agent works there.
-    field :worktree_setup_script, :string
+    field :setup_script, :string
     # Run beside Rail, outside any sandbox, in a checkout of the default branch each time it moves.
     field :toolchain_command, :string
     # The image its sandboxes run, built by the project's own CI with its toolchain and build cache; nil for Rail's.
@@ -73,7 +73,7 @@ defmodule Rail.Projects.Schemas.Project do
     :default_branch,
     :clone_path,
     :active,
-    :worktree_setup_script,
+    :setup_script,
     :toolchain_command,
     :sandbox_image,
     :ci_command,
@@ -106,7 +106,7 @@ defmodule Rail.Projects.Schemas.Project do
     |> unique_constraint(:key)
     |> lock_key_once_issues_exist()
     |> validate_change(:clone_path, &validate_clone_path/2)
-    |> validate_change(:worktree_setup_script, &validate_worktree_setup_script/2)
+    |> validate_change(:setup_script, &validate_setup_script/2)
     |> validate_format(:sandbox_image, ~r/\A[a-z0-9][a-z0-9._\/:@-]*\z/, message: "must be an image reference")
     |> validate_number(:ci_timeout_minutes, greater_than: 0, message: "must be at least a minute")
     |> validate_number(:ci_reserved_cpus, greater_than: 0, message: "must be at least 1 CPU")
@@ -134,7 +134,7 @@ defmodule Rail.Projects.Schemas.Project do
   def platform_settings(%__MODULE__{} = project, :web) do
     %{
       platform: :web,
-      setup_script: project.worktree_setup_script,
+      setup_script: project.setup_script,
       toolchain_command: project.toolchain_command,
       ci_command: project.ci_command,
       ci_timeout_minutes: project.ci_timeout_minutes,
@@ -244,9 +244,9 @@ defmodule Rail.Projects.Schemas.Project do
   end
 
   # It is run from inside the task's worktree, so it has to name a file in there.
-  defp validate_worktree_setup_script(:worktree_setup_script, path) do
+  defp validate_setup_script(:setup_script, path) do
     if Path.type(path) == :relative and ".." not in Path.split(path),
       do: [],
-      else: [worktree_setup_script: "must be a path inside the repository"]
+      else: [setup_script: "must be a path inside the repository"]
   end
 end

@@ -25,14 +25,14 @@ defmodule Rail.Pipeline.Actions.StartReviewRunTest do
     {:ok, task} = Pipeline.create_task(issue, :review)
     # HEAD and the diff are asked of Rail.Git, so the worktree is a plain directory and the stubs answer for a
     # branch on one commit with nothing changed.
-    worktree_path = Path.join(task.scratch_path, "worktree")
-    Enum.each([worktree_path, worktree_path <> ".git"], &File.mkdir_p!/1)
-    {:ok, task} = Pipeline.update_task(task, %{worktree_path: worktree_path})
+    checkout_path = Path.join(task.scratch_path, "worktree")
+    Enum.each([checkout_path, checkout_path <> ".git"], &File.mkdir_p!/1)
+    {:ok, task} = Pipeline.update_task(task, %{checkout_path: checkout_path})
     on_exit(fn -> File.rm_rf(task.scratch_path) end)
     stub(Git, :branch_fingerprint, fn _path -> %{head_sha: String.duplicate("a", 40), dirty_digest: "clean"} end)
     stub(Git, :load_diff, fn _scope, _task, :branch -> {:ok, []} end)
 
-    {:ok, run} = Pipeline.start_or_resume_run(task, role, worktree_path)
+    {:ok, run} = Pipeline.start_or_resume_run(task, role, checkout_path)
     # Between rounds, where the human rules.
     {:ok, run} = Pipeline.update_run(run, %{status: :finished})
 
@@ -314,7 +314,7 @@ defmodule Rail.Pipeline.Actions.StartReviewRunTest do
     end
 
     test "a worktree that is gone gives no per-file rules", %{project: project, run: run} do
-      stub(Git, :load_diff, fn _scope, _task, :branch -> {:error, :no_worktree} end)
+      stub(Git, :load_diff, fn _scope, _task, :branch -> {:error, :no_checkout} end)
       learning(project, %{rule: "Pinned anyway", kind: :convention, pinned: true})
 
       expect(Tools, :start_os_process, fn %Run{} = spawned, ["-p", prompt | _rest] ->

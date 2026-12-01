@@ -1,7 +1,6 @@
 [env]
-# Load the gitignored, per-worktree .env (written by scripts/setup-worktree.sh)
-# into the environment so config/*.exs pick up the isolated ports. Missing file is
-# tolerated — the primary checkout runs on defaults.
+# Load the gitignored .env, which Rail writes into a task's checkout, into the
+# environment. A missing file is fine: the defaults are a checkout's own.
 _.file = ".env"
 
 [tools]

@@ -26,21 +26,21 @@ defmodule Rail.Pipeline.Actions.StartEngineerRunTest do
     on_exit(fn -> File.rm_rf(task.scratch_path) end)
 
     # Git is only ever asked through Rail.Git, so the worktree is a plain directory, on the commit whose sha is all a's.
-    worktree_path = Path.join(task.scratch_path, "worktree")
-    Enum.each([worktree_path, worktree_path <> ".git"], &File.mkdir_p!/1)
-    {:ok, task} = Pipeline.update_task(task, %{worktree_path: worktree_path})
+    checkout_path = Path.join(task.scratch_path, "worktree")
+    Enum.each([checkout_path, checkout_path <> ".git"], &File.mkdir_p!/1)
+    {:ok, task} = Pipeline.update_task(task, %{checkout_path: checkout_path})
 
-    stub(Git, :branch_fingerprint, fn %{worktree_path: ^worktree_path} ->
+    stub(Git, :branch_fingerprint, fn %{checkout_path: ^checkout_path} ->
       %{head_sha: String.duplicate("a", 40), dirty_digest: String.duplicate("0", 64)}
     end)
 
-    {:ok, run} = Pipeline.start_or_resume_run(task, role, worktree_path)
+    {:ok, run} = Pipeline.start_or_resume_run(task, role, checkout_path)
 
     %{project: project, task: task, run: run}
   end
 
   test "briefs the engineer on the plan it builds and how its commits are handed over", %{
-    task: %Task{worktree_path: worktree_path} = task,
+    task: %Task{checkout_path: checkout_path} = task,
     run: run
   } do
     Repo.insert!(%Round{
@@ -57,7 +57,7 @@ defmodule Rail.Pipeline.Actions.StartEngineerRunTest do
 
     # Each turn starts on a fresh default branch, committing as the ticket's owner, and opens on whether the
     # branch is behind it.
-    expect(Rail.Pipeline.Utils.PrepareTurn, :prepare_turn, fn %Run{task: %Task{worktree_path: ^worktree_path}} ->
+    expect(Rail.Pipeline.Utils.PrepareTurn, :prepare_turn, fn %Run{task: %Task{checkout_path: ^checkout_path}} ->
       send(test_pid, :prepared)
       "The branch is behind origin/main.\n\n"
     end)
@@ -89,8 +89,8 @@ defmodule Rail.Pipeline.Actions.StartEngineerRunTest do
       refute prompt =~ "<<'MSG'"
       refute prompt =~ commits_dir
       assert prompt =~ "Git is yours to use, commits included, except for what Rail does for you: no push"
-      assert prompt =~ "Your worktree is #{task.worktree_path}"
-      assert prompt =~ "The branch #{task.worktree_name} is already checked out"
+      assert prompt =~ "Your worktree is #{task.checkout_path}"
+      assert prompt =~ "The branch #{task.branch_name} is already checked out"
       assert prompt =~ "its base is main on remote `origin`"
       assert prompt =~ "Ask everything at once."
       assert prompt =~ "Run every command in the foreground and wait for it"

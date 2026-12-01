@@ -53,7 +53,7 @@ defmodule Rail.Git.Actions.LoadDiffHunksTest do
 
   test "a range in the middle of a long change counts the changed lines it leaves out", %{
     scope: scope,
-    task: %{worktree_path: worktree} = task
+    task: %{checkout_path: worktree} = task
   } do
     rewritten = Enum.map_join(1..80, "", &if(&1 in 50..60, do: "rewritten #{&1}\n", else: "line #{&1}\n"))
     File.write!(Path.join(worktree, "lib/example.ex"), rewritten)
@@ -82,7 +82,7 @@ defmodule Rail.Git.Actions.LoadDiffHunksTest do
 
   test "an unchanged line below what the branch added keeps its old number", %{
     scope: scope,
-    task: %{worktree_path: worktree} = task
+    task: %{checkout_path: worktree} = task
   } do
     File.write!(Path.join(worktree, "lib/other.ex"), ["new 1\nnew 2\n" | Enum.map(1..20, &"other #{&1}\n")])
 
@@ -154,7 +154,7 @@ defmodule Rail.Git.Actions.LoadDiffHunksTest do
 
   # The plan's rule: no rows from elsewhere in the file, only why there are none, with the file still in the diff.
   test "a range past the end of a file in the diff names the file's length and no rows", %{scope: scope, task: task} do
-    File.write!(Path.join(task.worktree_path, "lib/other.ex"), "")
+    File.write!(Path.join(task.checkout_path, "lib/other.ex"), "")
 
     assert [
              %{path: "lib/example.ex", in_diff?: true, additions: 2, rows: [], missing: {:past_end, 80}},
@@ -163,7 +163,7 @@ defmodule Rail.Git.Actions.LoadDiffHunksTest do
   end
 
   test "a cleaned-up worktree has nothing to read", %{scope: scope, task: task} do
-    File.rm_rf!(task.worktree_path)
+    File.rm_rf!(task.checkout_path)
     File.rm_rf!(Task.repo_path(task))
 
     assert [nil, nil] = Git.load_diff_hunks(scope, task, [{"lib/example.ex", 5, nil}, {"lib/other.ex", 1, nil}])
@@ -171,13 +171,13 @@ defmodule Rail.Git.Actions.LoadDiffHunksTest do
 
   # A picture has no lines to show, and the pane is handed the fact of it rather than nothing at all.
   test "a file with no lines still says it is there", %{scope: scope, project: project, task: task} do
-    File.write!(Path.join(task.worktree_path, "logo.png"), <<0x89, 0x50, 0x4E, 0x47, 0, 1, 2, 3>>)
-    File.write!(Path.join(task.worktree_path, "kept.bin"), <<1, 0, 2>>)
-    git!(task.worktree_path, ["add", "logo.png"])
-    git!(task.worktree_path, ["commit", "-m", "a picture"])
-    git!(task.worktree_path, ["add", "kept.bin"])
-    git!(task.worktree_path, ["commit", "-m", "a file main also has"])
-    git!(task.worktree_path, ["push", "--quiet", "origin", "HEAD:main"])
+    File.write!(Path.join(task.checkout_path, "logo.png"), <<0x89, 0x50, 0x4E, 0x47, 0, 1, 2, 3>>)
+    File.write!(Path.join(task.checkout_path, "kept.bin"), <<1, 0, 2>>)
+    git!(task.checkout_path, ["add", "logo.png"])
+    git!(task.checkout_path, ["commit", "-m", "a picture"])
+    git!(task.checkout_path, ["add", "kept.bin"])
+    git!(task.checkout_path, ["commit", "-m", "a file main also has"])
+    git!(task.checkout_path, ["push", "--quiet", "origin", "HEAD:main"])
     :ok = Git.fetch_default_branch(project, task)
 
     assert [
@@ -185,7 +185,7 @@ defmodule Rail.Git.Actions.LoadDiffHunksTest do
              %{path: "kept.bin", rows: [%{kind: :binary}], in_diff?: false}
            ] = Git.load_diff_hunks(scope, task, [{"logo.png", 1, nil}, {"kept.bin", 1, nil}])
 
-    File.write!(Path.join(task.worktree_path, "logo.png"), <<0x89, 0x50, 0, 9>>)
+    File.write!(Path.join(task.checkout_path, "logo.png"), <<0x89, 0x50, 0, 9>>)
 
     assert [%{rows: [%{kind: :binary}], in_diff?: true}, %{rows: [%{kind: :binary}], in_diff?: true}] =
              Git.load_diff_hunks(scope, task, [{"logo.png", 1, nil}, {"logo.png", nil, nil}])
@@ -195,7 +195,7 @@ defmodule Rail.Git.Actions.LoadDiffHunksTest do
   test "a line that is not UTF-8 outside the change is drawn with its bad bytes replaced", %{
     scope: scope,
     project: project,
-    task: %{worktree_path: worktree} = task
+    task: %{checkout_path: worktree} = task
   } do
     File.write!(Path.join(worktree, "lib/latin.ex"), [<<"caf", 0xE9, "\n">> | Enum.map(2..20, &"latin #{&1}\n")])
     git!(worktree, ["add", "."])
@@ -235,7 +235,7 @@ defmodule Rail.Git.Actions.LoadDiffHunksTest do
   end
 
   test "a whole file deleted on the branch says so, with no rows", %{scope: scope, task: task} do
-    File.rm!(Path.join(task.worktree_path, "lib/other.ex"))
+    File.rm!(Path.join(task.checkout_path, "lib/other.ex"))
 
     assert [%{path: "lib/other.ex", in_diff?: true, deletions: 20, rows: [], missing: :deleted, other_changes: 0}] =
              Git.load_diff_hunks(scope, task, [{"lib/other.ex", 1, 2}])
@@ -243,7 +243,7 @@ defmodule Rail.Git.Actions.LoadDiffHunksTest do
 
   # A link is read as git holds it, by where it points, never by what it reaches.
   test "a link the branch adds reads as the path it points at", %{scope: scope, task: task} do
-    File.ln_s!("lib/example.ex", Path.join(task.worktree_path, "linked.ex"))
+    File.ln_s!("lib/example.ex", Path.join(task.checkout_path, "linked.ex"))
 
     assert [%{path: "linked.ex", in_diff?: true, rows: [%{text: "lib/example.ex", named?: true}]}] =
              Git.load_diff_hunks(scope, task, [{"linked.ex", 1, nil}])
@@ -273,7 +273,7 @@ defmodule Rail.Git.Actions.LoadDiffHunksTest do
   end
 
   test "what was deleted after the file's last line follows it", %{scope: scope, task: task} do
-    File.write!(Path.join(task.worktree_path, "lib/other.ex"), Enum.map_join(1..18, "", &"other #{&1}\n"))
+    File.write!(Path.join(task.checkout_path, "lib/other.ex"), Enum.map_join(1..18, "", &"other #{&1}\n"))
 
     assert [%{changed?: false, rows: rows}] = Git.load_diff_hunks(scope, task, [{"lib/other.ex", 14, 15}])
 

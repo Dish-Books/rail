@@ -86,7 +86,7 @@ defmodule Rail.Pipeline.Utils.ClearBranch do
     end
   end
 
-  defp delete_branch(%Task{project: project, worktree_name: branch}) do
+  defp delete_branch(%Task{project: project, branch_name: branch}) do
     case Git.delete_remote_branch(project, branch) do
       :ok -> :ok
       {:error, reason} -> {:error, {:branch_not_deleted, reason}}

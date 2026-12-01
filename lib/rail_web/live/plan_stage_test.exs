@@ -360,8 +360,8 @@ defmodule RailWeb.Live.PlanStageTest do
     # Picking tells the stopped run, which resumes in a worktree that is only a directory and spawns nothing.
     worktree = Path.join(task.scratch_path, "worktree")
     Enum.each([worktree, worktree <> ".git"], &File.mkdir_p!/1)
-    {:ok, task} = Pipeline.update_task(task, %{worktree_path: worktree})
-    stub(Git, :get_or_create_worktree, fn _project, task -> {:ok, task.worktree_path} end)
+    {:ok, task} = Pipeline.update_task(task, %{checkout_path: worktree})
+    stub(Git, :get_or_create_checkout, fn _project, task -> {:ok, task.checkout_path} end)
     stub(Tools, :start_os_process, fn spawned, _argv -> {:ok, %OsProcess{run: spawned}} end)
 
     dir = Path.join(task.scratch_path, "design")

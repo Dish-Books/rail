@@ -38,8 +38,8 @@ defmodule Rail.Tools.RunnerSocketTest do
         %{
           issue_id: issue.id,
           stage: :engineer,
-          worktree_name: "socket-1",
-          worktree_path: "/tmp/#{key}/socket-1",
+          branch_name: "socket-1",
+          checkout_path: "/tmp/#{key}/socket-1",
           scratch_path: "/tmp/#{key}/scratch"
         },
         project.id
@@ -91,7 +91,7 @@ defmodule Rail.Tools.RunnerSocketTest do
         started_at: DateTime.utc_now()
       })
 
-    stub(Rail.Git, :checkout_params, fn _project, %Task{worktree_path: path} -> {:ok, %{"path" => path}} end)
+    stub(Rail.Git, :checkout_params, fn _project, %Task{checkout_path: path} -> {:ok, %{"path" => path}} end)
     # A git channel's service runs in the task's repo.
     File.mkdir_p!(Task.repo_path(task))
     on_exit(fn -> File.rm_rf("/tmp/#{key}") end)

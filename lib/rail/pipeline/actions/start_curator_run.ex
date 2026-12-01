@@ -37,7 +37,7 @@ defmodule Rail.Pipeline.Actions.StartCuratorRun do
         reasoning_effort: role.reasoning_effort || "high",
         system_prompt: role.system_prompt,
         conversation_id: run.conversation_id,
-        work_dir: task.worktree_path
+        work_dir: task.checkout_path
       )
 
     Tools.start_os_process(run, args)
@@ -58,7 +58,7 @@ defmodule Rail.Pipeline.Actions.StartCuratorRun do
     - observations.md, the corrections already recorded for this task.
     - proposals.md, what you or an earlier curator proposed on this task and how each was decided. Do not propose a rejected one again.
 
-    The worktree is #{task.worktree_path}. Read it to check whether the code a rule names still exists. Change nothing in it or in #{dir}.
+    The worktree is #{task.checkout_path}. Read it to check whether the code a rule names still exists. Change nothing in it or in #{dir}.
 
     #{Learning.writing_guide()}
 

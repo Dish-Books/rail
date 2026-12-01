@@ -19,7 +19,7 @@ defmodule Rail.Tools.Utils.LaunchSandboxTest do
     # A role's prompt is read from the project's clone, which here is a plain folder rather than a repository.
     stub(Rail.Git, :read_default_branch_file, fn _project, path -> {:error, "fatal: path '#{path}' does not exist"} end)
     # An engineer turn that ends asks git whether it left uncommitted work; the worktree here is a plain directory.
-    stub(Rail.Git, :worktree_dirty?, fn _worktree_path -> false end)
+    stub(Rail.Git, :checkout_dirty?, fn _checkout_path -> false end)
 
     test_pid = self()
 
@@ -88,10 +88,10 @@ defmodule Rail.Tools.Utils.LaunchSandboxTest do
     tmp_dir = Path.join(System.tmp_dir!(), "launch_sandbox_#{System.unique_integer([:positive])}")
     clone_path = Path.join(tmp_dir, "clone")
     task_dir = Path.join(tmp_dir, "launch-1")
-    worktree_path = Path.join(task_dir, "repo")
+    checkout_path = Path.join(task_dir, "repo")
     scratch_path = Path.join(tmp_dir, "scratch")
     mise_dir = Path.join(tmp_dir, "mise")
-    git_dir = Path.join(worktree_path, ".git")
+    git_dir = Path.join(checkout_path, ".git")
     runner_dir = Path.join(tmp_dir, "runner")
     Enum.each([clone_path, scratch_path, mise_dir, runner_dir], &File.mkdir_p!/1)
     File.mkdir_p!(Path.join(runner_dir, "linux-arm64"))
@@ -147,10 +147,9 @@ defmodule Rail.Tools.Utils.LaunchSandboxTest do
         %{
           issue_id: issue.id,
           stage: :engineer,
-          worktree_name: "launch-1",
-          worktree_path: worktree_path,
-          scratch_path: scratch_path,
-          worktree_slot: 3
+          branch_name: "launch-1",
+          checkout_path: checkout_path,
+          scratch_path: scratch_path
         },
         project.id
       )
@@ -170,12 +169,12 @@ defmodule Rail.Tools.Utils.LaunchSandboxTest do
       run: run,
       scratch_path: scratch_path,
       task_dir: task_dir,
-      worktree_path: worktree_path
+      checkout_path: checkout_path
     }
   end
 
   test "runs the turn in its task's sandbox, which the runner dials Rail from, with what it needs and none of Rail's own",
-       %{run: run, worktree_path: worktree_path} do
+       %{run: run, checkout_path: checkout_path} do
     reject(Tools, :spawn_os_process, 3)
 
     assert {:ok,
@@ -195,7 +194,7 @@ defmodule Rail.Tools.Utils.LaunchSandboxTest do
     %{
       "argv" => ["/usr/bin/true" | _args],
       "env" => env,
-      "cwd" => ^worktree_path,
+      "cwd" => ^checkout_path,
       "stderr" => "separate",
       "stdin" => stdin
     } =
@@ -204,8 +203,6 @@ defmodule Rail.Tools.Utils.LaunchSandboxTest do
     assert Base.decode64!(stdin) =~ "Build it."
 
     assert %{
-             "RAIL_PORT_BASE" => "20300",
-             "RAIL_WORKTREE_SLOT" => "3",
              "RAIL_MCP_TOKEN" => "" <> _token,
              "PATH" => "" <> _path
            } = env
@@ -218,7 +215,7 @@ defmodule Rail.Tools.Utils.LaunchSandboxTest do
   test "a task's sandbox keeps its checkout and its scratch folder on volumes of its own, and binds nothing", %{
     run: run,
     scratch_path: scratch_path,
-    worktree_path: worktree_path
+    checkout_path: checkout_path
   } do
     assert {:ok, %OsProcess{kind: :agent, sandbox_id: sandbox_id}} = Tools.start_os_process(run, ["-p", "Build it."])
 
@@ -228,7 +225,7 @@ defmodule Rail.Tools.Utils.LaunchSandboxTest do
     refute Map.has_key?(host_config, "Tmpfs")
 
     assert host_config["Mounts"] == [
-             %{"Type" => "volume", "Source" => volume, "Target" => worktree_path},
+             %{"Type" => "volume", "Source" => volume, "Target" => checkout_path},
              %{"Type" => "volume", "Source" => "#{volume}-scratch", "Target" => scratch_path}
            ]
 
@@ -328,7 +325,7 @@ defmodule Rail.Tools.Utils.LaunchSandboxTest do
 
   test "an agent's Claude keeps no login: it reaches its account through the runner, with the checkout trusted", %{
     run: run,
-    worktree_path: worktree_path
+    checkout_path: checkout_path
   } do
     assert {:ok, %OsProcess{kind: :agent} = os_process} = Tools.start_os_process(run, ["-p", "Build it."])
 
@@ -338,7 +335,7 @@ defmodule Rail.Tools.Utils.LaunchSandboxTest do
     refute Map.has_key?(env, "RAIL_MCP_URL")
     assert %{"path" => "/tmp/rail-claude/.claude.json", "mode" => 0o600, "data" => data} = config
 
-    assert %{"projects" => %{^worktree_path => %{"hasTrustDialogAccepted" => true}}} =
+    assert %{"projects" => %{^checkout_path => %{"hasTrustDialogAccepted" => true}}} =
              data |> Base.decode64!() |> Jason.decode!()
   end
 
@@ -413,9 +410,9 @@ defmodule Rail.Tools.Utils.LaunchSandboxTest do
   test "a turn that resumes a conversation finds it where its CLI looks, put back from the account's copy", %{
     backend: backend,
     run: run,
-    worktree_path: worktree_path
+    checkout_path: checkout_path
   } do
-    session_dir = Backend.session_dir(backend, worktree_path)
+    session_dir = Backend.session_dir(backend, checkout_path)
     File.mkdir_p!(session_dir)
     File.write!(Path.join(session_dir, "conv-1.jsonl"), ~s({"type":"user"}\n))
 
@@ -425,7 +422,7 @@ defmodule Rail.Tools.Utils.LaunchSandboxTest do
              Tools.start_os_process(run, ["-p", "Go on.", "--resume", "conv-1"])
 
     assert %{"files" => [_config, transcript]} = Jason.decode!(Repo.reload!(os_process).launch)
-    assert transcript["path"] == Path.join(Backend.sandbox_session_dir(worktree_path), "conv-1.jsonl")
+    assert transcript["path"] == Path.join(Backend.sandbox_session_dir(checkout_path), "conv-1.jsonl")
     assert Base.decode64!(transcript["data"]) == ~s({"type":"user"}\n)
   end
 
@@ -467,14 +464,14 @@ defmodule Rail.Tools.Utils.LaunchSandboxTest do
 
   test "a sandbox other than the engineer's resets its checkout to the commit each command is for", %{
     run: run,
-    worktree_path: worktree_path
+    checkout_path: checkout_path
   } do
     {:ok, _task} = Task |> Repo.get!(run.task_id) |> Task.changeset(%{sandbox_platform: :ios}) |> Repo.update()
 
     assert {:ok, %OsProcess{kind: :ci, platform: :web} = ci} =
              Tools.start_command_process(run, :ci, "mix test", platform: :web, head_sha: "abc123")
 
-    assert %{"checkout" => %{"path" => ^worktree_path, "branch" => "launch-1", "head" => "abc123"}} =
+    assert %{"checkout" => %{"path" => ^checkout_path, "branch" => "launch-1", "head" => "abc123"}} =
              Jason.decode!(Repo.reload!(ci).launch)
   end
 
@@ -488,7 +485,7 @@ defmodule Rail.Tools.Utils.LaunchSandboxTest do
   test "a task from before sandboxes had disks gets a copy of its checkout on its first", %{
     git_dir: git_dir,
     run: run,
-    worktree_path: worktree_path
+    checkout_path: checkout_path
   } do
     File.mkdir_p!(git_dir)
     test_pid = self()
@@ -549,7 +546,7 @@ defmodule Rail.Tools.Utils.LaunchSandboxTest do
     assert {:ok, %OsProcess{status: :running}} = Tools.start_os_process(run, ["-p", "Build it."])
 
     assert_received {:created, %{"HostConfig" => %{"Binds" => [seed_bind], "Mounts" => [%{"Target" => "/to"}]}}}
-    assert seed_bind == "#{worktree_path}:/from:ro"
+    assert seed_bind == "#{checkout_path}:/from:ro"
     assert_received {:removed, "seeder"}
     assert_received {:created, %{"Entrypoint" => ["/opt/rail/rail-runner"]}}
   end
@@ -895,7 +892,7 @@ defmodule Rail.Tools.Utils.LaunchSandboxTest do
     other =
       %Task{}
       |> Task.changeset(
-        %{issue_id: issue.id, stage: :engineer, worktree_name: "idle", worktree_path: "/w/idle", scratch_path: "/s/idle"},
+        %{issue_id: issue.id, stage: :engineer, branch_name: "idle", checkout_path: "/w/idle", scratch_path: "/s/idle"},
         project.id
       )
       |> Repo.insert!()
@@ -931,7 +928,7 @@ defmodule Rail.Tools.Utils.LaunchSandboxTest do
     other =
       %Task{}
       |> Task.changeset(
-        %{issue_id: issue.id, stage: :engineer, worktree_name: "busy", worktree_path: "/w/busy", scratch_path: "/s/busy"},
+        %{issue_id: issue.id, stage: :engineer, branch_name: "busy", checkout_path: "/w/busy", scratch_path: "/s/busy"},
         project.id
       )
       |> Repo.insert!()

@@ -15,7 +15,7 @@ defmodule Rail.Pipeline.Actions.SaveFindingTest do
     # A test that moves the branch stubs it again with the new commit.
     worktree = Path.join(task.scratch_path, "worktree")
     Enum.each([worktree, worktree <> ".git"], &File.mkdir_p!/1)
-    {:ok, task} = Pipeline.update_task(task, %{worktree_path: worktree})
+    {:ok, task} = Pipeline.update_task(task, %{checkout_path: worktree})
     head = String.duplicate("a", 40)
     stub(Git, :branch_fingerprint, fn _path -> %{head_sha: head, dirty_digest: "clean"} end)
     on_exit(fn -> File.rm_rf(task.scratch_path) end)
@@ -45,11 +45,11 @@ defmodule Rail.Pipeline.Actions.SaveFindingTest do
   end
 
   test "a new finding is raised in the round running against HEAD's commit, and broadcast", %{
-    task: %{id: task_id, worktree_path: worktree} = task,
+    task: %{id: task_id, checkout_path: worktree} = task,
     head: head,
     attrs: attrs
   } do
-    expect(Git, :branch_fingerprint, fn %{worktree_path: ^worktree} -> %{head_sha: head, dirty_digest: "clean"} end)
+    expect(Git, :branch_fingerprint, fn %{checkout_path: ^worktree} -> %{head_sha: head, dirty_digest: "clean"} end)
 
     assert {:ok,
             %Finding{
@@ -563,7 +563,7 @@ defmodule Rail.Pipeline.Actions.SaveFindingTest do
   end
 
   test "a task with no worktree on disk raises with no commit", %{task: task, attrs: attrs} do
-    {:ok, gone} = Pipeline.update_task(task, %{worktree_path: "/nonexistent/svf"})
+    {:ok, gone} = Pipeline.update_task(task, %{checkout_path: "/nonexistent/svf"})
     reject(Git, :branch_fingerprint, 1)
 
     assert {:ok, %Finding{raised_in: nil}} =

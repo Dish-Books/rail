@@ -5,7 +5,7 @@ defmodule Rail.Git.Actions.LoadBranchHistoryTest do
   alias Rail.Pipeline.Schemas.Task
 
   setup do
-    create_task_checkout(task: [worktree_name: "feature"])
+    create_task_checkout(task: [branch_name: "feature"])
   end
 
   test "the branch's own commits along the first parent, newest first, each labeled by the rounds and counted", %{

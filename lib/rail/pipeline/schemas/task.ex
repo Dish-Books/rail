@@ -37,14 +37,12 @@ defmodule Rail.Pipeline.Schemas.Task do
   schema "tasks" do
     field :stage, Ecto.Enum, values: @stages, default: :plan
     field :custom_stage, :string
-    field :worktree_name, :string
-    field :worktree_path, :string
+    field :branch_name, :string
+    field :checkout_path, :string
     field :scratch_path, :string
     field :merged_at, :utc_datetime_usec
     field :cleaned_up_at, :utc_datetime_usec
-    # A block of ports on this machine, unique across every project's tasks.
-    field :worktree_slot, :integer
-    field :worktree_setup_at, :utc_datetime_usec
+    field :setup_finished_at, :utc_datetime_usec
     # What its plan expects to touch, what a person added, and those with what its diff touches.
     field :planned_platforms, {:array, Ecto.Enum}, values: @platforms, default: []
     field :added_platforms, {:array, Ecto.Enum}, values: @platforms, default: []
@@ -91,13 +89,12 @@ defmodule Rail.Pipeline.Schemas.Task do
     :issue_id,
     :stage,
     :custom_stage,
-    :worktree_name,
-    :worktree_path,
+    :branch_name,
+    :checkout_path,
     :scratch_path,
     :merged_at,
     :cleaned_up_at,
-    :worktree_slot,
-    :worktree_setup_at,
+    :setup_finished_at,
     :planned_platforms,
     :added_platforms,
     :platforms,
@@ -124,8 +121,8 @@ defmodule Rail.Pipeline.Schemas.Task do
     :project_id,
     :issue_id,
     :stage,
-    :worktree_name,
-    :worktree_path,
+    :branch_name,
+    :checkout_path,
     :scratch_path
   ]
 
@@ -141,7 +138,6 @@ defmodule Rail.Pipeline.Schemas.Task do
     |> foreign_key_constraint(:project_id)
     |> foreign_key_constraint(:issue_id)
     |> unique_constraint(:issue_id)
-    |> unique_constraint(:worktree_slot, name: :tasks_worktree_slot_index)
     |> unique_constraint(:split_position, name: :tasks_parent_task_id_split_position_index)
     |> validate_number(:split_position, greater_than: 0)
     |> validate_builds_on()
@@ -149,7 +145,7 @@ defmodule Rail.Pipeline.Schemas.Task do
   end
 
   @doc """
-  A changeset putting the task back at Plan for Back to Plan: its pull request, worktree slot and setup, Finalize
+  A changeset putting the task back at Plan for Back to Plan: its pull request and setup, Finalize
   and merge fields and base check are cleared, since all of them belong to the work it erases.
   """
   def return_to_plan_changeset(%__MODULE__{} = task) do
@@ -158,8 +154,7 @@ defmodule Rail.Pipeline.Schemas.Task do
       pr_number: nil,
       pr_url: nil,
       pr_is_draft: nil,
-      worktree_slot: nil,
-      worktree_setup_at: nil,
+      setup_finished_at: nil,
       marked_ready_at: nil,
       marked_ready_by_id: nil,
       base_behind: false,
@@ -179,24 +174,17 @@ defmodule Rail.Pipeline.Schemas.Task do
     do: is_binary(owner_id) and is_map(user) and owner_id == user.id
 
   @doc """
-  The first of the hundred ports the worktree of a task holding a slot owns.
-
-  Starts well above the 4000s, where checkouts set up by hand pick their own.
-  """
-  def port_base(%__MODULE__{worktree_slot: slot}) when is_integer(slot), do: 20_000 + slot * 100
-
-  @doc """
   The bare repository Rail keeps for the task beside its checkout, which no sandbox can write: every git read about
   the task runs there.
   """
-  def repo_path(%__MODULE__{worktree_path: path}) when is_binary(path), do: path <> ".git"
+  def repo_path(%__MODULE__{checkout_path: path}) when is_binary(path), do: path <> ".git"
 
   @doc """
-  True when the task's repository is on disk. `worktree_path` is always set, so it says where the work belongs, not
+  True when the task's repository is on disk. `checkout_path` is always set, so it says where the work belongs, not
   whether it is still there: cleanup removes the repository and leaves the path alone.
   """
-  def worktree_present?(%__MODULE__{worktree_path: path} = task) when is_binary(path), do: File.dir?(repo_path(task))
-  def worktree_present?(%__MODULE__{worktree_path: nil}), do: false
+  def checkout_present?(%__MODULE__{checkout_path: path} = task) when is_binary(path), do: File.dir?(repo_path(task))
+  def checkout_present?(%__MODULE__{checkout_path: nil}), do: false
 
   @doc """
   True when any run on this task is executing, the curator's aside when roles are loaded: it changes nothing, so it

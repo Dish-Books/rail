@@ -638,9 +638,9 @@ defmodule Rail.Tools.Follower do
     name = "#{id}.jsonl"
 
     with %OsProcess{backend: %Backend{} = backend, task: task} <- Repo.preload(os_process, [:backend, :task]),
-         params = %{"path" => Path.join(Backend.sandbox_session_dir(task.worktree_path), name)},
+         params = %{"path" => Path.join(Backend.sandbox_session_dir(task.checkout_path), name)},
          {:ok, %{"data" => data}} <- RunnerSocket.call(sandbox_id, "read", params, @transcript_timeout_ms) do
-      dir = Backend.session_dir(backend, task.worktree_path)
+      dir = Backend.session_dir(backend, task.checkout_path)
       File.mkdir_p!(dir)
       tmp = Path.join(dir, ".#{name}.#{System.unique_integer([:positive])}")
       File.write!(tmp, Base.decode64!(data))

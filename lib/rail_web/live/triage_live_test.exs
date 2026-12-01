@@ -27,8 +27,8 @@ defmodule RailWeb.TriageLiveTest do
     # Rail.Git. The project has no clone, so these see nothing on the default branch, as when there is none.
     stub(Git, :read_default_branch_file, fn _project, path -> {:error, "fatal: path '#{path}' does not exist"} end)
     stub(Git, :list_default_branch_paths, fn _project, paths -> if paths == [], do: MapSet.new() end)
-    stub(Git, :checkout_detached_worktree, fn _project, worktree_path -> {:ok, worktree_path} end)
-    stub(Git, :remove_worktree, fn _clone_path, _worktree_path -> :ok end)
+    stub(Git, :clone_default_branch, fn _project, checkout_path -> {:ok, checkout_path} end)
+    stub(Git, :remove_clone, fn _clone_path, _checkout_path -> :ok end)
 
     %{project: project} = triage_project()
     %{workspace: workspace, channel: channel} = connect_slack_channel(project, users: %{"U_PRIYA" => "Priya Natarajan"})

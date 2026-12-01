@@ -22,7 +22,7 @@ defmodule Rail.Git.Actions.SaveEnvFileTest do
             key: "env#{unique}",
             default_branch: "main",
             clone_path: clone,
-            worktree_setup_script: script
+            setup_script: script
           })
 
         {name, project}
@@ -31,11 +31,11 @@ defmodule Rail.Git.Actions.SaveEnvFileTest do
     # Each task's worktree, by the state it is in: set up, still waiting on its script, or cleaned up.
     worktrees =
       for {key, project_name, attrs} <- [
-            {:set_up, :scripted, %{worktree_setup_at: DateTime.utc_now()}},
+            {:set_up, :scripted, %{setup_finished_at: DateTime.utc_now()}},
             {:waiting, :scripted, %{}},
-            {:cleaned_up, :scripted, %{worktree_setup_at: DateTime.utc_now(), cleaned_up_at: DateTime.utc_now()}},
+            {:cleaned_up, :scripted, %{setup_finished_at: DateTime.utc_now(), cleaned_up_at: DateTime.utc_now()}},
             {:unscripted, :unscripted, %{}},
-            {:other, :other, %{worktree_setup_at: DateTime.utc_now()}}
+            {:other, :other, %{setup_finished_at: DateTime.utc_now()}}
           ],
           into: %{} do
         %Project{id: project_id, clone_path: clone} = projects[project_name]
@@ -56,7 +56,7 @@ defmodule Rail.Git.Actions.SaveEnvFileTest do
         %Task{}
         |> Task.changeset(
           Map.merge(
-            %{issue_id: issue.id, stage: :engineer, worktree_name: branch, worktree_path: path, scratch_path: path},
+            %{issue_id: issue.id, stage: :engineer, branch_name: branch, checkout_path: path, scratch_path: path},
             attrs
           ),
           project_id
@@ -170,7 +170,7 @@ defmodule Rail.Git.Actions.SaveEnvFileTest do
     worktrees: %{set_up: first}
   } do
     File.mkdir_p!(Path.join(first, ".env"))
-    %Task{} = set_up = Repo.get_by!(Task, worktree_path: first)
+    %Task{} = set_up = Repo.get_by!(Task, checkout_path: first)
     branch = "env-second-#{System.unique_integer([:positive])}"
     second = Path.join(project.clone_path, ".worktrees/#{branch}")
     git!(project.clone_path, ["worktree", "add", "-b", branch, second])
@@ -190,10 +190,10 @@ defmodule Rail.Git.Actions.SaveEnvFileTest do
       %{
         issue_id: issue.id,
         stage: :engineer,
-        worktree_name: branch,
-        worktree_path: second,
+        branch_name: branch,
+        checkout_path: second,
         scratch_path: second,
-        worktree_setup_at: set_up.worktree_setup_at
+        setup_finished_at: set_up.setup_finished_at
       },
       project.id
     )

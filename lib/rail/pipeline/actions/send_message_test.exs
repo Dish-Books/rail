@@ -13,7 +13,7 @@ defmodule Rail.Pipeline.Actions.SendMessageTest do
 
   setup %{project: project} do
     stub(Rail.Git, :read_default_branch_file, fn _project, path -> {:error, "fatal: path '#{path}' does not exist"} end)
-    stub(Rail.Git, :get_or_create_worktree, fn _project, task -> {:ok, task.worktree_path} end)
+    stub(Rail.Git, :get_or_create_checkout, fn _project, task -> {:ok, task.checkout_path} end)
 
     {:ok, role} = Roles.get_role(project_id: project.id, stage: :engineer)
 
@@ -54,9 +54,9 @@ defmodule Rail.Pipeline.Actions.SendMessageTest do
     %Run{id: run_id, task_id: task_id} = run = idle.()
     test = self()
 
-    stub(Rail.Git, :get_or_create_worktree, fn _project, task ->
+    stub(Rail.Git, :get_or_create_checkout, fn _project, task ->
       send(test, :worktree)
-      {:ok, task.worktree_path}
+      {:ok, task.checkout_path}
     end)
 
     stub(Tools, :start_os_process, fn spawned, _argv ->

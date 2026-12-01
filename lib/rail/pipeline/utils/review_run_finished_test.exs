@@ -24,7 +24,7 @@ defmodule Rail.Pipeline.Utils.ReviewRunFinishedTest do
     # HEAD is asked of Rail.Git, so the worktree is a plain directory and the stub says which commit it is on.
     worktree = Path.join(task.scratch_path, "worktree")
     Enum.each([worktree, worktree <> ".git"], &File.mkdir_p!/1)
-    {:ok, task} = Pipeline.update_task(task, %{worktree_path: worktree, pr_number: 42, pr_is_draft: true})
+    {:ok, task} = Pipeline.update_task(task, %{checkout_path: worktree, pr_number: 42, pr_is_draft: true})
     task = Repo.preload(task, :issue)
     on_exit(fn -> File.rm_rf(task.scratch_path) end)
     head = String.duplicate("a", 40)
@@ -277,16 +277,16 @@ defmodule Rail.Pipeline.Utils.ReviewRunFinishedTest do
   end
 
   test "a pass with no commit is taken at its word", %{task: task, run: run, finding: finding} do
-    {:ok, %{head: nil}} = Pipeline.save_review(%{task | worktree_path: "/nonexistent/rfn"})
+    {:ok, %{head: nil}} = Pipeline.save_review(%{task | checkout_path: "/nonexistent/rfn"})
     {:ok, _ruled_later} = Pipeline.save_finding(task, %{finding | recommendation: :skip})
 
     assert %Run{error: nil} = review_run_finished(run, [])
   end
 
   # Only the engineer changes the branch, so a review agent's commit is held for a person to see.
-  test "a turn that committed is failed, and nothing is sent on", %{task: %{worktree_path: worktree} = task, run: run} do
+  test "a turn that committed is failed, and nothing is sent on", %{task: %{checkout_path: worktree} = task, run: run} do
     {:ok, _closed} = Pipeline.save_review(task)
-    expect(Git, :branch_unpushed?, fn %{worktree_path: ^worktree} -> true end)
+    expect(Git, :branch_unpushed?, fn %{checkout_path: ^worktree} -> true end)
     reject(&Pipeline.hand_over_work/2)
 
     assert %Run{error: "The review agent committed. Only the engineer changes the branch, so nothing was sent on."} =

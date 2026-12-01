@@ -34,7 +34,7 @@ defmodule RailWeb.IssueLiveTest do
     # would spawn git: these see no prompt file on the default branch, as when there is no clone. A deleted task
     # takes its worktree and branch in that clone with it.
     stub(Git, :read_default_branch_file, fn _project, path -> {:error, "fatal: path '#{path}' does not exist"} end)
-    stub(Git, :remove_worktree, fn _clone_path, _worktree_path -> :ok end)
+    stub(Git, :remove_clone, fn _clone_path, _checkout_path -> :ok end)
     stub(Git, :delete_branch, fn _clone_path, _branch -> :ok end)
 
     {:ok, user} =
@@ -405,7 +405,7 @@ defmodule RailWeb.IssueLiveTest do
       })
       |> Repo.insert!()
 
-    expect(Git, :get_or_create_worktree, fn _project, task -> {:ok, task.worktree_path} end)
+    expect(Git, :get_or_create_checkout, fn _project, task -> {:ok, task.checkout_path} end)
 
     expect(Tools, :start_os_process, fn %Run{} = run, _argv ->
       {:ok, %OsProcess{task_id: run.task_id, run: run}}
@@ -440,7 +440,7 @@ defmodule RailWeb.IssueLiveTest do
       })
       |> Repo.insert!()
 
-    expect(Git, :get_or_create_worktree, fn _project, task -> {:ok, task.worktree_path} end)
+    expect(Git, :get_or_create_checkout, fn _project, task -> {:ok, task.checkout_path} end)
     expect(Tools, :start_os_process, fn %Run{} = run, _argv -> {:ok, %OsProcess{task_id: run.task_id, run: run}} end)
 
     assert {:ok, view, _html} = live(conn, ~p"/issues/#{issue.identifier}")
@@ -476,7 +476,7 @@ defmodule RailWeb.IssueLiveTest do
       })
       |> Repo.insert!()
 
-    reject(&Git.get_or_create_worktree/2)
+    reject(&Git.get_or_create_checkout/2)
 
     assert {:ok, view, _html} = live(conn, ~p"/issues/#{issue.identifier}")
     render_async(view)
@@ -506,7 +506,7 @@ defmodule RailWeb.IssueLiveTest do
       })
       |> Repo.insert!()
 
-    expect(Git, :get_or_create_worktree, fn _project, task -> {:ok, task.worktree_path} end)
+    expect(Git, :get_or_create_checkout, fn _project, task -> {:ok, task.checkout_path} end)
 
     expect(Tools, :start_os_process, fn %Run{} = run, _argv ->
       {:ok, %OsProcess{task_id: run.task_id, run: run}}
@@ -539,7 +539,7 @@ defmodule RailWeb.IssueLiveTest do
       })
       |> Repo.insert!()
 
-    expect(Git, :get_or_create_worktree, fn _project, task -> {:ok, task.worktree_path} end)
+    expect(Git, :get_or_create_checkout, fn _project, task -> {:ok, task.checkout_path} end)
     expect(Tools, :start_os_process, fn %Run{} = run, _argv -> {:ok, %OsProcess{task_id: run.task_id, run: run}} end)
 
     assert {:ok, starting, _html} = live(conn, ~p"/issues/#{issue.identifier}")
@@ -570,8 +570,8 @@ defmodule RailWeb.IssueLiveTest do
       })
       |> Repo.insert!()
 
-    stub(Git, :get_or_create_worktree, fn _project, task -> {:ok, task.worktree_path} end)
-    stub(Git, :branch_fingerprint, fn _worktree_path -> nil end)
+    stub(Git, :get_or_create_checkout, fn _project, task -> {:ok, task.checkout_path} end)
+    stub(Git, :branch_fingerprint, fn _checkout_path -> nil end)
     expect(Tools, :start_os_process, fn %Run{} = run, _argv -> {:ok, %OsProcess{task_id: run.task_id, run: run}} end)
 
     assert {:ok, starting, _html} = live(conn, ~p"/issues/#{issue.identifier}")
@@ -911,7 +911,7 @@ defmodule RailWeb.IssueLiveTest do
 
     assert {:ok, view, _html} = live(conn, ~p"/issues/#{issue.identifier}")
 
-    expect(Git, :get_or_create_worktree, fn _project, _task -> {:error, "no checkout"} end)
+    expect(Git, :get_or_create_checkout, fn _project, _task -> {:error, "no checkout"} end)
     allow(Git, self(), view.pid)
 
     render_async(view)
@@ -1124,9 +1124,9 @@ defmodule RailWeb.IssueLiveTest do
         |> Repo.insert!()
       end
 
-    expect(Git, :get_or_create_worktree, fn _project, _task -> {:error, "no checkout"} end)
-    expect(Git, :get_or_create_worktree, fn _project, _task -> {:error, {:github_api_error, 503}} end)
-    expect(Git, :get_or_create_worktree, 3, fn _project, task -> {:ok, task.worktree_path} end)
+    expect(Git, :get_or_create_checkout, fn _project, _task -> {:error, "no checkout"} end)
+    expect(Git, :get_or_create_checkout, fn _project, _task -> {:error, {:github_api_error, 503}} end)
+    expect(Git, :get_or_create_checkout, 3, fn _project, task -> {:ok, task.checkout_path} end)
     expect(Tools, :start_os_process, fn run, _argv -> {:error, {:spawn_failed, :enoent, run}} end)
     expect(Tools, :start_os_process, fn _run, _argv -> {:error, :dispatch_disabled} end)
     expect(Tools, :start_os_process, fn _run, _argv -> {:error, :unavailable} end)
@@ -1971,7 +1971,7 @@ defmodule RailWeb.IssueLiveTest do
 
   describe "the agent chat" do
     setup %{user: user, project: project} do
-      stub(Git, :checkout_detached_worktree, fn _project, worktree_path -> {:ok, worktree_path} end)
+      stub(Git, :clone_default_branch, fn _project, checkout_path -> {:ok, checkout_path} end)
       %{project: chat_project} = triage_project()
       {:ok, user} = Users.update_user(system_scope(), user, %{project_ids: [project.id, chat_project.id]})
 
@@ -2190,8 +2190,8 @@ defmodule RailWeb.IssueLiveTest do
           %{
             issue_id: issue_id,
             stage: :plan,
-            worktree_name: "chat-live-#{issue_id}",
-            worktree_path: "/tmp/chat-live-#{issue_id}/worktree",
+            branch_name: "chat-live-#{issue_id}",
+            checkout_path: "/tmp/chat-live-#{issue_id}/worktree",
             scratch_path: "/tmp/chat-live-#{issue_id}/scratch"
           },
           chat_project.id
@@ -2243,8 +2243,8 @@ defmodule RailWeb.IssueLiveTest do
         %{
           issue_id: issue_id,
           stage: :plan,
-          worktree_name: "chat-started-#{issue_id}",
-          worktree_path: "/tmp/chat-started-#{issue_id}/worktree",
+          branch_name: "chat-started-#{issue_id}",
+          checkout_path: "/tmp/chat-started-#{issue_id}/worktree",
           scratch_path: "/tmp/chat-started-#{issue_id}/scratch"
         },
         chat_project.id

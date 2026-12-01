@@ -29,24 +29,24 @@ defmodule Rail.Git.Actions.WriteCheckoutConfig do
   @doc """
   Writes `task`'s checkout config, `project` being its project. Returns `:ok`, or `{:error, output}` when git refused.
   """
-  def write_checkout_config(%Project{} = project, %Task{worktree_path: worktree_path} = task) do
-    git_dir = Path.join(worktree_path, ".git")
+  def write_checkout_config(%Project{} = project, %Task{checkout_path: checkout_path} = task) do
+    git_dir = Path.join(checkout_path, ".git")
 
     cond do
       Rail.sandbox_runtime() != :local -> :ok
       File.dir?(git_dir) -> write(project, task, git_dir)
-      true -> set(worktree_path, nil, worktree_identity(task))
+      true -> set(checkout_path, nil, worktree_identity(task))
     end
   end
 
   # Built beside the config and moved over it, so a failure midway leaves the last one whole, and of two at once the
   # later is the one kept.
-  defp write(%Project{clone_path: clone_path}, %Task{worktree_path: worktree_path} = task, git_dir) do
+  defp write(%Project{clone_path: clone_path}, %Task{checkout_path: checkout_path} = task, git_dir) do
     config = Path.join(git_dir, "config")
     building = "#{config}.rail-#{System.unique_integer([:positive])}"
 
     result =
-      with {:ok, format} <- format(worktree_path),
+      with {:ok, format} <- format(checkout_path),
            {:ok, origin} <- git(clone_path, ["remote", "get-url", "origin"]),
            settings =
              format ++
@@ -57,7 +57,7 @@ defmodule Rail.Git.Actions.WriteCheckoutConfig do
                  {"remote.origin.url", origin},
                  {"remote.origin.fetch", "+refs/heads/*:refs/remotes/origin/*"}
                ] ++ upstream(task, config) ++ identity(task),
-           :ok <- set(worktree_path, building, settings) do
+           :ok <- set(checkout_path, building, settings) do
         # Read only when the config enables it, which this one does not; a sandbox's would be stale and is not kept.
         File.rm(Path.join(git_dir, "config.worktree"))
         File.rename!(building, config)
@@ -69,8 +69,8 @@ defmodule Rail.Git.Actions.WriteCheckoutConfig do
 
   # A clone of a clone has the format its source had, which git reads from the config this replaces: it says only
   # which of the formats it knows that is, and the repository can still be read in it.
-  defp format(worktree_path) do
-    with {:ok, formats} <- git(worktree_path, ["rev-parse", "--show-object-format", "--show-ref-format"]) do
+  defp format(checkout_path) do
+    with {:ok, formats} <- git(checkout_path, ["rev-parse", "--show-object-format", "--show-ref-format"]) do
       [objects, refs] = String.split(formats)
 
       {:ok,
@@ -91,7 +91,7 @@ defmodule Rail.Git.Actions.WriteCheckoutConfig do
   # The branch tracks origin's once Rail has pushed it, which Rail recorded in the config this replaces. Read as text,
   # with no file it names, and kept only as whether it was so: the values are Rail's own.
   defp upstream(%Task{} = task, config) do
-    branch = task.worktree_name || task.id
+    branch = task.branch_name || task.id
     merge = "refs/heads/#{branch}"
 
     case git(Path.dirname(config), ["config", "--file", config, "--no-includes", "--get", "branch.#{branch}.merge"]) do
@@ -110,9 +110,9 @@ defmodule Rail.Git.Actions.WriteCheckoutConfig do
     [{"extensions.worktreeConfig", "true"} | Enum.map(identity(task), fn {key, value} -> {:worktree, key, value} end)]
   end
 
-  defp set(worktree_path, file, settings) do
+  defp set(checkout_path, file, settings) do
     Enum.reduce_while(settings, :ok, fn setting, :ok ->
-      case git(worktree_path, ["config" | args(file, setting)]) do
+      case git(checkout_path, ["config" | args(file, setting)]) do
         {:ok, _output} -> {:cont, :ok}
         {:error, output} -> {:halt, {:error, output}}
       end

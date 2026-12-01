@@ -7,7 +7,6 @@ defmodule Rail.Tools.Utils.PlaceOnAccount do
   import Rail.Tools.Utils.EnsureExecutable
   import Rail.Tools.Utils.PickBackend
   import Rail.Tools.Utils.TrustWorkspace
-  import Rail.Tools.Utils.WorktreeEnv
 
   alias Rail.Pipeline
   alias Rail.Pipeline.Schemas.Run
@@ -136,15 +135,15 @@ defmodule Rail.Tools.Utils.PlaceOnAccount do
   # The clone is trusted along with the worktree: Claude Code keys a worktree's
   # trust to the repository it belongs to.
   defp launch_spec(backend, argv, stream_path, %Task{project: %Project{} = project} = task, token) do
-    trust_workspace(backend, [project.clone_path, task.worktree_path])
+    trust_workspace(backend, [project.clone_path, task.checkout_path])
     {args, stdin_path} = prompt_on_stdin(argv, stream_path)
     args = system_prompt_in_file(args, stream_path)
 
     %{
       "executable" => backend.executable_path,
       "args" => args,
-      "env" => task |> worktree_env() |> Map.merge(backend_env(backend)) |> Map.put("RAIL_MCP_TOKEN", token),
-      "cwd" => task.worktree_path,
+      "env" => backend |> backend_env() |> Map.put("RAIL_MCP_TOKEN", token),
+      "cwd" => task.checkout_path,
       "stdout_path" => stream_path,
       "stderr_path" => "#{stream_path}.err",
       "stdin_path" => stdin_path

@@ -46,7 +46,7 @@ defmodule RailTest.GitHelpers do
   @doc """
   Lays a task out as Rail does under the `:local` runtime: `origin` (`remote`), the project's clone of it (`clone`),
   and a task of a ticket in that project with its repository (`repo`) and its checkout (`checkout`), made by
-  `Rail.Git.get_or_create_worktree/2`. `:project` and `:task` take attributes for each. Needs the test's database.
+  `Rail.Git.get_or_create_checkout/2`. `:project` and `:task` take attributes for each. Needs the test's database.
   """
   def create_task_checkout(opts \\ []) do
     unique = System.unique_integer([:positive])
@@ -74,9 +74,9 @@ defmodule RailTest.GitHelpers do
     {:ok, issue} = Rail.Issues.create_issue(scope, project, %{title: "Issue", description: "A task's checkout"})
     {:ok, task} = Rail.Pipeline.create_task(issue, :engineer)
     {:ok, task} = Rail.Pipeline.update_task(task, Map.new(Keyword.get(opts, :task, [])))
-    ExUnit.Callbacks.on_exit(fn -> Enum.each([Path.dirname(task.worktree_path), task.scratch_path], &File.rm_rf/1) end)
+    ExUnit.Callbacks.on_exit(fn -> Enum.each([Path.dirname(task.checkout_path), task.scratch_path], &File.rm_rf/1) end)
     Req.Test.stub(Rail.GitHub.Client, &Req.Test.json(&1, %{"token" => "ghs_installation_token"}))
-    {:ok, checkout} = Rail.Git.get_or_create_worktree(project, task)
+    {:ok, checkout} = Rail.Git.get_or_create_checkout(project, task)
 
     %{
       remote: remote,

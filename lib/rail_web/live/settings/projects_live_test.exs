@@ -266,13 +266,13 @@ defmodule RailWeb.Settings.ProjectsLiveTest do
     view |> element("#edit-project-#{project_id}") |> render_click()
 
     assert view
-           |> form("#project-form", %{"project" => %{"worktree_setup_script" => "/etc/setup"}})
+           |> form("#project-form", %{"project" => %{"setup_script" => "/etc/setup"}})
            |> render_submit() =~ "must be a path inside the repository"
 
     view
     |> form("#project-form", %{
       "project" => %{
-        "worktree_setup_script" => "scripts/setup-worktree.sh",
+        "setup_script" => "scripts/setup-worktree.sh",
         "toolchain_command" => "mise install",
         "ci_reserved_memory_gb" => "4",
         "platform_paths" => "mobile/ios/** ios\nmobile/android/** -> android",
@@ -293,7 +293,7 @@ defmodule RailWeb.Settings.ProjectsLiveTest do
     refute has_element?(view, "#project-modal")
 
     assert %Project{
-             worktree_setup_script: "scripts/setup-worktree.sh",
+             setup_script: "scripts/setup-worktree.sh",
              toolchain_command: "mise install",
              ci_reserved_memory_gb: 4,
              platform_paths: [%{glob: "mobile/ios/**", platform: :ios}, %{glob: "mobile/android/**", platform: :android}],
@@ -1213,7 +1213,7 @@ defmodule RailWeb.Settings.ProjectsLiveTest do
 
               %Task{}
               |> Task.changeset(
-                %{issue_id: issue.id, stage: :engineer, worktree_name: branch, worktree_path: path, scratch_path: path},
+                %{issue_id: issue.id, stage: :engineer, branch_name: branch, checkout_path: path, scratch_path: path},
                 project_id
               )
               |> Repo.insert!()

@@ -64,7 +64,7 @@ defmodule Rail.Pipeline.Actions.StartEngineerRun do
         reasoning_effort: role.reasoning_effort || "high",
         system_prompt: role.system_prompt,
         conversation_id: run.conversation_id,
-        work_dir: task.worktree_path
+        work_dir: task.checkout_path
       )
 
     Tools.start_os_process(run, args)
@@ -161,9 +161,9 @@ defmodule Rail.Pipeline.Actions.StartEngineerRun do
       "failures in a row Rail stops and the task waits on a person."
   end
 
-  defp workspace(%Task{worktree_path: worktree_path, worktree_name: branch, project: %Project{} = project}) do
+  defp workspace(%Task{checkout_path: checkout_path, branch_name: branch, project: %Project{} = project}) do
     String.trim("""
-    Your worktree is #{worktree_path} and every path you touch is under it. The branch #{branch} is already checked out and is named for this ticket; its base is #{project.default_branch} on remote `origin`. Other agents share this repository, so never work in the main checkout and never touch another worktree.
+    Your worktree is #{checkout_path} and every path you touch is under it. The branch #{branch} is already checked out and is named for this ticket; its base is #{project.default_branch} on remote `origin`. Other agents share this repository, so never work in the main checkout and never touch another worktree.
     """)
   end
 

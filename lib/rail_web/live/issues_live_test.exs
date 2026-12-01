@@ -35,7 +35,7 @@ defmodule RailWeb.IssuesLiveTest do
     # would spawn git: these see no prompt file on the default branch, as when there is no clone. A deleted task
     # takes its worktree and branch in that clone with it.
     stub(Rail.Git, :read_default_branch_file, fn _project, path -> {:error, "fatal: path '#{path}' does not exist"} end)
-    stub(Rail.Git, :remove_worktree, fn _clone_path, _worktree_path -> :ok end)
+    stub(Rail.Git, :remove_clone, fn _clone_path, _checkout_path -> :ok end)
     stub(Rail.Git, :delete_branch, fn _clone_path, _branch -> :ok end)
     # The page reads cycles and blockers for every project; these tests are about neither unless they say.
     stub(Issues, :get_cycles, fn _project -> {:ok, %{cycles: [], statuses: []}} end)
@@ -1798,7 +1798,7 @@ defmodule RailWeb.IssuesLiveTest do
       working: working,
       open_task: open_task
     } do
-      stub(Rail.Git, :get_or_create_worktree, fn _project, task -> {:ok, task.worktree_path} end)
+      stub(Rail.Git, :get_or_create_checkout, fn _project, task -> {:ok, task.checkout_path} end)
       test_pid = self()
 
       stub(Tools, :start_os_process, fn spawned, _argv ->
@@ -1909,7 +1909,7 @@ defmodule RailWeb.IssuesLiveTest do
 
     test "Start on an issue the agent chat is still answering starts it", %{conn: conn, ready: %Issue{id: ready_id}} do
       Repo.update_all(from(i in Issue, where: i.id == ^ready_id), set: [chat_requested_at: DateTime.utc_now()])
-      expect(Rail.Git, :get_or_create_worktree, fn _project, task -> {:ok, task.worktree_path} end)
+      expect(Rail.Git, :get_or_create_checkout, fn _project, task -> {:ok, task.checkout_path} end)
       expect(Tools, :start_os_process, fn %Run{} = run, _argv -> {:ok, %OsProcess{task_id: run.task_id, run: run}} end)
 
       {:ok, view, _html} = live(conn, ~p"/issues?cycle=12")
@@ -1948,7 +1948,7 @@ defmodule RailWeb.IssuesLiveTest do
       conn: conn,
       ready: ready
     } do
-      expect(Rail.Git, :get_or_create_worktree, fn _project, task -> {:ok, task.worktree_path} end)
+      expect(Rail.Git, :get_or_create_checkout, fn _project, task -> {:ok, task.checkout_path} end)
       expect(Tools, :start_os_process, fn %Run{} = run, _argv -> {:ok, %OsProcess{task_id: run.task_id, run: run}} end)
 
       {:ok, view, _html} = live(conn, ~p"/issues?cycle=12")
@@ -1974,9 +1974,9 @@ defmodule RailWeb.IssuesLiveTest do
       reject(&Issues.link_pull_request/2)
       test_pid = self()
 
-      stub(Rail.Git, :get_or_create_worktree, fn _project, task ->
+      stub(Rail.Git, :get_or_create_checkout, fn _project, task ->
         send(test_pid, {:git, task.issue_id, self()})
-        receive do: (:release -> {:ok, task.worktree_path})
+        receive do: (:release -> {:ok, task.checkout_path})
       end)
 
       expect(Tools, :start_os_process, fn %Run{} = run, _argv -> {:ok, %OsProcess{task_id: run.task_id, run: run}} end)
@@ -2017,9 +2017,9 @@ defmodule RailWeb.IssuesLiveTest do
       %Issue{id: other_id} = insert.("ROW-2", %{state: :todo, cycle_id: "cyc_12"})
       test_pid = self()
 
-      stub(Rail.Git, :get_or_create_worktree, fn _project, task ->
+      stub(Rail.Git, :get_or_create_checkout, fn _project, task ->
         send(test_pid, {:git, task.issue_id, self()})
-        receive do: (:release -> {:ok, task.worktree_path})
+        receive do: (:release -> {:ok, task.checkout_path})
       end)
 
       expect(Tools, :start_os_process, 2, fn %Run{} = run, _argv -> {:ok, %OsProcess{task_id: run.task_id, run: run}} end)
@@ -2056,7 +2056,7 @@ defmodule RailWeb.IssuesLiveTest do
     } do
       test_pid = self()
 
-      stub(Rail.Git, :get_or_create_worktree, fn _project, task ->
+      stub(Rail.Git, :get_or_create_checkout, fn _project, task ->
         send(test_pid, {:git, task.issue_id, self()})
         receive do: (:release -> {:error, "no checkout"})
       end)
@@ -2089,9 +2089,9 @@ defmodule RailWeb.IssuesLiveTest do
     } do
       test_pid = self()
 
-      stub(Rail.Git, :get_or_create_worktree, fn _project, task ->
+      stub(Rail.Git, :get_or_create_checkout, fn _project, task ->
         send(test_pid, {:git, task.issue_id, self()})
-        receive do: (:release -> {:ok, task.worktree_path})
+        receive do: (:release -> {:ok, task.checkout_path})
       end)
 
       reject(&Tools.start_os_process/2)
@@ -2121,9 +2121,9 @@ defmodule RailWeb.IssuesLiveTest do
       Process.flag(:trap_exit, true)
       test_pid = self()
 
-      stub(Rail.Git, :get_or_create_worktree, fn _project, task ->
+      stub(Rail.Git, :get_or_create_checkout, fn _project, task ->
         send(test_pid, {:git, task.issue_id, self()})
-        receive do: (:release -> {:ok, task.worktree_path})
+        receive do: (:release -> {:ok, task.checkout_path})
       end)
 
       expect(Tools, :start_os_process, fn %Run{} = run, _argv -> {:ok, %OsProcess{task_id: run.task_id, run: run}} end)
@@ -2179,7 +2179,7 @@ defmodule RailWeb.IssuesLiveTest do
 
       {:ok, %{id: starter_id} = starter} = Users.update_user(system_scope(), starter, %{project_ids: [project.id]})
 
-      expect(Rail.Git, :get_or_create_worktree, fn _project, task -> {:ok, task.worktree_path} end)
+      expect(Rail.Git, :get_or_create_checkout, fn _project, task -> {:ok, task.checkout_path} end)
       expect(Tools, :start_os_process, fn %Run{} = run, _argv -> {:ok, %OsProcess{task_id: run.task_id, run: run}} end)
 
       {:ok, view, _html} = live(log_in_user(conn, starter), ~p"/issues?cycle=12")
@@ -2271,8 +2271,8 @@ defmodule RailWeb.IssuesLiveTest do
       insert: insert
     } do
       spawning = insert.("ROW-SP", %{state: :todo, cycle_id: "cyc_12"})
-      expect(Rail.Git, :get_or_create_worktree, fn _project, _task -> {:error, "no checkout"} end)
-      expect(Rail.Git, :get_or_create_worktree, fn _project, task -> {:ok, task.worktree_path} end)
+      expect(Rail.Git, :get_or_create_checkout, fn _project, _task -> {:error, "no checkout"} end)
+      expect(Rail.Git, :get_or_create_checkout, fn _project, task -> {:ok, task.checkout_path} end)
 
       # As the launch does: it settles the run on why it could not start, and hands it back.
       expect(Tools, :start_os_process, fn run, _argv ->
@@ -2310,12 +2310,12 @@ defmodule RailWeb.IssuesLiveTest do
       %Issue{id: other_id} = insert.("ROW-OK", %{state: :todo, cycle_id: "cyc_12"})
       test_pid = self()
 
-      stub(Rail.Git, :get_or_create_worktree, fn _project, task ->
+      stub(Rail.Git, :get_or_create_checkout, fn _project, task ->
         send(test_pid, {:git, task.issue_id, self()})
 
         receive do
           :release when task.issue_id == ready_id -> {:error, "fatal: invalid reference: origin/main"}
-          :release -> {:ok, task.worktree_path}
+          :release -> {:ok, task.checkout_path}
         end
       end)
 
@@ -2403,7 +2403,7 @@ defmodule RailWeb.IssuesLiveTest do
 
       # The re-read has found no task, as it does while the first tab's start is still in its transaction.
       stub(Issues, :get_issue, fn _id, _opts -> {:ok, %{ready | task: nil, project: project}} end)
-      stub(Rail.Git, :get_or_create_worktree, fn _project, _task -> {:ok, task.worktree_path} end)
+      stub(Rail.Git, :get_or_create_checkout, fn _project, _task -> {:ok, task.checkout_path} end)
       reject(&Tools.start_os_process/2)
       allow(Issues, self(), view.pid)
       allow(Rail.Git, self(), view.pid)

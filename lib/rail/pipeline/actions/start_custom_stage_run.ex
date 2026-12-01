@@ -45,7 +45,7 @@ defmodule Rail.Pipeline.Actions.StartCustomStageRun do
         reasoning_effort: role.reasoning_effort || "high",
         system_prompt: prompt,
         conversation_id: run.conversation_id,
-        work_dir: task.worktree_path
+        work_dir: task.checkout_path
       )
 
     Tools.start_os_process(run, args)
@@ -53,7 +53,7 @@ defmodule Rail.Pipeline.Actions.StartCustomStageRun do
 
   defp brief(%Task{issue: %Issue{} = issue} = task, name, %Run{} = run) do
     String.trim("""
-    You are the #{name} stage of this task's workflow, for the issue below. What the stage does is your system prompt. The worktree is #{task.worktree_path}, on the branch #{task.worktree_name}: read it, run what you need in it, and change nothing. You make no commits, no push and no pull request. Nothing under #{task.scratch_path} is part of the change; it is your workspace and survives between turns.
+    You are the #{name} stage of this task's workflow, for the issue below. What the stage does is your system prompt. The worktree is #{task.checkout_path}, on the branch #{task.branch_name}: read it, run what you need in it, and change nothing. You make no commits, no push and no pull request. Nothing under #{task.scratch_path} is part of the change; it is your workspace and survives between turns.
 
     Your output is one markdown file, saved with `save_stage_output`. A person reads it and approves it in Rail, and every stage after this one is given it. Each save replaces the last, so save the whole file every time, and save it before you end your turn. Write no other file as your output.
 

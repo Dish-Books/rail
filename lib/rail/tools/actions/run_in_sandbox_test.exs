@@ -17,10 +17,10 @@ defmodule Rail.Tools.Actions.RunInSandboxTest do
     {:ok, issue} = Issues.create_issue(system_scope(), project, %{title: "Issue", description: "Seed"})
     {:ok, task} = Pipeline.create_task(issue, :review)
     # Out of the seeded project's clone, so making the worktree does not make the clone too.
-    worktree_path = Path.join(task.scratch_path, "worktree")
-    task = task |> Ecto.Changeset.change(worktree_slot: 3, worktree_path: worktree_path) |> Repo.update!()
-    File.mkdir_p!(task.worktree_path)
-    on_exit(fn -> File.rm_rf(task.worktree_path) end)
+    checkout_path = Path.join(task.scratch_path, "worktree")
+    task = task |> Ecto.Changeset.change(checkout_path: checkout_path) |> Repo.update!()
+    File.mkdir_p!(task.checkout_path)
+    on_exit(fn -> File.rm_rf(task.checkout_path) end)
 
     {:ok, role} = Roles.get_role(project_id: project.id, stage: :review_lead)
 
@@ -41,12 +41,12 @@ defmodule Rail.Tools.Actions.RunInSandboxTest do
     %{task: task, os_process: os_process}
   end
 
-  test "beside Rail, runs from the worktree root with the worktree's own ports", %{task: task, os_process: os_process} do
+  test "beside Rail, runs from the checkout's root", %{task: task, os_process: os_process} do
     assert {:ok, %{output: output, exit_code: 0}} =
-             Tools.run_in_sandbox(os_process, ~s(pwd; echo "$RAIL_PORT_BASE"; echo oops >&2))
+             Tools.run_in_sandbox(os_process, ~s(pwd; echo oops >&2))
 
-    assert [cwd, "20300", "oops"] = String.split(output, "\n", trim: true)
-    assert File.stat!(cwd).inode == File.stat!(task.worktree_path).inode
+    assert [cwd, "oops"] = String.split(output, "\n", trim: true)
+    assert File.stat!(cwd).inode == File.stat!(task.checkout_path).inode
   end
 
   test "says how a command that failed exited", %{os_process: os_process} do
@@ -62,7 +62,7 @@ defmodule Rail.Tools.Actions.RunInSandboxTest do
     assert {:error, :timeout} = Tools.run_in_sandbox(os_process, "sleep 5", timeout_ms: 100)
   end
 
-  test "under Docker, runs inside the agent's own container", %{task: %{worktree_path: worktree}, os_process: os_process} do
+  test "under Docker, runs inside the agent's own container", %{task: %{checkout_path: worktree}, os_process: os_process} do
     os_process = %{os_process | runtime: :docker, container_id: "c0ffee"}
 
     Req.Test.expect(Docker, 3, fn conn ->
@@ -77,7 +77,7 @@ defmodule Rail.Tools.Actions.RunInSandboxTest do
                  } =
                    Jason.decode!(body)
 
-          assert "RAIL_PORT_BASE=20300" in env
+          assert env == []
           conn |> Plug.Conn.put_status(201) |> Req.Test.json(%{"Id" => "exec1"})
 
         {"POST", "/exec/exec1/start"} ->
@@ -139,7 +139,7 @@ defmodule Rail.Tools.Actions.RunInSandboxTest do
     test "runs through the runner, from the worktree root, and lets the output go once read", %{
       os_process: os_process,
       sandbox: sandbox,
-      task: %{worktree_path: worktree}
+      task: %{checkout_path: worktree}
     } do
       test_pid = self()
 
@@ -167,7 +167,7 @@ defmodule Rail.Tools.Actions.RunInSandboxTest do
                          "cwd" => ^worktree,
                          "stderr" => "merge",
                          "argv" => ["timeout", "-k", "5", "120.0", "/bin/sh", "-c", "echo hello; exit 3"],
-                         "env" => %{"RAIL_PORT_BASE" => "20300"}
+                         "env" => %{}
                        }}
 
       assert_receive {:conn, {:ack_proc, "exec_" <> _id, 1, 3}}

@@ -28,7 +28,7 @@ defmodule Rail.Pipeline.Schemas.TaskTest do
   end
 
   test "an issue has at most one task", %{project: project, issue: issue, issue_id: issue_id} do
-    attrs = %{issue_id: issue_id, worktree_name: "wt", worktree_path: "/tmp/wt", scratch_path: "/tmp/scratch"}
+    attrs = %{issue_id: issue_id, branch_name: "wt", checkout_path: "/tmp/wt", scratch_path: "/tmp/scratch"}
 
     assert {:error, changeset} = %Task{} |> Task.changeset(attrs, project.id) |> Repo.insert()
     assert %{issue_id: ["has already been taken"]} = errors_on(changeset)
@@ -44,8 +44,8 @@ defmodule Rail.Pipeline.Schemas.TaskTest do
   test "changeset accepts valid attributes and sets defaults", %{project: project, issue_id: issue_id} do
     attrs = %{
       issue_id: issue_id,
-      worktree_name: "core-feature",
-      worktree_path: "/tmp/repos/task-schema/.worktrees/core-feature",
+      branch_name: "core-feature",
+      checkout_path: "/tmp/repos/task-schema/.worktrees/core-feature",
       scratch_path: Path.join(System.tmp_dir!(), "rail_test_scratch_#{System.unique_integer([:positive])}")
     }
 
@@ -53,7 +53,7 @@ defmodule Rail.Pipeline.Schemas.TaskTest do
 
     assert changeset.valid?
     assert get_field(changeset, :stage) == :plan
-    assert get_field(changeset, :worktree_name) == "core-feature"
+    assert get_field(changeset, :branch_name) == "core-feature"
   end
 
   test "changeset validates enum types", %{project: project} do
@@ -63,8 +63,8 @@ defmodule Rail.Pipeline.Schemas.TaskTest do
   test "ignores project_id passed in attrs to prevent unverified overrides", %{project: project} do
     attrs = %{
       project_id: "prj_untrusted",
-      worktree_name: "wt",
-      worktree_path: "/tmp/wt",
+      branch_name: "wt",
+      checkout_path: "/tmp/wt",
       scratch_path: "/tmp/scratch"
     }
 
@@ -84,7 +84,7 @@ defmodule Rail.Pipeline.Schemas.TaskTest do
       })
       |> Repo.insert!()
 
-    attrs = %{issue_id: issue.id, worktree_name: "wt", worktree_path: "/tmp/wt", scratch_path: "/tmp/scratch"}
+    attrs = %{issue_id: issue.id, branch_name: "wt", checkout_path: "/tmp/wt", scratch_path: "/tmp/scratch"}
 
     assert {:error, changeset} = %Task{} |> Task.changeset(attrs, "prj_missing") |> Repo.insert()
     assert %{project_id: ["does not exist"]} = errors_on(changeset)
@@ -152,21 +152,21 @@ defmodule Rail.Pipeline.Schemas.TaskTest do
     refute Task.plan_sent?(%Task{stage: :plan})
   end
 
-  test "worktree_present?/1 answers for the task's repository, not the path or the checkout", %{task: task} do
-    refute Task.worktree_present?(task)
-    refute Task.worktree_present?(%{task | worktree_path: nil})
+  test "checkout_present?/1 answers for the task's repository, not the path or the checkout", %{task: task} do
+    refute Task.checkout_present?(task)
+    refute Task.checkout_present?(%{task | checkout_path: nil})
 
     # Not under the seeded project's clone path, which once on disk is where every later test's real git runs.
-    task = %{task | worktree_path: Path.join(System.tmp_dir!(), "rail_wtp_#{System.unique_integer([:positive])}")}
-    refute Task.worktree_present?(task)
+    task = %{task | checkout_path: Path.join(System.tmp_dir!(), "rail_wtp_#{System.unique_integer([:positive])}")}
+    refute Task.checkout_present?(task)
 
-    File.mkdir_p!(task.worktree_path)
-    on_exit(fn -> Enum.each([task.worktree_path, Task.repo_path(task)], &File.rm_rf/1) end)
-    refute Task.worktree_present?(task)
+    File.mkdir_p!(task.checkout_path)
+    on_exit(fn -> Enum.each([task.checkout_path, Task.repo_path(task)], &File.rm_rf/1) end)
+    refute Task.checkout_present?(task)
 
-    assert Task.repo_path(task) == task.worktree_path <> ".git"
+    assert Task.repo_path(task) == task.checkout_path <> ".git"
     File.mkdir_p!(Task.repo_path(task))
-    assert Task.worktree_present?(task)
+    assert Task.checkout_present?(task)
   end
 
   test "return_to_plan_changeset/1 puts the task at Plan and clears what belonged to its work" do
@@ -177,8 +177,7 @@ defmodule Rail.Pipeline.Schemas.TaskTest do
       pr_number: 212,
       pr_url: "https://github.com/org/repo/pull/212",
       pr_is_draft: false,
-      worktree_slot: 7,
-      worktree_setup_at: now,
+      setup_finished_at: now,
       marked_ready_at: now,
       marked_ready_by_id: "usr_ready",
       base_behind: true,
@@ -188,7 +187,7 @@ defmodule Rail.Pipeline.Schemas.TaskTest do
       merge_error: "Refused",
       merge_error_at: now,
       merge_sha: "abc",
-      worktree_name: "dsc-1-kept"
+      branch_name: "dsc-1-kept"
     }
 
     assert %Task{
@@ -196,8 +195,7 @@ defmodule Rail.Pipeline.Schemas.TaskTest do
              pr_number: nil,
              pr_url: nil,
              pr_is_draft: nil,
-             worktree_slot: nil,
-             worktree_setup_at: nil,
+             setup_finished_at: nil,
              marked_ready_at: nil,
              marked_ready_by_id: nil,
              base_behind: false,
@@ -207,7 +205,7 @@ defmodule Rail.Pipeline.Schemas.TaskTest do
              merge_error: nil,
              merge_error_at: nil,
              merge_sha: nil,
-             worktree_name: "dsc-1-kept"
+             branch_name: "dsc-1-kept"
            } = task |> Task.return_to_plan_changeset() |> Ecto.Changeset.apply_changes()
   end
 

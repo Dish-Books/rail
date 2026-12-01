@@ -14,7 +14,7 @@ defmodule Rail.Git.Actions.CopyEnvFile do
   # Under the lock a save takes, so whichever of the two finishes last leaves the newest file.
   def copy_env_file(%Project{clone_path: clone} = project, %Task{} = task) do
     case with_clone_lock(clone, fn -> write_env_block(project, task) end) do
-      {:error, :not_running} -> {:error, "#{Path.join(task.worktree_path, ".env")}: the task's sandbox is not running"}
+      {:error, :not_running} -> {:error, "#{Path.join(task.checkout_path, ".env")}: the task's sandbox is not running"}
       written -> written
     end
   end

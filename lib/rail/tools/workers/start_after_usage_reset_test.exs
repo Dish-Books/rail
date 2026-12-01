@@ -60,8 +60,8 @@ defmodule Rail.Tools.Workers.StartAfterUsageResetTest do
           %{
             issue_id: issue.id,
             stage: :review,
-            worktree_name: "job-#{n}",
-            worktree_path: root,
+            branch_name: "job-#{n}",
+            checkout_path: root,
             scratch_path: Path.join(root, "scratch")
           },
           project.id

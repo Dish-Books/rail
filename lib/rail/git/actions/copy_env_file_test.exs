@@ -5,7 +5,7 @@ defmodule Rail.Git.Actions.CopyEnvFileTest do
   alias Rail.Tools
 
   setup do
-    create_task_checkout(project: [worktree_setup_script: "bin/setup"])
+    create_task_checkout(project: [setup_script: "bin/setup"])
   end
 
   test "a checkout with no .env of its own gets the clone's lines between Rail's markers, ignored by git", %{
@@ -56,7 +56,7 @@ defmodule Rail.Git.Actions.CopyEnvFileTest do
     worktree = Path.join(clone, ".worktrees/copy-env")
     git!(clone, ["worktree", "add", "--quiet", "-b", "copy-env", worktree])
 
-    assert :ok = Git.copy_env_file(project, %{task | worktree_path: worktree})
+    assert :ok = Git.copy_env_file(project, %{task | checkout_path: worktree})
     assert git!(worktree, ["status", "--porcelain"]) == ""
   end
 
@@ -101,7 +101,7 @@ defmodule Rail.Git.Actions.CopyEnvFileTest do
 
     test "reads the sandbox's .env and exclude file and writes both back, merged", %{
       project: project,
-      task: %{worktree_path: path} = task
+      task: %{checkout_path: path} = task
     } do
       env = Path.join(path, ".env")
       exclude = Path.join(path, ".git/info/exclude")
@@ -154,7 +154,7 @@ defmodule Rail.Git.Actions.CopyEnvFileTest do
     end
 
     test "says when the sandbox is not running, or could not be read", %{project: project, task: task} do
-      path = Path.join(task.worktree_path, ".env")
+      path = Path.join(task.checkout_path, ".env")
       message = "#{path}: the task's sandbox is not running"
       assert {:error, ^message} = Git.copy_env_file(project, task)
 

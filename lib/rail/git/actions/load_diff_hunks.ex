@@ -34,7 +34,7 @@ defmodule Rail.Git.Actions.LoadDiffHunks do
         {excerpts, _read} = Enum.map_reduce(ranges, %{}, &excerpt(&1, files, work_tree(task), &2))
         excerpts
 
-      {:error, :no_worktree} ->
+      {:error, :no_checkout} ->
         Enum.map(ranges, fn _range -> nil end)
     end
   end

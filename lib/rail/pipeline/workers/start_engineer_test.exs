@@ -17,8 +17,8 @@ defmodule Rail.Pipeline.Workers.StartEngineerTest do
 
   setup %{project: project} do
     stub(Git, :read_default_branch_file, fn _project, path -> {:error, "fatal: path '#{path}' does not exist"} end)
-    stub(Git, :branch_fingerprint, fn _worktree_path -> nil end)
-    stub(Git, :get_or_create_worktree, fn _project, task -> {:ok, task.worktree_path} end)
+    stub(Git, :branch_fingerprint, fn _checkout_path -> nil end)
+    stub(Git, :get_or_create_checkout, fn _project, task -> {:ok, task.checkout_path} end)
 
     {:ok, issue} = Issues.create_issue(system_scope(), project, %{title: "Start Engineer"})
     {:ok, task} = Pipeline.create_task(issue, :engineer)
@@ -52,7 +52,7 @@ defmodule Rail.Pipeline.Workers.StartEngineerTest do
 
   test "a task deleted while the job waited on its lock starts nothing", %{task: %Task{id: task_id} = task} do
     reject(Tools, :start_os_process, 2)
-    reject(Git, :get_or_create_worktree, 2)
+    reject(Git, :get_or_create_checkout, 2)
 
     pending =
       with_task_lock(task_id, fn ->
@@ -127,9 +127,9 @@ defmodule Rail.Pipeline.Workers.StartEngineerTest do
 
   describe "an approved custom stage's job on a task it moved to Review" do
     setup %{task: task} do
-      worktree_path = Path.join(task.scratch_path, "worktree")
-      Enum.each([worktree_path, worktree_path <> ".git"], &File.mkdir_p!/1)
-      {:ok, reviewing} = Pipeline.update_task(task, %{stage: :review, worktree_path: worktree_path})
+      checkout_path = Path.join(task.scratch_path, "worktree")
+      Enum.each([checkout_path, checkout_path <> ".git"], &File.mkdir_p!/1)
+      {:ok, reviewing} = Pipeline.update_task(task, %{stage: :review, checkout_path: checkout_path})
       on_exit(fn -> File.rm_rf(reviewing.scratch_path) end)
       stub(Git, :base_status, fn _path, _base -> %{behind: true, conflicts: []} end)
       %{task: reviewing}

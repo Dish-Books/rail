@@ -5,7 +5,7 @@ defmodule Rail.Pipeline.Actions.StartTask do
   """
 
   import Rail.Pipeline.Utils.ClaimForStarter
-  import Rail.Pipeline.Utils.MakeIssueWorktree
+  import Rail.Pipeline.Utils.MakeIssueCheckout
 
   alias Rail.Issues.Schemas.Issue
   alias Rail.Pipeline
@@ -43,7 +43,7 @@ defmodule Rail.Pipeline.Actions.StartTask do
 
   # The worktree comes first, as no transaction may wait on a git fetch.
   defp record_task(%Scope{} = scope, %Issue{project: %Project{} = project} = issue, first, planned?) do
-    with {:ok, _worktree_path} <- make_issue_worktree(project, issue),
+    with {:ok, _checkout_path} <- make_issue_checkout(project, issue),
          do: Repo.transaction(fn -> insert_task(scope, issue, first, planned?) end)
   end
 

@@ -105,7 +105,7 @@ defmodule Rail.Pipeline.Actions.StartPlanRunTest do
 
     # Git is only ever asked through Rail.Git, so a worktree is a plain directory where the task says it goes, on the
     # commit whose sha is all a's, and the repo has no prompts of its own.
-    stub(Git, :get_or_create_worktree, fn %Project{clone_path: ^clone_path}, %Task{worktree_path: path} ->
+    stub(Git, :get_or_create_checkout, fn %Project{clone_path: ^clone_path}, %Task{checkout_path: path} ->
       File.mkdir_p!(path)
       {:ok, path}
     end)
@@ -184,8 +184,8 @@ defmodule Rail.Pipeline.Actions.StartPlanRunTest do
     assert {:ok, %OsProcess{task_id: task_id, run: %Run{role_id: ^role_id}}} =
              Pipeline.start_plan_run(system_scope(), issue)
 
-    assert %Task{stage: :plan, worktree_path: worktree_path, scratch_path: scratch_path} = Repo.get!(Task, task_id)
-    assert File.dir?(worktree_path)
+    assert %Task{stage: :plan, checkout_path: checkout_path, scratch_path: scratch_path} = Repo.get!(Task, task_id)
+    assert File.dir?(checkout_path)
     assert File.dir?(Path.join(scratch_path, "design"))
     assert [%Run{role_id: ^role_id}] = Repo.all(from r in Run, where: r.task_id == ^task_id)
     assert_enqueued(worker: AdvanceTrackerState, args: %{issue_id: issue_id})
@@ -246,17 +246,17 @@ defmodule Rail.Pipeline.Actions.StartPlanRunTest do
 
     # The worktree is made before the task is recorded, so its id is only known from the attempt. No transaction is
     # open while git fetches, so nothing is recorded or claimed yet in here.
-    expect(Git, :get_or_create_worktree, fn _project, task ->
+    expect(Git, :get_or_create_checkout, fn _project, task ->
       send(test_pid, {:worktree_for, task.id})
       refute Repo.in_transaction?()
       refute Repo.exists?(from t in Task, where: t.issue_id == ^task.issue_id)
       assert %Issue{owner_user_id: nil} = Repo.get!(Issue, task.issue_id)
 
       {:error,
-       "Failed to create worktree at #{task.worktree_path} (git worktree add exited 128): fatal: not a git repository"}
+       "Failed to create worktree at #{task.checkout_path} (git worktree add exited 128): fatal: not a git repository"}
     end)
 
-    assert {:error, {:worktree_failed, _reason}} = Pipeline.start_plan_run(Scope.for_user(starter), issue)
+    assert {:error, {:checkout_failed, _reason}} = Pipeline.start_plan_run(Scope.for_user(starter), issue)
 
     assert_received {:worktree_for, task_id}
     refute_received {:pipeline_changed, ^task_id}
@@ -269,40 +269,33 @@ defmodule Rail.Pipeline.Actions.StartPlanRunTest do
   end
 
   # Plan reads and writes before it needs the app, so it starts at once and the setup joins the line behind it.
-  test "a project with a worktree setup script starts the Plan agent at once, with the setup beside it", %{
+  test "a project with a setup script starts the Plan agent at once, with the setup beside it", %{
     project: project,
     roles: %{plan: %Role{id: role_id}},
     issue: issue
   } do
-    {:ok, _project} = Projects.update_project(system_scope(), project, %{worktree_setup_script: "bin/setup"})
+    {:ok, _project} = Projects.update_project(system_scope(), project, %{setup_script: "bin/setup"})
     test_pid = self()
 
-    expect(Tools, :start_os_process, fn %Run{role_id: ^role_id, task: %Task{worktree_slot: slot}} = run, _argv ->
-      assert is_integer(slot)
+    expect(Tools, :start_os_process, fn %Run{role_id: ^role_id} = run, _argv ->
       send(test_pid, :agent)
       {:ok, %OsProcess{kind: :agent, task_id: run.task_id, run: run, task: run.task}}
     end)
 
-    expect(Tools, :start_command_process, fn %Run{role_id: ^role_id, task: %Task{worktree_slot: slot}} = run,
-                                             :setup,
-                                             "./bin/setup",
-                                             _opts ->
-      assert is_integer(slot)
+    expect(Tools, :start_command_process, fn %Run{role_id: ^role_id} = run, :setup, "./bin/setup", _opts ->
       assert_received :agent
       {:ok, %OsProcess{kind: :setup, task_id: run.task_id, run: run}}
     end)
 
     assert {:ok, %OsProcess{kind: :agent, task_id: task_id}} = Pipeline.start_plan_run(system_scope(), issue)
     assert [%Run{role_id: ^role_id, status: :running}] = Repo.all(from r in Run, where: r.task_id == ^task_id)
-    assert %Task{worktree_slot: slot} = Repo.get!(Task, task_id)
-    assert is_integer(slot)
   end
 
   test "a setup script that cannot start fails the plan, whose agent keeps working", %{
     project: project,
     issue: issue
   } do
-    {:ok, _project} = Projects.update_project(system_scope(), project, %{worktree_setup_script: "bin/setup"})
+    {:ok, _project} = Projects.update_project(system_scope(), project, %{setup_script: "bin/setup"})
 
     expect(Tools, :start_os_process, fn run, _argv ->
       {:ok, %OsProcess{kind: :agent, task_id: run.task_id, run: run, task: run.task}}
@@ -328,7 +321,7 @@ defmodule Rail.Pipeline.Actions.StartPlanRunTest do
       Pipeline.create_run(%{task_id: task.id, role_id: role.id, status: :running, started_at: DateTime.utc_now()})
 
     reject(&Tools.start_os_process/2)
-    reject(Git, :get_or_create_worktree, 2)
+    reject(Git, :get_or_create_checkout, 2)
 
     assert {:error, :task_exists} = Pipeline.start_plan_run(system_scope(), issue)
 
@@ -342,9 +335,9 @@ defmodule Rail.Pipeline.Actions.StartPlanRunTest do
     {:ok, starter} =
       Users.register_oauth_user(%{github_id: "gh_plan_racer", login: "plan-racer", email: "plan-racer@example.com"})
 
-    expect(Git, :get_or_create_worktree, fn _project, task ->
+    expect(Git, :get_or_create_checkout, fn _project, task ->
       {:ok, _theirs} = Pipeline.create_task(Repo.preload(issue, :project), :plan)
-      {:ok, task.worktree_path}
+      {:ok, task.checkout_path}
     end)
 
     reject(&Tools.start_os_process/2)
@@ -363,9 +356,9 @@ defmodule Rail.Pipeline.Actions.StartPlanRunTest do
   } do
     {:ok, %Task{id: task_id} = task} = Pipeline.create_task(Repo.preload(issue, :project), :plan)
     on_exit(fn -> File.rm_rf(task.scratch_path) end)
-    worktree_path = Path.join(task.scratch_path, "worktree")
-    Enum.each([worktree_path, worktree_path <> ".git"], &File.mkdir_p!/1)
-    {:ok, task} = Pipeline.update_task(task, %{worktree_path: worktree_path})
+    checkout_path = Path.join(task.scratch_path, "worktree")
+    Enum.each([checkout_path, checkout_path <> ".git"], &File.mkdir_p!/1)
+    {:ok, task} = Pipeline.update_task(task, %{checkout_path: checkout_path})
 
     {:ok, _ticket} = Pipeline.save_plan(task, %{title: "Attachments follow", description: "Body."})
     design = Path.join(task.scratch_path, "design")
@@ -380,7 +373,7 @@ defmodule Rail.Pipeline.Actions.StartPlanRunTest do
     File.write!(Path.join(design, "picked"), "rows")
     {:ok, _plan} = Pipeline.save_plan(task, %{plan: @plan, design: "rows"})
 
-    {:ok, %Run{id: run_id} = run} = Pipeline.start_or_resume_run(task, role, worktree_path)
+    {:ok, %Run{id: run_id} = run} = Pipeline.start_or_resume_run(task, role, checkout_path)
     test_pid = self()
 
     # A retry, or a task back at Plan, starts on the default branch as it is now, in its sandbox.

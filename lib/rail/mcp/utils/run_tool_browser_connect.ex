@@ -35,7 +35,7 @@ defmodule Rail.Mcp.Utils.RunToolBrowserConnect do
   import Rail.Mcp.Utils.AccountSeed
   import Rail.Mcp.Utils.BrowserName
   import Rail.Pipeline.Utils.FailPlanWithoutApp
-  import Rail.Pipeline.Utils.StartWorktreeSetup, only: [setup_live?: 1]
+  import Rail.Pipeline.Utils.StartSetup, only: [setup_live?: 1]
 
   alias Rail.Pipeline
   alias Rail.Pipeline.Schemas.Run
@@ -105,8 +105,8 @@ defmodule Rail.Mcp.Utils.RunToolBrowserConnect do
   defp web(_web), do: :ok
 
   # Every other stage's agent starts once the setup has finished, so only Plan's can ask before it has.
-  defp set_up(%Task{project: %Project{worktree_setup_script: script}} = task, :plan)
-       when script not in [nil, ""] and is_nil(task.worktree_setup_at) do
+  defp set_up(%Task{project: %Project{setup_script: script}} = task, :plan)
+       when script not in [nil, ""] and is_nil(task.setup_finished_at) do
     if setup_live?(task) do
       {:refused,
        "The worktree's setup script is still running, so the app cannot run yet. Nothing was opened. Carry on " <>

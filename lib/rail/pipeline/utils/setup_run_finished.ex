@@ -20,7 +20,7 @@ defmodule Rail.Pipeline.Utils.SetupRunFinished do
 
   @doc "Finishes `run` after its worktree setup script exited."
   def setup_run_finished(%Run{exit_code: 0, task: %Task{} = task, role: %Role{} = role} = run, _opts) do
-    {:ok, task} = task |> Task.changeset(%{worktree_setup_at: DateTime.utc_now()}) |> Repo.update()
+    {:ok, task} = task |> Task.changeset(%{setup_finished_at: DateTime.utc_now()}) |> Repo.update()
     run = %{run | task: task}
 
     # Marked set up first, so a save from here on writes it too and the later of the two wins.
@@ -59,7 +59,7 @@ defmodule Rail.Pipeline.Utils.SetupRunFinished do
 
       # Not set up after all, so Retry runs the script again and copies once the file can be written.
       {:error, message} ->
-        {:ok, task} = task |> Task.changeset(%{worktree_setup_at: nil}) |> Repo.update()
+        {:ok, task} = task |> Task.changeset(%{setup_finished_at: nil}) |> Repo.update()
 
         fail(
           %{run | task: task},
@@ -80,7 +80,7 @@ defmodule Rail.Pipeline.Utils.SetupRunFinished do
   stopped only says so: whoever stopped it stopped the run too.
   """
   def setup_beside_finished(%Run{task: %Task{} = task} = run, 0, _error) do
-    {:ok, task} = task |> Task.changeset(%{worktree_setup_at: DateTime.utc_now()}) |> Repo.update()
+    {:ok, task} = task |> Task.changeset(%{setup_finished_at: DateTime.utc_now()}) |> Repo.update()
     %Task{project: %Project{} = project} = Repo.preload(task, :project)
 
     case Git.copy_env_file(project, task) do
@@ -88,7 +88,7 @@ defmodule Rail.Pipeline.Utils.SetupRunFinished do
         beside_said(run, "[rail] The worktree is set up, so the app can run and `browser_connect` opens a browser.")
 
       {:error, message} ->
-        {:ok, _task} = task |> Task.changeset(%{worktree_setup_at: nil}) |> Repo.update()
+        {:ok, _task} = task |> Task.changeset(%{setup_finished_at: nil}) |> Repo.update()
         _error = fail_plan_without_app(run, "Rail could not write the project's .env into the worktree (#{message}).")
         reloaded(run)
     end

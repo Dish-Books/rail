@@ -13,8 +13,6 @@ defmodule Rail.Pipeline.Actions.CleanupTaskTest do
   alias Rail.Roles
   alias Rail.Users
 
-  @drop_worktree_databases Rail.Pipeline.Utils.DropWorktreeDatabases
-
   # Git is faked at its boundary: removing a clone, or a worktree and its branch, for real is for `Rail.Git`'s own tests.
   setup %{project: project} do
     stub(Git, :read_default_branch_file, fn _project, path -> {:error, "fatal: path '#{path}' does not exist"} end)
@@ -181,7 +179,7 @@ defmodule Rail.Pipeline.Actions.CleanupTaskTest do
   end
 
   test "cleans up the task's checkout and scratch directory", %{project: %{id: project_id}, task: task} do
-    worktree_path = Path.join(System.tmp_dir!(), "rail_cleanup_wt_#{System.unique_integer([:positive])}")
+    checkout_path = Path.join(System.tmp_dir!(), "rail_cleanup_wt_#{System.unique_integer([:positive])}")
     scratch_dir = Path.join(System.tmp_dir!(), "rail_cleanup_scratch_#{System.unique_integer([:positive])}")
     File.mkdir_p!(scratch_dir)
     File.write!(Path.join(scratch_dir, "scratch.txt"), "temporary content")
@@ -189,17 +187,17 @@ defmodule Rail.Pipeline.Actions.CleanupTaskTest do
     {:ok, %Task{} = task} =
       Pipeline.update_task(task, %{
         stage: :merged,
-        worktree_name: "cleanup-branch",
-        worktree_path: worktree_path,
+        branch_name: "cleanup-branch",
+        checkout_path: checkout_path,
         scratch_path: scratch_dir
       })
 
     expect(Git, :remove_task_checkout, fn %{id: ^project_id},
-                                          %Task{worktree_path: ^worktree_path, worktree_name: "cleanup-branch"} ->
+                                          %Task{checkout_path: ^checkout_path, branch_name: "cleanup-branch"} ->
       :ok
     end)
 
-    assert {:ok, %Task{worktree_path: ^worktree_path}} = Pipeline.cleanup_task(task)
+    assert {:ok, %Task{checkout_path: ^checkout_path}} = Pipeline.cleanup_task(task)
 
     refute File.exists?(scratch_dir)
   end
@@ -213,7 +211,7 @@ defmodule Rail.Pipeline.Actions.CleanupTaskTest do
     assert %{task: %Task{id: ^new_id}} = Repo.preload(issue, :task, force: true)
   end
 
-  test "handles cleanup gracefully when worktree_path is already nil", %{project: project, task: _task} do
+  test "handles cleanup gracefully when checkout_path is already nil", %{project: project, task: _task} do
     {:ok, issue_8709} = Issues.create_issue(system_scope(), project, %{title: "Issue", description: "Task 8709"})
 
     {:ok, task} = Pipeline.create_task(issue_8709, :plan)
@@ -221,8 +219,8 @@ defmodule Rail.Pipeline.Actions.CleanupTaskTest do
     {:ok, task} =
       Pipeline.update_task(task, %{
         stage: :merged,
-        worktree_name: "removed-worktree",
-        worktree_path: "/tmp/rail-removed-worktree"
+        branch_name: "removed-worktree",
+        checkout_path: "/tmp/rail-removed-worktree"
       })
 
     assert {:ok, %Task{}} = Pipeline.cleanup_task(task)
@@ -237,15 +235,5 @@ defmodule Rail.Pipeline.Actions.CleanupTaskTest do
 
     assert {:ok, %Task{cleaned_up_at: %DateTime{} = first}} = Pipeline.cleanup_task(task)
     assert {:ok, %Task{cleaned_up_at: ^first}} = Pipeline.cleanup_task(Repo.reload!(task))
-  end
-
-  test "frees the task's worktree slot and drops its databases, so a new worktree would need setting up again", %{
-    task: task
-  } do
-    {:ok, task} = Pipeline.update_task(task, %{worktree_slot: 2, worktree_setup_at: DateTime.utc_now()})
-    # The databases its setup made go with it, since the next task to claim the slot sets up afresh.
-    expect(@drop_worktree_databases, :drop_worktree_databases, fn %Task{worktree_slot: 2} -> ["app_dev_rail2"] end)
-
-    assert {:ok, %Task{worktree_slot: nil, worktree_setup_at: nil}} = Pipeline.cleanup_task(task)
   end
 end

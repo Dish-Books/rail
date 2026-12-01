@@ -69,7 +69,7 @@ defmodule Rail.Issues.Actions.RunIssueChat do
           finish(issue, {:error, "The agent's pass crashed: #{Exception.message(exception)}"})
           reraise exception, __STACKTRACE__
       after
-        _removed = Git.remove_worktree(issue.project.clone_path, worktree_path(issue))
+        _removed = Git.remove_clone(issue.project.clone_path, checkout_path(issue))
       end
 
     finish(issue, outcome)
@@ -85,7 +85,7 @@ defmodule Rail.Issues.Actions.RunIssueChat do
     with {:ok, role} <- role(issue),
          :ok <- check_tools(issue, role),
          :ok <- write_files(issue),
-         {:ok, worktree} <- Git.checkout_detached_worktree(issue.project, worktree_path(issue)),
+         {:ok, worktree} <- Git.clone_default_branch(issue.project, checkout_path(issue)),
          {:ok, _output} <- agent(issue, role, worktree, token),
          {:ok, result} <- read_result(issue) do
       apply_result(issue, result)
@@ -276,7 +276,7 @@ defmodule Rail.Issues.Actions.RunIssueChat do
   defp error_message(reason) when is_binary(reason), do: reason
   defp error_message(reason), do: "The agent failed: #{inspect(reason)}"
 
-  defp worktree_path(%Issue{id: id, project: project}), do: Path.join(project.clone_path, ".worktrees/issue-chat-#{id}")
+  defp checkout_path(%Issue{id: id, project: project}), do: Path.join(project.clone_path, ".worktrees/issue-chat-#{id}")
 
   defp issue_file(%Issue{} = issue) do
     comments =

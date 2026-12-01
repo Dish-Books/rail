@@ -48,9 +48,9 @@ defmodule Rail.Pipeline.Actions.RunCiTest do
 
     # Git is only ever asked through Rail.Git, so the worktree is a plain directory, clean, on the commit whose sha is
     # all a's.
-    worktree_path = Path.join(System.tmp_dir!(), "run_ci_worktree_#{System.unique_integer([:positive])}")
-    Enum.each([worktree_path, worktree_path <> ".git"], &File.mkdir_p!/1)
-    on_exit(fn -> File.rm_rf(worktree_path) end)
+    checkout_path = Path.join(System.tmp_dir!(), "run_ci_worktree_#{System.unique_integer([:positive])}")
+    Enum.each([checkout_path, checkout_path <> ".git"], &File.mkdir_p!/1)
+    on_exit(fn -> File.rm_rf(checkout_path) end)
 
     task =
       %Task{}
@@ -58,8 +58,8 @@ defmodule Rail.Pipeline.Actions.RunCiTest do
         %{
           issue_id: issue.id,
           stage: :engineer,
-          worktree_name: "rci-1",
-          worktree_path: worktree_path,
+          branch_name: "rci-1",
+          checkout_path: checkout_path,
           scratch_path: Path.join(System.tmp_dir!(), "run_ci_#{System.unique_integer([:positive])}")
         },
         project.id
@@ -77,13 +77,13 @@ defmodule Rail.Pipeline.Actions.RunCiTest do
       })
 
     stub(Git, :credential_env, fn _project -> {:ok, %{"RAIL_GIT_TOKEN" => "ghs_token"}} end)
-    stub(Git, :worktree_dirty?, fn _path -> false end)
+    stub(Git, :checkout_dirty?, fn _path -> false end)
 
     stub(Git, :branch_fingerprint, fn _path ->
       %{head_sha: String.duplicate("a", 40), dirty_digest: String.duplicate("0", 64)}
     end)
 
-    %{project: project, role: role, run: run, worktree_path: worktree_path}
+    %{project: project, role: role, run: run, checkout_path: checkout_path}
   end
 
   # A person asking for CI is saying the work is ready, as a commit from them does.
@@ -136,7 +136,7 @@ defmodule Rail.Pipeline.Actions.RunCiTest do
     project: project,
     role: role,
     run: %{id: run_id} = run,
-    worktree_path: worktree_path
+    checkout_path: checkout_path
   } do
     stub(Rail, :local_cpus, fn -> 8 end)
     {:ok, project} = Projects.update_project(system_scope(), project, %{ci_reserved_cpus: 4})
@@ -195,8 +195,8 @@ defmodule Rail.Pipeline.Actions.RunCiTest do
         %{
           issue_id: other_issue.id,
           stage: :engineer,
-          worktree_name: "oci-1",
-          worktree_path: worktree_path,
+          branch_name: "oci-1",
+          checkout_path: checkout_path,
           scratch_path: Path.join(System.tmp_dir!(), "run_ci_#{System.unique_integer([:positive])}")
         },
         other_project.id
@@ -237,8 +237,8 @@ defmodule Rail.Pipeline.Actions.RunCiTest do
     assert {:error, :stage_running} = Pipeline.run_ci(system_scope(), run)
   end
 
-  test "uncommitted work is committed first, not run past", %{run: run, worktree_path: worktree_path} do
-    expect(Git, :worktree_dirty?, fn %{worktree_path: ^worktree_path} -> true end)
+  test "uncommitted work is committed first, not run past", %{run: run, checkout_path: checkout_path} do
+    expect(Git, :checkout_dirty?, fn %{checkout_path: ^checkout_path} -> true end)
 
     assert {:error, :uncommitted_changes} = Pipeline.run_ci(system_scope(), run)
   end

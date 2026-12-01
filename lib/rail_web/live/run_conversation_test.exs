@@ -291,7 +291,7 @@ defmodule RailWeb.Live.RunConversationTest do
       second = Repo.insert!(%Question{task_id: run.task_id, run_id: run.id, prompt: "Which region?"})
       stub(Tools, :start_os_process, fn spawned, _argv -> {:ok, %OsProcess{run: spawned}} end)
       # Sending answers resumes the run, in a worktree the project has no clone to make.
-      stub(Git, :get_or_create_worktree, fn _project, _task -> {:error, "There is no clone to make it from."} end)
+      stub(Git, :get_or_create_checkout, fn _project, _task -> {:error, "There is no clone to make it from."} end)
 
       {:ok, reader} =
         Users.register_oauth_user(%{github_id: "gh_cnv_qst", login: "nell", name: "Nell", email: "n@example.com"})
@@ -830,7 +830,7 @@ defmodule RailWeb.Live.RunConversationTest do
     roles: roles,
     roles_map: roles_map
   } do
-    {:ok, task} = Pipeline.update_task(task, %{worktree_path: "/work/tree"})
+    {:ok, task} = Pipeline.update_task(task, %{checkout_path: "/work/tree"})
 
     {:ok, run} =
       Pipeline.create_run(%{
@@ -1810,10 +1810,10 @@ defmodule RailWeb.Live.RunConversationTest do
       stub(Git, :load_diff, fn _scope, _task, _filter, _previous -> {:ok, []} end)
       # Nothing the findings name is on the branch, so none of their places has lines to show.
       stub(Git, :load_diff_hunks, fn _scope, _task, ranges -> Enum.map(ranges, fn _range -> nil end) end)
-      stub(Git, :branch_fingerprint, fn _worktree_path -> %{head_sha: String.duplicate("a", 40), dirty_digest: ""} end)
-      stub(Git, :worktree_dirty?, fn _worktree_path -> false end)
+      stub(Git, :branch_fingerprint, fn _checkout_path -> %{head_sha: String.duplicate("a", 40), dirty_digest: ""} end)
+      stub(Git, :checkout_dirty?, fn _checkout_path -> false end)
 
-      {:ok, task} = Pipeline.update_task(task, %{stage: :review, worktree_path: worktree})
+      {:ok, task} = Pipeline.update_task(task, %{stage: :review, checkout_path: worktree})
       on_exit(fn -> File.rm_rf(task.scratch_path) end)
 
       {:ok, run} =

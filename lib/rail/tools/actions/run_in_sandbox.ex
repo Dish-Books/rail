@@ -10,7 +10,6 @@ defmodule Rail.Tools.Actions.RunInSandbox do
 
   import Rail.Tools.Utils.DecodeUtf8Lenient
   import Rail.Tools.Utils.Env
-  import Rail.Tools.Utils.WorktreeEnv
 
   alias Rail.Repo
   alias Rail.Tools
@@ -47,7 +46,7 @@ defmodule Rail.Tools.Actions.RunInSandbox do
     with conn when is_pid(conn) <- RunnerSocket.whereis(sandbox_id) || {:error, :not_running} do
       id = UXID.generate!(prefix: "exec")
       argv = ["timeout", "-k", "5", "#{timeout_ms / 1000}", "/bin/sh", "-c", command]
-      exec = %{"argv" => argv, "env" => env(worktree_env(task)), "cwd" => task.worktree_path, "files" => []}
+      exec = %{"argv" => argv, "env" => env(%{}), "cwd" => task.checkout_path, "files" => []}
       RunnerSocket.follow(conn, id, self(), 0, 0, Map.merge(exec, %{"stdin" => nil, "stderr" => "merge"}))
       deadline = System.monotonic_time(:millisecond) + timeout_ms
       result = collect(conn, id, [], 0, deadline)
@@ -61,7 +60,7 @@ defmodule Rail.Tools.Actions.RunInSandbox do
        when is_binary(container_id) do
     # Rail stopping its wait does not stop an exec, so the container kills the command at the same limit.
     argv = ["timeout", "-k", "5", "#{timeout_ms / 1000}", "/bin/sh", "-c", command]
-    exec = Task.async(fn -> Docker.exec_in_container(container_id, argv, worktree_env(task), task.worktree_path) end)
+    exec = Task.async(fn -> Docker.exec_in_container(container_id, argv, %{}, task.checkout_path) end)
 
     case Task.yield(exec, timeout_ms) || Task.shutdown(exec, :brutal_kill) do
       {:ok, result} -> result
@@ -71,8 +70,8 @@ defmodule Rail.Tools.Actions.RunInSandbox do
 
   defp run(%OsProcess{runtime: :local}, task, command, timeout_ms) do
     case Tools.run("/bin/sh", ["-c", command],
-           cd: task.worktree_path,
-           env: worktree_env(task),
+           cd: task.checkout_path,
+           env: %{},
            stderr_to_stdout: true,
            timeout: timeout_ms
          ) do

@@ -15,8 +15,8 @@ defmodule Rail.Tools.Actions.StartCommandProcessTest do
 
   setup do
     tmp_dir = Path.join(System.tmp_dir!(), "start_command_test_#{System.unique_integer([:positive])}")
-    worktree_path = Path.join(tmp_dir, "worktree")
-    File.mkdir_p!(worktree_path)
+    checkout_path = Path.join(tmp_dir, "worktree")
+    File.mkdir_p!(checkout_path)
     on_exit(fn -> File.rm_rf(tmp_dir) end)
 
     project =
@@ -56,10 +56,9 @@ defmodule Rail.Tools.Actions.StartCommandProcessTest do
         %{
           issue_id: issue.id,
           stage: :engineer,
-          worktree_name: "cmd-1",
-          worktree_path: worktree_path,
-          scratch_path: Path.join(tmp_dir, "scratch"),
-          worktree_slot: 4
+          branch_name: "cmd-1",
+          checkout_path: checkout_path,
+          scratch_path: Path.join(tmp_dir, "scratch")
         },
         project.id
       )
@@ -68,15 +67,15 @@ defmodule Rail.Tools.Actions.StartCommandProcessTest do
     {:ok, run} =
       Pipeline.create_run(%{task_id: task.id, role_id: role.id, status: :running, started_at: DateTime.utc_now()})
 
-    %{run: run, worktree_path: worktree_path, clone_path: project.clone_path}
+    %{run: run, checkout_path: checkout_path, clone_path: project.clone_path}
   end
 
-  test "runs the command in the worktree with its ports, and records how it exited", %{
+  test "runs the command in the checkout, and records how it exited", %{
     run: run,
-    worktree_path: worktree_path
+    checkout_path: checkout_path
   } do
     expect(FollowerSupervisor, :start_follower, fn _os_process, [port: _port] -> {:ok, self()} end)
-    command = "pwd; echo $RAIL_PORT_BASE; echo clone=$RAIL_CLONE_PATH; exit 3"
+    command = "pwd; echo clone=$RAIL_CLONE_PATH; exit 3"
 
     assert {:ok, %OsProcess{kind: :setup, status: :running, command: ^command} = os_process} =
              Tools.start_command_process(run, :setup, command)
@@ -84,8 +83,7 @@ defmodule Rail.Tools.Actions.StartCommandProcessTest do
     eventually(fn -> assert File.read(OsProcess.exit_path(os_process)) == {:ok, "3\n"} end)
 
     assert {:ok, output} = File.read(os_process.stream_path)
-    assert output =~ Path.basename(worktree_path)
-    assert output =~ "20400"
+    assert output =~ Path.basename(checkout_path)
     assert output =~ "clone=\n"
   end
 
@@ -93,10 +91,10 @@ defmodule Rail.Tools.Actions.StartCommandProcessTest do
   # PATH with no Erlang of its own, as a sandbox has.
   test "a command needing a tool mise has no install of fails fast, rather than building it", %{
     run: run,
-    worktree_path: worktree_path
+    checkout_path: checkout_path
   } do
     expect(FollowerSupervisor, :start_follower, fn _os_process, _opts -> {:ok, self()} end)
-    File.write!(Path.join(worktree_path, ".tool-versions"), "erlang 0.0.0-rail\n")
+    File.write!(Path.join(checkout_path, ".tool-versions"), "erlang 0.0.0-rail\n")
     command = ~s|PATH="$(dirname "$(command -v mise)"):/usr/bin:/bin" mise exec -- erl -version|
 
     assert {:ok, %OsProcess{status: :running, stream_path: stream_path} = os_process} =
@@ -121,12 +119,12 @@ defmodule Rail.Tools.Actions.StartCommandProcessTest do
 
   test "a worktree that is not there fails the process before anything runs", %{
     run: run,
-    worktree_path: worktree_path
+    checkout_path: checkout_path
   } do
-    File.rm_rf!(worktree_path)
+    File.rm_rf!(checkout_path)
     reject(FollowerSupervisor, :start_follower, 2)
 
-    assert {:error, {:bad_cwd, ^worktree_path}} = Tools.start_command_process(run, :setup, "true")
+    assert {:error, {:bad_cwd, ^checkout_path}} = Tools.start_command_process(run, :setup, "true")
     assert [%OsProcess{status: :failed}] = Tools.list_os_processes(run_id: run.id, kind: :setup)
   end
 

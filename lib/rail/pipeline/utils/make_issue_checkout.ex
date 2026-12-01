@@ -1,4 +1,4 @@
-defmodule Rail.Pipeline.Utils.MakeIssueWorktree do
+defmodule Rail.Pipeline.Utils.MakeIssueCheckout do
   @moduledoc """
   Makes the worktree a start's task will work in before the task exists, so no transaction is open while git fetches:
   a fetch can outlast the pool's hold on a connection. The path is drawn from the issue alone, so the task the start
@@ -16,18 +16,18 @@ defmodule Rail.Pipeline.Utils.MakeIssueWorktree do
   alias Rail.Repo
 
   @doc """
-  Gets or creates the worktree for `issue`'s task in `project` and returns `{:ok, worktree_path}`, or
-  `{:error, :task_exists}` for an issue with a live task, with no git asked, or `{:error, {:worktree_failed, reason}}`.
+  Gets or creates the worktree for `issue`'s task in `project` and returns `{:ok, checkout_path}`, or
+  `{:error, :task_exists}` for an issue with a live task, with no git asked, or `{:error, {:checkout_failed, reason}}`.
   """
-  def make_issue_worktree(%Project{} = project, %Issue{} = issue) do
+  def make_issue_checkout(%Project{} = project, %Issue{} = issue) do
     if Repo.exists?(from(t in Task, where: t.issue_id == ^issue.id and is_nil(t.cleaned_up_at))) do
       {:error, :task_exists}
     else
       task = project |> build_task(issue, %{}) |> Changeset.apply_changes()
 
-      case Git.get_or_create_worktree(project, task) do
-        {:ok, worktree_path} -> {:ok, worktree_path}
-        {:error, reason} -> {:error, {:worktree_failed, reason}}
+      case Git.get_or_create_checkout(project, task) do
+        {:ok, checkout_path} -> {:ok, checkout_path}
+        {:error, reason} -> {:error, {:checkout_failed, reason}}
       end
     end
   end

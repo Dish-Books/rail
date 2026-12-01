@@ -41,5 +41,5 @@ defmodule RailWeb.Mcp.TaskJSON do
 
   # A split's children carry the work, so its own worktree name is no branch anyone pushes to.
   defp branch(%Task{stage: :split}), do: nil
-  defp branch(%Task{worktree_name: name}), do: name
+  defp branch(%Task{branch_name: name}), do: name
 end

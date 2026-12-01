@@ -40,10 +40,10 @@ defmodule Rail.Pipeline.Actions.RunFinishedTest do
     worktree = Path.join(task.scratch_path, "worktree")
     Enum.each([worktree, worktree <> ".git"], &File.mkdir_p!/1)
     head = String.duplicate("a", 40)
-    stub(Git, :get_or_create_worktree, fn _project, task -> {:ok, task.worktree_path} end)
+    stub(Git, :get_or_create_checkout, fn _project, task -> {:ok, task.checkout_path} end)
     stub(Git, :branch_fingerprint, fn _path -> %{head_sha: head, dirty_digest: "clean"} end)
     stub(Git, :branch_unpushed?, fn _path -> false end)
-    stub(Git, :worktree_dirty?, fn _path -> false end)
+    stub(Git, :checkout_dirty?, fn _path -> false end)
     stub(Git, :base_status, fn _path, "main" -> %{behind: false, conflicts: []} end)
 
     stub(Git, :read_default_branch_file, fn _project, path ->
@@ -208,7 +208,7 @@ defmodule Rail.Pipeline.Actions.RunFinishedTest do
     worktree: worktree,
     exited: exited
   } do
-    {:ok, _task} = Pipeline.update_task(task, %{worktree_path: worktree})
+    {:ok, _task} = Pipeline.update_task(task, %{checkout_path: worktree})
     {run, os_process} = exited.(:plan, %{pending_chat: "Please also add a test"})
 
     test_pid = self()
@@ -230,7 +230,7 @@ defmodule Rail.Pipeline.Actions.RunFinishedTest do
     task: task,
     exited: exited
   } do
-    {:ok, _task} = Pipeline.update_task(task, %{worktree_path: create_temp_git_repo()})
+    {:ok, _task} = Pipeline.update_task(task, %{checkout_path: create_temp_git_repo()})
     {_run, os_process} = exited.(:plan, %{pending_chat: "Please also add a test"})
 
     expect(Tools, :start_os_process, fn spawned, _argv -> {:ok, %OsProcess{run: spawned}} end)
@@ -352,7 +352,7 @@ defmodule Rail.Pipeline.Actions.RunFinishedTest do
     worktree: worktree,
     exited: exited
   } do
-    {:ok, task} = Pipeline.update_task(task, %{stage: :engineer, worktree_path: worktree})
+    {:ok, task} = Pipeline.update_task(task, %{stage: :engineer, checkout_path: worktree})
 
     %BrowserSession{}
     |> BrowserSession.changeset(%{task_id: task.id, name: "engineer", status: :running})
@@ -372,7 +372,7 @@ defmodule Rail.Pipeline.Actions.RunFinishedTest do
     worktree: worktree,
     exited: exited
   } do
-    {:ok, task} = Pipeline.update_task(task, %{stage: :review, worktree_path: worktree})
+    {:ok, task} = Pipeline.update_task(task, %{stage: :review, checkout_path: worktree})
     {:ok, _saved} = Pipeline.save_report(task, :qa, "Two rows.")
     {_run, os_process} = exited.(:qa, %{})
     reject(Tools, :start_os_process, 2)
@@ -425,7 +425,7 @@ defmodule Rail.Pipeline.Actions.RunFinishedTest do
   # would otherwise unwind leaving a run that looks finished, moved nothing and
   # said nothing about why.
   test "a finish that blows up says so on the run", %{task: task, worktree: worktree, exited: exited} do
-    {:ok, task} = Pipeline.update_task(task, %{stage: :review, worktree_path: worktree})
+    {:ok, task} = Pipeline.update_task(task, %{stage: :review, checkout_path: worktree})
     {:ok, _pass} = Pipeline.save_review(task)
     stub(Git, :branch_fingerprint, fn _path -> raise "git fell over" end)
 
@@ -447,7 +447,7 @@ defmodule Rail.Pipeline.Actions.RunFinishedTest do
   end
 
   test "an engineer turn stopped part way hands nothing over", %{task: task, worktree: worktree, exited: exited} do
-    {:ok, _task} = Pipeline.update_task(task, %{stage: :engineer, worktree_path: worktree})
+    {:ok, _task} = Pipeline.update_task(task, %{stage: :engineer, checkout_path: worktree})
     {_run, os_process} = exited.(:engineer, %{})
     stub(Git, :branch_unpushed?, fn _path -> true end)
 
@@ -461,7 +461,7 @@ defmodule Rail.Pipeline.Actions.RunFinishedTest do
     worktree: worktree,
     exited: exited
   } do
-    {:ok, task} = Pipeline.update_task(task, %{stage: :engineer, worktree_path: worktree})
+    {:ok, task} = Pipeline.update_task(task, %{stage: :engineer, checkout_path: worktree})
     {_run, os_process} = exited.(:engineer, %{})
 
     stub(Git, :branch_unpushed?, fn _path -> false end)
@@ -476,9 +476,9 @@ defmodule Rail.Pipeline.Actions.RunFinishedTest do
     worktree: worktree,
     exited: exited
   } do
-    {:ok, _task} = Pipeline.update_task(task, %{stage: :engineer, worktree_path: worktree})
+    {:ok, _task} = Pipeline.update_task(task, %{stage: :engineer, checkout_path: worktree})
     {%Run{id: run_id}, os_process} = exited.(:engineer, %{})
-    expect(Git, :branch_unpushed?, fn %{worktree_path: ^worktree} -> true end)
+    expect(Git, :branch_unpushed?, fn %{checkout_path: ^worktree} -> true end)
 
     expect(Pipeline, :hand_over_work, fn _scope, %Run{id: ^run_id} = run -> {:ok, run} end)
 
@@ -487,10 +487,10 @@ defmodule Rail.Pipeline.Actions.RunFinishedTest do
 
   # What the turn left uncommitted is not sent on, so it is said rather than lost.
   test "an engineer turn says what it left uncommitted", %{task: task, worktree: worktree, exited: exited} do
-    {:ok, _task} = Pipeline.update_task(task, %{stage: :engineer, worktree_path: worktree})
+    {:ok, _task} = Pipeline.update_task(task, %{stage: :engineer, checkout_path: worktree})
     {run, os_process} = exited.(:engineer, %{})
 
-    stub(Git, :worktree_dirty?, fn %{worktree_path: ^worktree} -> true end)
+    stub(Git, :checkout_dirty?, fn %{checkout_path: ^worktree} -> true end)
 
     assert {:ok, %Run{stage_outcome: :in_progress, error: nil}} = Pipeline.run_finished(os_process, %{exit_code: 0})
 
@@ -505,7 +505,7 @@ defmodule Rail.Pipeline.Actions.RunFinishedTest do
     worktree: worktree,
     exited: exited
   } do
-    {:ok, task} = Pipeline.update_task(task, %{stage: :engineer, worktree_path: worktree})
+    {:ok, task} = Pipeline.update_task(task, %{stage: :engineer, checkout_path: worktree})
     {_run, os_process} = exited.(:engineer, %{stage_outcome: :done})
     stub(Git, :branch_unpushed?, fn _path -> true end)
 
@@ -521,10 +521,10 @@ defmodule Rail.Pipeline.Actions.RunFinishedTest do
     worktree: worktree,
     exited: exited
   } do
-    {:ok, task} = Pipeline.update_task(task, %{stage: :review, worktree_path: worktree})
+    {:ok, task} = Pipeline.update_task(task, %{stage: :review, checkout_path: worktree})
     {_run, os_process} = exited.(:engineer, %{stage_outcome: :done})
     stub(Git, :branch_unpushed?, fn _path -> true end)
-    stub(Git, :worktree_dirty?, fn _path -> true end)
+    stub(Git, :checkout_dirty?, fn _path -> true end)
 
     reject(&Pipeline.hand_over_work/2)
 
@@ -658,7 +658,7 @@ defmodule Rail.Pipeline.Actions.RunFinishedTest do
     roles: roles,
     exited: exited
   } do
-    {:ok, task} = Pipeline.update_task(task, %{stage: :engineer, worktree_path: worktree})
+    {:ok, task} = Pipeline.update_task(task, %{stage: :engineer, checkout_path: worktree})
     {_run, os_process} = exited.(:engineer, %{})
     os_process = os_process |> OsProcess.changeset(%{kind: :setup}) |> Repo.update!()
     %{id: engineer_role_id} = roles[:engineer]
@@ -668,7 +668,7 @@ defmodule Rail.Pipeline.Actions.RunFinishedTest do
     assert {:ok, %Run{role_id: ^engineer_role_id, status: :running}} =
              Pipeline.run_finished(os_process, %{exit_code: 0})
 
-    assert %Task{worktree_setup_at: %DateTime{}} = Repo.reload!(task)
+    assert %Task{setup_finished_at: %DateTime{}} = Repo.reload!(task)
   end
 
   test "a curator whose worktree needed setting up first starts once the setup finishes", %{
@@ -677,7 +677,7 @@ defmodule Rail.Pipeline.Actions.RunFinishedTest do
     worktree: worktree
   } do
     {:ok, curator} = Roles.get_role(project_id: project.id, stage: :curator)
-    {:ok, task} = Pipeline.update_task(task, %{stage: :finalize, worktree_path: worktree})
+    {:ok, task} = Pipeline.update_task(task, %{stage: :finalize, checkout_path: worktree})
 
     {:ok, %Run{id: run_id} = run} =
       Pipeline.create_run(%{task_id: task.id, role_id: curator.id, status: :running, started_at: DateTime.utc_now()})
@@ -710,7 +710,7 @@ defmodule Rail.Pipeline.Actions.RunFinishedTest do
     assert {:ok, %Run{error: "The worktree setup script failed (Exited with code 1)." <> _rest}} =
              Pipeline.run_finished(os_process, %{exit_code: 1, error: "Exited with code 1"})
 
-    assert %Task{worktree_setup_at: nil} = Repo.reload!(task)
+    assert %Task{setup_finished_at: nil} = Repo.reload!(task)
   end
 
   test "a worktree set up under a conversation already going sends the message that was waiting", %{
@@ -718,7 +718,7 @@ defmodule Rail.Pipeline.Actions.RunFinishedTest do
     worktree: worktree,
     exited: exited
   } do
-    {:ok, _task} = Pipeline.update_task(task, %{stage: :engineer, worktree_path: worktree})
+    {:ok, _task} = Pipeline.update_task(task, %{stage: :engineer, checkout_path: worktree})
     {run, _agent_process} = exited.(:engineer, %{status: :finished, pending_chat: "Keep going"})
 
     setup_process =
@@ -750,7 +750,7 @@ defmodule Rail.Pipeline.Actions.RunFinishedTest do
     worktree: worktree,
     exited: exited
   } do
-    {:ok, _task} = Pipeline.update_task(task, %{stage: :engineer, worktree_path: worktree})
+    {:ok, _task} = Pipeline.update_task(task, %{stage: :engineer, checkout_path: worktree})
     {run, os_process} = exited.(:engineer, %{pending_chat: "Also check the logs"})
     os_process = os_process |> OsProcess.changeset(%{kind: :setup}) |> Repo.update!()
 
@@ -771,7 +771,7 @@ defmodule Rail.Pipeline.Actions.RunFinishedTest do
     reject(Tools, :start_os_process, 2)
 
     assert {:ok, %Run{status: :finished, error: nil}} = Pipeline.run_finished(os_process, %{exit_code: 0})
-    assert %Task{stage: :review, worktree_setup_at: %DateTime{}} = Repo.reload!(task)
+    assert %Task{stage: :review, setup_finished_at: %DateTime{}} = Repo.reload!(task)
   end
 
   describe "a worktree setup on a project with a .env" do
@@ -791,10 +791,10 @@ defmodule Rail.Pipeline.Actions.RunFinishedTest do
           key: "senv#{unique}",
           default_branch: "main",
           clone_path: clone,
-          worktree_setup_script: "scripts/setup.sh"
+          setup_script: "scripts/setup.sh"
         })
 
-      {:ok, task} = Pipeline.update_task(task, %{stage: :review, worktree_path: worktree})
+      {:ok, task} = Pipeline.update_task(task, %{stage: :review, checkout_path: worktree})
       Repo.update_all(from(t in Task, where: t.id == ^task.id), set: [project_id: project_id])
 
       :ok
@@ -833,7 +833,7 @@ defmodule Rail.Pipeline.Actions.RunFinishedTest do
       assert {:ok, %Run{error: "Rail could not write the project's .env into the worktree (" <> _rest}} =
                Pipeline.run_finished(os_process, %{exit_code: 0})
 
-      assert %Task{worktree_setup_at: nil} = Repo.reload!(task)
+      assert %Task{setup_finished_at: nil} = Repo.reload!(task)
       assert [%Run{id: ^setup_run_id}] = Repo.all(from(r in Run, where: r.task_id == ^task.id))
     end
 
@@ -888,7 +888,7 @@ defmodule Rail.Pipeline.Actions.RunFinishedTest do
   # Plan plans while its worktree is set up, so the setup beside it says nothing about the run, which is the agent's.
   describe "a worktree setup beside Plan's agent" do
     setup %{task: task, worktree: worktree, exited: exited} do
-      {:ok, task} = Pipeline.update_task(task, %{stage: :plan, worktree_path: worktree})
+      {:ok, task} = Pipeline.update_task(task, %{stage: :plan, checkout_path: worktree})
       {run, _agent} = exited.(:plan, %{})
 
       setup_process =
@@ -915,7 +915,7 @@ defmodule Rail.Pipeline.Actions.RunFinishedTest do
       assert {:ok, %Run{status: :running, error: nil, exit_code: nil}} =
                Pipeline.run_finished(setup_process, %{exit_code: 0}, async: false)
 
-      assert %Task{stage: :plan, worktree_setup_at: %DateTime{}} = Repo.reload!(task)
+      assert %Task{stage: :plan, setup_finished_at: %DateTime{}} = Repo.reload!(task)
       assert %Run{status: :running, completed_at: nil, stage_outcome: :in_progress} = Repo.reload!(run)
       assert %OsProcess{status: :finished} = Repo.reload!(setup_process)
       assert Enum.any?(Pipeline.list_run_events(run), &(&1.line =~ "The worktree is set up"))
@@ -927,7 +927,7 @@ defmodule Rail.Pipeline.Actions.RunFinishedTest do
                Pipeline.run_finished(setup_process, %{exit_code: 1, error: "Exited with code 1"}, async: false)
 
       assert rest =~ "never from the code alone, so the plan failed"
-      assert %Task{worktree_setup_at: nil} = Repo.reload!(task)
+      assert %Task{setup_finished_at: nil} = Repo.reload!(task)
       assert %Run{status: :running, error: "The worktree setup script failed" <> _rest} = Repo.reload!(run)
     end
 
@@ -939,7 +939,7 @@ defmodule Rail.Pipeline.Actions.RunFinishedTest do
       {:ok, _finished} = Pipeline.update_run(run, %{status: :finished})
 
       assert {:ok, %Run{status: :finished}} = Pipeline.run_finished(setup_process, %{exit_code: -1}, async: false)
-      assert %Task{worktree_setup_at: nil} = Repo.reload!(task)
+      assert %Task{setup_finished_at: nil} = Repo.reload!(task)
       assert Enum.any?(Pipeline.list_run_events(run), &(&1.line =~ "The worktree setup was stopped"))
     end
 
@@ -964,7 +964,7 @@ defmodule Rail.Pipeline.Actions.RunFinishedTest do
           key: "senvb#{unique}",
           default_branch: "main",
           clone_path: clone,
-          worktree_setup_script: "scripts/setup.sh"
+          setup_script: "scripts/setup.sh"
         })
 
       Repo.update_all(from(t in Task, where: t.id == ^task.id), set: [project_id: project_id])
@@ -972,7 +972,7 @@ defmodule Rail.Pipeline.Actions.RunFinishedTest do
       assert {:ok, %Run{status: :running, error: "Rail could not write the project's .env into the worktree" <> _rest}} =
                Pipeline.run_finished(setup_process, %{exit_code: 0}, async: false)
 
-      assert %Task{worktree_setup_at: nil} = Repo.reload!(task)
+      assert %Task{setup_finished_at: nil} = Repo.reload!(task)
       assert %Run{error: "Rail could not write the project's .env" <> _rest} = Repo.reload!(run)
     end
   end
@@ -981,7 +981,7 @@ defmodule Rail.Pipeline.Actions.RunFinishedTest do
     # Another run's sandbox holds all 4 CPUs the test machine has (config/test.exs).
     setup %{project: project, task: task, worktree: worktree, roles: roles} do
       {:ok, _project} = Projects.update_project(system_scope(), project, %{ci_command: "mise run ci"})
-      {:ok, task} = Pipeline.update_task(task, %{stage: :engineer, worktree_path: worktree})
+      {:ok, task} = Pipeline.update_task(task, %{stage: :engineer, checkout_path: worktree})
       # The engineer committed, and the remote takes the branch as it stands.
       stub(Git, :branch_unpushed?, fn _path -> true end)
       stub(Git, :check_push, fn _task -> :ok end)
@@ -1065,7 +1065,7 @@ defmodule Rail.Pipeline.Actions.RunFinishedTest do
     worktree: worktree,
     exited: exited
   } do
-    {:ok, _task} = Pipeline.update_task(task, %{stage: :engineer, worktree_path: worktree})
+    {:ok, _task} = Pipeline.update_task(task, %{stage: :engineer, checkout_path: worktree})
     {%Run{id: run_id}, os_process} = exited.(:engineer, %{})
     stub(Git, :branch_unpushed?, fn _path -> true end)
 
@@ -1103,7 +1103,7 @@ defmodule Rail.Pipeline.Actions.RunFinishedTest do
     worktree: worktree,
     exited: exited
   } do
-    {:ok, _task} = Pipeline.update_task(task, %{stage: :engineer, worktree_path: worktree})
+    {:ok, _task} = Pipeline.update_task(task, %{stage: :engineer, checkout_path: worktree})
     {run, os_process} = exited.(:engineer, %{review_on_ci_pass: true})
     stream_path = Path.join(task.scratch_path, "ci.log")
     File.mkdir_p!(task.scratch_path)
@@ -1149,7 +1149,7 @@ defmodule Rail.Pipeline.Actions.RunFinishedTest do
         else: {:error, "fatal: path '#{path}' does not exist in 'refs/remotes/origin/main'"}
     end)
 
-    {:ok, _task} = Pipeline.update_task(task, %{stage: :engineer, worktree_path: worktree})
+    {:ok, _task} = Pipeline.update_task(task, %{stage: :engineer, checkout_path: worktree})
     {_run, os_process} = exited.(:engineer, %{})
     os_process = os_process |> OsProcess.changeset(%{kind: :ci, command: "mise run ci"}) |> Repo.update!()
 
@@ -1162,7 +1162,7 @@ defmodule Rail.Pipeline.Actions.RunFinishedTest do
   end
 
   test "CI that timed out goes back to the engineer saying so", %{task: task, worktree: worktree, exited: exited} do
-    {:ok, _task} = Pipeline.update_task(task, %{stage: :engineer, worktree_path: worktree})
+    {:ok, _task} = Pipeline.update_task(task, %{stage: :engineer, checkout_path: worktree})
     {_run, os_process} = exited.(:engineer, %{})
 
     os_process =
@@ -1212,7 +1212,7 @@ defmodule Rail.Pipeline.Actions.RunFinishedTest do
     worktree: worktree,
     exited: exited
   } do
-    {:ok, _task} = Pipeline.update_task(task, %{stage: :engineer, worktree_path: worktree})
+    {:ok, _task} = Pipeline.update_task(task, %{stage: :engineer, checkout_path: worktree})
     {_run, os_process} = exited.(:engineer, %{})
     os_process = os_process |> OsProcess.changeset(%{kind: :ci, command: "mise run ci"}) |> Repo.update!()
 
@@ -1223,7 +1223,7 @@ defmodule Rail.Pipeline.Actions.RunFinishedTest do
   end
 
   test "CI that failed and could not resume the engineer keeps why", %{task: task, worktree: worktree, exited: exited} do
-    {:ok, _task} = Pipeline.update_task(task, %{stage: :engineer, worktree_path: worktree})
+    {:ok, _task} = Pipeline.update_task(task, %{stage: :engineer, checkout_path: worktree})
     {run, os_process} = exited.(:engineer, %{})
     os_process = os_process |> OsProcess.changeset(%{kind: :ci, command: "mise run ci"}) |> Repo.update!()
 
@@ -1252,8 +1252,8 @@ defmodule Rail.Pipeline.Actions.RunFinishedTest do
     # the branch reads as pushed, and CI ran on the commit the worktree is on.
     setup %{project: project, task: task, worktree: worktree, head: head} do
       {:ok, _project} = Projects.update_project(system_scope(), project, %{ci_command: "mise run ci"})
-      {:ok, task} = Pipeline.update_task(task, %{stage: :engineer, worktree_path: worktree})
-      expect(Git, :push_branch, fn _scope, %Task{worktree_path: ^worktree}, _ci -> :ok end)
+      {:ok, task} = Pipeline.update_task(task, %{stage: :engineer, checkout_path: worktree})
+      expect(Git, :push_branch, fn _scope, %Task{checkout_path: ^worktree}, _ci -> :ok end)
 
       %{task: task, ci: %{kind: :ci, exit_code: 0, head_sha: head}}
     end
@@ -1337,7 +1337,7 @@ defmodule Rail.Pipeline.Actions.RunFinishedTest do
     worktree: worktree,
     exited: exited
   } do
-    {:ok, task} = Pipeline.update_task(task, %{stage: :engineer, worktree_path: worktree})
+    {:ok, task} = Pipeline.update_task(task, %{stage: :engineer, checkout_path: worktree})
     {run, os_process} = exited.(:engineer, %{})
     stub(Git, :branch_unpushed?, fn _path -> true end)
     {:ok, _asked} = Pipeline.ask_questions(run, [%{"prompt" => "Keep both migrations?"}])
@@ -1350,7 +1350,7 @@ defmodule Rail.Pipeline.Actions.RunFinishedTest do
 
   describe "a review agent an earlier round latched, then messaged" do
     setup %{task: task, worktree: worktree, roles: roles} do
-      {:ok, task} = Pipeline.update_task(task, %{stage: :review, worktree_path: worktree})
+      {:ok, task} = Pipeline.update_task(task, %{stage: :review, checkout_path: worktree})
 
       {:ok, %Run{id: run_id} = run} =
         Pipeline.create_run(%{

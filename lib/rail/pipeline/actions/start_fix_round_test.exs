@@ -29,7 +29,7 @@ defmodule Rail.Pipeline.Actions.StartFixRoundTest do
     # A test that moves the branch stubs it again with the new commit.
     worktree = Path.join(task.scratch_path, "worktree")
     Enum.each([worktree, worktree <> ".git"], &File.mkdir_p!/1)
-    {:ok, task} = Pipeline.update_task(task, %{worktree_path: worktree, pr_number: 9, pr_is_draft: true})
+    {:ok, task} = Pipeline.update_task(task, %{checkout_path: worktree, pr_number: 9, pr_is_draft: true})
     task = Repo.preload(task, :issue)
     on_exit(fn -> File.rm_rf(task.scratch_path) end)
     head = String.duplicate("a", 40)

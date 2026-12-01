@@ -1,4 +1,4 @@
-defmodule Rail.Git.Actions.CheckoutDetachedWorktreeTest do
+defmodule Rail.Git.Actions.CloneDefaultBranchTest do
   use Rail.DataCase, async: true
 
   alias Rail.Git
@@ -21,7 +21,7 @@ defmodule Rail.Git.Actions.CheckoutDetachedWorktreeTest do
     git!(remote, ["commit", "-m", "upstream commit"])
     path = Path.join(repo, ".worktrees/triage-1")
 
-    assert {:ok, ^path} = Git.checkout_detached_worktree(project, path)
+    assert {:ok, ^path} = Git.clone_default_branch(project, path)
 
     assert git!(path, ["rev-parse", "HEAD"]) == git!(remote, ["rev-parse", "main"])
     assert {_branch, 1} = Rail.Tools.run("git", ["symbolic-ref", "-q", "HEAD"], cd: path)
@@ -34,7 +34,7 @@ defmodule Rail.Git.Actions.CheckoutDetachedWorktreeTest do
     project: project
   } do
     path = Path.join(repo, ".worktrees/support-1")
-    assert {:ok, ^path} = Git.checkout_detached_worktree(project, path)
+    assert {:ok, ^path} = Git.clone_default_branch(project, path)
 
     assert File.dir?(Path.join(path, ".git"))
     refute git!(repo, ["worktree", "list"]) =~ path
@@ -51,21 +51,21 @@ defmodule Rail.Git.Actions.CheckoutDetachedWorktreeTest do
 
   test "replaces a stale worktree left at the path", %{remote: remote, repo: repo, project: project} do
     path = Path.join(repo, ".worktrees/triage-2")
-    assert {:ok, ^path} = Git.checkout_detached_worktree(project, path)
+    assert {:ok, ^path} = Git.clone_default_branch(project, path)
     File.write!(Path.join(path, "leftover.txt"), "from the last pass\n")
 
     File.write!(Path.join(remote, "newer.txt"), "newer\n")
     git!(remote, ["add", "."])
     git!(remote, ["commit", "-m", "newer"])
 
-    assert {:ok, ^path} = Git.checkout_detached_worktree(project, path)
+    assert {:ok, ^path} = Git.clone_default_branch(project, path)
     refute File.exists?(Path.join(path, "leftover.txt"))
     assert File.exists?(Path.join(path, "newer.txt"))
   end
 
   test "says what git said when origin has no such branch", %{repo: repo, project: project} do
     assert {:error, reason} =
-             Git.checkout_detached_worktree(%{project | default_branch: "primary"}, Path.join(repo, ".worktrees/t3"))
+             Git.clone_default_branch(%{project | default_branch: "primary"}, Path.join(repo, ".worktrees/t3"))
 
     assert reason =~ "couldn't find remote ref primary"
   end
@@ -75,7 +75,7 @@ defmodule Rail.Git.Actions.CheckoutDetachedWorktreeTest do
     File.mkdir_p!(Path.dirname(blocker))
     File.write!(blocker, "a file where the worktree should go")
 
-    assert {:error, reason} = Git.checkout_detached_worktree(project, blocker)
+    assert {:error, reason} = Git.clone_default_branch(project, blocker)
     assert reason =~ "Failed to create the checkout at #{blocker}"
   end
 
@@ -92,13 +92,13 @@ defmodule Rail.Git.Actions.CheckoutDetachedWorktreeTest do
           for round <- 1..4 do
             task = %PipelineTask{
               id: UXID.generate!(prefix: "tsk"),
-              worktree_path: path,
-              worktree_name: "at-once-#{i}-#{round}"
+              checkout_path: path,
+              branch_name: "at-once-#{i}-#{round}"
             }
 
             if rem(i, 2) == 0,
-              do: {Git.checkout_detached_worktree(project, path), Git.remove_worktree(repo, path)},
-              else: {Git.get_or_create_worktree(project, task), Git.remove_task_checkout(project, task)}
+              do: {Git.clone_default_branch(project, path), Git.remove_clone(repo, path)},
+              else: {Git.get_or_create_checkout(project, task), Git.remove_task_checkout(project, task)}
           end
         end,
         max_concurrency: 16,

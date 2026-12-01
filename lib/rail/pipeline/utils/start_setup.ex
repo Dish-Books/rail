@@ -1,10 +1,10 @@
-defmodule Rail.Pipeline.Utils.StartWorktreeSetup do
+defmodule Rail.Pipeline.Utils.StartSetup do
   @moduledoc """
   Runs the project's setup script in a task's worktree before anything else works
   there, so an agent never starts in a checkout that has no ports or database yet.
 
   Plan is the exception. It reads code and writes before it needs the app, so its agent starts at once and the
-  script runs beside it, on the same run, with `start_worktree_setup_beside/1`: the browser waits for the setup
+  script runs beside it, on the same run, with `start_setup_beside/1`: the browser waits for the setup
   rather than the plan.
   """
 
@@ -27,11 +27,11 @@ defmodule Rail.Pipeline.Utils.StartWorktreeSetup do
   Returns `:not_needed`, `{:ok, os_process}` with the script running, or
   `{:error, run}` with the run failed on why it could not start.
   """
-  def start_worktree_setup(%Run{task: %Task{} = task} = run) do
+  def start_setup(%Run{task: %Task{} = task} = run) do
     script = setup_script(task)
 
     cond do
-      is_struct(task.worktree_setup_at, DateTime) -> :not_needed
+      is_struct(task.setup_finished_at, DateTime) -> :not_needed
       script in [nil, ""] -> :not_needed
       match?(%Run{role: %Role{stage: :plan}}, Repo.preload(run, :role)) -> :not_needed
       true -> start(run, script)
@@ -45,11 +45,11 @@ defmodule Rail.Pipeline.Utils.StartWorktreeSetup do
 
   Returns `:not_needed`, `:already_running` or `{:ok, os_process}`, running or in line, or `{:error, reason}`.
   """
-  def start_worktree_setup_beside(%Run{task: %Task{} = task} = run) do
+  def start_setup_beside(%Run{task: %Task{} = task} = run) do
     script = setup_script(task)
 
     cond do
-      is_struct(task.worktree_setup_at, DateTime) -> :not_needed
+      is_struct(task.setup_finished_at, DateTime) -> :not_needed
       script in [nil, ""] -> :not_needed
       setup_live?(task) -> :already_running
       true -> start_beside(run, script)

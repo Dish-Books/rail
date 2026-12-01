@@ -158,9 +158,9 @@ defmodule RailWeb.Components.DiscardDialog do
               <p class="font-semibold">Deletes the branch here and on GitHub</p>
               <p
                 class="font-mono text-[12px] text-slate-500 dark:text-slate-400 truncate"
-                title={@task.worktree_name}
+                title={@task.branch_name}
               >
-                {@task.worktree_name}
+                {@task.branch_name}
               </p>
               <p
                 :if={@task.pr_number}

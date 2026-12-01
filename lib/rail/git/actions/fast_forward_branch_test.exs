@@ -23,7 +23,7 @@ defmodule Rail.Git.Actions.FastForwardBranchTest do
 
   test "asks the running sandbox to move its checkout to the default branch, then syncs it", %{
     project: project,
-    task: %{worktree_path: path, worktree_name: branch} = task,
+    task: %{checkout_path: path, branch_name: branch} = task,
     repo: repo,
     started: started,
     fixed: fixed
@@ -73,7 +73,7 @@ defmodule Rail.Git.Actions.FastForwardBranchTest do
     git!(checkout, ["push", "--quiet", repo, "#{wip}:refs/rail/wip"])
 
     assert {:ok, %{from: ^started, to: ^fixed}} = Git.fast_forward_branch(project, task)
-    assert git!(repo, ["rev-parse", "refs/heads/#{task.worktree_name}"]) == fixed <> "\n"
+    assert git!(repo, ["rev-parse", "refs/heads/#{task.branch_name}"]) == fixed <> "\n"
     assert git!(repo, ["rev-parse", "refs/rail/wip^"]) == fixed <> "\n"
     assert git!(repo, ["show", "refs/rail/wip:tracked.txt"]) == "zero\none\ntwo\n"
     assert git!(repo, ["show", "refs/rail/wip:fixed.txt"]) == "fixed\n"
@@ -92,7 +92,7 @@ defmodule Rail.Git.Actions.FastForwardBranchTest do
     assert {:ok, %{to: ^fixed}} = Git.fast_forward_branch(project, task)
     assert {_none, 128} = Tools.run("git", ["rev-parse", "--verify", "refs/rail/wip"], cd: repo)
 
-    git!(repo, ["update-ref", "refs/heads/#{task.worktree_name}", started])
+    git!(repo, ["update-ref", "refs/heads/#{task.branch_name}", started])
     earlier = String.trim(git!(repo, ["commit-tree", "-p", fixed, "-m", "elsewhere", "#{started}^{tree}"]))
     git!(repo, ["update-ref", "refs/rail/wip", earlier])
 
@@ -112,7 +112,7 @@ defmodule Rail.Git.Actions.FastForwardBranchTest do
     git!(checkout, ["push", "--quiet", repo, "#{wip}:refs/rail/wip"])
 
     assert {:error, {:conflicts, ["tracked.txt"]}} = Git.fast_forward_branch(project, task)
-    assert git!(repo, ["rev-parse", "refs/heads/#{task.worktree_name}"]) == started <> "\n"
+    assert git!(repo, ["rev-parse", "refs/heads/#{task.branch_name}"]) == started <> "\n"
     assert git!(repo, ["rev-parse", "refs/rail/wip"]) == wip <> "\n"
   end
 
@@ -123,10 +123,10 @@ defmodule Rail.Git.Actions.FastForwardBranchTest do
     started: started
   } do
     own = String.trim(git!(repo, ["commit-tree", "-p", started, "-m", "Work of its own", "#{started}^{tree}"]))
-    git!(repo, ["update-ref", "refs/heads/#{task.worktree_name}", own])
+    git!(repo, ["update-ref", "refs/heads/#{task.branch_name}", own])
 
     assert {:error, :own_commits} = Git.fast_forward_branch(project, task)
-    assert git!(repo, ["rev-parse", "refs/heads/#{task.worktree_name}"]) == own <> "\n"
+    assert git!(repo, ["rev-parse", "refs/heads/#{task.branch_name}"]) == own <> "\n"
   end
 
   test "says what git said", %{project: project, task: task, repo: repo, checkout: checkout} do

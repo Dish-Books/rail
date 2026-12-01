@@ -120,9 +120,9 @@ defmodule RailWeb.Components.TaskLayout do
             :if={!@status}
             data-qa="task_branch_name"
             class="font-mono truncate min-w-0 max-w-[26rem]"
-            title={@task.worktree_name}
+            title={@task.branch_name}
           >
-            {@task.worktree_name}
+            {@task.branch_name}
           </span>
           <a
             :if={@task.pr_url}

@@ -44,7 +44,7 @@ defmodule Rail.Git.Actions.BranchChangedTest do
     File.rm_rf!(Task.repo_path(task))
     refute Git.branch_changed?(task)
 
-    {:ok, task} = Pipeline.update_task(task, %{worktree_path: "/tmp/gone_#{System.unique_integer([:positive])}"})
+    {:ok, task} = Pipeline.update_task(task, %{checkout_path: "/tmp/gone_#{System.unique_integer([:positive])}"})
     refute Git.branch_changed?(task)
   end
 end

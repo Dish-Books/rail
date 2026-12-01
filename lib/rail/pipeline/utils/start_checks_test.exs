@@ -14,11 +14,11 @@ defmodule Rail.Pipeline.Utils.StartChecksTest do
     task = learnings_task(project, "SCK-1", :review)
     worktree = Path.join(task.scratch_path, "worktree")
     Enum.each([worktree, worktree <> ".git"], &File.mkdir_p!/1)
-    {:ok, task} = Pipeline.update_task(task, %{worktree_path: worktree, platforms: [:web, :android]})
+    {:ok, task} = Pipeline.update_task(task, %{checkout_path: worktree, platforms: [:web, :android]})
     on_exit(fn -> File.rm_rf(task.scratch_path) end)
 
     Repo.insert!(%Round{task_id: task.id, number: 1, plan: "Filter.", record_demo: true, approved_at: DateTime.utc_now()})
-    stub(Git, :get_or_create_worktree, fn _project, task -> {:ok, task.worktree_path} end)
+    stub(Git, :get_or_create_checkout, fn _project, task -> {:ok, task.checkout_path} end)
     stub(Git, :branch_fingerprint, fn _task -> %{head_sha: String.duplicate("a", 40), dirty_digest: "clean"} end)
     test_pid = self()
 

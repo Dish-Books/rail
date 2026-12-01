@@ -116,8 +116,8 @@ defmodule Rail.Tools.Utils.LaunchSandbox do
       %{}
     else
       # The branch is named as the task's checkout names it.
-      branch = task.worktree_name || task.id
-      %{"checkout" => %{"path" => task.worktree_path, "branch" => branch, "head" => os_process.head_sha}}
+      branch = task.branch_name || task.id
+      %{"checkout" => %{"path" => task.checkout_path, "branch" => branch, "head" => os_process.head_sha}}
     end
   end
 

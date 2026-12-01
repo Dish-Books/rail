@@ -17,7 +17,7 @@ defmodule Rail.Pipeline.Workers.CleanupMergedTaskTest do
   # Git is faked at its boundary: removing a worktree or a branch for real is for `Rail.Git`'s own tests.
   setup %{project: project} do
     stub(Git, :read_default_branch_file, fn _project, path -> {:error, "fatal: path '#{path}' does not exist"} end)
-    stub(Git, :remove_worktree, fn _repo_path, _worktree_path -> :ok end)
+    stub(Git, :remove_clone, fn _repo_path, _checkout_path -> :ok end)
     stub(Git, :delete_branch, fn _repo_path, _branch -> :ok end)
 
     {:ok, engineer} = Roles.get_role(project_id: project.id, stage: :engineer)
@@ -34,10 +34,10 @@ defmodule Rail.Pipeline.Workers.CleanupMergedTaskTest do
     project: %{clone_path: clone_path},
     task: task
   } do
-    worktree_path = Path.join(System.tmp_dir!(), "rail_cmt_wt_#{System.unique_integer([:positive])}")
+    checkout_path = Path.join(System.tmp_dir!(), "rail_cmt_wt_#{System.unique_integer([:positive])}")
 
     {:ok, %Task{id: task_id} = task} =
-      Pipeline.update_task(task, %{worktree_name: "cmt-branch", worktree_path: worktree_path})
+      Pipeline.update_task(task, %{branch_name: "cmt-branch", checkout_path: checkout_path})
 
     File.write!(Path.join(task.scratch_path, "demo.webm"), "video")
 
@@ -45,7 +45,7 @@ defmodule Rail.Pipeline.Workers.CleanupMergedTaskTest do
     diff = %{path: "lib/a.ex", line_kind: :added, line: 1, line_text: "x", filter: :branch, body: "Name it."}
     {:ok, _unsent} = Pipeline.create_diff_comment(user_scope(user: ada), task, diff)
     Phoenix.PubSub.subscribe(Rail.PubSub, "pipeline")
-    expect(Git, :remove_task_checkout, fn %{clone_path: ^clone_path}, %{worktree_path: ^worktree_path} -> :ok end)
+    expect(Git, :remove_task_checkout, fn %{clone_path: ^clone_path}, %{checkout_path: ^checkout_path} -> :ok end)
 
     assert :ok = perform_job(CleanupMergedTask, %{task_id: task.id})
 

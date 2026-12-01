@@ -1539,7 +1539,7 @@ defmodule RailWeb.TaskLive do
   defp coderabbit_error(:coderabbit_pending), do: "CodeRabbit is already reviewing this pull request."
   defp coderabbit_error(:no_github_token), do: "Connect GitHub in Connected accounts to ask CodeRabbit. Nothing was sent."
   defp coderabbit_error(:no_pull_request), do: "This task has no pull request yet."
-  defp coderabbit_error(:no_worktree), do: "This task's checkout is gone, so there is no commit to review."
+  defp coderabbit_error(:no_checkout), do: "This task's checkout is gone, so there is no commit to review."
   defp coderabbit_error(:cleaned_up), do: "This task is cleaned up."
   defp coderabbit_error(:merged), do: "This task is already merged."
   defp coderabbit_error(:merging), do: "A merge is under way."

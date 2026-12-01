@@ -18,9 +18,9 @@ defmodule Rail.Pipeline.Utils.UpdatePlanBranchTest do
     {:ok, task} = Pipeline.create_task(issue, :plan)
     on_exit(fn -> File.rm_rf(task.scratch_path) end)
     # Git is only ever asked through Rail.Git, so the worktree is a plain directory beside its repository.
-    worktree_path = Path.join(task.scratch_path, "worktree")
-    Enum.each([worktree_path, worktree_path <> ".git"], &File.mkdir_p!/1)
-    {:ok, task} = Pipeline.update_task(task, %{worktree_path: worktree_path})
+    checkout_path = Path.join(task.scratch_path, "worktree")
+    Enum.each([checkout_path, checkout_path <> ".git"], &File.mkdir_p!/1)
+    {:ok, task} = Pipeline.update_task(task, %{checkout_path: checkout_path})
     {:ok, role} = Roles.get_role(project_id: project.id, stage: :plan)
 
     {:ok, run} =

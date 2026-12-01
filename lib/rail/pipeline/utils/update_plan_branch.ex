@@ -6,7 +6,7 @@ defmodule Rail.Pipeline.Utils.UpdatePlanBranch do
   Nothing here stops the turn: what Rail could not do is said in the conversation.
   """
 
-  import Rail.Pipeline.Utils.StartWorktreeSetup
+  import Rail.Pipeline.Utils.StartSetup
 
   alias Rail.Git
   alias Rail.Pipeline
@@ -27,7 +27,7 @@ defmodule Rail.Pipeline.Utils.UpdatePlanBranch do
       Rail.sandbox_runtime() != :docker ->
         :ok
 
-      not Task.worktree_present?(task) ->
+      not Task.checkout_present?(task) ->
         :ok
 
       # Files moving under a running setup could break it halfway; the turn after it finishes moves them.

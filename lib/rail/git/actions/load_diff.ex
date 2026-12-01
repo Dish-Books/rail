@@ -32,13 +32,13 @@ defmodule Rail.Git.Actions.LoadDiff do
   @doc """
   Loads `task`'s diff under `filter` for `scope`.
 
-  Returns `{:ok, files}`, or `{:error, :no_worktree}` once the worktree has been
+  Returns `{:ok, files}`, or `{:error, :no_checkout}` once the worktree has been
   cleaned up, since the change only ever existed on disk.
   """
   def load_diff(%Scope{} = scope, %Task{} = task, filter \\ :branch, previous_files \\ []) do
     case work_tree(task) do
       %{repo: repo} = work_tree -> {:ok, load(scope, task, repo, diff_sides(task, work_tree, filter), previous_files)}
-      nil -> {:error, :no_worktree}
+      nil -> {:error, :no_checkout}
     end
   end
 

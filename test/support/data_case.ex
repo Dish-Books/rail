@@ -28,8 +28,6 @@ defmodule Rail.DataCase do
       setup {RailTest.OwnBroadcasts, :own}
       setup :stub_agent_spawn
       setup :stub_git_repo_check
-      setup :stub_worktree_slot
-      setup :stub_worktree_databases
       setup :stub_prepare_turn
       setup :stub_update_plan_branch
     end
@@ -92,44 +90,6 @@ defmodule Rail.DataCase do
   """
   def stub_git_repo_check(_context) do
     Mimic.stub(Rail.Git, :git_repo?, fn _path -> true end)
-
-    :ok
-  end
-
-  @doc """
-  Gives a task with no worktree slot one no other test holds, whenever it claims one.
-
-  Slots are unique across tasks and a test's claim is uncommitted until it ends, so two
-  tests claiming the lowest free slot wait on each other. `@tag :real_worktree_slot` opts out.
-  """
-  def stub_worktree_slot(%{real_worktree_slot: true}), do: :ok
-
-  def stub_worktree_slot(_context) do
-    # Named once, since a util is imported rather than aliased and Mimic needs the module.
-    module = Rail.Pipeline.Utils.ClaimWorktreeSlot
-
-    Mimic.stub(module, :claim_worktree_slot, fn
-      %Task{worktree_slot: nil} = task ->
-        task = task |> Task.changeset(%{worktree_slot: 1_000 + System.unique_integer([:positive])}) |> Rail.Repo.update!()
-        {:ok, task}
-
-      %Task{} = task ->
-        Mimic.call_original(module, :claim_worktree_slot, [task])
-    end)
-
-    :ok
-  end
-
-  @doc """
-  Keeps every test's cleanup off the databases on the test Postgres.
-
-  A worktree's databases are dropped by name from its slot, and a test's slot can be any number, so a real drop
-  could take a developer's own worktree databases. `@tag :real_worktree_databases` opts out.
-  """
-  def stub_worktree_databases(%{real_worktree_databases: true}), do: :ok
-
-  def stub_worktree_databases(_context) do
-    Mimic.stub(Rail.Pipeline.Utils.DropWorktreeDatabases, :drop_worktree_databases, fn %Task{} -> [] end)
 
     :ok
   end

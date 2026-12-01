@@ -27,11 +27,11 @@ defmodule Rail.Pipeline.Actions.HandOverWorkTest do
     repo = Path.join(task.scratch_path, "worktree")
     Enum.each([repo, repo <> ".git"], &File.mkdir_p!/1)
     File.write!(Path.join(repo, "unpushed"), "")
-    {:ok, task} = Pipeline.update_task(task, %{worktree_path: repo})
+    {:ok, task} = Pipeline.update_task(task, %{checkout_path: repo})
 
-    stub(Git, :branch_unpushed?, fn %{worktree_path: path} -> File.exists?(Path.join(path, "unpushed")) end)
+    stub(Git, :branch_unpushed?, fn %{checkout_path: path} -> File.exists?(Path.join(path, "unpushed")) end)
 
-    stub(Git, :push_branch, fn _scope, %Task{worktree_path: path}, _commit ->
+    stub(Git, :push_branch, fn _scope, %Task{checkout_path: path}, _commit ->
       File.rm!(Path.join(path, "unpushed"))
       :ok
     end)
@@ -85,7 +85,7 @@ defmodule Rail.Pipeline.Actions.HandOverWorkTest do
       # With no CI, HEAD goes up alone, with no CI run to bring a receipt.
       head = String.duplicate("a", 40)
 
-      expect(Git, :push_branch, fn ^scope, %Task{id: ^task_id, worktree_path: path}, ^head ->
+      expect(Git, :push_branch, fn ^scope, %Task{id: ^task_id, checkout_path: path}, ^head ->
         File.rm!(Path.join(path, "unpushed"))
         :ok
       end)
@@ -134,7 +134,7 @@ defmodule Rail.Pipeline.Actions.HandOverWorkTest do
       assert %Run{review_on_ci_pass: false} = Repo.reload!(run)
       assert %Task{stage: :engineer} = Repo.reload!(task)
 
-      expect(Git, :push_branch, fn _scope, %Task{worktree_path: path}, _commit ->
+      expect(Git, :push_branch, fn _scope, %Task{checkout_path: path}, _commit ->
         File.rm!(Path.join(path, "unpushed"))
         :ok
       end)
@@ -242,7 +242,7 @@ defmodule Rail.Pipeline.Actions.HandOverWorkTest do
       reject(Tools, :start_command_process, 4)
 
       # The run that passed goes with the push, which is what lets its receipt go up too.
-      expect(Git, :push_branch, fn ^scope, %Task{id: ^task_id, worktree_path: path}, %OsProcess{id: ^passed_id} ->
+      expect(Git, :push_branch, fn ^scope, %Task{id: ^task_id, checkout_path: path}, %OsProcess{id: ^passed_id} ->
         File.rm!(Path.join(path, "unpushed"))
         :ok
       end)

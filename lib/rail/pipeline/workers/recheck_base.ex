@@ -17,7 +17,7 @@ defmodule Rail.Pipeline.Workers.RecheckBase do
   @impl Oban.Worker
   def perform(%Oban.Job{args: %{"task_id" => task_id}}) do
     with %Task{cleaned_up_at: nil} = task <- Repo.get(Task, task_id),
-         true <- Task.worktree_present?(task) do
+         true <- Task.checkout_present?(task) do
       project = Repo.get!(Project, task.project_id)
 
       # A fetch that fails still leaves the copy fetched last to check against, which may already show the move.

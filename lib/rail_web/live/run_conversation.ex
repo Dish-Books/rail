@@ -407,7 +407,7 @@ defmodule RailWeb.Live.RunConversation do
               runs={@runs}
               roles_map={@roles_map}
               expanded_activities={@expanded_activities}
-              worktree_path={@task.worktree_path}
+              checkout_path={@task.checkout_path}
               task_id={@task.id}
               identifier={@identifier}
               usage_wait={@usage_wait}
@@ -430,7 +430,7 @@ defmodule RailWeb.Live.RunConversation do
   attr :runs, :list, default: []
   attr :roles_map, :map, default: %{}
   attr :expanded_activities, MapSet, required: true
-  attr :worktree_path, :string, required: true
+  attr :checkout_path, :string, required: true
   attr :task_id, :string, default: nil, doc: "the task whose attachments a message's pictures are"
   attr :identifier, :string, default: nil, doc: "the issue's identifier, which a round's ticket section shows"
   attr :usage_wait, :map, default: nil
@@ -603,7 +603,7 @@ defmodule RailWeb.Live.RunConversation do
       <% :activity -> %>
         <!-- 4.8 _ActivityTile (collapsible tool activity) -->
         <% expanded = MapSet.member?(@expanded_activities, to_string(@idx)) %>
-        <% steps = tool_steps(@text, @worktree_path) %>
+        <% steps = tool_steps(@text, @checkout_path) %>
         <% error_count = Enum.count(steps, & &1.error?) %>
         <%!-- A refused call is one call: its error line is flagged, not counted again. --%>
         <% calls = Enum.reject(steps, & &1.error?) %>
@@ -732,7 +732,7 @@ defmodule RailWeb.Live.RunConversation do
           runs={@runs}
           sender={@sender}
           expanded_activities={@expanded_activities}
-          worktree_path={@worktree_path}
+          checkout_path={@checkout_path}
           target={@target}
         />
       <% :command -> %>
@@ -789,7 +789,7 @@ defmodule RailWeb.Live.RunConversation do
   attr :runs, :list, required: true
   attr :sender, :string, required: true
   attr :expanded_activities, MapSet, required: true
-  attr :worktree_path, :string, required: true
+  attr :checkout_path, :string, required: true
   attr :target, :any, required: true
 
   # A line naming who a lead handed work to, the work it was given and what their saves came to, opening
@@ -885,7 +885,7 @@ defmodule RailWeb.Live.RunConversation do
           runs={@runs}
           roles_map={@roles_map}
           expanded_activities={@expanded_activities}
-          worktree_path={@worktree_path}
+          checkout_path={@checkout_path}
           target={@target}
         />
       </div>
@@ -2166,18 +2166,18 @@ defmodule RailWeb.Live.RunConversation do
   # An activity turn is `[tool] Name summary` lines, as the backends write them,
   # with `[tool error name] detail` where a call failed. Older logs name the tool
   # in the bracket for a call too, `[tool read_file] summary`, or not at all.
-  defp tool_steps(text, worktree_path) do
+  defp tool_steps(text, checkout_path) do
     text
     |> to_string()
     |> String.split("\n", trim: true)
-    |> Enum.map(&tool_step(&1, worktree_path))
+    |> Enum.map(&tool_step(&1, checkout_path))
   end
 
-  defp tool_step(line, worktree_path) do
+  defp tool_step(line, checkout_path) do
     case Regex.run(~r/^\[tool( error)?(?: ([^\]]+))?\]\s*(.*)$/s, line) do
       [_line, error, "", rest] when error != "" -> %{name: nil, detail: rest, error?: true}
-      [_line, error, "", rest] -> rest |> split_tool_name() |> step(error != "", worktree_path)
-      [_line, error, name, rest] -> step({name, rest}, error != "", worktree_path)
+      [_line, error, "", rest] -> rest |> split_tool_name() |> step(error != "", checkout_path)
+      [_line, error, name, rest] -> step({name, rest}, error != "", checkout_path)
       nil -> %{name: nil, detail: line, error?: false}
     end
   end
@@ -2190,13 +2190,13 @@ defmodule RailWeb.Live.RunConversation do
   end
 
   # Rail's own tools read by their names, without the server they came through.
-  defp step({name, detail}, error?, worktree_path) do
-    %{name: String.replace_prefix(name, "mcp__rail__", ""), detail: relative_to(detail, worktree_path), error?: error?}
+  defp step({name, detail}, error?, checkout_path) do
+    %{name: String.replace_prefix(name, "mcp__rail__", ""), detail: relative_to(detail, checkout_path), error?: error?}
   end
 
   # Paths inside the task's worktree read shorter from its root.
-  defp relative_to(detail, worktree_path) do
-    String.replace(detail, String.trim_trailing(worktree_path, "/") <> "/", "")
+  defp relative_to(detail, checkout_path) do
+    String.replace(detail, String.trim_trailing(checkout_path, "/") <> "/", "")
   end
 
   # Which tools ran, in the order they first ran, with how many times each did.

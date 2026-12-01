@@ -22,9 +22,9 @@ defmodule Rail.Pipeline.Utils.EngineerRunFinishedTest do
     {:ok, task} = Pipeline.create_task(issue, :engineer)
     # Whether the turn committed or left work is asked of Rail.Git, so the worktree is a plain directory and each
     # test says what the stubs answer.
-    worktree_path = Path.join(task.scratch_path, "worktree")
-    Enum.each([worktree_path, worktree_path <> ".git"], &File.mkdir_p!/1)
-    {:ok, task} = Pipeline.update_task(task, %{worktree_path: worktree_path})
+    checkout_path = Path.join(task.scratch_path, "worktree")
+    Enum.each([checkout_path, checkout_path <> ".git"], &File.mkdir_p!/1)
+    {:ok, task} = Pipeline.update_task(task, %{checkout_path: checkout_path})
     on_exit(fn -> File.rm_rf(task.scratch_path) end)
 
     {:ok, run} =
@@ -39,12 +39,12 @@ defmodule Rail.Pipeline.Utils.EngineerRunFinishedTest do
     %{
       task: task,
       run: Repo.preload(run, [:task, :role]),
-      worktree_path: worktree_path
+      checkout_path: checkout_path
     }
   end
 
-  test "a turn that committed hands its commits over", %{run: %Run{id: run_id} = run, worktree_path: worktree_path} do
-    expect(Git, :branch_unpushed?, fn %{worktree_path: ^worktree_path} -> true end)
+  test "a turn that committed hands its commits over", %{run: %Run{id: run_id} = run, checkout_path: checkout_path} do
+    expect(Git, :branch_unpushed?, fn %{checkout_path: ^checkout_path} -> true end)
     expect(Pipeline, :hand_over_work, fn _scope, %Run{id: ^run_id} = run -> {:ok, %{run | status: :running}} end)
 
     assert %Run{id: ^run_id, status: :running} = engineer_run_finished(run, [])
@@ -69,7 +69,7 @@ defmodule Rail.Pipeline.Utils.EngineerRunFinishedTest do
   # Rail never force-pushes, so a branch it will not push goes back to the engineer to merge.
   test "a turn whose branch rewrote what was pushed goes back to the engineer", %{run: %Run{id: run_id} = run} do
     stub(Git, :branch_unpushed?, fn _path -> true end)
-    stub(Git, :get_or_create_worktree, fn _project, task -> {:ok, task.worktree_path} end)
+    stub(Git, :get_or_create_checkout, fn _project, task -> {:ok, task.checkout_path} end)
     expect(Pipeline, :hand_over_work, fn _scope, _run -> {:error, :history_rewritten} end)
 
     expect(Tools, :start_os_process, fn %Run{id: ^run_id} = spawned, ["-p", prompt | _rest] ->
@@ -81,11 +81,11 @@ defmodule Rail.Pipeline.Utils.EngineerRunFinishedTest do
   end
 
   # Work left uncommitted is not the engineer's hand-over, so it waits for the turn that commits it.
-  test "a turn that committed nothing new leaves the stage open", %{task: task, run: run, worktree_path: worktree_path} do
+  test "a turn that committed nothing new leaves the stage open", %{task: task, run: run, checkout_path: checkout_path} do
     {:ok, _first} = Pipeline.create_round(task)
     {:ok, _second} = Pipeline.create_round(task)
     stub(Git, :branch_unpushed?, fn _path -> false end)
-    expect(Git, :worktree_dirty?, fn %{worktree_path: ^worktree_path} -> true end)
+    expect(Git, :checkout_dirty?, fn %{checkout_path: ^checkout_path} -> true end)
     reject(&Pipeline.hand_over_work/2)
     reject(&Pipeline.send_to_next_stage/1)
 
@@ -96,7 +96,7 @@ defmodule Rail.Pipeline.Utils.EngineerRunFinishedTest do
   test "a first-round turn that left nothing to send leaves the stage open", %{task: task, run: run} do
     {:ok, _first} = Pipeline.create_round(task)
     stub(Git, :branch_unpushed?, fn _path -> false end)
-    stub(Git, :worktree_dirty?, fn _path -> false end)
+    stub(Git, :checkout_dirty?, fn _path -> false end)
     reject(&Pipeline.send_to_next_stage/1)
 
     assert {:open, %Run{error: nil}} = engineer_run_finished(run, [])
@@ -106,7 +106,7 @@ defmodule Rail.Pipeline.Utils.EngineerRunFinishedTest do
     {:ok, _first} = Pipeline.create_round(task)
     {:ok, _second} = Pipeline.create_round(task)
     stub(Git, :branch_unpushed?, fn _path -> false end)
-    stub(Git, :worktree_dirty?, fn _path -> false end)
+    stub(Git, :checkout_dirty?, fn _path -> false end)
     expect(Pipeline, :send_to_next_stage, fn %Run{id: ^run_id} = run -> {:ok, %{run | stage_outcome: :done}} end)
 
     assert %Run{id: ^run_id, stage_outcome: :done} = engineer_run_finished(run, [])
@@ -129,7 +129,7 @@ defmodule Rail.Pipeline.Utils.EngineerRunFinishedTest do
     {:ok, _second} = Pipeline.create_round(task)
     head = String.duplicate("a", 40)
     stub(Git, :branch_unpushed?, fn _path -> false end)
-    stub(Git, :worktree_dirty?, fn _path -> false end)
+    stub(Git, :checkout_dirty?, fn _path -> false end)
     stub(Git, :branch_fingerprint, fn _path -> %{head_sha: head, dirty_digest: "clean"} end)
     stub(Git, :credential_env, fn _project -> {:ok, %{"RAIL_GIT_TOKEN" => "ghs_token"}} end)
     expect(Pipeline, :send_to_next_stage, fn _run -> {:error, :ci_not_passed} end)
@@ -147,7 +147,7 @@ defmodule Rail.Pipeline.Utils.EngineerRunFinishedTest do
     {:ok, _first} = Pipeline.create_round(task)
     {:ok, _second} = Pipeline.create_round(task)
     stub(Git, :branch_unpushed?, fn _path -> false end)
-    stub(Git, :worktree_dirty?, fn _path -> false end)
+    stub(Git, :checkout_dirty?, fn _path -> false end)
     stub(Git, :branch_fingerprint, fn _path -> %{head_sha: String.duplicate("a", 40), dirty_digest: "clean"} end)
     stub(Git, :credential_env, fn _project -> {:ok, %{"RAIL_GIT_TOKEN" => "ghs_token"}} end)
     expect(Pipeline, :send_to_next_stage, fn _run -> {:error, :ci_not_passed} end)
@@ -161,7 +161,7 @@ defmodule Rail.Pipeline.Utils.EngineerRunFinishedTest do
     {:ok, _first} = Pipeline.create_round(task)
     {:ok, _second} = Pipeline.create_round(task)
     stub(Git, :branch_unpushed?, fn _path -> false end)
-    stub(Git, :worktree_dirty?, fn _path -> false end)
+    stub(Git, :checkout_dirty?, fn _path -> false end)
     expect(Pipeline, :send_to_next_stage, fn _run -> {:error, :stage_running} end)
 
     assert %Run{error: "The round committed nothing new, but it was not sent to review: :stage_running"} =
@@ -171,6 +171,6 @@ defmodule Rail.Pipeline.Utils.EngineerRunFinishedTest do
   test "a turn whose worktree is gone leaves the stage open", %{task: task, run: run} do
     reject(&Pipeline.hand_over_work/2)
 
-    assert {:open, %Run{}} = engineer_run_finished(%{run | task: %{task | worktree_path: "/nonexistent/efn"}}, [])
+    assert {:open, %Run{}} = engineer_run_finished(%{run | task: %{task | checkout_path: "/nonexistent/efn"}}, [])
   end
 end

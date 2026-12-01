@@ -1,4 +1,4 @@
-defmodule Rail.Git.Actions.RemoveWorktreeTest do
+defmodule Rail.Git.Actions.RemoveCloneTest do
   use Rail.DataCase, async: true
 
   alias Rail.Git
@@ -10,7 +10,7 @@ defmodule Rail.Git.Actions.RemoveWorktreeTest do
 
     assert File.dir?(wt_path)
 
-    assert :ok = Git.remove_worktree(repo, wt_path)
+    assert :ok = Git.remove_clone(repo, wt_path)
     refute File.dir?(wt_path)
     refute git!(repo, ["worktree", "list"]) =~ wt_path
   end
@@ -20,7 +20,7 @@ defmodule Rail.Git.Actions.RemoveWorktreeTest do
     clone_path = Path.join(repo, ".worktrees/support-1")
     git!(repo, ["clone", "--quiet", repo, clone_path])
 
-    assert :ok = Git.remove_worktree(repo, clone_path)
+    assert :ok = Git.remove_clone(repo, clone_path)
     refute File.exists?(clone_path)
     assert git!(repo, ["log", "--format=%s"]) =~ "initial commit"
   end
@@ -29,7 +29,7 @@ defmodule Rail.Git.Actions.RemoveWorktreeTest do
     repo = create_temp_git_repo()
     wt_path = Path.join(repo, ".worktrees/nonexistent")
 
-    assert :ok = Git.remove_worktree(repo, wt_path)
+    assert :ok = Git.remove_clone(repo, wt_path)
   end
 
   test "returns error if worktree remove fails and directory still exists" do
@@ -39,7 +39,7 @@ defmodule Rail.Git.Actions.RemoveWorktreeTest do
     File.mkdir_p!(locked_dir)
     File.write!(Path.join(locked_dir, "file.txt"), "content")
 
-    assert {:error, reason} = Git.remove_worktree(repo, locked_dir)
+    assert {:error, reason} = Git.remove_clone(repo, locked_dir)
     assert byte_size(reason) > 0
   end
 end

@@ -34,8 +34,8 @@ defmodule RailWeb.Utils.StartIssue do
 
   defp start_error(%Changeset{errors: [issue_id: _taken]}), do: someone_else()
   defp start_error(:task_exists), do: someone_else()
-  defp start_error({:worktree_failed, reason}) when is_binary(reason), do: "Could not create the worktree: #{reason}"
-  defp start_error({:worktree_failed, reason}), do: "Could not create the worktree: #{inspect(reason)}"
+  defp start_error({:checkout_failed, reason}) when is_binary(reason), do: "Could not create the worktree: #{reason}"
+  defp start_error({:checkout_failed, reason}), do: "Could not create the worktree: #{inspect(reason)}"
   defp start_error({:spawn_failed, reason, _run}), do: "Could not start the agent: #{inspect(reason)}"
   defp start_error(:dispatch_disabled), do: "Dispatch is switched off, so no agent was started."
   defp start_error(reason), do: "Could not start: #{inspect(reason)}"

@@ -14,7 +14,7 @@ defmodule Rail.Pipeline.Actions.ListCommentsTest do
 
   setup %{project: project} do
     stub(Git, :read_default_branch_file, fn _project, path -> {:error, "fatal: path '#{path}' does not exist"} end)
-    stub(Git, :get_or_create_worktree, fn _project, task -> {:ok, task.worktree_path} end)
+    stub(Git, :get_or_create_checkout, fn _project, task -> {:ok, task.checkout_path} end)
 
     task = learnings_task(project, "LCM-1", :review)
     on_exit(fn -> File.rm_rf(task.scratch_path) end)

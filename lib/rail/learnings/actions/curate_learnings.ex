@@ -49,7 +49,7 @@ defmodule Rail.Learnings.Actions.CurateLearnings do
       try do
         run(project, pass, since, checkout)
       after
-        _removed = Git.remove_worktree(project.clone_path, checkout)
+        _removed = Git.remove_clone(project.clone_path, checkout)
       end
 
     case outcome do
@@ -80,7 +80,7 @@ defmodule Rail.Learnings.Actions.CurateLearnings do
 
     try do
       with {:ok, _queued} <- enqueue_pull_requests(project, since),
-           {:ok, checkout} <- Git.checkout_detached_worktree(project, checkout),
+           {:ok, checkout} <- Git.clone_default_branch(project, checkout),
            :ok <- write_files(project, dir, observations, since),
            {:ok, result} <- run_curator_role(project, dir, brief(project, dir, checkout), [checkout]) do
         fold(project, pass, observations, result)

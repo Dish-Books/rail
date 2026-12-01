@@ -83,9 +83,9 @@ defmodule RailWeb.Live.TaskActionsTest do
       %{base: "main", head: "bbbbbbb", commits: [commit], files: 1, additions: 2, deletions: 0}
     end)
 
-    stub(Git, :branch_fingerprint, fn _worktree_path -> %{head_sha: head, dirty_digest: "clean"} end)
-    stub(Git, :worktree_dirty?, fn _worktree_path -> false end)
-    stub(Git, :branch_unpushed?, fn _worktree_path -> false end)
+    stub(Git, :branch_fingerprint, fn _checkout_path -> %{head_sha: head, dirty_digest: "clean"} end)
+    stub(Git, :checkout_dirty?, fn _checkout_path -> false end)
+    stub(Git, :branch_unpushed?, fn _checkout_path -> false end)
 
     # Rows come back unhighlighted, which the pane draws as their text.
     stub(Git, :load_diff, fn _scope, _task, _filter, _previous ->
@@ -107,7 +107,7 @@ defmodule RailWeb.Live.TaskActionsTest do
 
     {:ok, task} =
       Pipeline.update_task(task, %{
-        worktree_path: worktree,
+        checkout_path: worktree,
         pr_number: 151,
         pr_url: "https://github.com/example/test-seed/pull/151",
         pr_is_draft: false
@@ -1089,7 +1089,7 @@ defmodule RailWeb.Live.TaskActionsTest do
       refusals = [
         {:no_github_token, "Connect GitHub in Connected accounts to ask CodeRabbit. Nothing was sent."},
         {:no_pull_request, "This task has no pull request yet."},
-        {:no_worktree, "This task's checkout is gone, so there is no commit to review."},
+        {:no_checkout, "This task's checkout is gone, so there is no commit to review."},
         {:cleaned_up, "This task is cleaned up."},
         {:merged, "This task is already merged."},
         {:merging, "A merge is under way."},

@@ -138,12 +138,12 @@ defmodule Rail.Projects.Actions.UpdateProjectTest do
                clone_path: "/tmp/set"
              })
 
-    assert {:ok, %Project{worktree_setup_script: "scripts/setup-worktree.sh"}} =
-             Projects.update_project(admin_scope, project, %{worktree_setup_script: "scripts/setup-worktree.sh"})
+    assert {:ok, %Project{setup_script: "scripts/setup-worktree.sh"}} =
+             Projects.update_project(admin_scope, project, %{setup_script: "scripts/setup-worktree.sh"})
 
     for outside <- ["/usr/local/bin/setup", "../elsewhere/setup.sh"] do
-      assert {:error, changeset} = Projects.update_project(admin_scope, project, %{worktree_setup_script: outside})
-      assert %{worktree_setup_script: ["must be a path inside the repository"]} = errors_on(changeset)
+      assert {:error, changeset} = Projects.update_project(admin_scope, project, %{setup_script: outside})
+      assert %{setup_script: ["must be a path inside the repository"]} = errors_on(changeset)
     end
   end
 

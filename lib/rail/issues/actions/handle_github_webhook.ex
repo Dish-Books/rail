@@ -24,7 +24,7 @@ defmodule Rail.Issues.Actions.HandleGithubWebhook do
       left_join: t in Task,
       on: t.issue_id == i.id and t.project_id == ^project.id,
       where: i.project_id == ^project.id,
-      where: i.pr_number == ^number or t.pr_number == ^number or i.branch_name == ^head or t.worktree_name == ^head,
+      where: i.pr_number == ^number or t.pr_number == ^number or i.branch_name == ^head or t.branch_name == ^head,
       distinct: true,
       order_by: [asc: i.id]
     )

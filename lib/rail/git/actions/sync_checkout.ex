@@ -45,7 +45,7 @@ defmodule Rail.Git.Actions.SyncCheckout do
     end)
   end
 
-  defp sync(:docker, %Task{worktree_path: path} = task) do
+  defp sync(:docker, %Task{checkout_path: path} = task) do
     case Tools.call_sandbox(task, "sync", %{"path" => path, "branch" => task_branch(task)}) do
       {:ok, _synced} -> :ok
       {:error, :not_running} -> :ok

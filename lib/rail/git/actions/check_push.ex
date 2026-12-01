@@ -21,7 +21,7 @@ defmodule Rail.Git.Actions.CheckPush do
   `{:error, :history_rewritten}` when the remote's tip is a commit the branch once held; and
   `{:error, :pushed_outside_rail}` when it is one the branch never had.
   """
-  def check_push(%Task{worktree_name: branch} = task) do
+  def check_push(%Task{branch_name: branch} = task) do
     project = Repo.get!(Project, task.project_id)
 
     with {:ok, env} <- Git.credential_env(project),

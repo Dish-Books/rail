@@ -25,7 +25,7 @@ defmodule Rail.Tools.Actions.InstallToolchainTest do
       executable, args, opts -> call_original(Tools, :run, [executable, args, opts])
     end)
 
-    stub(Git, :checkout_detached_worktree, fn _project, path ->
+    stub(Git, :clone_default_branch, fn _project, path ->
       File.mkdir_p!(path)
       {:ok, path}
     end)
@@ -53,7 +53,7 @@ defmodule Rail.Tools.Actions.InstallToolchainTest do
   } do
     checkout_path = ToolchainInstall.checkout_path(project)
 
-    expect(Git, :checkout_detached_worktree, fn %Project{id: ^project_id}, ^checkout_path ->
+    expect(Git, :clone_default_branch, fn %Project{id: ^project_id}, ^checkout_path ->
       File.mkdir_p!(checkout_path)
       File.write!(Path.join(checkout_path, ".tool-versions"), "erlang 28.5.0.7\n")
       {:ok, checkout_path}
@@ -113,7 +113,7 @@ defmodule Rail.Tools.Actions.InstallToolchainTest do
   test "a default branch that cannot be checked out fails the install with what git said", %{project: project} do
     assert {:ok, %ToolchainInstall{id: install_id}} = Tools.ensure_toolchain(project)
 
-    expect(Git, :checkout_detached_worktree, fn _project, _path ->
+    expect(Git, :clone_default_branch, fn _project, _path ->
       {:error, "fatal: unable to access '/tmp/nowhere/': Could not resolve host"}
     end)
 

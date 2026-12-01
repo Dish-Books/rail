@@ -49,7 +49,7 @@ defmodule Rail.Git.Actions.PushBranch do
 
   def push_branch(%Scope{}, %Task{}, nil), do: {:error, "git could not say which commit the branch is on."}
 
-  defp push(%Task{worktree_name: branch} = task, sha, ci_passed?) do
+  defp push(%Task{branch_name: branch} = task, sha, ci_passed?) do
     %Project{clone_path: clone_path} = project = Repo.get!(Project, task.project_id)
     repo = Task.repo_path(task)
 

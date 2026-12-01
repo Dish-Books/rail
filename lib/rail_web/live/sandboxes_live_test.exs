@@ -20,7 +20,7 @@ defmodule RailWeb.SandboxesLiveTest do
     # would spawn git: these see no prompt file on the default branch, as when there is no clone. A deleted task
     # takes its worktree and branch in that clone with it.
     stub(Rail.Git, :read_default_branch_file, fn _project, path -> {:error, "fatal: path '#{path}' does not exist"} end)
-    stub(Rail.Git, :remove_worktree, fn _clone_path, _worktree_path -> :ok end)
+    stub(Rail.Git, :remove_clone, fn _clone_path, _checkout_path -> :ok end)
     stub(Rail.Git, :delete_branch, fn _clone_path, _branch -> :ok end)
 
     id = System.unique_integer([:positive])
@@ -54,8 +54,8 @@ defmodule RailWeb.SandboxesLiveTest do
           %{
             issue_id: issue.id,
             stage: :engineer,
-            worktree_name: "sbx-#{issue.id}",
-            worktree_path: "/tmp/sbx",
+            branch_name: "sbx-#{issue.id}",
+            checkout_path: "/tmp/sbx",
             scratch_path: "/tmp/sbx"
           },
           project.id
@@ -394,8 +394,8 @@ defmodule RailWeb.SandboxesLiveTest do
         %{
           issue_id: issue.id,
           stage: :engineer,
-          worktree_name: "sbx-hidden",
-          worktree_path: "/tmp/sbx",
+          branch_name: "sbx-hidden",
+          checkout_path: "/tmp/sbx",
           scratch_path: "/tmp/sbx"
         },
         hidden_project.id

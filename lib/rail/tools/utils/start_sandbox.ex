@@ -94,7 +94,7 @@ defmodule Rail.Tools.Utils.StartSandbox do
          _new?
        ) do
     token = 32 |> :crypto.strong_rand_bytes() |> Base.url_encode64(padding: false)
-    create = %{sandbox: sandbox.id, path: task.worktree_path, scratch: task.scratch_path, project: task.project_id}
+    create = %{sandbox: sandbox.id, path: task.checkout_path, scratch: task.scratch_path, project: task.project_id}
 
     env =
       for platform <- sandbox.host.platforms,
@@ -182,7 +182,7 @@ defmodule Rail.Tools.Utils.StartSandbox do
       "HostConfig" => %{
         "NetworkMode" => Rail.sandbox_network().name,
         "Mounts" => [
-          %{"Type" => "volume", "Source" => sandbox.volume, "Target" => task.worktree_path},
+          %{"Type" => "volume", "Source" => sandbox.volume, "Target" => task.checkout_path},
           %{"Type" => "volume", "Source" => Sandbox.scratch_volume(sandbox), "Target" => task.scratch_path}
           | toolchain
         ],
@@ -271,7 +271,7 @@ defmodule Rail.Tools.Utils.StartSandbox do
 
   # A task from before sandboxes had disks of their own has its checkout on Rail's disk, which its first disk takes a
   # copy of, as files: no git of Rail's runs in it.
-  defp seed(%Sandbox{volume: volume}, %Task{worktree_path: path}) do
+  defp seed(%Sandbox{volume: volume}, %Task{checkout_path: path}) do
     if File.dir?(Path.join(path, ".git")),
       do: copy_in(path, volume, ["cp", "-a", "/from/.", "/to/"], "checkout"),
       else: :ok

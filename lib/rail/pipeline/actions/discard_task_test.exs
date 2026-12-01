@@ -96,11 +96,11 @@ defmodule Rail.Pipeline.Actions.DiscardTaskTest do
          lead: lead,
          reader: reader
        } do
-    {:ok, %Task{id: task_id, worktree_name: branch, worktree_path: worktree_path} = task} =
+    {:ok, %Task{id: task_id, branch_name: branch, checkout_path: checkout_path} = task} =
       Pipeline.update_task(task, %{pr_number: 212})
 
     expect(Git, :delete_remote_branch, fn %{id: ^project_id}, ^branch -> :ok end)
-    expect(Git, :remove_task_checkout, fn %{id: ^project_id}, %Task{worktree_path: ^worktree_path} -> :ok end)
+    expect(Git, :remove_task_checkout, fn %{id: ^project_id}, %Task{checkout_path: ^checkout_path} -> :ok end)
 
     now = DateTime.utc_now()
 
@@ -195,7 +195,7 @@ defmodule Rail.Pipeline.Actions.DiscardTaskTest do
     assert %Issue{state: :todo} = Repo.get!(Issue, issue_id)
     assert_enqueued(worker: SyncIssue, args: %{issue_id: issue_id})
 
-    {:ok, %Task{id: new_id, worktree_name: ^branch}} = Pipeline.create_task(issue, :plan)
+    {:ok, %Task{id: new_id, branch_name: ^branch}} = Pipeline.create_task(issue, :plan)
     assert new_id != task_id
   end
 

@@ -177,7 +177,7 @@ defmodule Rail.Triage.Schemas.Thread do
     Path.join([root, project_id, "triage", id])
   end
 
-  def worktree_path(%__MODULE__{id: id, project: %Project{clone_path: clone_path}}) do
+  def checkout_path(%__MODULE__{id: id, project: %Project{clone_path: clone_path}}) do
     Path.join(clone_path, ".worktrees/triage-#{id}")
   end
 

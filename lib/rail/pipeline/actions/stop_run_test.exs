@@ -151,13 +151,13 @@ defmodule Rail.Pipeline.Actions.StopRunTest do
     # with nothing changed against main.
     worktree = Path.join(task.scratch_path, "worktree")
     Enum.each([worktree, worktree <> ".git"], &File.mkdir_p!/1)
-    {:ok, task} = Pipeline.update_task(task, %{stage: :review, worktree_path: worktree})
+    {:ok, task} = Pipeline.update_task(task, %{stage: :review, checkout_path: worktree})
 
-    stub(Git, :branch_fingerprint, fn %{worktree_path: ^worktree} ->
+    stub(Git, :branch_fingerprint, fn %{checkout_path: ^worktree} ->
       %{head_sha: String.duplicate("a", 40), dirty_digest: String.duplicate("0", 64)}
     end)
 
-    stub(Git, :load_diff, fn _scope, %{worktree_path: ^worktree}, :branch -> {:ok, []} end)
+    stub(Git, :load_diff, fn _scope, %{checkout_path: ^worktree}, :branch -> {:ok, []} end)
     {:ok, lead} = Roles.get_role(project_id: project.id, stage: :review_lead)
 
     {:ok, %Run{id: run_id} = run} =

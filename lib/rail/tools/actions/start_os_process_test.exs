@@ -26,7 +26,7 @@ defmodule Rail.Tools.Actions.StartOsProcessTest do
     # would spawn git: these see no prompt file on the default branch, as when there is no clone.
     stub(Rail.Git, :read_default_branch_file, fn _project, path -> {:error, "fatal: path '#{path}' does not exist"} end)
     # An engineer turn that ends asks git whether it left uncommitted work; the worktree here is a plain directory.
-    stub(Rail.Git, :worktree_dirty?, fn _worktree_path -> false end)
+    stub(Rail.Git, :checkout_dirty?, fn _checkout_path -> false end)
 
     ready_backend = fn models, windows, attrs ->
       {:ok, backend} =
@@ -60,9 +60,9 @@ defmodule Rail.Tools.Actions.StartOsProcessTest do
     unique = System.unique_integer([:positive])
 
     tmp_dir = Path.join(System.tmp_dir!(), "start_run_test_#{unique}")
-    worktree_path = Path.join(tmp_dir, "worktree")
+    checkout_path = Path.join(tmp_dir, "worktree")
     scratch_path = Path.join(tmp_dir, "scratch")
-    File.mkdir_p!(worktree_path)
+    File.mkdir_p!(checkout_path)
     File.mkdir_p!(scratch_path)
     on_exit(fn -> File.rm_rf(tmp_dir) end)
 
@@ -91,8 +91,8 @@ defmodule Rail.Tools.Actions.StartOsProcessTest do
         %{
           issue_id: issue.id,
           stage: :engineer,
-          worktree_name: "start-run-#{unique}",
-          worktree_path: worktree_path,
+          branch_name: "start-run-#{unique}",
+          checkout_path: checkout_path,
           scratch_path: scratch_path
         },
         project.id
@@ -114,7 +114,7 @@ defmodule Rail.Tools.Actions.StartOsProcessTest do
       run: run,
       scratch_path: scratch_path,
       scope: scope,
-      worktree_path: worktree_path
+      checkout_path: checkout_path
     }
   end
 
@@ -153,21 +153,6 @@ defmodule Rail.Tools.Actions.StartOsProcessTest do
 
     hash = :crypto.hash(:sha256, token)
     assert %OsProcess{mcp_token_hash: ^hash} = Repo.get!(OsProcess, os_process_id)
-  end
-
-  test "tells the agent which ports its worktree owns", %{run: run} do
-    {:ok, _task} = Pipeline.update_task(Repo.get!(Task, run.task_id), %{worktree_slot: 2})
-    test_pid = self()
-
-    expect(Tools, :spawn_os_process, fn _executable, _args, opts ->
-      send(test_pid, {:env, Keyword.fetch!(opts, :env)})
-      {:ok, nil, 4242}
-    end)
-
-    expect(FollowerSupervisor, :start_follower, fn _os_process, _opts -> {:ok, self()} end)
-
-    assert {:ok, %OsProcess{}} = Tools.start_os_process(run, ["2"])
-    assert_received {:env, %{"RAIL_WORKTREE_SLOT" => "2", "RAIL_PORT_BASE" => "20200"}}
   end
 
   # A token is good only while its turn is, so the next turn cannot be driven
@@ -211,7 +196,7 @@ defmodule Rail.Tools.Actions.StartOsProcessTest do
     backend: backend,
     run: run,
     scope: scope,
-    worktree_path: worktree_path
+    checkout_path: checkout_path
   } do
     {:ok, _backend} = Tools.update_backend(scope, backend, %{executable_path: "/bin/sh"})
 
@@ -225,7 +210,7 @@ defmodule Rail.Tools.Actions.StartOsProcessTest do
       Enum.reduce_while(1..200, "", fn _i, _acc ->
         content = if File.exists?(os_process.stream_path), do: File.read!(os_process.stream_path), else: ""
 
-        if content =~ Path.basename(worktree_path) do
+        if content =~ Path.basename(checkout_path) do
           {:halt, content}
         else
           Process.sleep(10)
@@ -233,7 +218,7 @@ defmodule Rail.Tools.Actions.StartOsProcessTest do
         end
       end)
 
-    assert content =~ Path.basename(worktree_path)
+    assert content =~ Path.basename(checkout_path)
 
     Tools.terminate_os_process(os_process.os_pid, grace_period: 50)
   end
@@ -271,7 +256,7 @@ defmodule Rail.Tools.Actions.StartOsProcessTest do
     backend: backend,
     project: project,
     run: run,
-    worktree_path: worktree_path
+    checkout_path: checkout_path
   } do
     expect(FollowerSupervisor, :start_follower, fn _os_process, _opts -> {:ok, self()} end)
 
@@ -281,7 +266,7 @@ defmodule Rail.Tools.Actions.StartOsProcessTest do
       backend |> Backend.config_dir() |> Path.join(".claude.json") |> File.read!() |> Jason.decode!()
 
     assert %{"hasTrustDialogAccepted" => true} = projects[project.clone_path]
-    assert %{"hasTrustDialogAccepted" => true} = projects[worktree_path]
+    assert %{"hasTrustDialogAccepted" => true} = projects[checkout_path]
 
     Tools.terminate_os_process(os_process.os_pid, grace_period: 50)
   end

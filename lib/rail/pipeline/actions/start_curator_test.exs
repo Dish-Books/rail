@@ -17,11 +17,11 @@ defmodule Rail.Pipeline.Actions.StartCuratorTest do
     worktree = Path.join(task.scratch_path, "worktree")
     Enum.each([worktree, worktree <> ".git"], &File.mkdir_p!/1)
     on_exit(fn -> File.rm_rf(task.scratch_path) end)
-    stub(Git, :get_or_create_worktree, fn _project, task -> {:ok, task.worktree_path} end)
+    stub(Git, :get_or_create_checkout, fn _project, task -> {:ok, task.checkout_path} end)
     stub(Git, :branch_fingerprint, fn _path -> %{head_sha: String.duplicate("a", 40), dirty_digest: "clean"} end)
 
     {:ok, task} =
-      Pipeline.update_task(task, %{worktree_path: worktree, pr_number: 41, marked_ready_at: DateTime.utc_now()})
+      Pipeline.update_task(task, %{checkout_path: worktree, pr_number: 41, marked_ready_at: DateTime.utc_now()})
 
     {:ok, curator} = Roles.get_role(project_id: project.id, stage: :curator)
     %{task: task, curator: curator, dir: Path.join(task.scratch_path, "learnings")}

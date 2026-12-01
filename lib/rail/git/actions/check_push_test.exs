@@ -43,7 +43,7 @@ defmodule Rail.Git.Actions.CheckPushTest do
     push: push
   } do
     assert :ok = push.()
-    git!(repo, ["update-ref", "-d", "refs/remotes/origin/#{task.worktree_name}"])
+    git!(repo, ["update-ref", "-d", "refs/remotes/origin/#{task.branch_name}"])
     git!(checkout, ["remote", "set-url", "origin", "/tmp/nowhere_#{System.unique_integer([:positive])}"])
     git!(checkout, ["commit", "--amend", "--allow-empty", "-m", "the work, reworded"])
 
@@ -51,7 +51,7 @@ defmodule Rail.Git.Actions.CheckPushTest do
   end
 
   test "a remote someone else pushed to outside Rail is said so, and merging it in is the way on", %{
-    task: %{worktree_name: branch} = task,
+    task: %{branch_name: branch} = task,
     checkout: checkout,
     remote: remote,
     push: push
@@ -88,11 +88,11 @@ defmodule Rail.Git.Actions.CheckPushTest do
   } do
     assert :ok = push.()
     stub(Rail, :sandbox_runtime, fn -> :docker end)
-    git!(checkout, ["update-ref", "-d", "refs/remotes/origin/#{task.worktree_name}"])
-    git!(repo, ["update-ref", "-d", "refs/remotes/origin/#{task.worktree_name}"])
+    git!(checkout, ["update-ref", "-d", "refs/remotes/origin/#{task.branch_name}"])
+    git!(repo, ["update-ref", "-d", "refs/remotes/origin/#{task.branch_name}"])
 
     assert :ok = Git.check_push(task)
-    assert git!(repo, ["rev-parse", "refs/remotes/origin/#{task.worktree_name}"]) == git!(checkout, ["rev-parse", "HEAD"])
-    assert {_none, 128} = Rail.Tools.run("git", ["rev-parse", "--verify", "origin/#{task.worktree_name}"], cd: checkout)
+    assert git!(repo, ["rev-parse", "refs/remotes/origin/#{task.branch_name}"]) == git!(checkout, ["rev-parse", "HEAD"])
+    assert {_none, 128} = Rail.Tools.run("git", ["rev-parse", "--verify", "origin/#{task.branch_name}"], cd: checkout)
   end
 end

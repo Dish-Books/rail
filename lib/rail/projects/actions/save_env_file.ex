@@ -8,7 +8,7 @@ defmodule Rail.Projects.Actions.SaveEnvFile do
   @doc """
   Writes the rows in `attrs` as `project`'s `.env`, in its clone and every set-up worktree.
 
-  Returns `{:ok, %{written: count, refused: [{worktree_path, message}]}}`, `{:error, changeset}` with nothing
+  Returns `{:ok, %{written: count, refused: [{checkout_path, message}]}}`, `{:error, changeset}` with nothing
   written when a row is wrong, or `{:error, reason}` when the clone's file could not be written.
   """
   def save_env_file(_scope, %Project{} = project, attrs) do

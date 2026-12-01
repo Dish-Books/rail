@@ -14,9 +14,9 @@ defmodule Rail.Pipeline.Utils.DispatchMessage do
 
   import Rail.Pipeline.Utils.BroadcastPipelineChanged
   import Rail.Pipeline.Utils.DeliverPlanComments
+  import Rail.Pipeline.Utils.PrepareCheckout
   import Rail.Pipeline.Utils.PrepareTurn
-  import Rail.Pipeline.Utils.PrepareWorktree
-  import Rail.Pipeline.Utils.StartWorktreeSetup
+  import Rail.Pipeline.Utils.StartSetup
   import Rail.Pipeline.Utils.UpdatePlanBranch
   import Rail.Pipeline.Utils.WithTaskLock
 
@@ -65,10 +65,10 @@ defmodule Rail.Pipeline.Utils.DispatchMessage do
          true <- open?(run),
          {:ok, role} <- Roles.get_role(id: run.role_id),
          %Project{} = project <- Repo.get(Project, run.task.project_id),
-         {:ok, task, worktree_path} <- worktree(project, run.task) do
-      case start_worktree_setup(%{run | task: task}) do
+         {:ok, task, checkout_path} <- worktree(project, run.task) do
+      case start_setup(%{run | task: task}) do
         :not_needed ->
-          send_message(task, role, run, worktree_path, opts)
+          send_message(task, role, run, checkout_path, opts)
 
         {:ok, %OsProcess{} = os_process} ->
           broadcast_changed(os_process.run)
@@ -76,7 +76,7 @@ defmodule Rail.Pipeline.Utils.DispatchMessage do
 
         {:error, %Run{} = failed} ->
           broadcast_changed(failed)
-          {:error, :worktree_setup_failed}
+          {:error, :setup_failed}
       end
     else
       nil -> {:error, :invalid_state}
@@ -102,9 +102,9 @@ defmodule Rail.Pipeline.Utils.DispatchMessage do
   defp reopen(run), do: run
 
   defp worktree(%Project{} = project, %Task{} = task) do
-    case prepare_worktree(project, task) do
+    case prepare_checkout(project, task) do
       {:ok, task, resolved} -> {:ok, task, resolved}
-      {:error, reason} -> {:error, {:worktree_failed, reason}}
+      {:error, reason} -> {:error, {:checkout_failed, reason}}
     end
   end
 
@@ -112,11 +112,11 @@ defmodule Rail.Pipeline.Utils.DispatchMessage do
   # exit of the turn they interrupted - and only one of them can carry the text.
   # The loser finds the queue empty, and an agent spawned with no prompt is an
   # error the run then wears, so it stops here instead.
-  defp send_message(%Task{}, %Role{}, %Run{pending_chat: queued}, _worktree_path, _opts) when queued in [nil, ""] do
+  defp send_message(%Task{}, %Role{}, %Run{pending_chat: queued}, _checkout_path, _opts) when queued in [nil, ""] do
     {:error, :nothing_queued}
   end
 
-  defp send_message(%Task{} = task, %Role{} = role, %Run{} = run, worktree_path, _opts) do
+  defp send_message(%Task{} = task, %Role{} = role, %Run{} = run, checkout_path, _opts) do
     message = run.pending_chat
 
     # The turn before this one is history the moment another starts. Its error
@@ -137,7 +137,7 @@ defmodule Rail.Pipeline.Utils.DispatchMessage do
 
     broadcast_changed(run)
 
-    {:ok, task} = task |> Task.changeset(%{worktree_path: worktree_path}) |> Repo.update()
+    {:ok, task} = task |> Task.changeset(%{checkout_path: checkout_path}) |> Repo.update()
     # The engineer, who commits to the branch, starts every turn on a fresh default branch, as the ticket's owner.
     behind = if role.stage == :engineer, do: prepare_turn(%{run | task: task}), else: ""
     # Plan, and the setup beside it, read the default branch as it is now.
@@ -152,13 +152,13 @@ defmodule Rail.Pipeline.Utils.DispatchMessage do
         read_only: false,
         system_prompt: system_prompt(task, role),
         conversation_id: run.conversation_id,
-        work_dir: worktree_path
+        work_dir: checkout_path
       )
 
     case Tools.start_os_process(run, argv) do
       {:ok, %OsProcess{} = os_process} ->
         # Plan's setup runs beside its turns, so one that failed or never ran is tried again with the next.
-        if role.stage == :plan, do: start_worktree_setup_beside(%{run | task: task})
+        if role.stage == :plan, do: start_setup_beside(%{run | task: task})
         {:ok, os_process}
 
       {:error, {:spawn_failed, reason, _run}} ->
@@ -169,6 +169,9 @@ defmodule Rail.Pipeline.Utils.DispatchMessage do
         requeue(run, message)
         {:error, :dispatch_disabled}
     end
+
+    # The message never reached an agent, so it goes back on the row as though it
+    # had never left: still queued, still the human's to cancel or re-send.
   end
 
   # A custom stage's prompt is the one its issue copied from the workflow file, never the role's.
@@ -191,13 +194,11 @@ defmodule Rail.Pipeline.Utils.DispatchMessage do
     end
   end
 
-  # The message never reached an agent, so it goes back on the row as though it
-  # had never left: still queued, still the human's to cancel or re-send.
-
   defp requeue(%Run{} = run, message) do
     run |> Run.changeset(%{pending_chat: message}) |> Repo.update!() |> broadcast_changed()
   end
 
+  # coveralls-ignore-stop
   # The dispatch runs in the background, so whoever queued the message only learns
   # it went out, or came back, from the run's topic, and a list showing the run from `"pipeline"`.
   defp broadcast_changed(%Run{id: id} = run) do
@@ -218,6 +219,4 @@ defmodule Rail.Pipeline.Utils.DispatchMessage do
   rescue
     _error -> :ok
   end
-
-  # coveralls-ignore-stop
 end

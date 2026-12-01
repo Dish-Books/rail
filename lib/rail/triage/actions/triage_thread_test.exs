@@ -20,8 +20,8 @@ defmodule Rail.Triage.Actions.TriageThreadTest do
   setup context do
     # A pass checks the default branch out and reads the Triage prompt from it, both through Rail.Git.
     # The project has no clone, so these answer as git would for a default branch with no .rail/prompts.
-    stub(Git, :checkout_detached_worktree, fn _project, worktree_path -> {:ok, worktree_path} end)
-    stub(Git, :remove_worktree, fn _clone_path, _worktree_path -> :ok end)
+    stub(Git, :clone_default_branch, fn _project, checkout_path -> {:ok, checkout_path} end)
+    stub(Git, :remove_clone, fn _clone_path, _checkout_path -> :ok end)
     stub(Git, :read_default_branch_file, fn _project, path -> {:error, "fatal: path '#{path}' does not exist"} end)
 
     %{project: project, role: role} = triage_project()
@@ -412,8 +412,8 @@ defmodule Rail.Triage.Actions.TriageThreadTest do
          role: %{id: role_id},
          result_path: result_path
        } do
-    worktree = Thread.worktree_path(%{thread | project: project})
-    expect(Git, :checkout_detached_worktree, fn %{id: ^project_id}, ^worktree -> {:ok, worktree} end)
+    worktree = Thread.checkout_path(%{thread | project: project})
+    expect(Git, :clone_default_branch, fn %{id: ^project_id}, ^worktree -> {:ok, worktree} end)
 
     expect(Tools, :run_agent, fn %{id: ^role_id}, argv, opts ->
       assert %{"RAIL_MCP_TOKEN" => token} = opts[:env]
@@ -429,7 +429,7 @@ defmodule Rail.Triage.Actions.TriageThreadTest do
       {:ok, ""}
     end)
 
-    expect(Git, :remove_worktree, fn ^clone_path, ^worktree -> :ok end)
+    expect(Git, :remove_clone, fn ^clone_path, ^worktree -> :ok end)
 
     assert :ok = Triage.triage_thread(thread)
     assert %Thread{mcp_token_hash: nil, triage_started_at: nil} = Repo.get!(Thread, thread_id)
@@ -608,7 +608,7 @@ defmodule Rail.Triage.Actions.TriageThreadTest do
              "fatal: 'origin' does not appear to be a git repository"},
             {{:github_api_error, 500, "down"}, ~s(Triage failed: {:github_api_error, 500, "down"})}
           ] do
-        expect(Git, :checkout_detached_worktree, fn _project, _worktree_path -> {:error, failure} end)
+        expect(Git, :clone_default_branch, fn _project, _checkout_path -> {:error, failure} end)
 
         assert :ok = Triage.triage_thread(thread)
         assert %Thread{error: ^error} = Repo.get!(Thread, thread_id)

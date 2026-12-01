@@ -30,13 +30,13 @@ defmodule Rail.Pipeline.Utils.DispatchMessageTest do
     # with nothing changed against main, and the repo has no prompts of its own.
     worktree = Path.join(task.scratch_path, "worktree")
     Enum.each([worktree, worktree <> ".git"], &File.mkdir_p!/1)
-    {:ok, task} = Pipeline.update_task(task, %{worktree_path: worktree})
+    {:ok, task} = Pipeline.update_task(task, %{checkout_path: worktree})
 
-    stub(Git, :branch_fingerprint, fn %{worktree_path: ^worktree} ->
+    stub(Git, :branch_fingerprint, fn %{checkout_path: ^worktree} ->
       %{head_sha: String.duplicate("a", 40), dirty_digest: String.duplicate("0", 64)}
     end)
 
-    stub(Git, :load_diff, fn _scope, %Task{worktree_path: ^worktree}, :branch -> {:ok, []} end)
+    stub(Git, :load_diff, fn _scope, %Task{checkout_path: ^worktree}, :branch -> {:ok, []} end)
 
     stub(Git, :read_default_branch_file, fn _project, path ->
       {:error, "fatal: path '#{path}' does not exist in 'refs/remotes/origin/main'"}
@@ -298,9 +298,9 @@ defmodule Rail.Pipeline.Utils.DispatchMessageTest do
   # A worktree that cannot be made is the message never leaving, and the run has
   # to say so rather than look like it was delivered.
   test "a message with nowhere to run fails the run", %{run: run} do
-    expect(Git, :get_or_create_worktree, fn _project, _task -> {:error, :no_such_branch} end)
+    expect(Git, :get_or_create_checkout, fn _project, _task -> {:error, :no_such_branch} end)
 
-    assert {:error, {:worktree_failed, :no_such_branch}} = dispatch_message(run, async: false)
+    assert {:error, {:checkout_failed, :no_such_branch}} = dispatch_message(run, async: false)
     assert %Run{pending_chat: "Please also add a test"} = Repo.reload!(run)
     assert [%RunEvent{line: "[rail] That message was not delivered: " <> _reason}] = Repo.all(RunEvent)
   end
@@ -371,7 +371,7 @@ defmodule Rail.Pipeline.Utils.DispatchMessageTest do
 
   describe "a worktree that still needs setting up" do
     setup %{project: project, task: task} do
-      {:ok, _project} = Projects.update_project(system_scope(), project, %{worktree_setup_script: "bin/setup"})
+      {:ok, _project} = Projects.update_project(system_scope(), project, %{setup_script: "bin/setup"})
       {:ok, engineer} = Roles.get_role(project_id: project.id, stage: :engineer)
 
       {:ok, engineer_run} =
@@ -401,7 +401,7 @@ defmodule Rail.Pipeline.Utils.DispatchMessageTest do
     test "with a setup that cannot start leaves the message queued and the run failed", %{engineer_run: run} do
       expect(Tools, :start_command_process, fn _run, :setup, _command, _opts -> {:error, :enoent} end)
 
-      assert {:error, :worktree_setup_failed} = dispatch_message(run, async: false)
+      assert {:error, :setup_failed} = dispatch_message(run, async: false)
       assert %Run{pending_chat: "Please also add a test", status: :failed} = Repo.reload!(run)
     end
 
@@ -469,11 +469,11 @@ defmodule Rail.Pipeline.Utils.DispatchMessageTest do
     end
 
     test "whose worktree setup cannot start reads failed, not done", %{project: project, lead: lead} do
-      {:ok, _project} = Projects.update_project(system_scope(), project, %{worktree_setup_script: "bin/setup"})
+      {:ok, _project} = Projects.update_project(system_scope(), project, %{setup_script: "bin/setup"})
 
       expect(Tools, :start_command_process, fn _run, :setup, _command, _opts -> {:error, :enoent} end)
 
-      assert {:error, :worktree_setup_failed} = dispatch_message(lead, async: false)
+      assert {:error, :setup_failed} = dispatch_message(lead, async: false)
       assert :failed = lead |> Repo.reload!() |> Repo.preload(:questions) |> Run.state()
     end
   end

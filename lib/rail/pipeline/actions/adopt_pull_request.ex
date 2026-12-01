@@ -7,7 +7,7 @@ defmodule Rail.Pipeline.Actions.AdoptPullRequest do
   import Ecto.Query
   import Rail.Pipeline.Utils.BuildTask
   import Rail.Pipeline.Utils.ClaimForStarter
-  import Rail.Pipeline.Utils.PrepareWorktree
+  import Rail.Pipeline.Utils.PrepareCheckout
   import Rail.Pipeline.Utils.StartChecks
 
   alias Rail.Git
@@ -35,18 +35,18 @@ defmodule Rail.Pipeline.Actions.AdoptPullRequest do
          {:ok, branch} <- adoptable(pull_request, project),
          attrs = %{
            stage: :review,
-           worktree_name: branch,
+           branch_name: branch,
            pr_number: pull_request["number"],
            pr_url: pull_request["html_url"],
            pr_is_draft: pull_request["draft"]
          },
          # The clone comes first, as no transaction may wait on a git fetch.
-         {:ok, _worktree_path} <-
-           Git.get_or_create_worktree(project, project |> build_task(issue, attrs) |> Ecto.Changeset.apply_changes()),
+         {:ok, _checkout_path} <-
+           Git.get_or_create_checkout(project, project |> build_task(issue, attrs) |> Ecto.Changeset.apply_changes()),
          {:ok, task} <- insert(scope, project, issue, attrs),
          Phoenix.PubSub.broadcast(Rail.PubSub, "issues", {:issue_changed, issue.id}),
          # Claimed before the checks start, so they share one slot rather than each claiming its own.
-         {:ok, task, _worktree_path} <- prepare_worktree(project, task) do
+         {:ok, task, _checkout_path} <- prepare_checkout(project, task) do
       {:ok, task} = Pipeline.enter_stage(task, :review, start: false)
       {:ok, task} = Pipeline.check_base(task)
       :ok = start_checks(task)
@@ -76,7 +76,7 @@ defmodule Rail.Pipeline.Actions.AdoptPullRequest do
 
   defp taken?(%Project{id: project_id}, branch) do
     Repo.exists?(
-      from t in Task, where: t.project_id == ^project_id and t.worktree_name == ^branch and is_nil(t.cleaned_up_at)
+      from t in Task, where: t.project_id == ^project_id and t.branch_name == ^branch and is_nil(t.cleaned_up_at)
     )
   end
 

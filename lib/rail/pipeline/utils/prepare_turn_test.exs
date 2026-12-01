@@ -18,9 +18,9 @@ defmodule Rail.Pipeline.Utils.PrepareTurnTest do
     {:ok, task} = Pipeline.create_task(issue, :engineer)
     on_exit(fn -> File.rm_rf(task.scratch_path) end)
     # Git is only ever asked through Rail.Git, so the worktree is a plain directory.
-    worktree_path = Path.join(task.scratch_path, "worktree")
-    Enum.each([worktree_path, worktree_path <> ".git"], &File.mkdir_p!/1)
-    {:ok, task} = Pipeline.update_task(task, %{worktree_path: worktree_path})
+    checkout_path = Path.join(task.scratch_path, "worktree")
+    Enum.each([checkout_path, checkout_path <> ".git"], &File.mkdir_p!/1)
+    {:ok, task} = Pipeline.update_task(task, %{checkout_path: checkout_path})
     {:ok, role} = Roles.get_role(project_id: project.id, stage: :engineer)
 
     {:ok, run} =
@@ -35,8 +35,8 @@ defmodule Rail.Pipeline.Utils.PrepareTurnTest do
   # Update is how a branch is brought up to date, as a round of its own, so a turn is never told to merge first, and
   # whether the branch is behind the default branch is never asked.
   test "fetches the default branch into the worktree and sets who it commits as, saying nothing of a branch behind it",
-       %{run: run, task: %Task{id: task_id, worktree_path: worktree_path}} do
-    expect(Git, :fetch_default_branch, fn %Project{default_branch: "main"}, %{worktree_path: ^worktree_path} -> :ok end)
+       %{run: run, task: %Task{id: task_id, checkout_path: checkout_path}} do
+    expect(Git, :fetch_default_branch, fn %Project{default_branch: "main"}, %{checkout_path: ^checkout_path} -> :ok end)
     expect(Git, :write_checkout_config, fn %Project{}, %Task{id: ^task_id} -> :ok end)
     reject(&Git.base_status/2)
 
@@ -75,7 +75,7 @@ defmodule Rail.Pipeline.Utils.PrepareTurnTest do
   # Rail never pushes over the remote branch, so the turn merges what it lacks first rather than at hand-over.
   test "opens a turn whose branch lacks what was pushed to it by saying so", %{
     run: run,
-    task: %Task{id: task_id, worktree_name: branch}
+    task: %Task{id: task_id, branch_name: branch}
   } do
     stub(Git, :fetch_default_branch, fn _project, _path -> :ok end)
     stub(Git, :write_checkout_config, fn _project, _task -> :ok end)
@@ -97,6 +97,6 @@ defmodule Rail.Pipeline.Utils.PrepareTurnTest do
     reject(&Git.write_checkout_config/2)
     reject(&Git.check_push/1)
 
-    assert "" = prepare_turn(%{run | task: %{task | worktree_path: "/nonexistent/ptn"}})
+    assert "" = prepare_turn(%{run | task: %{task | checkout_path: "/nonexistent/ptn"}})
   end
 end

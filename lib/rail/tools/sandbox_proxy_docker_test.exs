@@ -116,7 +116,7 @@ defmodule Rail.Tools.SandboxProxyDockerTest do
     task =
       %Task{}
       |> Task.changeset(
-        %{issue_id: issue.id, stage: :engineer, worktree_name: "w", worktree_path: "/work", scratch_path: "/s/#{key}"},
+        %{issue_id: issue.id, stage: :engineer, branch_name: "w", checkout_path: "/work", scratch_path: "/s/#{key}"},
         project.id
       )
       |> Repo.insert!()

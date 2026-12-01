@@ -22,7 +22,7 @@ defmodule Rail.Pipeline.Actions.TimeOutCoderabbitReviewTest do
     {:ok, task} = Pipeline.create_task(issue, :review)
 
     {:ok, task} =
-      Pipeline.update_task(task, %{pr_number: 153, worktree_path: worktree, scratch_path: Path.join(scratch, "scratch")})
+      Pipeline.update_task(task, %{pr_number: 153, checkout_path: worktree, scratch_path: Path.join(scratch, "scratch")})
 
     {:ok, _round} = Pipeline.create_round(task)
 

@@ -46,17 +46,17 @@ defmodule Rail.Pipeline.Actions.StartReviewRun do
         reasoning_effort: role.reasoning_effort || "high",
         system_prompt: role.system_prompt,
         conversation_id: run.conversation_id,
-        work_dir: task.worktree_path
+        work_dir: task.checkout_path
       )
 
     Tools.start_os_process(run, args)
   end
 
-  defp brief(%Task{worktree_path: worktree_path, scratch_path: scratch_path} = task, %Run{} = run) do
+  defp brief(%Task{checkout_path: checkout_path, scratch_path: scratch_path} = task, %Run{} = run) do
     String.trim("""
     You are the review agent for the change below. QA drove the built app and the code reviewer read the branch, each on its own, and their reports are below with the engineer's. You turn what they found into findings the human can rule on, then write the plan for the next round. You are the one the human talks to about this review.
 
-    You change nothing in the worktree: no edits, no commits, no push. You hand work to nobody but the plan check below: when a report leaves doubt, read the code or open the picture yourself. The worktree is #{worktree_path} and every path you touch is under it. Nothing under #{scratch_path} is part of the change; QA's checklist is #{Path.join(scratch_path, "qa/checklist.json")} and its evidence is beside it; QA for iOS and Android each keep theirs in `qa/ios` and `qa/android` there, and each platform's report is labelled with its platform.
+    You change nothing in the worktree: no edits, no commits, no push. You hand work to nobody but the plan check below: when a report leaves doubt, read the code or open the picture yourself. The worktree is #{checkout_path} and every path you touch is under it. Nothing under #{scratch_path} is part of the change; QA's checklist is #{Path.join(scratch_path, "qa/checklist.json")} and its evidence is beside it; QA for iOS and Android each keep theirs in `qa/ios` and `qa/android` there, and each platform's report is labelled with its platform.
 
     How a review works:
 
@@ -121,7 +121,7 @@ defmodule Rail.Pipeline.Actions.StartReviewRun do
           {file.path, changed |> Enum.join("\n") |> String.slice(0, @file_chars)}
         end
 
-      {:error, :no_worktree} ->
+      {:error, :no_checkout} ->
         []
     end
   end

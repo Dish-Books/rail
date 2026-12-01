@@ -22,7 +22,7 @@ defmodule Rail.Pipeline.Actions.StartTaskTest do
 
   setup %{project: project} do
     stub(Git, :read_default_branch_file, fn _project, path -> {:error, "fatal: path '#{path}' does not exist"} end)
-    stub(Git, :branch_fingerprint, fn _worktree_path -> nil end)
+    stub(Git, :branch_fingerprint, fn _checkout_path -> nil end)
 
     attrs = %{
       project_id: project.id,
@@ -52,7 +52,7 @@ defmodule Rail.Pipeline.Actions.StartTaskTest do
     issue = %Issue{} |> Issue.tracker_changeset(attrs) |> Repo.insert!()
     {:ok, %Role{id: role_id}} = Roles.get_role(project_id: project.id, stage: :plan)
 
-    expect(Git, :get_or_create_worktree, fn _project, task -> {:ok, task.worktree_path} end)
+    expect(Git, :get_or_create_checkout, fn _project, task -> {:ok, task.checkout_path} end)
     expect(Tools, :start_os_process, fn %Run{} = run, _argv -> {:ok, %OsProcess{task_id: run.task_id, run: run}} end)
 
     assert {:ok, %Task{id: task_id, stage: :plan, runs: [%Run{role_id: ^role_id}]}} =
@@ -71,7 +71,7 @@ defmodule Rail.Pipeline.Actions.StartTaskTest do
 
     {:ok, %Role{id: engineer_id}} = Roles.get_role(project_id: project.id, stage: :engineer)
 
-    stub(Git, :get_or_create_worktree, fn _project, task -> {:ok, task.worktree_path} end)
+    stub(Git, :get_or_create_checkout, fn _project, task -> {:ok, task.checkout_path} end)
     expect(Tools, :start_os_process, fn %Run{} = run, _argv -> {:ok, %OsProcess{task_id: run.task_id, run: run}} end)
 
     assert {:ok, %Task{id: task_id, stage: :engineer}} = Pipeline.start_task(system_scope(), issue)
@@ -95,7 +95,7 @@ defmodule Rail.Pipeline.Actions.StartTaskTest do
     issue =
       %Issue{skipped_steps: [:product, :design, :architect]} |> Issue.tracker_changeset(attrs) |> Repo.insert!()
 
-    stub(Git, :get_or_create_worktree, fn _project, task -> {:ok, task.worktree_path} end)
+    stub(Git, :get_or_create_checkout, fn _project, task -> {:ok, task.checkout_path} end)
 
     expect(Tools, :start_os_process, 1, fn %Run{} = run, _argv ->
       {:ok, %OsProcess{task_id: run.task_id, run: run}}
@@ -110,10 +110,10 @@ defmodule Rail.Pipeline.Actions.StartTaskTest do
     issue =
       %Issue{skipped_steps: [:product, :design, :architect]} |> Issue.tracker_changeset(attrs) |> Repo.insert!()
 
-    expect(Git, :get_or_create_worktree, fn _project, _task -> {:error, :clone_missing} end)
+    expect(Git, :get_or_create_checkout, fn _project, _task -> {:error, :clone_missing} end)
     reject(Tools, :start_os_process, 2)
 
-    assert {:error, {:worktree_failed, :clone_missing}} = Pipeline.start_task(system_scope(), issue)
+    assert {:error, {:checkout_failed, :clone_missing}} = Pipeline.start_task(system_scope(), issue)
     assert [] = Repo.all(from t in Task, where: t.issue_id == ^issue.id)
   end
 
@@ -124,7 +124,7 @@ defmodule Rail.Pipeline.Actions.StartTaskTest do
     %{id: issue_id} = issue = %Issue{} |> Issue.tracker_changeset(attrs) |> Repo.insert!()
     Phoenix.PubSub.subscribe(Rail.PubSub, "issues")
 
-    expect(Git, :get_or_create_worktree, fn _project, task -> {:ok, task.worktree_path} end)
+    expect(Git, :get_or_create_checkout, fn _project, task -> {:ok, task.checkout_path} end)
     expect(Tools, :start_os_process, fn %Run{} = run, _argv -> {:ok, %OsProcess{task_id: run.task_id, run: run}} end)
 
     assert {:ok, %Task{stage: :plan}} = Pipeline.start_task(Scope.for_user(starter), issue)
@@ -146,7 +146,7 @@ defmodule Rail.Pipeline.Actions.StartTaskTest do
 
     Phoenix.PubSub.subscribe(Rail.PubSub, "issues")
 
-    stub(Git, :get_or_create_worktree, fn _project, task -> {:ok, task.worktree_path} end)
+    stub(Git, :get_or_create_checkout, fn _project, task -> {:ok, task.checkout_path} end)
     expect(Tools, :start_os_process, fn %Run{} = run, _argv -> {:ok, %OsProcess{task_id: run.task_id, run: run}} end)
 
     assert {:ok, %Task{stage: :engineer}} = Pipeline.start_task(Scope.for_user(starter), issue)
@@ -168,7 +168,7 @@ defmodule Rail.Pipeline.Actions.StartTaskTest do
 
     Phoenix.PubSub.subscribe(Rail.PubSub, "issues")
 
-    stub(Git, :get_or_create_worktree, fn _project, task -> {:ok, task.worktree_path} end)
+    stub(Git, :get_or_create_checkout, fn _project, task -> {:ok, task.checkout_path} end)
 
     expect(Tools, :start_os_process, fn %Run{} = run, _argv ->
       assert_received {:issue_changed, ^issue_id}
@@ -193,7 +193,7 @@ defmodule Rail.Pipeline.Actions.StartTaskTest do
 
     %{id: issue_id} = issue = %Issue{stages: stages} |> Issue.tracker_changeset(attrs) |> Repo.insert!()
 
-    stub(Git, :get_or_create_worktree, fn _project, task -> {:ok, task.worktree_path} end)
+    stub(Git, :get_or_create_checkout, fn _project, task -> {:ok, task.checkout_path} end)
     expect(Tools, :start_os_process, fn %Run{} = run, _argv -> {:ok, %OsProcess{task_id: run.task_id, run: run}} end)
 
     assert {:ok, %Task{stage: :custom}} = Pipeline.start_task(Scope.for_user(starter), issue)
@@ -212,7 +212,7 @@ defmodule Rail.Pipeline.Actions.StartTaskTest do
     issue = issue |> Ecto.Changeset.change(owner_user_id: teammate_id) |> Repo.update!()
     Phoenix.PubSub.subscribe(Rail.PubSub, "issues")
 
-    expect(Git, :get_or_create_worktree, fn _project, task -> {:ok, task.worktree_path} end)
+    expect(Git, :get_or_create_checkout, fn _project, task -> {:ok, task.checkout_path} end)
     expect(Tools, :start_os_process, fn %Run{} = run, _argv -> {:ok, %OsProcess{task_id: run.task_id, run: run}} end)
 
     assert {:ok, %Task{}} = Pipeline.start_task(Scope.for_user(starter), issue)
@@ -229,7 +229,7 @@ defmodule Rail.Pipeline.Actions.StartTaskTest do
   } do
     issue = %Issue{} |> Issue.tracker_changeset(attrs) |> Repo.insert!()
 
-    stub(Git, :get_or_create_worktree, fn _project, task -> {:ok, task.worktree_path} end)
+    stub(Git, :get_or_create_checkout, fn _project, task -> {:ok, task.checkout_path} end)
     stub(Tools, :start_os_process, fn %Run{} = run, _argv -> {:ok, %OsProcess{task_id: run.task_id, run: run}} end)
 
     assert {:ok, %Task{id: task_id}} = Pipeline.start_task(Scope.for_user(starter), issue)
@@ -247,7 +247,7 @@ defmodule Rail.Pipeline.Actions.StartTaskTest do
     issue =
       %Issue{skipped_steps: [:product, :design, :architect]} |> Issue.tracker_changeset(attrs) |> Repo.insert!()
 
-    stub(Git, :get_or_create_worktree, fn _project, task -> {:ok, task.worktree_path} end)
+    stub(Git, :get_or_create_checkout, fn _project, task -> {:ok, task.checkout_path} end)
     stub(Tools, :start_os_process, fn %Run{} = run, _argv -> {:ok, %OsProcess{task_id: run.task_id, run: run}} end)
 
     assert {:ok, %Task{id: task_id}} = Pipeline.start_task(Scope.for_user(starter), issue)
@@ -269,7 +269,7 @@ defmodule Rail.Pipeline.Actions.StartTaskTest do
     {:ok, unlinked} = Users.update_user(system_scope(), unlinked, %{project_ids: [project.id]})
     unlinked = unlinked |> Ecto.Changeset.change(github_id: nil) |> Repo.update!()
 
-    expect(Git, :get_or_create_worktree, fn _project, task -> {:ok, task.worktree_path} end)
+    expect(Git, :get_or_create_checkout, fn _project, task -> {:ok, task.checkout_path} end)
     expect(Tools, :start_os_process, fn %Run{} = run, _argv -> {:ok, %OsProcess{task_id: run.task_id, run: run}} end)
 
     assert {:ok, %Task{}} = Pipeline.start_task(Scope.for_user(unlinked), issue)
@@ -286,7 +286,7 @@ defmodule Rail.Pipeline.Actions.StartTaskTest do
     scope = Scope.for_user(starter)
 
     # No transaction is open while git fetches, so nothing is recorded or claimed yet in here.
-    stub(Git, :get_or_create_worktree, fn _project, %Task{issue_id: issue_id} ->
+    stub(Git, :get_or_create_checkout, fn _project, %Task{issue_id: issue_id} ->
       refute Repo.in_transaction?()
       refute Repo.exists?(from t in Task, where: t.issue_id == ^issue_id)
       assert %Issue{owner_user_id: nil} = Repo.get!(Issue, issue_id)
@@ -302,7 +302,7 @@ defmodule Rail.Pipeline.Actions.StartTaskTest do
         |> Issue.tracker_changeset(%{attrs | identifier: "STK-1#{number}"})
         |> Repo.insert!()
 
-      assert {:error, {:worktree_failed, :clone_missing}} = Pipeline.start_task(scope, issue)
+      assert {:error, {:checkout_failed, :clone_missing}} = Pipeline.start_task(scope, issue)
 
       assert %Issue{owner_user_id: nil} = Repo.reload!(issue)
       assert [] = Repo.all(from t in Task, where: t.issue_id == ^issue_id)
@@ -320,9 +320,9 @@ defmodule Rail.Pipeline.Actions.StartTaskTest do
     issue =
       %Issue{skipped_steps: [:product, :design, :architect]} |> Issue.tracker_changeset(attrs) |> Repo.insert!()
 
-    expect(Git, :get_or_create_worktree, fn _project, task ->
+    expect(Git, :get_or_create_checkout, fn _project, task ->
       {:ok, _theirs} = Pipeline.create_task(Repo.preload(issue, :project), :engineer)
-      {:ok, task.worktree_path}
+      {:ok, task.checkout_path}
     end)
 
     reject(Tools, :start_os_process, 2)
@@ -336,7 +336,7 @@ defmodule Rail.Pipeline.Actions.StartTaskTest do
 
   test "a project the person cannot access is refused and nothing starts", %{attrs: attrs} do
     issue = %Issue{} |> Issue.tracker_changeset(attrs) |> Repo.insert!()
-    reject(Git, :get_or_create_worktree, 2)
+    reject(Git, :get_or_create_checkout, 2)
 
     assert {:error, :not_found} = Pipeline.start_task(user_scope(project_ids: []), issue)
 
@@ -357,7 +357,7 @@ defmodule Rail.Pipeline.Actions.StartTaskTest do
     issue = %Issue{stages: stages} |> Issue.tracker_changeset(attrs) |> Repo.insert!()
     {:ok, %Role{id: engineer_id}} = Roles.get_role(project_id: project.id, stage: :engineer)
 
-    stub(Git, :get_or_create_worktree, fn _project, task -> {:ok, task.worktree_path} end)
+    stub(Git, :get_or_create_checkout, fn _project, task -> {:ok, task.checkout_path} end)
 
     expect(Tools, :start_os_process, fn %Run{} = run, argv ->
       assert "List the keys with no translation." in argv

@@ -18,17 +18,17 @@ defmodule Rail.Pipeline.Actions.SaveReviewTest do
     stub(Git, :branch_fingerprint, fn _path -> %{head_sha: head, dirty_digest: "clean"} end)
 
     %{
-      task: %Task{id: "tsk_svr", scratch_path: scratch, worktree_path: worktree, issue: %Issue{identifier: "SVR-1"}},
+      task: %Task{id: "tsk_svr", scratch_path: scratch, checkout_path: worktree, issue: %Issue{identifier: "SVR-1"}},
       head: head
     }
   end
 
   test "a pass is saved with its round, when, and the commit it read, and said to the page", %{
-    task: %{worktree_path: worktree} = task,
+    task: %{checkout_path: worktree} = task,
     head: head
   } do
     Phoenix.PubSub.subscribe(Rail.PubSub, "outputs:tsk_svr")
-    expect(Git, :branch_fingerprint, fn %{worktree_path: ^worktree} -> %{head_sha: head, dirty_digest: "clean"} end)
+    expect(Git, :branch_fingerprint, fn %{checkout_path: ^worktree} -> %{head_sha: head, dirty_digest: "clean"} end)
 
     assert Pipeline.read_review(task) == []
     assert {:ok, %{round: 1, head: ^head, finished_at: nil, saved_at: %DateTime{}}} = Pipeline.save_review(task)
@@ -79,7 +79,7 @@ defmodule Rail.Pipeline.Actions.SaveReviewTest do
 
   test "a worktree no longer on disk saves a pass with no commit", %{task: task} do
     reject(Git, :branch_fingerprint, 1)
-    assert {:ok, %{round: 1, head: nil}} = Pipeline.save_review(%{task | worktree_path: "/nonexistent/svr"})
+    assert {:ok, %{round: 1, head: nil}} = Pipeline.save_review(%{task | checkout_path: "/nonexistent/svr"})
   end
 
   # Cleanup takes the review file with the scratch folder, and learnings still compare against that commit.
@@ -87,7 +87,7 @@ defmodule Rail.Pipeline.Actions.SaveReviewTest do
     task = learnings_task(project, "SVR-2", :review)
     worktree = Path.join(task.scratch_path, "worktree")
     Enum.each([worktree, worktree <> ".git"], &File.mkdir_p!/1)
-    {:ok, task} = Pipeline.update_task(task, %{worktree_path: worktree})
+    {:ok, task} = Pipeline.update_task(task, %{checkout_path: worktree})
     on_exit(fn -> File.rm_rf(task.scratch_path) end)
     {:ok, engineer} = Roles.get_role(project_id: project.id, stage: :engineer)
     {:ok, lead} = Roles.get_role(project_id: project.id, stage: :review_lead)

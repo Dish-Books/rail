@@ -1,4 +1,4 @@
-defmodule Rail.Git.Actions.GetOrCreateWorktree do
+defmodule Rail.Git.Actions.GetOrCreateCheckout do
   @moduledoc false
 
   import Rail.Git.Utils.TaskBranch
@@ -19,11 +19,11 @@ defmodule Rail.Git.Actions.GetOrCreateWorktree do
   first. A task whose checkout predates its repository takes the branch as `origin` has it when it is there, and its
   first sync brings in the rest.
 
-  Under `:local` the checkout is a clone of the repository at `worktree_path`, pushing to the project's `origin`,
+  Under `:local` the checkout is a clone of the repository at `checkout_path`, pushing to the project's `origin`,
   with its git config written by Rail (`Rail.Git.write_checkout_config/2`). Under `:docker` the sandbox clones its
   own (`Rail.Git.checkout_params/2`).
   """
-  def get_or_create_worktree(%Project{} = project, %Task{worktree_path: path} = task) when is_binary(path) do
+  def get_or_create_checkout(%Project{} = project, %Task{checkout_path: path} = task) when is_binary(path) do
     repo = Task.repo_path(task)
 
     # Two starts at once build in one place, so the second waits and then finds the first's repository and checkout.
@@ -95,7 +95,7 @@ defmodule Rail.Git.Actions.GetOrCreateWorktree do
 
   # A checkout made before its repository has its branch only there, which no git of Rail's reads, so the branch
   # starts where origin has it, if anywhere, and the checkout's first sync moves it to where it is.
-  defp branch(%Project{} = project, %Task{worktree_path: path} = task, building) do
+  defp branch(%Project{} = project, %Task{checkout_path: path} = task, building) do
     branch = task_branch(task)
 
     cond do
@@ -119,16 +119,16 @@ defmodule Rail.Git.Actions.GetOrCreateWorktree do
 
   defp checkout(:local, %Project{} = project, %Task{} = task, repo) do
     cond do
-      File.dir?(Path.join(task.worktree_path, ".git")) -> Git.write_checkout_config(project, task)
+      File.dir?(Path.join(task.checkout_path, ".git")) -> Git.write_checkout_config(project, task)
       # A worktree of the project's clone shares the clone's config, which is not the task's to write; anything else
       # already at the path is someone's, and never made over.
-      File.exists?(task.worktree_path) -> :ok
+      File.exists?(task.checkout_path) -> :ok
       true -> with :ok <- make_checkout(project, task, repo), do: Git.write_checkout_config(project, task)
     end
   end
 
   # A plain path rather than --local, which fails outright where git cannot hardlink.
-  defp make_checkout(%Project{clone_path: clone} = project, %Task{worktree_path: path} = task, repo) do
+  defp make_checkout(%Project{clone_path: clone} = project, %Task{checkout_path: path} = task, repo) do
     branch = task_branch(task)
     building = path <> ".new"
     File.rm_rf!(building)
@@ -153,8 +153,8 @@ defmodule Rail.Git.Actions.GetOrCreateWorktree do
         # Under the clone's lock, as save_env_file/2 writes every task's .env under it.
         with_clone_lock(clone, fn ->
           env =
-            if project.worktree_setup_script in [nil, ""],
-              do: write_env_block(project, %{task | worktree_path: building}),
+            if project.setup_script in [nil, ""],
+              do: write_env_block(project, %{task | checkout_path: building}),
               else: :ok
 
           with :ok <- env, do: rename(building, path)

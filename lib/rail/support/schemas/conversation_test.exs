@@ -121,7 +121,7 @@ defmodule Rail.Support.Schemas.ConversationTest do
     conversation = %Conversation{id: "scv_1", project_id: "prj_1", project: %Project{clone_path: "/clones/x"}}
 
     assert String.ends_with?(Conversation.scratch_path(conversation), "/prj_1/support/scv_1")
-    assert "/clones/x/.worktrees/support-scv_1" = Conversation.worktree_path(conversation)
+    assert "/clones/x/.worktrees/support-scv_1" = Conversation.checkout_path(conversation)
   end
 
   test "the chat box gives way to nothing with no rule waiting, and to the oldest undecided one with the count" do

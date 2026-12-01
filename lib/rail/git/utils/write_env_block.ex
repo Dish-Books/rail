@@ -24,8 +24,8 @@ defmodule Rail.Git.Utils.WriteEnvBlock do
     end
   end
 
-  defp write(:local, project_env, clone, %Task{worktree_path: worktree_path}) do
-    target = Path.join(worktree_path, ".env")
+  defp write(:local, project_env, clone, %Task{checkout_path: checkout_path}) do
+    target = Path.join(checkout_path, ".env")
 
     current =
       case File.read(target) do
@@ -35,14 +35,14 @@ defmodule Rail.Git.Utils.WriteEnvBlock do
       end
 
     with {:ok, current} <- current,
-         :ok <- exclude_env(clone, worktree_path) do
+         :ok <- exclude_env(clone, checkout_path) do
       target |> File.write(merge_env_block(project_env, current)) |> said(target)
     end
   end
 
-  defp write(:docker, project_env, _clone, %Task{worktree_path: worktree_path} = task) do
-    target = Path.join(worktree_path, ".env")
-    exclude = Path.join(worktree_path, ".git/info/exclude")
+  defp write(:docker, project_env, _clone, %Task{checkout_path: checkout_path} = task) do
+    target = Path.join(checkout_path, ".env")
+    exclude = Path.join(checkout_path, ".git/info/exclude")
 
     with {:ok, current} <- read(task, target),
          {:ok, excluded} <- read(task, exclude),
@@ -76,8 +76,8 @@ defmodule Rail.Git.Utils.WriteEnvBlock do
   end
 
   # A worktree reads its clone's exclude file; a clone of its own reads only its own.
-  defp exclude_env(clone, worktree_path) do
-    own = Path.join(worktree_path, ".git")
+  defp exclude_env(clone, checkout_path) do
+    own = Path.join(checkout_path, ".git")
     info = Path.join(if(File.dir?(own), do: own, else: Path.join(clone, ".git")), "info")
     exclude = Path.join(info, "exclude")
 

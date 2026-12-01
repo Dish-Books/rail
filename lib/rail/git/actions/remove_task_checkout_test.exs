@@ -10,7 +10,7 @@ defmodule Rail.Git.Actions.RemoveTaskCheckoutTest do
 
   test "deletes a task's repository, its checkout and its branch's folder, and leaves the project's clone as it was",
        %{clone: clone, project: project, task: task, repo: repo, checkout: checkout} do
-    git!(clone, ["branch", task.worktree_name])
+    git!(clone, ["branch", task.branch_name])
     refs = git!(clone, ["show-ref"])
 
     assert :ok = Git.remove_task_checkout(project, task)
@@ -26,7 +26,7 @@ defmodule Rail.Git.Actions.RemoveTaskCheckoutTest do
     assert :ok = Git.sync_checkout(task)
 
     assert :ok = Git.remove_task_checkout(project, task)
-    {:ok, checkout} = Git.get_or_create_worktree(project, task)
+    {:ok, checkout} = Git.get_or_create_checkout(project, task)
     File.write!(Path.join(checkout, "new.ex"), "new\n")
 
     assert Git.list_changed_paths(task) == ["new.ex"]
@@ -40,7 +40,7 @@ defmodule Rail.Git.Actions.RemoveTaskCheckoutTest do
     path = Path.join(clone, ".worktrees/feature-worktree")
     git!(clone, ["worktree", "add", "--quiet", "-b", "feature-worktree", path])
 
-    assert :ok = Git.remove_task_checkout(project, %{task | worktree_path: path, worktree_name: "feature-worktree"})
+    assert :ok = Git.remove_task_checkout(project, %{task | checkout_path: path, branch_name: "feature-worktree"})
 
     refute File.exists?(path)
     refute git!(clone, ["worktree", "list"]) =~ "feature-worktree"
@@ -56,7 +56,7 @@ defmodule Rail.Git.Actions.RemoveTaskCheckoutTest do
     git!(clone, ["worktree", "add", "--quiet", "-b", "feature-gone", path])
     File.rm_rf!(path)
 
-    assert :ok = Git.remove_task_checkout(project, %{task | worktree_path: path, worktree_name: "feature-gone"})
+    assert :ok = Git.remove_task_checkout(project, %{task | checkout_path: path, branch_name: "feature-gone"})
 
     refute git!(clone, ["worktree", "list"]) =~ "feature-gone"
     refute git!(clone, ["branch", "--list"]) =~ "feature-gone"
@@ -68,14 +68,14 @@ defmodule Rail.Git.Actions.RemoveTaskCheckoutTest do
   } do
     folder = Path.join(System.tmp_dir!(), "rail_remove_half_#{System.unique_integer([:positive])}")
     on_exit(fn -> File.rm_rf(folder) end)
-    half = %{task | worktree_path: Path.join(folder, "repo"), worktree_name: nil}
-    File.mkdir_p!(half.worktree_path <> ".new/.git")
+    half = %{task | checkout_path: Path.join(folder, "repo"), branch_name: nil}
+    File.mkdir_p!(half.checkout_path <> ".new/.git")
     File.mkdir_p!(Task.repo_path(half) <> ".new")
     File.mkdir_p!(Path.join(folder, "other"))
 
     assert :ok = Git.remove_task_checkout(project, half)
 
-    refute File.exists?(half.worktree_path <> ".new")
+    refute File.exists?(half.checkout_path <> ".new")
     refute File.exists?(Task.repo_path(half) <> ".new")
     assert File.dir?(Path.join(folder, "other"))
   end

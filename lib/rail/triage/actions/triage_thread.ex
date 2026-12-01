@@ -67,7 +67,7 @@ defmodule Rail.Triage.Actions.TriageThread do
       try do
         pass(thread, token, started_at)
       after
-        _removed = Git.remove_worktree(thread.project.clone_path, Thread.worktree_path(thread))
+        _removed = Git.remove_clone(thread.project.clone_path, Thread.checkout_path(thread))
       end
 
     finish(thread, outcome)
@@ -89,7 +89,7 @@ defmodule Rail.Triage.Actions.TriageThread do
          {:ok, role} <- role(thread),
          :ok <- check_tools(thread, role),
          :ok <- write_files(thread),
-         {:ok, worktree} <- Git.checkout_detached_worktree(thread.project, Thread.worktree_path(thread)),
+         {:ok, worktree} <- Git.clone_default_branch(thread.project, Thread.checkout_path(thread)),
          {:ok, _output} <- agent(thread, role, worktree, token),
          %{rejected: []} = result <- Triage.read_triage(thread) || {:error, :unreadable} do
       Triage.sync_triage(thread, result, started_at)

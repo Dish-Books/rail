@@ -607,8 +607,8 @@ defmodule Rail.Tools.BootTest do
           %{
             issue_id: issue.id,
             stage: :engineer,
-            worktree_name: "boot-#{System.unique_integer([:positive])}",
-            worktree_path: Path.join(tmp_dir, "worktree"),
+            branch_name: "boot-#{System.unique_integer([:positive])}",
+            checkout_path: Path.join(tmp_dir, "worktree"),
             scratch_path: Path.join(tmp_dir, "scratch")
           },
           project.id
@@ -978,8 +978,8 @@ defmodule Rail.Tools.BootTest do
               %{
                 issue_id: issue.id,
                 stage: :engineer,
-                worktree_name: name,
-                worktree_path: "/w/#{name}",
+                branch_name: name,
+                checkout_path: "/w/#{name}",
                 scratch_path: "/s/#{name}"
               },
               project.id
@@ -1094,8 +1094,8 @@ defmodule Rail.Tools.BootTest do
               %{
                 issue_id: issue.id,
                 stage: :engineer,
-                worktree_name: name,
-                worktree_path: "/w/#{name}",
+                branch_name: name,
+                checkout_path: "/w/#{name}",
                 scratch_path: "/s/#{name}"
               },
               project.id
@@ -1149,8 +1149,8 @@ defmodule Rail.Tools.BootTest do
               %{
                 issue_id: issue.id,
                 stage: :engineer,
-                worktree_name: name,
-                worktree_path: "/w/#{name}",
+                branch_name: name,
+                checkout_path: "/w/#{name}",
                 scratch_path: "/s/#{name}"
               },
               project.id
@@ -1223,8 +1223,8 @@ defmodule Rail.Tools.BootTest do
               %{
                 issue_id: issue.id,
                 stage: :engineer,
-                worktree_name: "k8s-#{name}",
-                worktree_path: "/w/k8s-#{name}",
+                branch_name: "k8s-#{name}",
+                checkout_path: "/w/k8s-#{name}",
                 scratch_path: "/s/k8s-#{name}"
               },
               project.id

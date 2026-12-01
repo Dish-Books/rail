@@ -81,8 +81,8 @@ defmodule Rail.Tools.KubeEngineTest do
         %{
           issue_id: issue.id,
           stage: :engineer,
-          worktree_name: "kube-1",
-          worktree_path: Path.join(tmp_dir, "kube-1/repo"),
+          branch_name: "kube-1",
+          checkout_path: Path.join(tmp_dir, "kube-1/repo"),
           scratch_path: Path.join(tmp_dir, "scratch")
         },
         project.id
@@ -99,7 +99,7 @@ defmodule Rail.Tools.KubeEngineTest do
     host: %SandboxHost{id: host_id},
     kube: kube,
     run: run,
-    task: %{worktree_path: worktree_path, scratch_path: scratch_path}
+    task: %{checkout_path: checkout_path, scratch_path: scratch_path}
   } do
     assert {:ok, %OsProcess{status: :running, sandbox_id: sandbox_id, container_id: nil}} =
              Tools.start_command_process(run, :setup, "./setup.sh", reserved_cpus: 4)
@@ -162,7 +162,7 @@ defmodule Rail.Tools.KubeEngineTest do
                  ],
                  "securityContext" => %{"allowPrivilegeEscalation" => false, "capabilities" => %{"drop" => ["ALL"]}},
                  "volumeMounts" => [
-                   %{"name" => "disk", "subPath" => "checkout", "mountPath" => ^worktree_path},
+                   %{"name" => "disk", "subPath" => "checkout", "mountPath" => ^checkout_path},
                    %{"name" => "scratch", "mountPath" => ^scratch_path},
                    %{"name" => "rail", "mountPath" => "/opt/rail"},
                    %{"name" => "shm", "mountPath" => "/dev/shm"}
