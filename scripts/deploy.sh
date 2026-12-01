@@ -50,6 +50,12 @@ SANDBOX_SOCKET_PORT=4001
 iptables -C INPUT -i "$SANDBOX_BRIDGE" -j DROP 2>/dev/null || iptables -I INPUT 1 -i "$SANDBOX_BRIDGE" -j DROP
 iptables -C INPUT -i "$SANDBOX_BRIDGE" -p tcp --dport "$SANDBOX_SOCKET_PORT" -j ACCEPT 2>/dev/null \
   || iptables -I INPUT 1 -i "$SANDBOX_BRIDGE" -p tcp --dport "$SANDBOX_SOCKET_PORT" -j ACCEPT
+# Nor Cloud SQL, whose private IP is in this range (dishbooks .devops/terraform/shared/rail-cloud-sql.tf): sandbox
+# traffic into the VPC is forwarded, not delivered to the host, so the INPUT rules above don't cover it. Rail itself is
+# on the host's network.
+CLOUD_SQL_RANGE=10.3.0.0/16
+iptables -C DOCKER-USER -i "$SANDBOX_BRIDGE" -d "$CLOUD_SQL_RANGE" -j DROP 2>/dev/null \
+  || iptables -I DOCKER-USER -i "$SANDBOX_BRIDGE" -d "$CLOUD_SQL_RANGE" -j DROP
 if command -v ip6tables >/dev/null; then
   ip6tables -C INPUT -i "$SANDBOX_BRIDGE" -j DROP 2>/dev/null || ip6tables -I INPUT 1 -i "$SANDBOX_BRIDGE" -j DROP
 fi

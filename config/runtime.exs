@@ -82,6 +82,22 @@ if config_env() == :prod do
     pool_size: String.to_integer(System.get_env("POOL_SIZE", "10")),
     socket_options: if(System.get_env("ECTO_IPV6") in ~w(true 1), do: [:inet6], else: [])
 
+  # Rail reaches Cloud SQL at its private IP, encrypted. DATABASE_CA_CERT is the instance's server CA, as the PEM itself
+  # or a path to it; with it set Rail insists on TLS and checks the server's certificate against it. Cloud SQL's
+  # certificate names no IP, so the chain is checked and the hostname is not, as libpq's verify-ca does. Unset, as for
+  # the compose Postgres on localhost, Rail connects without TLS.
+  case System.get_env("DATABASE_CA_CERT", "") do
+    "" ->
+      :ok
+
+    ca ->
+      pem = if String.contains?(ca, "-----BEGIN"), do: ca, else: File.read!(ca)
+      cacerts = for {:Certificate, der, _} <- :public_key.pem_decode(pem), do: der
+      if cacerts == [], do: raise("DATABASE_CA_CERT holds no PEM certificate")
+
+      config :rail, Rail.Repo, ssl: [verify: :verify_peer, cacerts: cacerts, server_name_indication: :disable]
+  end
+
   config :rail, RailWeb.Endpoint,
     url: [host: System.fetch_env!("PHX_HOST"), port: 443, scheme: "https"],
     http: [ip: {0, 0, 0, 0, 0, 0, 0, 0}, port: String.to_integer(System.get_env("PORT", "4000"))],

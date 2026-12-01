@@ -2,7 +2,7 @@
 
 What a machine needs before Rail runs on it from a checkout, with `mix phx.server`, and how to tell it is ready. Agents, worktree setup, CI and Chrome then run as processes beside Rail, not in containers.
 
-The deployed stack is different: `docker-compose.yml`, brought up by `scripts/deploy.sh`, runs Postgres, Rail and every sandbox in containers. The `rail-sandbox` image carries Chrome and ffmpeg, so that machine needs Docker rather than steps 1 to 4.
+The deployed stack is different: `docker-compose.yml`, brought up by `scripts/deploy.sh`, runs Rail and every sandbox in containers. The `rail-sandbox` image carries Chrome and ffmpeg, so that machine needs Docker rather than steps 1 to 4. Its database is not on the machine either: Rail connects to a Cloud SQL instance's private IP over TLS, as `rail-env`'s `DATABASE_URL` and `DATABASE_CA_CERT` say (dishbooks docs/rail-cloud-sql-cutover.md). Until that move, it is the compose `db` service.
 
 **Checking a machine with an LLM.** Give this file to a coding agent (Claude Code, for example) on the machine and ask: "Go through docs/machine-setup.md. Run every check, tell me which pass and which fail, and for each failure the fix this file gives." Every item below has a check whose expected result is stated, so the agent never has to guess. It should only report and suggest; installing packages needs `sudo`, which is yours to run.
 
@@ -15,7 +15,7 @@ Elixir, Erlang, Node and the pre-push hook come from `mise.toml`.
 
 ## 2. Postgres 17 on localhost
 
-Rail and the projects it works on share one Postgres, user `postgres`, password `postgres`, on `localhost:5432` (`DB_PORT` overrides the port). Under Docker each sandbox has a Postgres of its own instead (docs/sandbox-socket.md), and this one is Rail's alone.
+Rail and the projects it works on share one Postgres, user `postgres`, password `postgres`, on `localhost:5432` (`DB_PORT` overrides the port). Under Docker each sandbox has a Postgres of its own instead (docs/sandbox-socket.md), and this one is Rail's alone. A production release reads `DATABASE_URL` instead, plus `DATABASE_CA_CERT`, the server's CA as a PEM or a path, when the server takes TLS only.
 
 - Check: `pg_isready -h localhost -p 5432` says `accepting connections`.
 - Check: `PGPASSWORD=postgres psql -h localhost -U postgres -c 'select version()'` shows PostgreSQL 17.
