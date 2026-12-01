@@ -1,5 +1,8 @@
 # The rail VM's stack (dishbooks .devops/terraform/shared/rail.tf); scripts/deploy.sh brings it up.
 # Host networking for Rail and the shared services; sandboxes are on rail-sandboxes, a network of their own.
+# Rail's database, rail_prod, moves to Cloud SQL (dishbooks docs/rail-cloud-sql-cutover.md): once rail-env's
+# DATABASE_URL names the instance's private IP, Rail and migrate connect there, over TLS, and the db service below
+# holds nothing of Rail's.
 # Rail mounts /srv/rail at the same path it uses: worktree and scratch paths live in the DB.
 # Rail holds the docker socket to run each task's agents, setup and CI in a sandbox of the task's
 # own: a Docker volume holding its checkout, and while it has work a container whose rail-runner
@@ -9,11 +12,12 @@
 # its own Postgres and, once an agent asks for one, its own headless Chrome, which Rail drives over
 # the sandbox's socket. Sandboxes are on rail-sandboxes, a Docker network of Rail's whose only way
 # into the host is the socket's own listener on its gateway (172.30.0.1:4001; scripts/deploy.sh
-# firewalls the rest), so they reach neither each other, nor Rail's port, nor the shared Postgres.
-# Agents still get no docker socket.
+# firewalls the rest, and Cloud SQL's private range), so they reach neither each other, nor
+# Rail's port, nor its database. Agents still get no docker socket.
 
 x-rail-env: &rail-env
-  DATABASE_URL: ecto://postgres:postgres@localhost:5432/rail_prod
+  # rail-env's, once it names Cloud SQL; it then also carries DATABASE_CA_CERT. Until then, rail_prod in the db service.
+  DATABASE_URL: ${DATABASE_URL:-ecto://postgres:postgres@localhost:5432/rail_prod}
   PHX_HOST: rail.dishbooks.com
   RAIL_SCRATCH_ROOT: /srv/rail/scratch
   RAIL_TASKS_ROOT: /srv/rail/tasks
@@ -28,8 +32,9 @@ x-logging: &logging
     labels: com.docker.compose.service
 
 services:
-  # One Postgres for rail and every project worktree. postgres/postgres because project dev
-  # configs hardcode it; it listens on localhost only. Settings match dishbooks' init.sql.
+  # Holds rail_prod until it moves to Cloud SQL, and nothing else: each sandbox has a Postgres of its own, and the
+  # Mac host gives each sandbox user one. Once rail_prod is on Cloud SQL and its last dump is kept, this goes
+  # (dishbooks docs/rail-cloud-sql-cutover.md). postgres/postgres, on localhost only.
   db:
     logging: *logging
     image: pgvector/pgvector:pg17-trixie
@@ -53,11 +58,10 @@ services:
       - max_replication_slots=64
     environment:
       POSTGRES_PASSWORD: postgres
-      POSTGRES_DB: rail_prod
     volumes:
       - /srv/rail/postgres:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -h localhost -U postgres -d rail_prod"]
+      test: ["CMD-SHELL", "pg_isready -h localhost -U postgres"]
       interval: 5s
       timeout: 5s
       retries: 10
@@ -112,7 +116,8 @@ services:
     environment:
       TUNNEL_TOKEN: ${TUNNEL_TOKEN}
 
-  # Lets Devhub reach the db on localhost; databases only, no Kubernetes.
+  # Lets Devhub reach rail_prod; databases only, no Kubernetes. Where it is, is Devhub's own setting (dishbooks
+  # rail.tf's devhub_querydesk_database.rail): the db service on localhost, or Cloud SQL's private IP after the move.
   devhub-tunnel:
     logging: *logging
     image: ghcr.io/devhub-tools/devhub-tunnel:v3.1.2
