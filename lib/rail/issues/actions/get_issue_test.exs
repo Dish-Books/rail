@@ -14,8 +14,7 @@ defmodule Rail.Issues.Actions.GetIssueTest do
         github_repo: "org/get-issue",
         github_installation_id: 5101,
         key: "GTI",
-        default_branch: "main",
-        clone_path: "/tmp/repos/get-issue"
+        default_branch: "main"
       })
 
     %Issue{id: issue_id} =

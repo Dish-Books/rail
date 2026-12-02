@@ -1,6 +1,7 @@
 defmodule Rail.Tools.ClaudeTest do
   use Rail.DataCase, async: true
 
+  alias Rail.Repo
   alias Rail.Tools
   alias Rail.Tools.Claude
   alias Rail.Tools.Schemas.Backend
@@ -200,75 +201,128 @@ defmodule Rail.Tools.ClaudeTest do
     assert DateTime.compare(fetched_at, before) in [:eq, :gt]
   end
 
+  test "probes as the login stored on the backend, and stores the one the CLI leaves" do
+    backend =
+      Repo.insert!(Backend.changeset(%Backend{}, %{name: :claude, executable_path: System.find_executable("sh")}))
+
+    backend =
+      Repo.update!(
+        Backend.login_changeset(backend, %{
+          credentials: claude_login("stored", nil),
+          oauth_account: %{"emailAddress" => "alice@example.com"}
+        })
+      )
+
+    dir = Backend.config_dir(backend)
+    File.mkdir_p!(dir)
+    File.write!(Path.join(dir, ".claude.json"), ~s({"cachedUsageUtilization":{}}))
+    on_exit(fn -> File.rm_rf(dir) end)
+    test_pid = self()
+
+    stub(Tools, :run, fn _exe, args, _opts ->
+      case args do
+        ["auth", "status", "--json"] ->
+          send(
+            test_pid,
+            {:found, File.read!(Path.join(dir, ".credentials.json")), File.read!(Path.join(dir, ".claude.json"))}
+          )
+
+          {@auth_ok, 0}
+
+        _usage ->
+          File.write!(Path.join(dir, ".credentials.json"), claude_login("refreshed", nil))
+
+          File.write!(
+            Path.join(dir, ".claude.json"),
+            ~s({"cachedUsageUtilization":{},"oauthAccount":{"emailAddress":"b@example.com"}})
+          )
+
+          {"{}", 0}
+      end
+    end)
+
+    assert %{status: :ready} = Claude.probe(backend)
+
+    stored = claude_login("stored", nil)
+    refreshed = claude_login("refreshed", nil)
+    assert_received {:found, ^stored, config}
+
+    assert %{"oauthAccount" => %{"emailAddress" => "alice@example.com"}, "cachedUsageUtilization" => %{}} =
+             Jason.decode!(config)
+
+    assert %Backend{credentials: ^refreshed, oauth_account: %{"emailAddress" => "b@example.com"}} =
+             Repo.get!(Backend, backend.id)
+  end
+
   describe "access_token/1" do
     setup do
-      backend = %Backend{
-        id: "bkd_token_#{System.unique_integer([:positive])}",
-        name: :claude,
-        executable_path: System.find_executable("sh")
-      }
+      backend =
+        Repo.insert!(Backend.changeset(%Backend{}, %{name: :claude, executable_path: System.find_executable("sh")}))
 
-      File.mkdir_p!(Backend.config_dir(backend))
       on_exit(fn -> File.rm_rf(Backend.config_dir(backend)) end)
-      %{backend: backend}
+      %{backend: backend, path: Path.join(Backend.config_dir(backend), ".credentials.json")}
     end
 
-    test "is the login's token while it has time left", %{backend: backend} do
-      claude_login(backend, "fresh", System.system_time(:millisecond) + 3_600_000)
+    test "is the stored login's token while it has time left", %{backend: backend} do
       reject(Tools, :run, 3)
-      assert {:ok, "fresh"} = Claude.access_token(backend)
 
-      claude_login(backend, "forever", nil)
-      assert {:ok, "forever"} = Claude.access_token(backend)
+      assert {:ok, "fresh"} =
+               Claude.access_token(%{
+                 backend
+                 | credentials: claude_login("fresh", System.system_time(:millisecond) + 3_600_000)
+               })
+
+      assert {:ok, "forever"} = Claude.access_token(%{backend | credentials: claude_login("forever", nil)})
     end
 
-    test "is refreshed by asking the CLI something when about to expire", %{backend: backend} do
-      claude_login(backend, "stale", System.system_time(:millisecond) + 1_000)
+    test "is refreshed by asking the CLI something when about to expire, and the refreshed login stored", %{
+      backend: backend,
+      path: path
+    } do
+      stale = claude_login("stale", System.system_time(:millisecond) + 1_000)
+      renewed = claude_login("renewed", System.system_time(:millisecond) + 3_600_000)
+      backend = Repo.update!(Backend.login_changeset(backend, %{credentials: stale}))
 
       expect(Tools, :run, fn "/bin/sh", ["-c", _without_stdin, _executable, "-p", "/usage" | _rest], opts ->
         assert opts[:env]["CLAUDE_CONFIG_DIR"] == Backend.config_dir(backend)
-        claude_login(backend, "renewed", System.system_time(:millisecond) + 3_600_000)
+        assert File.read!(path) == stale
+        File.write!(path, renewed)
         {"", 0}
       end)
 
       assert {:ok, "renewed"} = Claude.access_token(backend)
+      assert %Backend{credentials: ^renewed} = Repo.get!(Backend, backend.id)
     end
 
-    test "a refusal is answered by the token another caller refreshed meanwhile, or by refreshing", %{backend: backend} do
-      claude_login(backend, "newer", nil)
+    test "a refusal is answered by the token another caller refreshed meanwhile, or by refreshing", %{
+      backend: backend,
+      path: path
+    } do
+      backend = Repo.update!(Backend.login_changeset(backend, %{credentials: claude_login("newer", nil)}))
       assert {:ok, "newer"} = Claude.refresh_access_token(backend, "refused")
 
       expect(Tools, :run, fn _sh, _args, _opts -> raise "the CLI crashed" end)
       assert {:ok, "newer"} = Claude.refresh_access_token(backend, "newer")
 
-      expect(Tools, :run, fn _sh, _args, _opts ->
-        File.rm!(Path.join(Backend.config_dir(backend), ".credentials.json"))
-      end)
-
+      expect(Tools, :run, fn _sh, _args, _opts -> File.rm!(path) end)
       assert {:error, :signed_out} = Claude.refresh_access_token(backend, "newer")
+      assert %Backend{credentials: nil} = Repo.get!(Backend, backend.id)
 
-      File.write!(Path.join(Backend.config_dir(backend), ".credentials.json"), ~s({"claudeAiOauth":{}}))
+      Repo.update!(Backend.login_changeset(backend, %{credentials: ~s({"claudeAiOauth":{}})}))
       expect(Tools, :run, fn _sh, _args, _opts -> {"", 0} end)
       assert {:error, :signed_out} = Claude.refresh_access_token(backend, "newer")
     end
 
     test "is no token without a login, or with one that cannot be read", %{backend: backend} do
       assert {:error, :signed_out} = Claude.access_token(backend)
+      assert {:error, :signed_out} = Claude.access_token(%{backend | credentials: ~s({"other":{}})})
+      assert {:error, :signed_out} = Claude.access_token(%{backend | credentials: "[]"})
+      assert {:error, %Jason.DecodeError{}} = Claude.access_token(%{backend | credentials: "not json"})
 
-      path = Path.join(Backend.config_dir(backend), ".credentials.json")
-      File.write!(path, ~s({"other":{}}))
-      assert {:error, :signed_out} = Claude.access_token(backend)
-
-      File.write!(path, "[]")
-      assert {:error, :signed_out} = Claude.access_token(backend)
-
-      File.write!(path, "not json")
-      assert {:error, %Jason.DecodeError{}} = Claude.access_token(backend)
-
-      assert {:error, %Jason.DecodeError{}} = Claude.refresh_access_token(backend, "unreadable")
-
-      File.rm!(path)
       assert {:error, :signed_out} = Claude.refresh_access_token(backend, "gone")
+
+      Repo.update!(Backend.login_changeset(backend, %{credentials: "not json"}))
+      assert {:error, %Jason.DecodeError{}} = Claude.refresh_access_token(backend, "unreadable")
     end
   end
 end

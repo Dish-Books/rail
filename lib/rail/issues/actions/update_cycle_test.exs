@@ -14,8 +14,7 @@ defmodule Rail.Issues.Actions.UpdateCycleTest do
         github_repo: "example/#{local_key}",
         github_installation_id: 1,
         key: local_key,
-        default_branch: "main",
-        clone_path: "/tmp/#{local_key}"
+        default_branch: "main"
       })
 
     :ok = Issues.close_cycle_day(~D[2026-11-10])

@@ -15,8 +15,7 @@ defmodule Rail.Issues.Actions.SetBlockersTest do
         github_repo: "example/#{key}",
         github_installation_id: 1,
         key: key,
-        default_branch: "main",
-        clone_path: "/tmp/#{key}"
+        default_branch: "main"
       })
 
     issues =
@@ -79,8 +78,7 @@ defmodule Rail.Issues.Actions.SetBlockersTest do
         github_repo: "example/#{key}",
         github_installation_id: 1,
         key: key,
-        default_branch: "main",
-        clone_path: "/tmp/#{key}"
+        default_branch: "main"
       })
 
     {:ok, outsider} = Issues.create_issue(system_scope(), elsewhere, %{title: "Not here"})

@@ -18,6 +18,8 @@ defmodule Rail.Pipeline.Actions.ReturnToPlanTest do
   alias Rail.Pipeline.Schemas.Run
   alias Rail.Pipeline.Schemas.RunEvent
   alias Rail.Pipeline.Schemas.Task
+  alias Rail.Pipeline.Schemas.TaskAttachment
+  alias Rail.Pipeline.Workers.DeleteObjects
   alias Rail.Roles
   alias Rail.Users
 
@@ -49,9 +51,13 @@ defmodule Rail.Pipeline.Actions.ReturnToPlanTest do
     {:ok, task} = Pipeline.create_task(issue, :review)
     on_exit(fn -> File.rm_rf(task.scratch_path) end)
 
-    for folder <- ["design", "reviews", "qa"], do: File.mkdir_p!(Path.join(task.scratch_path, folder))
-    File.write!(Path.join([task.scratch_path, "design", "picked"]), "rows")
-    File.write!(Path.join([task.scratch_path, "reviews", "1.json"]), "{}")
+    for folder <- ["design", "qa"], do: File.mkdir_p!(Path.join(task.scratch_path, folder))
+    put_design(task, [%{key: "rows", title: "Charts in the row"}, %{key: "cards", title: "Cards"}], picked: "rows")
+    Repo.insert!(%TaskAttachment{task_id: task.id, project_id: task.project_id, name: "#{Ecto.UUID.generate()}.png"})
+    put_report(task, :qa, "Saving twice shows two rows.")
+    put_review(task, [%{round: 1, saved_at: DateTime.utc_now()}])
+    put_fix_plan(task, %{round: 1, plan: "Guard nil."})
+    put_qa_checklist(task, [%{key: "filters", title: "Filters narrow the list"}])
 
     now = DateTime.utc_now()
 
@@ -146,6 +152,9 @@ defmodule Rail.Pipeline.Actions.ReturnToPlanTest do
     {:ok, %{asked: [%Question{id: question_id}]}} = Pipeline.ask_questions(running, [%{"prompt" => "Which way?"}])
     Pipeline.append_run_events(lead_id, nil, ["Reviewing."])
     Repo.insert!(%Round{task_id: task_id, number: 2, plan: "Guard nil."})
+    shot = %{key: "toolbar", label: "Toolbar", file: "screens/toolbar/1.jpg", taken_at: DateTime.utc_now()}
+    Repo.insert!(struct(Rail.Pipeline.Schemas.Screen, Map.put(shot, :task_id, task_id)))
+    {:ok, _beat} = Pipeline.save_demo_beat(task, :web, %{recorded_ms: 0, text: "Here"})
 
     %Finding{id: finding_id} =
       Repo.insert!(%Finding{
@@ -212,9 +221,21 @@ defmodule Rail.Pipeline.Actions.ReturnToPlanTest do
     assert Repo.get(PlanComment, plan_comment_id) == nil
     assert Git.list_viewed_files(reader_scope, task, :diff) == %{}
     assert %Observation{} = Repo.get(Observation, observation_id)
+    assert [] = Pipeline.read_reports(task)
+    assert [] = Pipeline.read_review(task)
+    assert nil == Pipeline.read_fix_plan(task)
+    assert {:error, :qa_checklist_not_found} = Pipeline.read_qa_checklist(task)
 
     assert task.scratch_path |> File.ls!() |> Enum.reject(&(&1 == "streams")) == ["design"]
-    assert File.read!(Path.join([task.scratch_path, "design", "picked"])) == "rows"
+    assert %{picked: "rows", options: [%{key: "rows"}, %{key: "cards"}]} = Pipeline.read_design(task)
+    refute Repo.exists?(from(a in TaskAttachment, where: a.task_id == ^task_id))
+    assert [] = Pipeline.list_screens(task, all_rounds: true)
+    assert [] = Pipeline.list_demo_beats(task)
+
+    assert_enqueued(
+      worker: DeleteObjects,
+      args: %{prefixes: Enum.map(["qa", "demo", "attachments", "evidence"], &"tasks/#{task_id}/#{&1}/")}
+    )
 
     assert %Issue{state: :in_progress} = Repo.get!(Issue, issue_id)
     assert_enqueued(worker: SyncIssue, args: %{issue_id: issue_id})
@@ -314,9 +335,9 @@ defmodule Rail.Pipeline.Actions.ReturnToPlanTest do
   test "a task on a worktree from before clones goes back to Plan with a clone of its own at the same path", %{
     scope: scope,
     task: task,
-    issue: %Issue{project: %{id: project_id, clone_path: clone}}
+    issue: %Issue{project: %{id: project_id} = project}
   } do
-    checkout_path = Path.join(clone, ".worktrees/rtp-1-return-me")
+    checkout_path = Path.join(Rail.Projects.Schemas.Project.clone_path(project), ".worktrees/rtp-1-return-me")
     {:ok, %Task{id: task_id} = task} = Pipeline.update_task(task, %{checkout_path: checkout_path})
 
     expect(Git, :remove_task_checkout, fn %{id: ^project_id}, %Task{checkout_path: ^checkout_path} -> :ok end)

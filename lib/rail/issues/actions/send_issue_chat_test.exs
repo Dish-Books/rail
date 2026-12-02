@@ -41,17 +41,17 @@ defmodule Rail.Issues.Actions.SendIssueChatTest do
     assert_received {:issue_chat_changed, ^issue_id}
   end
 
-  test "a line of pictures alone keeps each in the issue's chat folder", %{
+  test "a line of pictures alone keeps each in the bucket under the issue's chat", %{
     issue: %{id: issue_id} = issue,
     scope: scope
   } do
-    on_exit(fn -> File.rm_rf(Issue.chat_scratch_path(issue)) end)
+    bucket = stub_bucket()
 
     assert {:ok, %ChatMessage{text: "", images: [file]}} =
              Issues.send_issue_chat(scope, issue, %{"text" => " "}, [%{name: "Screen Shot.PNG", data: "png bytes"}])
 
     assert file =~ ~r/\A[0-9a-f-]{36}\.png\z/
-    assert File.read!(Path.join([Issue.chat_scratch_path(issue), "chat-images", file])) == "png bytes"
+    assert bucket_objects(bucket) == %{"chats/issue/#{issue_id}/#{file}" => {"image/png", "png bytes"}}
     assert_enqueued(worker: RunIssueChat, args: %{"issue_id" => issue_id})
   end
 

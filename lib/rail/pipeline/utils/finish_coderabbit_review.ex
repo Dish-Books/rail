@@ -8,7 +8,7 @@ defmodule Rail.Pipeline.Utils.FinishCoderabbitReview do
 
   import Ecto.Query
   import Rail.Pipeline.Utils.BroadcastPipelineChanged
-  import Rail.Pipeline.Utils.WriteScratchFile
+  import Rail.Pipeline.Utils.WriteReport
 
   alias Rail.Pipeline
   alias Rail.Pipeline.Schemas.CoderabbitReview
@@ -44,7 +44,7 @@ defmodule Rail.Pipeline.Utils.FinishCoderabbitReview do
 
   defp tell_lead(%Task{} = task, %CoderabbitReview{} = review, report) do
     if is_binary(report) do
-      :ok = write_scratch_file(Path.join([task.scratch_path, "reports", "coderabbit.md"]), report <> "\n")
+      :ok = write_report(task, :coderabbit, String.trim(report))
       Pipeline.broadcast_output_saved(task)
     end
 

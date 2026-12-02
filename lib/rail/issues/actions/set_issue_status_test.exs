@@ -31,8 +31,7 @@ defmodule Rail.Issues.Actions.SetIssueStatusTest do
         github_repo: "example/#{key}",
         github_installation_id: 1,
         key: key,
-        default_branch: "main",
-        clone_path: "/tmp/#{key}"
+        default_branch: "main"
       })
 
     {:ok, parent} = Issues.create_issue(system_scope(), project, %{title: "Split me"})

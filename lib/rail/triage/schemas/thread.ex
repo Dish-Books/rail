@@ -167,8 +167,7 @@ defmodule Rail.Triage.Schemas.Thread do
   Where a pass writes the thread, the issues list and its result, outside any repository.
   """
   def scratch_path(%__MODULE__{id: id, project_id: project_id}) do
-    root = Application.get_env(:rail, :scratch_root) || Path.join(File.cwd!(), "output")
-    Path.join([root, project_id, "triage", id])
+    Path.join([Rail.scratch_root(), project_id, "triage", id])
   end
 
   @doc """

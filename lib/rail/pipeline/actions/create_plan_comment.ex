@@ -84,7 +84,7 @@ defmodule Rail.Pipeline.Actions.CreatePlanComment do
   end
 
   defp validate_pick(%Task{} = task, key) do
-    case Pipeline.read_design(task, pages: false) do
+    case Pipeline.read_design(task) do
       %{picked: ^key} -> :ok
       %{picked: picked} when is_binary(picked) -> {:error, :not_the_pick}
       _no_pick -> {:error, :design_not_picked}

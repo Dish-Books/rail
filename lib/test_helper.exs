@@ -19,7 +19,8 @@ for {"GIT_" <> _rest = name, _value} <- System.get_env(), do: System.delete_env(
 gitconfig = Path.join(run_tmp_dir, "gitconfig")
 File.write!(gitconfig, "[user]\n\tname = Rail Test\n\temail = test@rail.local\n")
 System.put_env("GIT_CONFIG_GLOBAL", gitconfig)
-Application.put_env(:rail, :tasks_root, Path.join(run_tmp_dir, "tasks"))
+Application.put_env(:rail, :cache_root, run_tmp_dir)
+Application.put_env(:rail, :github_git_url, Path.join(run_tmp_dir, "github"))
 Application.put_env(:rail, :checkout_sync_ms, 0)
 
 ExUnit.after_suite(fn _result ->
@@ -71,8 +72,7 @@ project =
       github_repo: "example/test-seed",
       github_installation_id: 1,
       default_branch: "main",
-      key: "TST",
-      clone_path: Path.join(run_tmp_dir, "repos/test-seed")
+      key: "TST"
     },
     upsert
   )
@@ -85,8 +85,7 @@ github_project =
       github_repo: "example/test-gh",
       github_installation_id: 1,
       default_branch: "main",
-      key: "tgh",
-      clone_path: Path.join(run_tmp_dir, "repos/test-gh")
+      key: "tgh"
     },
     upsert
   )

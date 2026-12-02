@@ -22,8 +22,7 @@ defmodule Rail.Issues.Actions.CreateIssueTest do
         github_repo: "example/#{key}",
         github_installation_id: 1,
         key: key,
-        default_branch: "main",
-        clone_path: "/tmp/#{key}"
+        default_branch: "main"
       })
 
     %{project: project, key: key}
@@ -97,8 +96,7 @@ defmodule Rail.Issues.Actions.CreateIssueTest do
         github_repo: "example/#{other_key}",
         github_installation_id: 1,
         key: other_key,
-        default_branch: "main",
-        clone_path: "/tmp/#{other_key}"
+        default_branch: "main"
       })
 
     identifier = "#{key}-2"

@@ -341,8 +341,8 @@ defmodule Rail.Support.Actions.RunSupportAgentTest do
     {:ok, nameless} =
       Users.register_oauth_user(%{github_id: "nm_#{conversation.id}", login: "nameless", email: "nm@example.com"})
 
+    stub_bucket()
     {:ok, _chat} = Support.send_support_chat(scope, conversation, %{"text" => "Drop the workaround."})
-    on_exit(fn -> File.rm_rf(Path.join(Conversation.scratch_path(conversation), "chat-images")) end)
 
     {:ok, %ChatMessage{images: [file]}} =
       Support.send_support_chat(scope, conversation, %{"text" => "This one"}, [%{name: "s.png", data: "png"}])

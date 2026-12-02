@@ -5,6 +5,7 @@ defmodule Rail.Mcp.Utils.RunToolQaCheckTest do
 
   alias Rail.Issues
   alias Rail.Pipeline
+  alias Rail.Pipeline.Schemas.QaChecklist
 
   setup %{project: project} do
     scope = system_scope()
@@ -46,7 +47,7 @@ defmodule Rail.Mcp.Utils.RunToolQaCheckTest do
   end
 
   test "there is nothing to mark before a checklist is written", %{task: task} do
-    File.rm!(Path.join([task.scratch_path, "qa", "checklist.json"]))
+    Repo.delete_all(from(c in QaChecklist, where: c.task_id == ^task.id))
 
     assert {:refused, none} = run_tool_qa_check(task, %{"key" => "totals", "outcome" => "pass"}, [])
     assert none =~ "no checklist yet"

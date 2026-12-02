@@ -35,7 +35,7 @@ defmodule Rail.Tools.Actions.EncodeRecordingTest do
       {"", 0}
     end)
 
-    assert {:ok, ^video, []} = Tools.encode_recording(directory, [], :reading)
+    assert {:ok, ^video, []} = Tools.encode_recording(directory, [], :reading, [])
 
     assert File.read!(manifest) == """
            file 'frames/000000.jpg'
@@ -59,11 +59,9 @@ defmodule Rail.Tools.Actions.EncodeRecordingTest do
     {"file": "000004.jpg", "at_ms": 30000}
     """)
 
-    File.write!(Path.join(directory, "cuts.jsonl"), ~s({"at_ms": 8100}\n))
-
     expect(Tools, :run, fn "ffmpeg", _argv, _opts -> {"", 0} end)
 
-    assert {:ok, _video, [125]} = Tools.encode_recording(directory, [{1_000, 1_200}], :reading)
+    assert {:ok, _video, [125]} = Tools.encode_recording(directory, [{1_000, 1_200}], :reading, [8_100])
 
     assert File.read!(Path.join(directory, "frames.txt")) == """
            file 'frames/000000.jpg'
@@ -89,7 +87,7 @@ defmodule Rail.Tools.Actions.EncodeRecordingTest do
 
     expect(Tools, :run, fn "ffmpeg", _argv, _opts -> {"", 0} end)
 
-    assert {:ok, _video, [1_000]} = Tools.encode_recording(directory, [{1_000, 1_000}], :spoken)
+    assert {:ok, _video, [1_000]} = Tools.encode_recording(directory, [{1_000, 1_000}], :spoken, [])
 
     assert File.read!(Path.join(directory, "frames.txt")) == """
            file 'frames/000000.jpg'
@@ -108,8 +106,6 @@ defmodule Rail.Tools.Actions.EncodeRecordingTest do
     {"file": "000003.jpg", "at_ms": 33200}
     """)
 
-    File.write!(Path.join(directory, "cuts.jsonl"), ~s({"at_ms": 6000}\n))
-
     File.write!(Path.join(directory, "actions.jsonl"), """
     {"kind": "navigate", "at_ms": 7278}
     {"kind": "navigate", "at_ms": 8786}
@@ -119,7 +115,7 @@ defmodule Rail.Tools.Actions.EncodeRecordingTest do
     expect(Tools, :run, fn "ffmpeg", _argv, _opts -> {"", 0} end)
 
     assert {:ok, _video, [1_000, 5_420]} =
-             Tools.encode_recording(directory, [{1_180, 3_420}, {29_152, 2_000}], :spoken)
+             Tools.encode_recording(directory, [{1_180, 3_420}, {29_152, 2_000}], :spoken, [6_000])
 
     assert File.read!(Path.join(directory, "frames.txt")) == """
            file 'frames/000000.jpg'
@@ -142,8 +138,6 @@ defmodule Rail.Tools.Actions.EncodeRecordingTest do
     {"file": "000005.jpg", "at_ms": 95600}
     """)
 
-    File.write!(Path.join(directory, "cuts.jsonl"), ~s({"at_ms": 75300}\n))
-
     File.write!(Path.join(directory, "actions.jsonl"), """
     {"kind": "click", "at_ms": 75026}
     {"kind": "navigate", "at_ms": 77622}
@@ -154,7 +148,7 @@ defmodule Rail.Tools.Actions.EncodeRecordingTest do
     expect(Tools, :run, fn "ffmpeg", _argv, _opts -> {"", 0} end)
 
     assert {:ok, _video, [1_000, 4_000]} =
-             Tools.encode_recording(directory, [{74_000, 2_000}, {95_000, 1_500}], :spoken)
+             Tools.encode_recording(directory, [{74_000, 2_000}, {95_000, 1_500}], :spoken, [75_300])
 
     assert File.read!(Path.join(directory, "frames.txt")) == """
            file 'frames/000000.jpg'
@@ -176,8 +170,6 @@ defmodule Rail.Tools.Actions.EncodeRecordingTest do
     {"file": "000002.jpg", "at_ms": 4100}
     """)
 
-    File.write!(Path.join(directory, "cuts.jsonl"), ~s({"at_ms": 3000}\n))
-
     File.write!(Path.join(directory, "actions.jsonl"), """
     {"kind": "click", "at_ms": 2000}
     {"kind": "click", "at_ms": 4000}
@@ -185,7 +177,7 @@ defmodule Rail.Tools.Actions.EncodeRecordingTest do
 
     expect(Tools, :run, fn "ffmpeg", _argv, _opts -> {"", 0} end)
 
-    assert {:ok, _video, [1_000]} = Tools.encode_recording(directory, [{1_000, 1_000}], :spoken)
+    assert {:ok, _video, [1_000]} = Tools.encode_recording(directory, [{1_000, 1_000}], :spoken, [3_000])
 
     refute File.read!(Path.join(directory, "frames.txt")) =~ "000002"
   end
@@ -198,12 +190,12 @@ defmodule Rail.Tools.Actions.EncodeRecordingTest do
 
     expect(Tools, :run, fn "ffmpeg", _argv, _opts -> {"", 0} end)
 
-    assert {:ok, _video, []} = Tools.encode_recording(directory, [], :reading)
+    assert {:ok, _video, []} = Tools.encode_recording(directory, [], :reading, [])
     assert File.read!(Path.join(directory, "frames.txt")) =~ "file 'frames/000000.jpg'\nduration 0.001\n"
   end
 
   test "a recording nothing ever painted into is not a video", %{directory: directory} do
-    assert Tools.encode_recording(directory, [], :reading) == {:error, :nothing_recorded}
+    assert Tools.encode_recording(directory, [], :reading, []) == {:error, :nothing_recorded}
   end
 
   test "a half-written line is one frame short rather than a crash", %{directory: directory} do
@@ -214,7 +206,7 @@ defmodule Rail.Tools.Actions.EncodeRecordingTest do
 
     expect(Tools, :run, fn "ffmpeg", _argv, _opts -> {"", 0} end)
 
-    assert {:ok, _video, []} = Tools.encode_recording(directory, [], :reading)
+    assert {:ok, _video, []} = Tools.encode_recording(directory, [], :reading, [])
     refute File.read!(Path.join(directory, "frames.txt")) =~ "000001"
   end
 
@@ -224,7 +216,7 @@ defmodule Rail.Tools.Actions.EncodeRecordingTest do
     expect(Tools, :run, fn "ffmpeg", _argv, _opts -> {"frames/000000.jpg: Invalid data found\n", 1} end)
 
     assert {:error, {:encode_failed, "frames/000000.jpg: Invalid data found"}} =
-             Tools.encode_recording(directory, [], :reading)
+             Tools.encode_recording(directory, [], :reading, [])
   end
 
   test "a machine with no ffmpeg says so rather than blaming the recording", %{directory: directory} do
@@ -232,6 +224,6 @@ defmodule Rail.Tools.Actions.EncodeRecordingTest do
 
     expect(Tools, :run, fn "ffmpeg", _argv, _opts -> raise ErlangError, original: :enoent end)
 
-    assert Tools.encode_recording(directory, [], :reading) == {:error, :no_ffmpeg}
+    assert Tools.encode_recording(directory, [], :reading, []) == {:error, :no_ffmpeg}
   end
 end

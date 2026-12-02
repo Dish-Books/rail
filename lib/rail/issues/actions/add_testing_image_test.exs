@@ -2,10 +2,10 @@ defmodule Rail.Issues.Actions.AddTestingImageTest do
   use Rail.DataCase, async: true
 
   alias Rail.Issues
-  alias Rail.Issues.Clients.ObjectStorage
   alias Rail.Issues.Schemas.Issue
   alias Rail.Issues.Schemas.TestingImage
   alias Rail.Projects
+  alias Rail.Storage.Clients.ObjectStorage
 
   setup {Req.Test, :verify_on_exit!}
 
@@ -18,8 +18,7 @@ defmodule Rail.Issues.Actions.AddTestingImageTest do
         github_repo: "example/#{key}",
         github_installation_id: 1,
         key: key,
-        default_branch: "main",
-        clone_path: "/tmp/#{key}"
+        default_branch: "main"
       })
 
     {:ok, issue} = Issues.create_issue(system_scope(), project, %{title: "Export keeps icons"})

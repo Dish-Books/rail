@@ -4,10 +4,10 @@ defmodule RailWeb.Components.DescriptionEditorTest do
   import Phoenix.LiveViewTest
 
   alias Rail.Issues
-  alias Rail.Issues.Clients.ObjectStorage
   alias Rail.Issues.Schemas.Issue
   alias Rail.Projects
   alias Rail.Repo
+  alias Rail.Storage.Clients.ObjectStorage
   alias Rail.Users
 
   setup {Req.Test, :verify_on_exit!}
@@ -21,8 +21,7 @@ defmodule RailWeb.Components.DescriptionEditorTest do
         github_repo: "example/#{key}",
         github_installation_id: 1,
         key: key,
-        default_branch: "main",
-        clone_path: "/tmp/#{key}"
+        default_branch: "main"
       })
 
     {:ok, user} =

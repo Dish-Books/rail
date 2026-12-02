@@ -21,14 +21,12 @@ defmodule Rail.Git.Actions.CopyEnvFileTest do
     context
   end
 
-  test "a checkout with no .env of its own gets the clone's lines between Rail's markers, ignored by git", %{
+  test "a checkout with no .env of its own gets the project's lines between Rail's markers, ignored by git", %{
     project: project,
     task: task,
     checkout: checkout
   } do
-    File.write!(Path.join(project.clone_path, ".env"), "# A comment\n\nFOO=bar\n")
-
-    assert :ok = Git.copy_env_file(project, task)
+    assert :ok = Git.copy_env_file(%{project | env_file: "# A comment\n\nFOO=bar\n"}, task)
 
     assert File.read!(Path.join(checkout, ".env")) == """
            # >>> Rail: the project's .env, rewritten on every save >>>
@@ -45,7 +43,7 @@ defmodule Rail.Git.Actions.CopyEnvFileTest do
     task: task,
     checkout: checkout
   } do
-    File.write!(Path.join(project.clone_path, ".env"), "FOO=bar\n")
+    project = %{project | env_file: "FOO=bar\n"}
     File.write!(Path.join(checkout, ".env"), "PORT=4100\nexport FOO=mine\n")
 
     assert :ok = Git.copy_env_file(project, task)
@@ -59,24 +57,16 @@ defmodule Rail.Git.Actions.CopyEnvFileTest do
            """
   end
 
-  test "a clone with no .env gives the checkout none", %{project: project, task: task, checkout: checkout} do
+  test "a project with no .env gives the checkout none", %{project: project, task: task, checkout: checkout} do
     reject(&Tools.get_sandbox_file/2)
 
     assert :ok = Git.copy_env_file(project, task)
     refute File.exists?(Path.join(checkout, ".env"))
   end
 
-  test "a clone whose .env cannot be read says which file", %{project: project, task: task} do
-    File.mkdir_p!(Path.join(project.clone_path, ".env"))
-    source = Path.join(project.clone_path, ".env")
-
-    assert {:error, ^source <> ": " <> _reason} = Git.copy_env_file(project, task)
-  end
-
   describe "the sandbox's files" do
     setup %{project: project} do
-      File.write!(Path.join(project.clone_path, ".env"), "FOO=bar\n")
-      :ok
+      %{project: %{project | env_file: "FOO=bar\n"}}
     end
 
     test "reads the sandbox's .env and exclude file and writes both back, merged", %{

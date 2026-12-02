@@ -25,7 +25,7 @@ defmodule Rail.Issues.Actions.SendIssueChat do
         with %Issue{} <- issue || {:error, :not_found},
              true <- is_nil(issue.task) || {:error, :task_started},
              false <- Issue.chatting?(issue) && {:error, :agent_running},
-             {:ok, files} <- ChatImages.save(Issue.chat_scratch_path(issue), images),
+             {:ok, files} <- ChatImages.save(:issue, issue.id, images),
              {:ok, line} <- issue |> ChatMessage.person_changeset(user, attrs, files) |> Repo.insert() do
           issue |> Ecto.Changeset.change(chat_requested_at: DateTime.utc_now(), chat_error: nil) |> Repo.update!()
           {:ok, _job} = Oban.insert(RunIssueChat.new(%{"issue_id" => id}))

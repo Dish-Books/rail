@@ -98,6 +98,7 @@ defmodule Rail.Tools.KubeEngineTest do
                  "volumeMounts" => [
                    %{"name" => "disk", "subPath" => "checkout", "mountPath" => "/work/app"},
                    %{"name" => "disk", "subPath" => "scratch", "mountPath" => "/scratch/app"},
+                   %{"name" => "disk", "subPath" => "claude", "mountPath" => "/tmp/rail-claude"},
                    %{"name" => "state", "mountPath" => "/var/lib/rail-runner"},
                    %{"name" => "shm", "mountPath" => "/dev/shm"}
                  ]
@@ -132,7 +133,7 @@ defmodule Rail.Tools.KubeEngineTest do
     assert %{
              "name" => "prepare",
              "image" => "registry.test/app:1",
-             "command" => ["mkdir", "-p", "/disk/checkout", "/disk/scratch"],
+             "command" => ["mkdir", "-p", "/disk/checkout", "/disk/scratch", "/disk/claude"],
              "securityContext" => ^restricted,
              "volumeMounts" => [%{"name" => "disk", "mountPath" => "/disk"}]
            } = prepare
@@ -198,7 +199,7 @@ defmodule Rail.Tools.KubeEngineTest do
                        }
                      }}
 
-    assert prepare["command"] == ["mkdir", "-p", "/disk/checkout", "/disk/scratch", "/disk/data/postgres"]
+    assert prepare["command"] == ["mkdir", "-p", "/disk/checkout", "/disk/scratch", "/disk/claude", "/disk/data/postgres"]
 
     assert [
              %{

@@ -14,7 +14,7 @@ defmodule Rail.Pipeline.Actions.WriteQaChecklistTest do
     %{task: task, path: Path.join([task.scratch_path, "qa", "checklist.json"])}
   end
 
-  test "writes the checklist where the panel reads it", %{task: task, path: path} do
+  test "saves the checklist the panel reads, and the turn reads it at qa/checklist.json", %{task: task, path: path} do
     assert {:ok, %{checks: [%{key: "bill-saves", outcome: :pending}, %{key: "totals", criterion: "Totals match"}]}} =
              Pipeline.write_qa_checklist(task, [
                %{"key" => "bill-saves", "title" => "A bill saves and survives a reload"},
@@ -31,19 +31,30 @@ defmodule Rail.Pipeline.Actions.WriteQaChecklistTest do
       "carried" => false
     }
 
-    assert %{"checks" => [^first, %{"criterion" => "Totals match"}]} = path |> File.read!() |> Jason.decode!()
+    files = Map.new(Pipeline.list_turn_files(task), &{&1.path, &1.data})
+    assert %{"checks" => [^first, %{"criterion" => "Totals match"}]} = Jason.decode!(files[path])
+    assert {:ok, %{checks: [%{key: "bill-saves"}, %{key: "totals"}]}} = Pipeline.read_qa_checklist(task)
+    refute File.exists?(path)
   end
 
-  test "every page open on the task hears the checklist written, and no temporary file is left", %{
-    task: %{id: task_id} = task,
-    path: path
-  } do
+  test "each platform's checklist is its own, read at its platform's folder", %{task: task} do
+    {:ok, _web} = Pipeline.write_qa_checklist(task, [%{"key" => "bill-saves", "title" => "A bill saves"}])
+    {:ok, _ios} = Pipeline.write_qa_checklist(task, [%{"key" => "camera", "title" => "The camera opens"}], :ios)
+
+    assert {:ok, %{checks: [%{key: "bill-saves"}]}} = Pipeline.read_qa_checklist(task, :web)
+    assert {:ok, %{checks: [%{key: "camera"}]}} = Pipeline.read_qa_checklist(task, :ios)
+    assert {:error, :qa_checklist_not_found} = Pipeline.read_qa_checklist(task, :android)
+
+    files = Map.new(Pipeline.list_turn_files(task), &{&1.path, &1.data})
+    assert files[Path.join([task.scratch_path, "qa", "ios", "checklist.json"])] =~ "camera"
+  end
+
+  test "every page open on the task hears the checklist written", %{task: %{id: task_id} = task} do
     Phoenix.PubSub.subscribe(Rail.PubSub, "outputs:#{task_id}")
 
     {:ok, _checklist} = Pipeline.write_qa_checklist(task, [%{"key" => "bill-saves", "title" => "A bill saves"}])
 
     assert_received {:output_saved, ^task_id}
-    assert File.ls!(Path.dirname(path)) == ["checklist.json"]
   end
 
   test "a row already answered keeps its outcome and says it was carried", %{task: task} do
@@ -82,8 +93,8 @@ defmodule Rail.Pipeline.Actions.WriteQaChecklistTest do
              Pipeline.write_qa_checklist(task, [%{"key" => "two", "title" => "The better idea"}])
   end
 
-  test "nothing is written when the list is not usable", %{task: task, path: path} do
+  test "nothing is saved when the list is not usable", %{task: task} do
     assert {:error, %Ecto.Changeset{}} = Pipeline.write_qa_checklist(task, [%{"title" => "No key on this one"}])
-    refute File.exists?(path)
+    assert {:error, :qa_checklist_not_found} = Pipeline.read_qa_checklist(task)
   end
 end

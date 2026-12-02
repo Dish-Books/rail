@@ -2,9 +2,9 @@ defmodule RailWeb.IssueAssetControllerTest do
   use RailWeb.ConnCase, async: true
 
   alias Rail.Issues
-  alias Rail.Issues.Clients.ObjectStorage
   alias Rail.Issues.Schemas.Issue
   alias Rail.Projects
+  alias Rail.Storage.Clients.ObjectStorage
   alias Rail.Users
 
   setup %{conn: conn, project: project} do
@@ -78,8 +78,7 @@ defmodule RailWeb.IssueAssetControllerTest do
         github_repo: "example/asset-#{n}",
         github_installation_id: 1,
         key: "AST#{n}",
-        default_branch: "main",
-        clone_path: "/tmp/asset-#{n}"
+        default_branch: "main"
       })
 
     {:ok, user} =
@@ -142,8 +141,7 @@ defmodule RailWeb.IssueAssetControllerTest do
         github_repo: "example/pdf-#{n}",
         github_installation_id: 1,
         key: "PDF#{n}",
-        default_branch: "main",
-        clone_path: "/tmp/pdf-#{n}"
+        default_branch: "main"
       })
 
     {:ok, user} =

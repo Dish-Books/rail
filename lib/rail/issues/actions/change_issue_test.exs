@@ -23,8 +23,7 @@ defmodule Rail.Issues.Actions.ChangeIssueTest do
         github_repo: "example/#{key}",
         github_installation_id: 1,
         key: key,
-        default_branch: "main",
-        clone_path: "/tmp/#{key}"
+        default_branch: "main"
       })
 
     {:ok, teammate} =
@@ -163,8 +162,7 @@ defmodule Rail.Issues.Actions.ChangeIssueTest do
         github_repo: "example/#{local.key}-else",
         github_installation_id: 1,
         key: "#{local.key}X",
-        default_branch: "main",
-        clone_path: "/tmp/#{local.key}-else"
+        default_branch: "main"
       })
 
     {:ok, _theirs} = Initiatives.create_initiative(system_scope(), [elsewhere], %{name: "Payroll v2 #{elsewhere.key}"})
@@ -223,8 +221,7 @@ defmodule Rail.Issues.Actions.ChangeIssueTest do
         github_repo: "example/#{key}",
         github_installation_id: 1,
         key: key,
-        default_branch: "main",
-        clone_path: "/tmp/#{key}"
+        default_branch: "main"
       })
 
     Repo.delete_all(from(c in Cycle, where: c.project_id == ^bare.id))

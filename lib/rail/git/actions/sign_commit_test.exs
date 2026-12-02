@@ -61,7 +61,7 @@ defmodule Rail.Git.Actions.SignCommitTest do
     assert git!(checkout, ["-c", "gpg.ssh.allowedSignersFile=#{allowed}", "verify-commit", sha]) =~
              ~s(Good "git" signature)
 
-    assert File.regular?(Path.join([Task.repo_path(task), "rail", "signing", "key"]))
+    refute File.exists?(Path.join(Task.repo_path(task), "rail"))
   end
 
   test "signs a tag the task's identity made", %{task: task} do

@@ -639,16 +639,11 @@ defmodule RailWeb.Live.PlanStage do
           ]}
         >
           <img
-            :if={option.screenshot_version}
             src={
               ~p"/tasks/#{@task.id}/design/#{option.key}/screenshot?v=#{option.screenshot_version}"
             }
             alt=""
             class="hidden @2xl:block w-20 shrink-0 aspect-video rounded-md object-cover object-top border border-slate-200 dark:border-slate-700 bg-white"
-          />
-          <span
-            :if={option.screenshot_version == nil}
-            class="hidden @2xl:block w-20 shrink-0 aspect-video rounded-md border border-dashed border-slate-300 dark:border-slate-700"
           />
           <span class="min-w-0">
             <span class="block text-sm font-semibold text-slate-900 dark:text-slate-100 truncate">
@@ -945,7 +940,6 @@ defmodule RailWeb.Live.PlanStage do
       ]}
     >
       <iframe
-        :if={@option.html != nil}
         id={@frame_id}
         title={@option.title}
         sandbox="allow-scripts"
@@ -959,12 +953,6 @@ defmodule RailWeb.Live.PlanStage do
           not @page && "[color-scheme:light]"
         ]}
       />
-      <p
-        :if={@option.html == nil}
-        class="absolute inset-0 flex items-center justify-center text-xs text-slate-400"
-      >
-        This option has no page yet.
-      </p>
 
       <.comment_box
         :if={@draft && @draft.frame == @frame}

@@ -1,14 +1,14 @@
 defmodule Rail.Pipeline.Schemas.FixPlan do
   @moduledoc """
-  A Review fix round's plan as it stands on disk, with no table behind it: what the round's Sends have sent and the
-  HEAD they were sent on, the lead's latest plan with what it covers, and who approved it. Whether it can be approved
-  is worked out when it is read.
+  A task's Review fix round's plan, one per task: what the round's Sends have sent and the HEAD they were sent on, the
+  lead's latest plan with what it covers, and who approved it. Whether it can be approved is worked out when it is read.
   """
   use Rail.Schema
 
   alias Rail.Pipeline.Schemas.Finding
   alias Rail.Pipeline.Schemas.ImplementationPlan
   alias Rail.Pipeline.Schemas.Task
+  alias Rail.Projects.Schemas.Project
 
   @sections ["Changes to the plan", "What changes", "File-level changes", "Verification"]
 
@@ -17,8 +17,8 @@ defmodule Rail.Pipeline.Schemas.FixPlan do
   @counted "\\d+ (?:finding|changed ruling|new issue|comment)s?"
   @sent Regex.compile!("\\ASent (#{@counted}(?:(?:, | and )#{@counted})*)\\.\\n")
 
-  @primary_key false
-  embedded_schema do
+  @primary_key {:id, UXID, autogenerate: true, prefix: "fxp"}
+  schema "fix_plans" do
     field :round, :integer
     field :head, :string
     field :plan, :string
@@ -47,10 +47,15 @@ defmodule Rail.Pipeline.Schemas.FixPlan do
       field :text, :string
       field :images, {:array, :string}, default: []
     end
+
+    belongs_to :project, Project
+    belongs_to :task, Task
+
+    timestamps()
   end
 
   @doc """
-  Builds a fix plan from what Rail wrote, as `write_fix_plan/2` writes it.
+  Builds a fix plan from `attrs`, its fields and the findings and comments its round sent.
   """
   def changeset(fix_plan, attrs) do
     fix_plan

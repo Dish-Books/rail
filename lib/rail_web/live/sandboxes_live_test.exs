@@ -350,8 +350,7 @@ defmodule RailWeb.SandboxesLiveTest do
         github_repo: "example/hidden-sandboxes",
         github_installation_id: 558,
         key: "HSB",
-        default_branch: "main",
-        clone_path: "/tmp/hidden-sandboxes"
+        default_branch: "main"
       })
 
     issue =
@@ -425,8 +424,7 @@ defmodule RailWeb.SandboxesLiveTest do
         github_repo: "example/quiet-sandboxes",
         github_installation_id: 559,
         key: "QSB",
-        default_branch: "main",
-        clone_path: "/tmp/quiet-sandboxes"
+        default_branch: "main"
       })
 
     {:ok, user} =

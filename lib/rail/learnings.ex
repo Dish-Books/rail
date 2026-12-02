@@ -30,7 +30,7 @@ defmodule Rail.Learnings do
   defdelegate match_past_answer(task, question), to: Actions.MatchPastAnswer
   defdelegate handle_issue_finished(issue), to: Actions.HandleIssueFinished
   defdelegate extract_task_learnings(task), to: Actions.ExtractTaskLearnings
-  defdelegate write_task_files(task, dir), to: Actions.WriteTaskFiles
+  defdelegate build_task_files(task), to: Actions.BuildTaskFiles
   defdelegate save_task_proposal(task, attrs), to: Actions.SaveTaskProposal
   defdelegate save_support_proposals(conversation, line, rules), to: Actions.SaveSupportProposals
   defdelegate curate_learnings(project), to: Actions.CurateLearnings

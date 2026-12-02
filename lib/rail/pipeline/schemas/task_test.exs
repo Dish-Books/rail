@@ -152,20 +152,16 @@ defmodule Rail.Pipeline.Schemas.TaskTest do
     refute Task.plan_sent?(%Task{stage: :plan})
   end
 
-  test "checkout_present?/1 answers for the task's repository, not the path or the checkout", %{task: task} do
-    refute Task.checkout_present?(task)
-    refute Task.checkout_present?(%{task | checkout_path: nil})
-
+  test "checkout_present?/1 answers from the row, from the task's start until its cleanup, whatever is on disk", %{
+    task: task
+  } do
     task = %{task | checkout_path: Path.join(System.tmp_dir!(), "rail_wtp_#{System.unique_integer([:positive])}")}
-    refute Task.checkout_present?(task)
-
-    File.mkdir_p!(task.checkout_path)
-    on_exit(fn -> Enum.each([task.checkout_path, Task.repo_path(task)], &File.rm_rf/1) end)
-    refute Task.checkout_present?(task)
-
-    assert Task.repo_path(task) == task.checkout_path <> ".git"
-    File.mkdir_p!(Task.repo_path(task))
     assert Task.checkout_present?(task)
+    assert Task.repo_path(task) == task.checkout_path <> ".git"
+    refute File.exists?(Task.repo_path(task))
+
+    refute Task.checkout_present?(%{task | checkout_path: nil})
+    refute Task.checkout_present?(%{task | cleaned_up_at: DateTime.utc_now()})
   end
 
   test "return_to_plan_changeset/1 puts the task at Plan and clears what belonged to its work" do
@@ -306,14 +302,8 @@ defmodule Rail.Pipeline.Schemas.TaskTest do
     assert Task.stage_run(%{task | stage: :finalize, runs: [checking | runs]}).id == retried.id
   end
 
-  test "demo_recorded?/1 is true once the demo recorder's video is on disk", %{task: task} do
-    refute Task.demo_recorded?(task)
-
-    File.mkdir_p!(Path.join(task.scratch_path, "demo"))
-    on_exit(fn -> File.rm_rf(task.scratch_path) end)
-    File.write!(Path.join([task.scratch_path, "demo", "demo.webm"]), "webm bytes")
-
-    assert Task.demo_recorded?(task)
+  test "qa_picture_key/2 keeps a QA picture under the task's QA folder in the bucket", %{task: task} do
+    assert Task.qa_picture_key(task, "ios/screens/home/1.jpg") == "tasks/#{task.id}/qa/ios/screens/home/1.jpg"
   end
 
   test "cast_stage/1 takes an atom or a string and refuses anything else" do

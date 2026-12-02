@@ -40,7 +40,7 @@ config :rail, :kube,
   req_options: [plug: {Req.Test, Rail.Tools.Clients.Kube}]
 
 config :rail, :mcp, req_options: [plug: {Req.Test, Rail.Mcp}, retry: false]
-config :rail, :object_storage, req_options: [plug: {Req.Test, Rail.Issues.Clients.ObjectStorage}, retry: false]
+config :rail, :object_storage, req_options: [plug: {Req.Test, Rail.Storage.Clients.ObjectStorage}, retry: false]
 config :rail, :pubsub_dispatcher, RailTest.OwnBroadcasts
 config :rail, :slack, req_options: [plug: {Req.Test, Rail.Slack}, retry: false]
 config :rail, :slack_oauth, req_options: [plug: {Req.Test, Rail.Slack}, retry: false]
@@ -49,5 +49,5 @@ config :rail, :speech, req_options: [plug: {Req.Test, Rail.Tools.Clients.Speech}
 config :rail, :triage_runner, false
 config :rail, :vertex, req_options: [plug: {Req.Test, Rail.Learnings.Clients.Vertex}, retry: false]
 config :rail, admission_lock: :caller
+config :rail, cache_root: Path.join(System.tmp_dir!(), "rail")
 config :rail, dev_routes: true
-config :rail, scratch_root: Path.join(System.tmp_dir!(), "rail")

@@ -6,12 +6,10 @@ defmodule Rail.Tools.Utils.PlaceOnAccount do
   import Rail.Tools.Utils.EnqueueSandbox
   import Rail.Tools.Utils.EnsureExecutable
   import Rail.Tools.Utils.PickBackend
-  import Rail.Tools.Utils.TrustWorkspace
 
   alias Rail.Pipeline
   alias Rail.Pipeline.Schemas.Run
   alias Rail.Pipeline.Schemas.Task
-  alias Rail.Projects.Schemas.Project
   alias Rail.Repo
   alias Rail.Roles.Schemas.Role
   alias Rail.Tools.Schemas.Backend
@@ -129,10 +127,21 @@ defmodule Rail.Tools.Utils.PlaceOnAccount do
     {:error, error}
   end
 
-  defp launch_spec(backend, argv, stream_path, %Task{project: %Project{} = project} = task, token) do
-    trust_workspace(backend, [project.clone_path, task.checkout_path])
-    {args, stdin_path} = prompt_on_stdin(argv, stream_path)
-    args = system_prompt_in_file(args, stream_path)
+  defp launch_spec(backend, argv, stream_path, %Task{} = task, token) do
+    {args, stdin} =
+      case argv do
+        ["-p", prompt | rest] when is_binary(prompt) -> {["-p" | rest], prompt}
+        _no_prompt -> {argv, nil}
+      end
+
+    {args, system_prompt} =
+      case Enum.split_while(args, &(&1 != "--append-system-prompt")) do
+        {before, ["--append-system-prompt", system_prompt | rest]} ->
+          {before ++ ["--append-system-prompt-file", "#{stream_path}.system-prompt" | rest], system_prompt}
+
+        {_all, []} ->
+          {args, nil}
+      end
 
     %{
       "executable" => Backend.command(backend),
@@ -141,27 +150,8 @@ defmodule Rail.Tools.Utils.PlaceOnAccount do
       "cwd" => task.checkout_path,
       "stdout_path" => stream_path,
       "stderr_path" => "#{stream_path}.err",
-      "stdin_path" => stdin_path
+      "stdin" => stdin,
+      "system_prompt" => system_prompt
     }
-  end
-
-  defp prompt_on_stdin(["-p", prompt | rest], stream_path) when is_binary(prompt) do
-    prompt_path = "#{stream_path}.prompt"
-    File.write!(prompt_path, prompt)
-    {["-p" | rest], prompt_path}
-  end
-
-  defp prompt_on_stdin(argv, _stream_path), do: {argv, nil}
-
-  defp system_prompt_in_file(args, stream_path) do
-    case Enum.split_while(args, &(&1 != "--append-system-prompt")) do
-      {before, ["--append-system-prompt", system_prompt | rest]} ->
-        system_prompt_path = "#{stream_path}.system-prompt"
-        File.write!(system_prompt_path, system_prompt)
-        before ++ ["--append-system-prompt-file", system_prompt_path | rest]
-
-      {_all, []} ->
-        args
-    end
   end
 end

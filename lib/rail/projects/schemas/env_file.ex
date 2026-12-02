@@ -1,7 +1,7 @@
 defmodule Rail.Projects.Schemas.EnvFile do
   @moduledoc """
-  A project's `.env` as the variables it sets, in order. There is no table behind this: the file in the
-  clone is the copy, read when the editor opens and written back whole on save.
+  A project's `.env` as the variables it sets, in order, kept encrypted on the project's row as the file's text, read
+  when the editor opens and written back whole on save.
   """
   use Rail.Schema
 

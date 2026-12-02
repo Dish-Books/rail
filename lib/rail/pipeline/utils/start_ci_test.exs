@@ -25,7 +25,6 @@ defmodule Rail.Pipeline.Utils.StartCiTest do
         github_installation_id: 1,
         key: "SCI#{System.unique_integer([:positive])}",
         default_branch: "main",
-        clone_path: "/tmp/repos/start-ci",
         ci_command: "mise run ci",
         ci_reserved_memory_gb: 2,
         platform_paths: [%{glob: "mobile/ios/**", platform: :ios}],

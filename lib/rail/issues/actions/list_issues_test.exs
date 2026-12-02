@@ -17,8 +17,7 @@ defmodule Rail.Issues.Actions.ListIssuesTest do
         github_repo: "org/list-issues-two",
         github_installation_id: 5702,
         key: "LI2",
-        default_branch: "main",
-        clone_path: "/tmp/repos/list-issues-two"
+        default_branch: "main"
       })
 
     %{project: project, other_project: other_project}
@@ -415,8 +414,7 @@ defmodule Rail.Issues.Actions.ListIssuesTest do
           github_repo: "example/#{key}",
           github_installation_id: 1,
           key: key,
-          default_branch: "main",
-          clone_path: "/tmp/#{key}"
+          default_branch: "main"
         })
 
       :ok = Issues.close_cycle_day(~D[2026-11-10])

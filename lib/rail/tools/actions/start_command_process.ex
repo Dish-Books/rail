@@ -10,7 +10,6 @@ defmodule Rail.Tools.Actions.StartCommandProcess do
   alias Rail.Roles.Schemas.Role
   alias Rail.Tools.Schemas.OsProcess
 
-  @exit_var "__RAIL_EXIT_PATH"
   @default_timeout_ms to_timeout(minute: 30)
   @mac "ssh -F /tmp/rail-mac/config mac"
 
@@ -30,12 +29,10 @@ defmodule Rail.Tools.Actions.StartCommandProcess do
     %Run{task: %Task{} = task, role: %Role{} = role} = run = Repo.preload(run, [:role, task: :project])
     os_process = insert_os_process(run, kind, command, opts)
 
-    env = opts |> Keyword.get(:env, %{}) |> Map.put(@exit_var, OsProcess.exit_path(os_process))
-
     spec = %{
       "executable" => "/bin/sh",
-      "args" => ["-c", script(on_mac(command, os_process, task))],
-      "env" => env,
+      "args" => ["-c", on_mac(command, os_process, task)],
+      "env" => Keyword.get(opts, :env, %{}),
       "cwd" => task.checkout_path,
       "stdout_path" => os_process.stream_path,
       "stderr_path" => os_process.stream_path,
@@ -52,10 +49,6 @@ defmodule Rail.Tools.Actions.StartCommandProcess do
       {:waiting, os_process} -> {:ok, %{os_process | run: %{run | status: :waiting_for_resources}, task: task}}
       {:error, reason} -> {:error, reason}
     end
-  end
-
-  defp script(command) do
-    "(\n#{command}\n)\nstatus=$?\necho $status > \"$#{@exit_var}\"\nexit $status\n"
   end
 
   defp on_mac(command, %OsProcess{platform: platform}, %Task{project: %Project{} = project} = task)
@@ -80,9 +73,6 @@ defmodule Rail.Tools.Actions.StartCommandProcess do
 
   defp insert_os_process(%Run{} = run, kind, command, opts) do
     id = UXID.generate!(prefix: "proc")
-    stream_path = Path.join([run.task.scratch_path, "streams", "#{id}.log"])
-    stream_path |> Path.dirname() |> File.mkdir_p!()
-    File.write!(stream_path, "")
 
     %OsProcess{id: id}
     |> OsProcess.changeset(%{
@@ -92,7 +82,7 @@ defmodule Rail.Tools.Actions.StartCommandProcess do
       reserved_memory_gb: Keyword.get(opts, :reserved_memory_gb),
       kind: kind,
       command: command,
-      stream_path: stream_path,
+      stream_path: Path.join([run.task.scratch_path, "streams", "#{id}.log"]),
       status: :starting,
       started_at: DateTime.utc_now(),
       head_sha: Keyword.get(opts, :head_sha)

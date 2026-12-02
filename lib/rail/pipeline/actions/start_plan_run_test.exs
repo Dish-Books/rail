@@ -64,18 +64,15 @@ defmodule Rail.Pipeline.Actions.StartPlanRunTest do
 
   setup do
     scope = system_scope()
-    clone_path = Path.join(System.tmp_dir!(), "rail_start_plan_#{System.unique_integer([:positive])}")
-    on_exit(fn -> File.rm_rf(clone_path) end)
     Req.Test.stub(Rail.GitHub.Client, &Req.Test.json(&1, %{"token" => "ghs_token"}))
 
-    {:ok, project} =
+    {:ok, %Project{id: project_id} = project} =
       Projects.create_project(scope, %{
         name: "Start Plan Project",
         github_repo: "org/start-plan",
         github_installation_id: 7002,
         key: "SPL",
-        default_branch: "main",
-        clone_path: clone_path
+        default_branch: "main"
       })
 
     roles =
@@ -101,7 +98,7 @@ defmodule Rail.Pipeline.Actions.StartPlanRunTest do
         description: "Attachments follow their source document"
       })
 
-    stub(Git, :get_or_create_checkout, fn %Project{clone_path: ^clone_path}, %Task{checkout_path: path} ->
+    stub(Git, :get_or_create_checkout, fn %Project{id: ^project_id}, %Task{checkout_path: path} ->
       File.mkdir_p!(path)
       {:ok, path}
     end)
@@ -110,7 +107,7 @@ defmodule Rail.Pipeline.Actions.StartPlanRunTest do
       %{head_sha: String.duplicate("a", 40), dirty_digest: String.duplicate("0", 64)}
     end)
 
-    stub(Git, :read_default_branch_file, fn %Project{clone_path: ^clone_path}, path ->
+    stub(Git, :read_default_branch_file, fn %Project{id: ^project_id}, path ->
       {:error, "fatal: path '#{path}' does not exist in 'refs/remotes/origin/main'"}
     end)
 
@@ -177,9 +174,8 @@ defmodule Rail.Pipeline.Actions.StartPlanRunTest do
     assert {:ok, %OsProcess{task_id: task_id, run: %Run{role_id: ^role_id}}} =
              Pipeline.start_plan_run(system_scope(), issue)
 
-    assert %Task{stage: :plan, checkout_path: checkout_path, scratch_path: scratch_path} = Repo.get!(Task, task_id)
+    assert %Task{stage: :plan, checkout_path: checkout_path} = Repo.get!(Task, task_id)
     assert File.dir?(checkout_path)
-    assert File.dir?(Path.join(scratch_path, "design"))
     assert [%Run{role_id: ^role_id}] = Repo.all(from r in Run, where: r.task_id == ^task_id)
     assert_enqueued(worker: AdvanceTrackerState, args: %{issue_id: issue_id})
     assert_received {:pipeline_changed, ^task_id}
@@ -350,16 +346,7 @@ defmodule Rail.Pipeline.Actions.StartPlanRunTest do
     {:ok, task} = Pipeline.update_task(task, %{checkout_path: checkout_path})
 
     {:ok, _ticket} = Pipeline.save_plan(task, %{title: "Attachments follow", description: "Body."})
-    design = Path.join(task.scratch_path, "design")
-    File.mkdir_p!(design)
-
-    for key <- ["rows", "panel"] do
-      File.write!(Path.join(design, "#{key}.html"), "<h1>#{key}</h1>")
-      File.write!(Path.join(design, "#{key}.png"), "png")
-      {:ok, _option} = Pipeline.save_design_option(task, %{key: key, title: String.capitalize(key), summary: "S."})
-    end
-
-    File.write!(Path.join(design, "picked"), "rows")
+    put_design(task, [%{key: "rows", title: "Rows"}, %{key: "panel", title: "Panel"}], picked: "rows")
     {:ok, _plan} = Pipeline.save_plan(task, %{plan: @plan, design: "rows"})
 
     {:ok, %Run{id: run_id} = run} = Pipeline.start_or_resume_run(task, role, checkout_path)

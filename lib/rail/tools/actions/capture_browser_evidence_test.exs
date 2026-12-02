@@ -26,15 +26,17 @@ defmodule Rail.Tools.Actions.CaptureBrowserEvidenceTest do
     %{task: task, flat: flat, empty_list: empty_list, viewport: viewport}
   end
 
-  test "a caption becomes the filename under shots, and the caller is told which", %{task: task} do
-    assert {:ok, "shots/the-bill-total-as-rendered-" <> _unique = file, "jpeg bytes"} =
-             Tools.capture_browser_evidence(:session, task, "The bill total, as rendered")
+  test "a caption becomes the filename under shots, and the caller is told which, with nothing on Rail's disk", %{
+    task: task
+  } do
+    assert {:ok, "shots/the-bill-total-as-rendered-" <> _unique = file, "jpeg bytes", "jpeg bytes"} =
+             Tools.capture_browser_evidence(:session, "The bill total, as rendered")
 
     assert String.ends_with?(file, ".jpg")
-    assert File.read!(Path.join([task.scratch_path, "qa", file])) == "jpeg bytes"
+    refute File.exists?(Path.join(task.scratch_path, "qa"))
   end
 
-  test "a wide picture is shown shrunk to 1568 on its longest side, and saved at full size", %{task: task} do
+  test "a wide picture is shown shrunk to 1568 on its longest side, and kept at full size" do
     stub(BrowserSession, :call, fn
       _session, "Page.getLayoutMetrics", _params ->
         {:ok,
@@ -62,54 +64,46 @@ defmodule Rail.Tools.Actions.CaptureBrowserEvidenceTest do
         {:ok, %{}}
     end)
 
-    assert {:ok, file, "small jpeg"} = Tools.capture_browser_evidence(:session, task, "The bill")
-    assert File.read!(Path.join([task.scratch_path, "qa", file])) == "full jpeg"
+    assert {:ok, _file, "full jpeg", "small jpeg"} = Tools.capture_browser_evidence(:session, "The bill")
   end
 
-  test "a screen state's shot goes in that state's folder, named for when it was taken", %{task: task} do
-    assert {:ok, "screens/file-list-after-send/" <> stamp, _preview} =
-             Tools.capture_browser_evidence(:session, task, "File list just after Send", key: "file-list-after-send")
+  test "a screen state's shot goes in that state's folder, named for when it was taken" do
+    assert {:ok, "screens/file-list-after-send/" <> stamp, _picture, _preview} =
+             Tools.capture_browser_evidence(:session, "File list just after Send", key: "file-list-after-send")
 
     assert {_microseconds, ".jpg"} = Integer.parse(stamp)
   end
 
-  test "the same caption twice saves two files", %{task: task} do
-    {:ok, first, _preview} = Tools.capture_browser_evidence(:session, task, "The saved bill")
-    {:ok, second, _preview} = Tools.capture_browser_evidence(:session, task, "The saved bill")
+  test "the same caption twice names two files" do
+    {:ok, first, _picture, _preview} = Tools.capture_browser_evidence(:session, "The saved bill")
+    {:ok, second, _picture, _preview} = Tools.capture_browser_evidence(:session, "The saved bill")
 
     assert first != second
-    assert [_first, _second] = Path.wildcard(Path.join([task.scratch_path, "qa", "shots", "*.jpg"]))
   end
 
-  test "a caption made of nothing a filename can hold still saves", %{task: task} do
-    assert {:ok, "shots/shot-" <> _unique, _preview} = Tools.capture_browser_evidence(:session, task, "!!!")
+  test "a caption made of nothing a filename can hold still saves" do
+    assert {:ok, "shots/shot-" <> _unique, _picture, _preview} = Tools.capture_browser_evidence(:session, "!!!")
   end
 
-  test "a picture all one color is refused and nothing is saved", %{task: task, flat: flat, viewport: viewport} do
+  test "a picture all one color is refused", %{flat: flat, viewport: viewport} do
     stub(BrowserSession, :call, fn
       _session, "Page.getLayoutMetrics", _params -> {:ok, %{"cssVisualViewport" => viewport}}
       _session, "Page.captureScreenshot", %{format: "png"} -> {:ok, %{"data" => Base.encode64(flat)}}
       _session, _method, _params -> {:ok, %{"data" => Base.encode64("jpeg bytes")}}
     end)
 
-    assert {:error, :flat_screenshot} = Tools.capture_browser_evidence(:session, task, "The bill")
+    assert {:error, :flat_screenshot} = Tools.capture_browser_evidence(:session, "The bill")
 
     assert {:error, :flat_screenshot} =
-             Tools.capture_browser_evidence(:session, task, "File list", key: "file-list-after-send")
-
-    refute File.exists?(Path.join([task.scratch_path, "qa", "shots"]))
-    refute File.exists?(Path.join([task.scratch_path, "qa", "screens"]))
+             Tools.capture_browser_evidence(:session, "File list", key: "file-list-after-send")
   end
 
-  test "an empty list with only its nothing-here line is saved on the first take", %{task: task} do
-    assert {:ok, "screens/learnings-empty/" <> _stamp = file, _preview} =
-             Tools.capture_browser_evidence(:session, task, "Learnings with nothing to review", key: "learnings-empty")
-
-    assert File.exists?(Path.join([task.scratch_path, "qa", file]))
+  test "an empty list with only its nothing-here line is taken on the first take" do
+    assert {:ok, "screens/learnings-empty/" <> _stamp, "jpeg bytes", _preview} =
+             Tools.capture_browser_evidence(:session, "Learnings with nothing to review", key: "learnings-empty")
   end
 
   test "a width is set before the page settles and cleared once the picture is saved", %{
-    task: task,
     empty_list: empty_list
   } do
     test = self()
@@ -138,8 +132,8 @@ defmodule Rail.Tools.Actions.CaptureBrowserEvidenceTest do
         {:ok, %{"data" => Base.encode64("jpeg bytes")}}
     end)
 
-    assert {:ok, "shots/at-1024-" <> _unique, _preview} =
-             Tools.capture_browser_evidence(:session, task, "At 1024", width: 1024)
+    assert {:ok, "shots/at-1024-" <> _unique, _picture, _preview} =
+             Tools.capture_browser_evidence(:session, "At 1024", width: 1024)
 
     clip = %{x: 0, y: 1200, width: 1009, height: 1080, scale: 1}
 
@@ -156,7 +150,6 @@ defmodule Rail.Tools.Actions.CaptureBrowserEvidenceTest do
   end
 
   test "a narrow width is laid out as a phone and cleared also when the picture is refused", %{
-    task: task,
     flat: flat,
     viewport: viewport
   } do
@@ -174,7 +167,7 @@ defmodule Rail.Tools.Actions.CaptureBrowserEvidenceTest do
         {:ok, %{}}
     end)
 
-    assert {:error, :flat_screenshot} = Tools.capture_browser_evidence(:session, task, "At 600", width: 600)
+    assert {:error, :flat_screenshot} = Tools.capture_browser_evidence(:session, "At 600", width: 600)
 
     assert {:messages,
             [
@@ -184,7 +177,7 @@ defmodule Rail.Tools.Actions.CaptureBrowserEvidenceTest do
             ]} = Process.info(self(), :messages)
   end
 
-  test "a width is cleared also when the browser never answers", %{task: task, viewport: viewport} do
+  test "a width is cleared also when the browser never answers", %{viewport: viewport} do
     test = self()
 
     stub(BrowserSession, :call, fn
@@ -199,7 +192,7 @@ defmodule Rail.Tools.Actions.CaptureBrowserEvidenceTest do
         {:ok, %{}}
     end)
 
-    assert {:timeout, _call} = catch_exit(Tools.capture_browser_evidence(:session, task, "At 390", width: 390))
+    assert {:timeout, _call} = catch_exit(Tools.capture_browser_evidence(:session, "At 390", width: 390))
 
     assert {:messages,
             [
@@ -209,7 +202,7 @@ defmodule Rail.Tools.Actions.CaptureBrowserEvidenceTest do
             ]} = Process.info(self(), :messages)
   end
 
-  test "a page wider than the phone fills the picture at the phone's size", %{task: task, empty_list: empty_list} do
+  test "a page wider than the phone fills the picture at the phone's size", %{empty_list: empty_list} do
     test = self()
 
     stub(BrowserSession, :call, fn
@@ -235,12 +228,12 @@ defmodule Rail.Tools.Actions.CaptureBrowserEvidenceTest do
     end)
 
     for opts <- [[width: 320], []] do
-      assert {:ok, _file, _preview} = Tools.capture_browser_evidence(:session, task, "Issues at 320", opts)
+      assert {:ok, _file, _picture, _preview} = Tools.capture_browser_evidence(:session, "Issues at 320", opts)
       assert_received {:clip, %{x: 0, y: 0, width: 320, height: 1080, scale: 1}}
     end
   end
 
-  test "with no width the tab's size is left alone", %{task: task, empty_list: empty_list, viewport: viewport} do
+  test "with no width the tab's size is left alone", %{empty_list: empty_list, viewport: viewport} do
     test = self()
 
     stub(BrowserSession, :call, fn
@@ -255,13 +248,13 @@ defmodule Rail.Tools.Actions.CaptureBrowserEvidenceTest do
         {:ok, %{"data" => Base.encode64("jpeg bytes")}}
     end)
 
-    assert {:ok, _file, _preview} = Tools.capture_browser_evidence(:session, task, "At the window's width")
+    assert {:ok, _file, _picture, _preview} = Tools.capture_browser_evidence(:session, "At the window's width")
 
     assert {:messages, [{:cdp, "Runtime.evaluate"}, {:cdp, "Page.captureScreenshot"}, {:cdp, "Page.captureScreenshot"}]} =
              Process.info(self(), :messages)
   end
 
-  test "a picture is judged by its pixels whatever filter each row was written with", %{task: task, viewport: viewport} do
+  test "a picture is judged by its pixels whatever filter each row was written with", %{viewport: viewport} do
     chunk = fn type, data -> <<byte_size(data)::32, type::binary, data::binary, :erlang.crc32(type <> data)::32>> end
 
     for {second, flat?} <- [{9, true}, {13, true}, {14, false}] do
@@ -286,11 +279,11 @@ defmodule Rail.Tools.Actions.CaptureBrowserEvidenceTest do
         _session, _method, _params -> {:ok, %{"data" => Base.encode64("jpeg bytes")}}
       end)
 
-      assert match?({:error, :flat_screenshot}, Tools.capture_browser_evidence(:session, task, "Rows")) == flat?
+      assert match?({:error, :flat_screenshot}, Tools.capture_browser_evidence(:session, "Rows")) == flat?
     end
   end
 
-  test "a picture that is not a PNG Rail can read is not saved", %{task: task, viewport: viewport} do
+  test "a picture that is not a PNG Rail can read is not saved", %{viewport: viewport} do
     grey = <<137, "PNG", 13, 10, 26, 10, 13::32, "IHDR", 1::32, 1::32, 8, 0, 0, 0, 0, 0::32, 0::32, "IEND", 0::32>>
 
     for png <- ["jpeg bytes", grey, <<137, "PNG", 13, 10, 26, 10, 99::32, "IHDR">>] do
@@ -300,13 +293,11 @@ defmodule Rail.Tools.Actions.CaptureBrowserEvidenceTest do
         _session, _method, _params -> {:ok, %{"data" => Base.encode64("jpeg bytes")}}
       end)
 
-      assert {:error, :unreadable_screenshot} = Tools.capture_browser_evidence(:session, task, "The bill")
+      assert {:error, :unreadable_screenshot} = Tools.capture_browser_evidence(:session, "The bill")
     end
-
-    refute File.exists?(Path.join([task.scratch_path, "qa", "shots"]))
   end
 
-  test "a screenshot that is not readable is not saved", %{task: task, viewport: viewport} do
+  test "a screenshot that is not readable is not saved", %{viewport: viewport} do
     stub(BrowserSession, :call, fn
       _session, "Page.getLayoutMetrics", _params ->
         {:ok, %{"cssVisualViewport" => viewport}}
@@ -315,14 +306,13 @@ defmodule Rail.Tools.Actions.CaptureBrowserEvidenceTest do
         {:ok, %{"data" => "not base64 at all!"}}
     end)
 
-    assert {:error, :unreadable_screenshot} = Tools.capture_browser_evidence(:session, task, "The bill")
-    refute File.exists?(Path.join([task.scratch_path, "qa", "shots"]))
+    assert {:error, :unreadable_screenshot} = Tools.capture_browser_evidence(:session, "The bill")
   end
 
-  test "a browser that refuses to photograph says why", %{task: task} do
+  test "a browser that refuses to photograph says why" do
     stub(BrowserSession, :call, fn _session, _method, _params -> {:error, "Not attached to an active page"} end)
 
-    assert {:error, "Not attached to an active page"} = Tools.capture_browser_evidence(:session, task, "The bill")
-    assert {:error, "Not attached to an active page"} = Tools.capture_browser_evidence(:session, task, "Bill", width: 800)
+    assert {:error, "Not attached to an active page"} = Tools.capture_browser_evidence(:session, "The bill")
+    assert {:error, "Not attached to an active page"} = Tools.capture_browser_evidence(:session, "Bill", width: 800)
   end
 end

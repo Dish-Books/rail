@@ -63,7 +63,6 @@ defmodule Rail.Workflows.Actions.RunWorkflowNowTest do
         github_installation_id: 1,
         default_branch: "main",
         key: "LED",
-        clone_path: "/tmp/repos/ledger",
         active: false
       })
 

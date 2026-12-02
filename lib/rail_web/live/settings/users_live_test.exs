@@ -44,8 +44,7 @@ defmodule RailWeb.Settings.UsersLiveTest do
         github_repo: "harbor-labs/harbor-api",
         github_installation_id: 4_040,
         key: "HAR",
-        default_branch: "main",
-        clone_path: "/tmp/repos/harbor-api"
+        default_branch: "main"
       })
 
     {:ok, inactive_project} =
@@ -55,7 +54,6 @@ defmodule RailWeb.Settings.UsersLiveTest do
         github_installation_id: 4_041,
         key: "DAT",
         default_branch: "main",
-        clone_path: "/tmp/repos/pipelines",
         active: false
       })
 

@@ -38,7 +38,8 @@ defmodule Rail.Tools.Actions.EncodeRecording do
 
   `marks` are the captions, each `{at_ms, for_ms}` on the recording's clock - when
   it was said and, by `timing`, the time it takes to read (`:reading`) or to say
-  (`:spoken`). Only the frames the timeline keeps are encoded. Returns `{:ok, path,
+  (`:spoken`) - and `cuts` where the recorder started setting up, on the same clock.
+  Only the frames the timeline keeps are encoded. Returns `{:ok, path,
   video_times}`, where `video_times` is where each mark begins in the video, in
   the order given.
 
@@ -48,7 +49,7 @@ defmodule Rail.Tools.Actions.EncodeRecording do
   things to tell somebody: one is a recording that never happened, one is a
   machine to fix, and one is a recording to look at.
   """
-  def encode_recording(directory, marks, timing) when timing in [:reading, :spoken] do
+  def encode_recording(directory, marks, timing, cuts) when timing in [:reading, :spoken] and is_list(cuts) do
     case frames(directory) do
       [] ->
         {:error, :nothing_recorded}
@@ -57,7 +58,6 @@ defmodule Rail.Tools.Actions.EncodeRecording do
         encode(directory, compress_timeline(frames, marks))
 
       frames ->
-        cuts = directory |> written("cuts.jsonl") |> Enum.map(fn %{"at_ms" => cut} -> cut end)
         encode(directory, follow_voice_over(frames, marks, actions(directory, marks, cuts), cuts))
     end
   end

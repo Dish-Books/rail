@@ -55,8 +55,7 @@ defmodule RailWeb.DiffImageControllerTest do
         github_repo: "org/other-diff-images",
         github_installation_id: 2,
         default_branch: "main",
-        key: "OTHDI",
-        clone_path: "/tmp/repos/other-diff-images"
+        key: "OTHDI"
       })
 
     {:ok, _moved} = task |> Ecto.Changeset.change(project_id: other.id) |> Repo.update()

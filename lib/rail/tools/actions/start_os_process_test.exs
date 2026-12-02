@@ -161,15 +161,14 @@ defmodule Rail.Tools.Actions.StartOsProcessTest do
     refute first_token == second_token
   end
 
-  test "writes the stream under the task's scratch directory, one file per run", %{
+  test "names the stream under the task's scratch directory, one per run, and writes nothing there on Rail's disk", %{
     run: run,
     scratch_path: scratch_path
   } do
-    {:ok, os_process} = Tools.start_os_process(run, ["2"])
+    {:ok, os_process} = Tools.start_os_process(run, ["-p", "the brief", "--append-system-prompt", "Be brief."])
 
     assert os_process.stream_path == Path.join([scratch_path, "streams", "#{run.id}.ndjson"])
-    assert File.exists?(os_process.stream_path)
-    assert File.exists?("#{os_process.stream_path}.err")
+    refute File.exists?(Path.join(scratch_path, "streams"))
   end
 
   test "runs the turn in the task's checkout, its output kept apart from its errors", %{
@@ -182,21 +181,6 @@ defmodule Rail.Tools.Actions.StartOsProcessTest do
              Jason.decode!(Repo.reload!(os_process).launch)
   end
 
-  test "trusts the project's clone and the task's checkout in the backend's config", %{
-    backend: backend,
-    project: project,
-    run: run,
-    checkout_path: checkout_path
-  } do
-    {:ok, _os_process} = Tools.start_os_process(run, ["5"])
-
-    %{"projects" => projects} =
-      backend |> Backend.config_dir() |> Path.join(".claude.json") |> File.read!() |> Jason.decode!()
-
-    assert %{"hasTrustDialogAccepted" => true} = projects[project.clone_path]
-    assert %{"hasTrustDialogAccepted" => true} = projects[checkout_path]
-  end
-
   test "hands Claude its prompt on stdin, whatever its size", %{run: run} do
     prompt = String.duplicate("design ", 40_000)
 
@@ -204,7 +188,6 @@ defmodule Rail.Tools.Actions.StartOsProcessTest do
 
     assert %{"argv" => [_claude, "-p", "--verbose"], "stdin" => stdin} = Jason.decode!(Repo.reload!(os_process).launch)
     assert Base.decode64!(stdin) == prompt
-    assert File.read!("#{os_process.stream_path}.prompt") == prompt
   end
 
   test "hands Claude its role prompt in a file, out of its command line", %{run: run} do
@@ -219,10 +202,11 @@ defmodule Rail.Tools.Actions.StartOsProcessTest do
 
     system_prompt_path = "#{os_process.stream_path}.system-prompt"
 
-    assert %{"argv" => [_claude, "-p", "--append-system-prompt-file", ^system_prompt_path, "--verbose"]} =
+    assert %{"argv" => [_claude, "-p", "--append-system-prompt-file", ^system_prompt_path, "--verbose"], "files" => files} =
              Jason.decode!(Repo.reload!(os_process).launch)
 
-    assert File.read!(system_prompt_path) == "Start it with mix phx.server."
+    assert %{"data" => data, "mode" => 0o644} = Enum.find(files, &(&1["path"] == system_prompt_path))
+    assert Base.decode64!(data) == "Start it with mix phx.server."
   end
 
   test "leaves argv alone when it carries no prompt", %{run: run} do

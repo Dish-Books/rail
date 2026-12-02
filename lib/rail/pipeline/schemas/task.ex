@@ -169,11 +169,11 @@ defmodule Rail.Pipeline.Schemas.Task do
   def repo_path(%__MODULE__{checkout_path: path}) when is_binary(path), do: path <> ".git"
 
   @doc """
-  True when the task's repository is on disk. `checkout_path` is always set, so it says where the work belongs, not
-  whether it is still there: cleanup removes the repository and leaves the path alone.
+  True while the task has a checkout: from its start until cleanup removes it. It says so from the row alone, since
+  Rail's disk is a cache, and a repository it has lost is made again when the task's git is next read.
   """
-  def checkout_present?(%__MODULE__{checkout_path: path} = task) when is_binary(path), do: File.dir?(repo_path(task))
-  def checkout_present?(%__MODULE__{checkout_path: nil}), do: false
+  def checkout_present?(%__MODULE__{checkout_path: path, cleaned_up_at: nil}) when is_binary(path), do: true
+  def checkout_present?(%__MODULE__{}), do: false
 
   @doc """
   True when any run on this task is executing, the curator's aside when roles are loaded: it changes nothing, so it
@@ -264,10 +264,8 @@ defmodule Rail.Pipeline.Schemas.Task do
   @doc "How long a merge claim holds, for the query that takes one."
   def merge_claim_seconds, do: @merge_claim_seconds
 
-  @doc "True when Review's demo recorder has a video on disk for `task`."
-  def demo_recorded?(%__MODULE__{} = task, platform \\ nil) do
-    File.regular?(Path.join(platform_folder(task, "demo", platform), "demo.webm"))
-  end
+  @doc "The key in Rail's bucket of the QA picture at `file`, a path relative to the task's QA folder."
+  def qa_picture_key(%__MODULE__{id: id}, file) when is_binary(file), do: "tasks/#{id}/qa/#{file}"
 
   @doc """
   The siblings a child of a split builds on that will never merge: `{canceled, removed}`, the canceled

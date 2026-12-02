@@ -19,6 +19,7 @@ defmodule Rail.Pipeline.Utils.StartChecks do
   alias Rail.Git
   alias Rail.Issues.Schemas.Issue
   alias Rail.Pipeline
+  alias Rail.Pipeline.Schemas.Report
   alias Rail.Pipeline.Schemas.Round
   alias Rail.Pipeline.Schemas.Run
   alias Rail.Pipeline.Schemas.Task
@@ -34,8 +35,13 @@ defmodule Rail.Pipeline.Utils.StartChecks do
   cleared and every checking run open again. Returns `:ok`. A role the project does not have starts nothing.
   """
   def start_checks(%Task{} = task) do
-    for role <- [:qa, :"qa-ios", :"qa-android", :review, :coderabbit],
-        do: File.rm(Path.join([task.scratch_path, "reports", "#{role}.md"]))
+    Repo.delete_all(
+      from(r in Report,
+        where:
+          r.task_id == ^task.id and r.project_id == ^task.project_id and
+            r.role in [:qa, :qa_ios, :qa_android, :review, :coderabbit]
+      )
+    )
 
     Repo.update_all(
       from(r in Run,

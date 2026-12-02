@@ -10,7 +10,14 @@ defmodule Rail.Git.Actions.GetOrCreateCheckoutTest do
   setup do
     Req.Test.stub(Client, &Req.Test.json(&1, %{"token" => "ghs_token"}))
     remote = create_temp_git_repo(prefix: "rail_worktree_remote")
-    repo = create_temp_git_repo()
+
+    project = %Project{
+      id: "prj_goc_#{System.unique_integer([:positive])}",
+      default_branch: "main",
+      github_installation_id: 47_061
+    }
+
+    repo = create_temp_git_repo(dir: Project.clone_path(project))
     git!(repo, ["remote", "add", "origin", remote])
     tasks = Path.join([Rail.tasks_root(), "prj_get_or_create_#{System.unique_integer([:positive])}"])
     on_exit(fn -> File.rm_rf(tasks) end)
@@ -19,7 +26,7 @@ defmodule Rail.Git.Actions.GetOrCreateCheckoutTest do
       remote: remote,
       repo: repo,
       tasks: tasks,
-      project: %Project{clone_path: repo, default_branch: "main", github_installation_id: 47_061}
+      project: project
     }
   end
 
@@ -222,20 +229,32 @@ defmodule Rail.Git.Actions.GetOrCreateCheckoutTest do
     assert git!(Task.repo_path(task), ["symbolic-ref", "HEAD"]) == "refs/heads/tsk_by_id\n"
   end
 
-  test "errors when the clone path is not a repository", %{tasks: tasks, project: project} do
-    fake_repo = Path.join(System.tmp_dir!(), "not_a_repo_#{System.unique_integer([:positive])}")
-    File.mkdir_p!(fake_repo)
-    on_exit(fn -> File.rm_rf(fake_repo) end)
+  test "errors when the project's clone is not a repository", %{tasks: tasks, project: project} do
+    project = %{project | id: "prj_not_a_repo_#{System.unique_integer([:positive])}"}
+    File.mkdir_p!(Project.clone_path(project))
+    on_exit(fn -> File.rm_rf(Project.clone_path(project)) end)
 
     wt_path = Path.join([tasks, "fail", "repo"])
 
     assert {:error, reason} =
-             Git.get_or_create_checkout(
-               %{project | clone_path: fake_repo},
-               %Task{checkout_path: wt_path, branch_name: "fail-branch"}
-             )
+             Git.get_or_create_checkout(project, %Task{checkout_path: wt_path, branch_name: "fail-branch"})
 
     assert reason =~ "not a git repository"
+  end
+
+  test "a task whose repository Rail's disk lost gets it again, on the branch as Rail last pushed it" do
+    %{project: project, task: task, repo: repo, checkout: checkout} = create_task_checkout()
+    git!(checkout, ["commit", "--allow-empty", "-m", "pushed work"])
+    pushed = String.trim(git!(checkout, ["rev-parse", "HEAD"]))
+    assert :ok = Git.push_branch(system_scope(), task, pushed)
+    git!(checkout, ["commit", "--allow-empty", "-m", "unpushed work"])
+    File.rm_rf!(repo)
+
+    assert {:ok, _checkout} = Git.get_or_create_checkout(project, task)
+    assert git!(repo, ["rev-parse", "refs/heads/#{task.branch_name}"]) == pushed <> "\n"
+
+    assert :ok = Git.sync_checkout(task, fresh: true)
+    assert git!(repo, ["rev-parse", "refs/heads/#{task.branch_name}"]) == git!(checkout, ["rev-parse", "HEAD"])
   end
 
   test "two starts at once make one whole repository, which both are given", %{tasks: tasks, project: project} do

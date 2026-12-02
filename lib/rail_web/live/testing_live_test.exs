@@ -5,12 +5,12 @@ defmodule RailWeb.TestingLiveTest do
   import Phoenix.LiveViewTest
 
   alias Rail.Issues
-  alias Rail.Issues.Clients.ObjectStorage
   alias Rail.Issues.Schemas.Issue
   alias Rail.Issues.Schemas.TestingImage
   alias Rail.Issues.Workers.LinkTrackerUrl
   alias Rail.Projects
   alias Rail.Repo
+  alias Rail.Storage.Clients.ObjectStorage
   alias Rail.Users
 
   @done %{id: "done", name: "Done", state: :done}
@@ -26,8 +26,7 @@ defmodule RailWeb.TestingLiveTest do
             github_repo: "example/#{key}",
             github_installation_id: 1,
             key: key,
-            default_branch: "main",
-            clone_path: "/tmp/#{key}"
+            default_branch: "main"
           })
 
         project

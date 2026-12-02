@@ -184,17 +184,10 @@ defmodule Rail.Pipeline.Actions.ApproveFixPlanTest do
   end
 
   test "a plan that changed the design puts its new picture on the issue once approved", %{task: task, run: run, ada: ada} do
-    dir = Path.join(task.scratch_path, "design")
-    File.mkdir_p!(dir)
-    File.write!(Path.join(dir, "chips.png"), "png bytes")
-    File.write!(Path.join(dir, "chips.html"), "<h1>Chips</h1>")
-
-    File.write!(
-      Path.join(dir, "manifest.json"),
-      Jason.encode!(%{options: [%{key: "chips", title: "Chips", summary: "As a menu now."}]})
+    put_design(task, [%{key: "chips", title: "Chips", summary: "As a menu now.", png: "png bytes"}],
+      picked: "chips",
+      bucket: stub_bucket()
     )
-
-    File.write!(Path.join(dir, "picked"), "chips")
 
     {:ok, _old} =
       Issues.update_issue(task.issue, %{
@@ -214,17 +207,11 @@ defmodule Rail.Pipeline.Actions.ApproveFixPlanTest do
   end
 
   test "a picture the file store refuses still leaves the design's text on the issue", %{task: task, run: run, ada: ada} do
-    dir = Path.join(task.scratch_path, "design")
-    File.mkdir_p!(dir)
-    File.write!(Path.join(dir, "chips.png"), "png bytes")
-    File.write!(Path.join(dir, "chips.html"), "<h1>Chips</h1>")
-
-    File.write!(
-      Path.join(dir, "manifest.json"),
-      Jason.encode!(%{options: [%{key: "chips", title: "Chips", summary: "As a menu now."}]})
+    put_design(task, [%{key: "chips", title: "Chips", summary: "As a menu now.", png: "png bytes"}],
+      picked: "chips",
+      bucket: stub_bucket()
     )
 
-    File.write!(Path.join(dir, "picked"), "chips")
     {:ok, _old} = Issues.update_issue(task.issue, %{description: "Filter by vendor."})
     amended = "### Changes to the plan\n\n- Design: chips become a menu, as Ada asked.\n\n" <> @plan
     {:ok, _saved} = Pipeline.save_fix_plan(task, %{"plan" => amended, "design_changed" => true})
@@ -240,17 +227,13 @@ defmodule Rail.Pipeline.Actions.ApproveFixPlanTest do
     run: run,
     ada: ada
   } do
-    dir = Path.join(task.scratch_path, "design")
-    File.mkdir_p!(dir)
-    File.write!(Path.join(dir, "chips.png"), "new png bytes")
-    File.write!(Path.join(dir, "chips.html"), "<h1>Chips</h1>")
+    bucket = stub_bucket()
 
-    File.write!(
-      Path.join(dir, "manifest.json"),
-      Jason.encode!(%{options: [%{key: "chips", title: "Chips", summary: "As a menu now."}]})
+    put_design(task, [%{key: "chips", title: "Chips", summary: "As a menu now.", png: "new png bytes"}],
+      picked: "chips",
+      bucket: bucket
     )
 
-    File.write!(Path.join(dir, "picked"), "chips")
     %Issue{identifier: identifier} = issue = Repo.get!(Issue, issue_id)
     assets = "#{RailWeb.Endpoint.url()}/issues/#{issue_id}/assets/"
     old = "#{assets}#{Ecto.UUID.generate()}-#{identifier}-chips.png"
@@ -262,15 +245,15 @@ defmodule Rail.Pipeline.Actions.ApproveFixPlanTest do
     {:ok, _saved} = Pipeline.save_fix_plan(task, %{"plan" => amended, "design_changed" => true})
     reject(Tools, :start_os_process, 2)
 
-    Req.Test.expect(Rail.Issues.Clients.ObjectStorage, fn conn ->
-      assert %Plug.Conn{method: "PUT", request_path: "/rail_bucket/" <> key} = conn
-      assert {:ok, "new png bytes", conn} = Plug.Conn.read_body(conn)
-      send(self(), {:stored, key})
-      Plug.Conn.send_resp(conn, 200, "")
-    end)
-
     assert {:ok, %Run{}} = Pipeline.approve_fix_plan(ada, run, 2)
-    assert_received {:stored, key}
+
+    assert [key] =
+             for(
+               {key, {"image/png", "new png bytes"}} <- bucket_objects(bucket),
+               not String.starts_with?(key, "tasks/"),
+               do: key
+             )
+
     assert [^issue_id, name] = String.split(key, "/")
     assert name =~ ~r/\A[0-9a-f-]{36}-#{identifier}-chips\.png\z/
     refute assets <> name == old
@@ -300,9 +283,11 @@ defmodule Rail.Pipeline.Actions.ApproveFixPlanTest do
 
     assert {:error, {:fix_plan_replaced, ^saved_at}} = Pipeline.approve_fix_plan(ada, run, 1)
 
-    path = Path.join([task.scratch_path, "fix_plans", "#{task.issue.identifier}.json"])
-    fix_plan = path |> File.read!() |> Jason.decode!()
-    File.write!(path, Jason.encode!(%{fix_plan | "comments" => [%{number: 1, kind: "diff", text: "Why?"}]}))
+    task
+    |> Pipeline.read_fix_plan()
+    |> Ecto.Changeset.change()
+    |> Ecto.Changeset.put_embed(:comments, [%FixPlan.Comment{number: 1, kind: :diff, text: "Why?"}])
+    |> Repo.update!()
 
     assert {:error, {:fix_plan_not_waiting, :revising}} = Pipeline.approve_fix_plan(ada, run, 2)
     assert %FixPlan{approved_at: nil} = Pipeline.read_fix_plan(task)
@@ -349,13 +334,12 @@ defmodule Rail.Pipeline.Actions.ApproveFixPlanTest do
     question = Repo.insert!(%Question{task_id: task.id, run_id: run.id, prompt: "Which cache?"})
     assert {:error, {:unanswered_questions, 1}} = Pipeline.approve_fix_plan(ada, idle, 1)
     Repo.update!(Question.changeset(question, %{status: :dismissed}))
-    path = Path.join([task.scratch_path, "fix_plans", "#{task.issue.identifier}.json"])
-    fix_plan = path |> File.read!() |> Jason.decode!()
-    File.write!(path, Jason.encode!(%{fix_plan | "plan" => nil, "version" => 0}))
+    fix_plan = Pipeline.read_fix_plan(task)
+    fix_plan |> Ecto.Changeset.change(plan: nil, version: 0) |> Repo.update!()
 
     assert {:error, {:fix_plan_not_waiting, :writing}} = Pipeline.approve_fix_plan(ada, idle, 0)
 
-    File.rm!(path)
+    Repo.delete!(fix_plan)
     assert {:error, :no_fix_plan} = Pipeline.approve_fix_plan(ada, idle, 0)
   end
 

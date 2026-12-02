@@ -86,8 +86,7 @@ defmodule Rail.Issues.Actions.GetCycleProgressTest do
           github_repo: "example/#{key}",
           github_installation_id: 1,
           key: key,
-          default_branch: "main",
-          clone_path: "/tmp/#{key}"
+          default_branch: "main"
         })
 
       :ok = Issues.close_cycle_day(~D[2026-11-10])

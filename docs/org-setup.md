@@ -92,18 +92,15 @@ These have to be on the default branch: Rail starts every task from it.
 
 Check, by running the image with the containers `.rail/sandbox.yml` lists beside it (`docker run --user 1000` on one network will do): in a fresh clone of `/workspace`, the setup script exits 0 and the CI command passes.
 
-## 5. The clone Rail works from
+## 5. The clone Rail keeps
 
-Give Rail a clone of its own; never point it at a checkout someone works in. Rail detaches that checkout's HEAD and force-moves its default branch to `origin`'s on every fetch. Each task's repository in Rail borrows its objects, and Rail reads the default branch from it.
+There is nothing to set up here: Rail keeps its own clone of each project at `<RAIL_CACHE_ROOT>/projects/<project id>`, and clones it again from `https://github.com/<org>/<repo>.git` with the App's token whenever it is missing, since every deploy of Rail's pod wipes its disk. `RAIL_CACHE_ROOT` holds only what Rail rebuilds: the clones, each task's repository (`tasks/`) and scratch folders (`scratch/`).
 
-`origin` decides how Rail authenticates:
+Each task's repository in Rail borrows the clone's objects, and Rail reads the default branch from it. Rail pushes from the clone, never from a task's checkout: it fetches the commit from the task's repository into the clone and pushes it from there, so only the clone's config and the App's token touch `origin`. Each commit Rail pushes is recorded in its database, so a task's repository made again after a wipe starts from the branch as Rail pushed it, and the sandbox's disk syncs the rest back in.
 
-- **HTTPS** (`https://github.com/<org>/<repo>.git`): Rail pushes with the App's token. Works anywhere, and is what Rail in its cluster uses.
-- **SSH** (`git@github.com:...` or a host alias from `~/.ssh/config`): git ignores the token and pushes with the SSH key of whoever runs Rail. Works only on that machine, and a passphrase-protected key needs `ssh-agent` running, because Rail runs git with no terminal. Rail runs git with plain `ssh`, whatever `core.sshCommand` says, so a key or option goes in `~/.ssh/config` or in `GIT_SSH_COMMAND` in Rail's environment.
+A project's `.env` (Settings > Projects > `.env`) is kept encrypted in Rail's database, and written into each task's checkout in its sandbox.
 
-Rail pushes from this clone, never from a task's checkout: it fetches the commit from the task's repository into the clone and pushes it from there, so only the clone's config and credentials touch `origin`.
-
-Check: `git -C <clone> remote get-url origin` is the URL you meant, and `GIT_TERMINAL_PROMPT=0 git -C <clone> fetch origin` succeeds.
+Check, once the project is registered: within fifteen minutes, or once its first task starts, `<RAIL_CACHE_ROOT>/projects/<project id>` is a clone whose `origin/<default branch>` is GitHub's.
 
 ## 6. Registering the project
 
@@ -118,7 +115,6 @@ Settings > Projects > New Project:
 | Issue Tracker | GitHub Issues, Linear or Rail |
 | Key | Linear: the team's key. GitHub Issues: names its issues (`key#123`), defaults to the repo's name. Rail: names its issues (`KEY-12`). Fixed once there are issues |
 | Linear Workspace | Linear only |
-| Clone Path | the clone from step 5 |
 | Setup Script | the script from step 4, relative to the repo root |
 | Sandbox Image | the image from step 4 |
 | CI command | from step 4 |

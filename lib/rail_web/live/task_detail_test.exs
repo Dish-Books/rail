@@ -10,15 +10,18 @@ defmodule RailWeb.Live.TaskDetailTest do
   alias Rail.Learnings
   alias Rail.Learnings.Schemas.Learning
   alias Rail.Pipeline
+  alias Rail.Pipeline.Schemas.Demo
   alias Rail.Pipeline.Schemas.DemoBeat
   alias Rail.Pipeline.Schemas.Finding
   alias Rail.Pipeline.Schemas.Question
   alias Rail.Pipeline.Schemas.Round
+  alias Rail.Pipeline.Schemas.Screen
   alias Rail.Pipeline.Schemas.Task
   alias Rail.Pipeline.Workers.StartEngineer
   alias Rail.Projects
   alias Rail.Repo
   alias Rail.Roles
+  alias Rail.Storage.Clients.ObjectStorage
   alias Rail.Tools
   alias Rail.Tools.Schemas.BrowserSession
   alias Rail.Tools.Schemas.OsProcess
@@ -485,6 +488,7 @@ defmodule RailWeb.Live.TaskDetailTest do
     task: task,
     code: code
   } do
+    bucket = stub_bucket()
     {:ok, _finding} = Pipeline.save_finding(task, Map.put(code, :key, "view-only-send"))
     {:ok, _pass} = Pipeline.save_review(task)
 
@@ -500,7 +504,7 @@ defmodule RailWeb.Live.TaskDetailTest do
 
     refute has_element?(view, "#finding-comment-form")
     assert [%{body: "", images: [file]}] = Repo.all(Rail.Pipeline.Schemas.FindingComment)
-    assert File.read!(Path.join([task.scratch_path, "attachments", file])) == "PNG"
+    assert bucket_objects(bucket)["tasks/#{task.id}/attachments/#{file}"] == {"image/png", "PNG"}
     assert has_element?(view, "#finding-place-2 img[src='/tasks/#{task.id}/attachments/#{file}']")
   end
 
@@ -1081,19 +1085,15 @@ defmodule RailWeb.Live.TaskDetailTest do
     conn: conn,
     task: task
   } do
-    demo_dir = Path.join(task.scratch_path, "demo")
-    File.mkdir_p!(demo_dir)
-    File.write!(Path.join(demo_dir, "demo.webm"), "webm")
+    Repo.insert!(%Demo{
+      task_id: task.id,
+      title: "Filters",
+      summary: "It filters.",
+      commit: "7b19e4cabc",
+      video: "tasks/#{task.id}/demo/web/demo.webm"
+    })
 
-    File.write!(
-      Path.join(demo_dir, "RST-1.json"),
-      ~s({"title": "Filters", "summary": "It filters.", "commit": "7b19e4cabc"})
-    )
-
-    File.write!(
-      Path.join(demo_dir, "captions.jsonl"),
-      ~s({"at_ms": 0, "video_ms": 0, "text": "The Engineer tab", "criterion": "AC 1"}\n)
-    )
+    {:ok, _beat} = Pipeline.save_demo_beat(task, :web, %{recorded_ms: 0, text: "The Engineer tab", criterion: "AC 1"})
 
     {:ok, view, _html} = live(conn, ~p"/tasks/#{task.id}")
     assert has_element?(view, "#review-item-demo[title='Demo: Recorded on 7b19e4c']")
@@ -1428,6 +1428,8 @@ defmodule RailWeb.Live.TaskDetailTest do
     task: task,
     screen: screen
   } do
+    stub_bucket()
+    stub(Tools, :get_sandbox_file, fn _task, path -> File.read(path) end)
     qa = Path.join(task.scratch_path, "qa")
     File.mkdir_p!(Path.join(qa, "shots"))
     File.write!(Path.join(qa, "shots/send-twice-1.jpg"), "jpeg bytes")
@@ -1471,10 +1473,7 @@ defmodule RailWeb.Live.TaskDetailTest do
     {:ok, view, _html} = live(conn, ~p"/tasks/#{task.id}")
     assert has_element?(view, "#review-item-demo[title='Demo: Recording · 1 beat said so far']")
 
-    demo_dir = Path.join(task.scratch_path, "demo")
-    File.mkdir_p!(demo_dir)
-    File.write!(Path.join(demo_dir, "demo.webm"), "webm")
-    File.write!(Path.join(demo_dir, "RST-1.json"), ~s({"title": "Filters", "summary": "It filters."}))
+    Repo.insert!(%Demo{task_id: task.id, title: "Filters", summary: "It filters.", video: "tasks/#{task.id}/demo.webm"})
     stub(Tools, :get_browser_recording, fn _task -> nil end)
 
     {:ok, view, _html} = live(conn, ~p"/tasks/#{task.id}")
@@ -1828,10 +1827,11 @@ defmodule RailWeb.Live.TaskDetailTest do
       task: task,
       user: user
     } do
-      folder = Path.join([task.scratch_path, "qa", "screens", "toolbar"])
-      File.mkdir_p!(folder)
-      File.write!(Path.join(folder, "1.jpg"), "jpeg")
-      {:ok, _shot} = Pipeline.save_screen(task, %{key: "toolbar", label: "Toolbar", file: "screens/toolbar/1.jpg"})
+      Req.Test.stub(ObjectStorage, &Plug.Conn.send_resp(&1, 200, ""))
+
+      {:ok, _shot} =
+        Pipeline.save_screen(task, %{key: "toolbar", label: "Toolbar", file: "screens/toolbar/1.jpg", picture: "jpeg"})
+
       scope = user_scope(user: user)
       {:ok, %{id: id}} = Pipeline.create_screen_comment(scope, task, %{"key" => "toolbar", "body" => "Fold it."})
       {:ok, view, _html} = live(conn, ~p"/tasks/#{task.id}?item=comments")
@@ -1842,7 +1842,7 @@ defmodule RailWeb.Live.TaskDetailTest do
       assert has_element?(view, "#review-pane[data-item=screens]")
       assert has_element?(view, "#screen-view", "Toolbar")
 
-      File.rm_rf!(folder)
+      Repo.delete_all(Screen)
       {:ok, view, _html} = live(conn, ~p"/tasks/#{task.id}?item=comments")
 
       assert has_element?(view, "#comment-#{id} [data-qa=comment_shot_gone]", "No shot of this screen now")
@@ -2072,9 +2072,10 @@ defmodule RailWeb.Live.TaskDetailTest do
       File.write!(Path.join(checkout, "HEAD"), latest)
 
       for {key, label} <- [{"toolbar", "Toolbar"}, {"file-list-after-send", "File list just after Send"}] do
-        File.mkdir_p!(Path.join([task.scratch_path, "qa", "screens", key]))
-        File.write!(Path.join([task.scratch_path, "qa", "screens", key, "1.jpg"]), "jpeg")
-        {:ok, _shot} = Pipeline.save_screen(task, %{key: key, label: label, file: "screens/#{key}/1.jpg"})
+        Req.Test.stub(ObjectStorage, &Plug.Conn.send_resp(&1, 200, ""))
+
+        {:ok, _shot} =
+          Pipeline.save_screen(task, %{key: key, label: label, file: "screens/#{key}/1.jpg", picture: "jpeg"})
       end
 
       {:ok, _cited} =
@@ -2147,9 +2148,11 @@ defmodule RailWeb.Live.TaskDetailTest do
       task: task,
       run: run
     } do
-      File.mkdir_p!(Path.join([task.scratch_path, "qa", "screens", "toolbar"]))
-      File.write!(Path.join([task.scratch_path, "qa", "screens", "toolbar", "1.jpg"]), "jpeg")
-      {:ok, _shot} = Pipeline.save_screen(task, %{key: "toolbar", label: "Toolbar", file: "screens/toolbar/1.jpg"})
+      Req.Test.stub(ObjectStorage, &Plug.Conn.send_resp(&1, 200, ""))
+
+      {:ok, _shot} =
+        Pipeline.save_screen(task, %{key: "toolbar", label: "Toolbar", file: "screens/toolbar/1.jpg", picture: "jpeg"})
+
       {:ok, %{round: 2}} = Pipeline.save_review(task)
       {:ok, _finished} = Pipeline.start_fix_round(system_scope(), run)
 
@@ -2190,9 +2193,11 @@ defmodule RailWeb.Live.TaskDetailTest do
 
     test "a screen comment takes pictures, a picture the box cannot take comes back out with why, and pictures alone save",
          %{conn: conn, task: task} do
-      File.mkdir_p!(Path.join([task.scratch_path, "qa", "screens", "toolbar"]))
-      File.write!(Path.join([task.scratch_path, "qa", "screens", "toolbar", "1.jpg"]), "jpeg")
-      {:ok, _shot} = Pipeline.save_screen(task, %{key: "toolbar", label: "Toolbar", file: "screens/toolbar/1.jpg"})
+      bucket = stub_bucket()
+
+      {:ok, _shot} =
+        Pipeline.save_screen(task, %{key: "toolbar", label: "Toolbar", file: "screens/toolbar/1.jpg", picture: "jpeg"})
+
       {:ok, _pass} = Pipeline.save_review(task)
 
       {:ok, view, _html} = live(conn, ~p"/tasks/#{task.id}")
@@ -2220,7 +2225,7 @@ defmodule RailWeb.Live.TaskDetailTest do
 
       refute has_element?(view, "#screen-comment-form")
       assert [%{body: "", images: [file]}] = Repo.all(Rail.Pipeline.Schemas.ScreenComment)
-      assert File.read!(Path.join([task.scratch_path, "attachments", file])) == "PNG"
+      assert bucket_objects(bucket)["tasks/#{task.id}/attachments/#{file}"] == {"image/png", "PNG"}
       assert has_element?(view, "#screen-view [data-qa=screen_comment] img[src='/tasks/#{task.id}/attachments/#{file}']")
     end
 
@@ -2229,9 +2234,10 @@ defmodule RailWeb.Live.TaskDetailTest do
       task: task,
       user: user
     } do
-      File.mkdir_p!(Path.join([task.scratch_path, "qa", "screens", "toolbar"]))
-      File.write!(Path.join([task.scratch_path, "qa", "screens", "toolbar", "1.jpg"]), "jpeg")
-      {:ok, _shot} = Pipeline.save_screen(task, %{key: "toolbar", label: "Toolbar", file: "screens/toolbar/1.jpg"})
+      Req.Test.stub(ObjectStorage, &Plug.Conn.send_resp(&1, 200, ""))
+
+      {:ok, _shot} =
+        Pipeline.save_screen(task, %{key: "toolbar", label: "Toolbar", file: "screens/toolbar/1.jpg", picture: "jpeg"})
 
       {:ok, _comment} =
         Pipeline.create_screen_comment(user_scope(user: user), task, %{"key" => "toolbar", "body" => "Hi."})
@@ -2248,7 +2254,7 @@ defmodule RailWeb.Live.TaskDetailTest do
       refute has_element?(view, "#screen-view [data-qa=screen_comment]")
       view |> with_target("#task-detail") |> render_click("remove_screen_comment", %{"id" => "scm_gone"})
 
-      File.rm_rf!(Path.join([task.scratch_path, "qa", "screens"]))
+      Repo.delete_all(Screen)
       send(view.pid, {:output_saved, task.id})
       _settled = render(view)
 
@@ -2256,9 +2262,10 @@ defmodule RailWeb.Live.TaskDetailTest do
     end
 
     test "a saved comment a task that moved on refuses says why", %{conn: conn, task: task} do
-      File.mkdir_p!(Path.join([task.scratch_path, "qa", "screens", "toolbar"]))
-      File.write!(Path.join([task.scratch_path, "qa", "screens", "toolbar", "1.jpg"]), "jpeg")
-      {:ok, _shot} = Pipeline.save_screen(task, %{key: "toolbar", label: "Toolbar", file: "screens/toolbar/1.jpg"})
+      Req.Test.stub(ObjectStorage, &Plug.Conn.send_resp(&1, 200, ""))
+
+      {:ok, _shot} =
+        Pipeline.save_screen(task, %{key: "toolbar", label: "Toolbar", file: "screens/toolbar/1.jpg", picture: "jpeg"})
 
       {:ok, view, _html} = live(conn, ~p"/tasks/#{task.id}")
       view |> element("#review-item-screens") |> render_click()
@@ -2286,10 +2293,10 @@ defmodule RailWeb.Live.TaskDetailTest do
     end
 
     test "a retake that lands while a state is open shows its new shot", %{conn: conn, task: task} do
-      folder = Path.join([task.scratch_path, "qa", "screens", "toolbar"])
-      File.mkdir_p!(folder)
-      File.write!(Path.join(folder, "1.jpg"), "only")
-      {:ok, _only} = Pipeline.save_screen(task, %{key: "toolbar", label: "Toolbar", file: "screens/toolbar/1.jpg"})
+      Req.Test.stub(ObjectStorage, &Plug.Conn.send_resp(&1, 200, ""))
+
+      {:ok, _only} =
+        Pipeline.save_screen(task, %{key: "toolbar", label: "Toolbar", file: "screens/toolbar/1.jpg", picture: "jpeg"})
 
       {:ok, view, _html} = live(conn, ~p"/tasks/#{task.id}")
       view |> element("#review-item-screens") |> render_click()
@@ -2298,8 +2305,11 @@ defmodule RailWeb.Live.TaskDetailTest do
       assert has_element?(view, "#screen-view-picture-toolbar-1")
       refute has_element?(view, "#screen-view-position")
 
-      File.write!(Path.join(folder, "2.jpg"), "retaken")
-      {:ok, _retaken} = Pipeline.save_screen(task, %{key: "toolbar", label: "Toolbar", file: "screens/toolbar/2.jpg"})
+      Req.Test.stub(ObjectStorage, &Plug.Conn.send_resp(&1, 200, ""))
+
+      {:ok, _retaken} =
+        Pipeline.save_screen(task, %{key: "toolbar", label: "Toolbar", file: "screens/toolbar/2.jpg", picture: "jpeg"})
+
       send(view.pid, {:output_saved, task.id})
       _settled = render(view)
       _settled = render(view)
@@ -2314,14 +2324,13 @@ defmodule RailWeb.Live.TaskDetailTest do
       engineer: engineer,
       fix: fix
     } do
-      demo_dir = Path.join(task.scratch_path, "demo")
-      File.mkdir_p!(demo_dir)
-      File.write!(Path.join(demo_dir, "demo.webm"), "webm")
-
-      File.write!(
-        Path.join(demo_dir, "RST-1.json"),
-        Jason.encode!(%{title: "Filters", summary: "It filters.", commit: engineer})
-      )
+      Repo.insert!(%Demo{
+        task_id: task.id,
+        title: "Filters",
+        summary: "It filters.",
+        commit: engineer,
+        video: "tasks/demo.webm"
+      })
 
       short = String.slice(engineer, 0, 7)
 
@@ -2349,10 +2358,7 @@ defmodule RailWeb.Live.TaskDetailTest do
       view |> element("#demo-stale button", short) |> render_click()
       assert has_element?(view, "#review-pane[data-item=diff] #diff-commit-picker", "Implement")
 
-      File.write!(
-        Path.join(demo_dir, "RST-1.json"),
-        Jason.encode!(%{title: "Filters", summary: "It filters.", commit: fix})
-      )
+      Repo.update_all(Demo, set: [commit: fix])
 
       {:ok, latest, _html} = live(conn, ~p"/tasks/#{task.id}")
 
@@ -2376,14 +2382,13 @@ defmodule RailWeb.Live.TaskDetailTest do
       assert has_element?(view, "#review-demo-off", "The demo is off for this workflow")
       refute has_element?(view, "[data-qa=review_demo_none]")
 
-      demo_dir = Path.join(task.scratch_path, "demo")
-      File.mkdir_p!(demo_dir)
-      File.write!(Path.join(demo_dir, "demo.webm"), "webm")
-
-      File.write!(
-        Path.join(demo_dir, "RST-1.json"),
-        Jason.encode!(%{title: "Filters", summary: "It filters.", commit: engineer})
-      )
+      Repo.insert!(%Demo{
+        task_id: task.id,
+        title: "Filters",
+        summary: "It filters.",
+        commit: engineer,
+        video: "tasks/demo.webm"
+      })
 
       {:ok, view, _html} = live(conn, ~p"/tasks/#{task.id}?item=demo")
 
@@ -2394,14 +2399,14 @@ defmodule RailWeb.Live.TaskDetailTest do
 
     test "a demo on a commit the branch no longer has is stale, with nothing to open", %{conn: conn, task: task} do
       gone = Base.encode16(:crypto.strong_rand_bytes(20), case: :lower)
-      demo_dir = Path.join(task.scratch_path, "demo")
-      File.mkdir_p!(demo_dir)
-      File.write!(Path.join(demo_dir, "demo.webm"), "webm")
 
-      File.write!(
-        Path.join(demo_dir, "RST-1.json"),
-        Jason.encode!(%{title: "Filters", summary: "It filters.", commit: gone})
-      )
+      Repo.insert!(%Demo{
+        task_id: task.id,
+        title: "Filters",
+        summary: "It filters.",
+        commit: gone,
+        video: "tasks/demo.webm"
+      })
 
       short = String.slice(gone, 0, 7)
 
@@ -2426,14 +2431,13 @@ defmodule RailWeb.Live.TaskDetailTest do
       task: %{checkout_path: checkout} = task,
       engineer: engineer
     } do
-      demo_dir = Path.join(task.scratch_path, "demo")
-      File.mkdir_p!(demo_dir)
-      File.write!(Path.join(demo_dir, "demo.webm"), "webm")
-
-      File.write!(
-        Path.join(demo_dir, "RST-1.json"),
-        Jason.encode!(%{title: "Filters", summary: "It filters.", commit: engineer})
-      )
+      Repo.insert!(%Demo{
+        task_id: task.id,
+        title: "Filters",
+        summary: "It filters.",
+        commit: engineer,
+        video: "tasks/demo.webm"
+      })
 
       later = Base.encode16(:crypto.strong_rand_bytes(20), case: :lower)
       File.write!(Path.join(checkout, "log"), "#{later} Fix round 1\n", [:append])
@@ -2456,14 +2460,13 @@ defmodule RailWeb.Live.TaskDetailTest do
     end
 
     test "Re-record waits while the Review lead works", %{conn: conn, task: task, run: run, engineer: engineer} do
-      demo_dir = Path.join(task.scratch_path, "demo")
-      File.mkdir_p!(demo_dir)
-      File.write!(Path.join(demo_dir, "demo.webm"), "webm")
-
-      File.write!(
-        Path.join(demo_dir, "RST-1.json"),
-        Jason.encode!(%{title: "Filters", summary: "It filters.", commit: engineer})
-      )
+      Repo.insert!(%Demo{
+        task_id: task.id,
+        title: "Filters",
+        summary: "It filters.",
+        commit: engineer,
+        video: "tasks/demo.webm"
+      })
 
       {:ok, _working} = Pipeline.update_run(run, %{status: :running})
 
@@ -2738,6 +2741,7 @@ defmodule RailWeb.Live.TaskDetailTest do
 
     test "a line of the waiting plan takes a comment of pictures alone, and a picture's remove takes it out of the box",
          %{conn: conn, task: task, run: run, plan: plan, user: user} do
+      bucket = stub_bucket()
       {:ok, _saved} = Pipeline.save_fix_plan(task, %{"plan" => plan})
       {:ok, _done} = run |> Repo.reload!() |> Pipeline.update_run(%{status: :finished, stage_outcome: :done})
       {:ok, view, _html} = live(conn, ~p"/tasks/#{task.id}?item=fix_plan")
@@ -2757,7 +2761,7 @@ defmodule RailWeb.Live.TaskDetailTest do
       refute has_element?(view, box)
 
       assert [%{target: :fix_plan, body: "", images: [file]}] = Pipeline.list_plan_comments(user_scope(user: user), task)
-      assert File.read!(Path.join([task.scratch_path, "attachments", file])) == "PNG"
+      assert bucket_objects(bucket)["tasks/#{task.id}/attachments/#{file}"] == {"image/png", "PNG"}
     end
 
     test "a box on the waiting plan keeps what is typed and cancels, and a stale event or a refused save changes nothing",

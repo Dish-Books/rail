@@ -64,6 +64,11 @@ defmodule Rail.Pipeline.Schemas.FindingEvidence do
   """
   def picture?(path) when is_binary(path), do: String.downcase(Path.extname(path)) in @pictures
 
+  @doc """
+  The bucket key of the file `task_id`'s finding attached at `path`, such as `evidence/<finding>/<n>-<file>`.
+  """
+  def object_key(task_id, path) when is_binary(path), do: "tasks/#{task_id}/#{path}"
+
   defp plain(field, value), do: if(Finding.markup?(value), do: [{field, "holds tool-call markup"}], else: [])
 
   defp validate_shown(changeset) do

@@ -7,6 +7,7 @@ defmodule Rail.Pipeline.Actions.SaveFindingTest do
   alias Rail.Pipeline.Schemas.Finding
   alias Rail.Pipeline.Schemas.FindingEvidence
   alias Rail.Pipeline.Schemas.FindingNote
+  alias Rail.Tools
 
   setup %{project: project} do
     {:ok, issue} = Issues.create_issue(system_scope(), project, %{title: "Issue", description: "Save Finding"})
@@ -18,9 +19,12 @@ defmodule Rail.Pipeline.Actions.SaveFindingTest do
     stub(Git, :branch_fingerprint, fn _path -> %{head_sha: head, dirty_digest: "clean"} end)
     on_exit(fn -> File.rm_rf(task.scratch_path) end)
     Phoenix.PubSub.subscribe(Rail.PubSub, "outputs:#{task.id}")
+    stub(Tools, :get_sandbox_file, fn _task, path -> File.read(path) end)
 
     %{
       task: task,
+      bucket: stub_bucket(),
+      qa: Path.join(task.scratch_path, "qa"),
       head: head,
       attrs: %{
         "key" => "send-twice",
@@ -106,17 +110,16 @@ defmodule Rail.Pipeline.Actions.SaveFindingTest do
     assert Pipeline.list_findings(task) == []
   end
 
-  test "a cited screenshot is copied into the finding's folder and outlives the original", %{
+  test "a cited screenshot the pass wrote in its pod is copied into the finding's folder in the bucket", %{
     task: task,
     head: head,
-    attrs: attrs
+    attrs: attrs,
+    bucket: bucket,
+    qa: qa
   } do
-    qa = Path.join(task.scratch_path, "qa")
     source = Path.join(qa, "shots/send-twice-1.jpg")
     File.mkdir_p!(Path.dirname(source))
     File.write!(source, "jpeg bytes")
-    File.touch!(source, 1_700_000_000)
-    taken_at = DateTime.from_unix!(1_700_000_000_000_000, :microsecond)
 
     cited = %{
       "name" => "Send twice",
@@ -134,23 +137,41 @@ defmodule Rail.Pipeline.Actions.SaveFindingTest do
                   path: "evidence/send-twice/" <> copied,
                   commit: ^head,
                   browser: "explorer-1",
-                  taken_at: ^taken_at,
+                  taken_at: %DateTime{year: year},
                   text: nil
                 }
               ]
             }} = Pipeline.save_finding(task, %{attrs | "evidence" => [cited]})
 
+    assert year > 2001
     assert String.ends_with?(copied, "-send-twice-1.jpg")
-    File.write!(source, "a later pass's picture")
-    File.rm!(source)
-    assert File.read!(Path.join([qa, "evidence/send-twice", copied])) == "jpeg bytes"
+
+    assert bucket_objects(bucket) == %{
+             "tasks/#{task.id}/evidence/send-twice/#{copied}" => {"image/jpeg", "jpeg bytes"}
+           }
+  end
+
+  test "a picture Rail took that is not in the pod is copied from the bucket", %{
+    task: task,
+    attrs: attrs,
+    bucket: bucket
+  } do
+    put_bucket_object(bucket, "tasks/#{task.id}/qa/shots/bill.jpg", "image/jpeg", "taken by Rail")
+
+    assert {:ok, %Finding{evidence: [%FindingEvidence{path: "evidence/send-twice/" <> copied}]}} =
+             Pipeline.save_finding(task, %{
+               attrs
+               | "evidence" => [%{"name" => "The bill", "kind" => "screenshot", "path" => "shots/bill.jpg"}]
+             })
+
+    assert bucket_objects(bucket)["tasks/#{task.id}/evidence/send-twice/#{copied}"] == {"image/jpeg", "taken by Rail"}
   end
 
   test "a text log's opening is read into the finding, a long one is cut short, and text given is kept", %{
     task: task,
-    attrs: attrs
+    attrs: attrs,
+    qa: qa
   } do
-    qa = Path.join(task.scratch_path, "qa")
     File.mkdir_p!(qa)
     File.write!(Path.join(qa, "server.log"), "[error] boom\n")
     File.write!(Path.join(qa, "long.log"), String.duplicate("a", 20_000))
@@ -181,9 +202,9 @@ defmodule Rail.Pipeline.Actions.SaveFindingTest do
 
   test "a binary, non-UTF-8, empty, half-text or tool-call-holding file is attached without text", %{
     task: task,
-    attrs: attrs
+    attrs: attrs,
+    qa: qa
   } do
-    qa = Path.join(task.scratch_path, "qa")
     File.mkdir_p!(qa)
     File.write!(Path.join(qa, "dump.bin"), <<0xFF, 0xFE, 0x00, 0x81, "x">>)
     File.write!(Path.join(qa, "latin.log"), <<"caf", 0xE9, " au lait">>)
@@ -207,14 +228,20 @@ defmodule Rail.Pipeline.Actions.SaveFindingTest do
             }} = Pipeline.save_finding(task, %{attrs | "evidence" => evidence})
   end
 
-  test "a file already attached to the finding is cited again without another copy", %{task: task, attrs: attrs} do
-    qa = Path.join(task.scratch_path, "qa")
+  test "a file already attached to the finding is cited again from the bucket without another copy", %{
+    task: task,
+    attrs: attrs,
+    bucket: bucket,
+    qa: qa
+  } do
     File.mkdir_p!(Path.join(qa, "shots"))
     File.write!(Path.join(qa, "shots/bill.jpg"), "jpeg bytes")
     shot = %{"name" => "The bill", "kind" => "screenshot", "path" => "shots/bill.jpg"}
 
     assert {:ok, %Finding{evidence: [%FindingEvidence{path: attached}]}} =
              Pipeline.save_finding(task, %{attrs | "evidence" => [shot]})
+
+    File.rm!(Path.join(qa, "shots/bill.jpg"))
 
     assert {:ok, %Finding{evidence: [%FindingEvidence{path: ^attached}, %FindingEvidence{path: ^attached}]}} =
              Pipeline.save_finding(task, %{
@@ -223,14 +250,15 @@ defmodule Rail.Pipeline.Actions.SaveFindingTest do
                "evidence" => [%{shot | "path" => attached}]
              })
 
-    assert [_one] = File.ls!(Path.join(qa, "evidence/send-twice"))
+    assert [_one] = Map.keys(bucket_objects(bucket))
   end
 
   test "evidence naming a file that is not there is refused, naming it, and nothing is copied", %{
     task: task,
-    attrs: attrs
+    attrs: attrs,
+    bucket: bucket,
+    qa: qa
   } do
-    qa = Path.join(task.scratch_path, "qa")
     File.mkdir_p!(Path.join(qa, "shots"))
     File.write!(Path.join(qa, "shots/bill.jpg"), "jpeg bytes")
 
@@ -241,31 +269,22 @@ defmodule Rail.Pipeline.Actions.SaveFindingTest do
 
     assert {:error, changeset} = Pipeline.save_finding(task, %{attrs | "evidence" => cited})
     assert %{evidence: ["server.log is not a file in " <> _qa_dir]} = errors_on(changeset)
-    refute File.exists?(Path.join(qa, "evidence"))
+    assert bucket_objects(bucket) == %{}
     assert Pipeline.list_findings(task) == []
   end
 
-  test "a symlink or a directory is not a file to attach", %{task: task, attrs: attrs} do
-    qa = Path.join(task.scratch_path, "qa")
+  test "a directory is not a file to attach", %{task: task, attrs: attrs, bucket: bucket, qa: qa} do
     File.mkdir_p!(Path.join(qa, "shots"))
-    outside = Path.join(System.tmp_dir!(), "svf-outside-#{System.unique_integer([:positive])}.log")
-    File.write!(outside, "secret")
-    on_exit(fn -> File.rm(outside) end)
-    File.ln_s!(outside, Path.join(qa, "linked.log"))
 
-    for path <- ["linked.log", "shots"] do
-      assert {:error, changeset} =
-               Pipeline.save_finding(task, %{attrs | "evidence" => [%{"name" => "x", "kind" => "log", "path" => path}]})
+    assert {:error, changeset} =
+             Pipeline.save_finding(task, %{attrs | "evidence" => [%{"name" => "x", "kind" => "log", "path" => "shots"}]})
 
-      assert %{evidence: [refused]} = errors_on(changeset)
-      assert refused =~ "#{path} is not a file in "
-    end
-
-    refute File.exists?(Path.join(qa, "evidence"))
+    assert %{evidence: [refused]} = errors_on(changeset)
+    assert refused =~ "shots is not a file in "
+    assert bucket_objects(bucket) == %{}
   end
 
-  test "an invalid finding citing a real file copies nothing", %{task: task, attrs: attrs} do
-    qa = Path.join(task.scratch_path, "qa")
+  test "an invalid finding citing a real file copies nothing", %{task: task, attrs: attrs, bucket: bucket, qa: qa} do
     File.mkdir_p!(Path.join(qa, "shots"))
     File.write!(Path.join(qa, "shots/bill.jpg"), "jpeg bytes")
 
@@ -277,7 +296,7 @@ defmodule Rail.Pipeline.Actions.SaveFindingTest do
              })
 
     assert %{title: ["should be at most 90 character(s)"]} = errors_on(changeset)
-    refute File.exists?(Path.join(qa, "evidence"))
+    assert bucket_objects(bucket) == %{}
   end
 
   test "a later note citing a missing or climbing path is refused, and the finding is unchanged", %{
@@ -549,8 +568,8 @@ defmodule Rail.Pipeline.Actions.SaveFindingTest do
              Pipeline.save_finding(task, Map.put(%{attrs | "key" => "made-up-rule"}, "checklist_rule", "lrn_none"))
   end
 
-  test "a task with no worktree on disk raises with no commit", %{task: task, attrs: attrs} do
-    {:ok, gone} = Pipeline.update_task(task, %{checkout_path: "/nonexistent/svf"})
+  test "a task with no checkout raises with no commit", %{task: task, attrs: attrs} do
+    gone = %{task | checkout_path: nil}
     reject(Git, :branch_fingerprint, 1)
 
     assert {:ok, %Finding{raised_in: nil}} =

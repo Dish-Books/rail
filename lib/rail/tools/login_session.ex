@@ -12,12 +12,14 @@ defmodule Rail.Tools.LoginSession do
   The code does not always come through Rail: the CLI also opens a browser whose
   sign-in page hands the code straight back to it. A CLI that finishes that way,
   after its URL went out and before any code arrived, tells the owner with
-  `{:backend_login_exited, session, :ok | {:error, reason}}`.
+  `{:backend_login_exited, session, :ok | {:error, reason}}`. A CLI that signed in has its login stored on the
+  backend's row.
   """
   use GenServer, restart: :temporary
 
   import Rail.Tools.Utils.BackendEnv
   import Rail.Tools.Utils.Env
+  import Rail.Tools.Utils.SaveCredentials
 
   alias Rail.Tools
   alias Rail.Tools.Schemas.Backend
@@ -27,8 +29,8 @@ defmodule Rail.Tools.LoginSession do
   @prompt_regex ~r/^.*prompted >\s*/
   @expires_after to_timeout(minute: 10)
 
-  def start_link({%Backend{} = backend, owner}) when is_pid(owner) do
-    GenServer.start_link(__MODULE__, {backend, owner})
+  def start_link({%Backend{} = backend, owner, callers}) when is_pid(owner) and is_list(callers) do
+    GenServer.start_link(__MODULE__, {backend, owner, callers})
   end
 
   @doc "Waits for the CLI to print its sign-in URL."
@@ -38,7 +40,8 @@ defmodule Rail.Tools.LoginSession do
   def submit_code(session, code), do: GenServer.call(session, {:submit_code, code}, 60_000)
 
   @impl true
-  def init({%Backend{} = backend, owner}) do
+  def init({%Backend{} = backend, owner, callers}) do
+    Process.put(:"$callers", callers)
     Process.flag(:trap_exit, true)
     Process.monitor(owner)
     Process.send_after(self(), :expire, @expires_after)
@@ -60,6 +63,7 @@ defmodule Rail.Tools.LoginSession do
 
     {:ok,
      %{
+       backend: backend,
        owner: owner,
        port: port,
        os_pid: os_pid,
@@ -112,6 +116,7 @@ defmodule Rail.Tools.LoginSession do
 
   def handle_info({port, {:exit_status, status}}, %{port: port} = state) do
     state = %{state | exit_status: status}
+    if status == 0, do: save_credentials(state.backend)
 
     case {state.waiting, state.url} do
       {{:code, from}, _url} when status == 0 ->

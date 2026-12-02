@@ -21,7 +21,7 @@ defmodule Rail.Pipeline.Utils.WithdrawPlanComments do
         set: [status: :unsent, updated_at: DateTime.utc_now()]
       )
 
-    design = Pipeline.read_design(task, pages: false)
+    design = Pipeline.read_design(task)
 
     rest =
       comments

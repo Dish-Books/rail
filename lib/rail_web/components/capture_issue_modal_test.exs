@@ -3,10 +3,10 @@ defmodule RailWeb.Components.CaptureIssueModalTest do
 
   import Phoenix.LiveViewTest
 
-  alias Rail.Issues.Clients.ObjectStorage
   alias Rail.Issues.Schemas.Issue
   alias Rail.Projects
   alias Rail.Repo
+  alias Rail.Storage.Clients.ObjectStorage
   alias Rail.Users
   alias RailWeb.Components.CaptureIssueModal
 
@@ -27,7 +27,6 @@ defmodule RailWeb.Components.CaptureIssueModalTest do
         github_installation_id: 13_102,
         key: "ONE",
         default_branch: "main",
-        clone_path: "/tmp/repos/capture-13102",
         active: true
       })
 
@@ -38,7 +37,6 @@ defmodule RailWeb.Components.CaptureIssueModalTest do
         github_installation_id: 13_103,
         key: "TWO",
         default_branch: "main",
-        clone_path: "/tmp/repos/capture-13103",
         active: true
       })
 
@@ -78,7 +76,6 @@ defmodule RailWeb.Components.CaptureIssueModalTest do
         github_installation_id: 13_105,
         key: "INACIM",
         default_branch: "main",
-        clone_path: "/tmp/repos/capture-13105",
         active: false
       })
 
@@ -89,7 +86,6 @@ defmodule RailWeb.Components.CaptureIssueModalTest do
         github_installation_id: 13_106,
         key: "ACT",
         default_branch: "main",
-        clone_path: "/tmp/repos/capture-13106",
         active: true
       })
 
@@ -158,7 +154,6 @@ defmodule RailWeb.Components.CaptureIssueModalTest do
         github_installation_id: 13_110,
         key: "P13110",
         default_branch: "main",
-        clone_path: "/tmp/repos/capture-13110",
         active: true
       })
 
@@ -169,7 +164,6 @@ defmodule RailWeb.Components.CaptureIssueModalTest do
         github_installation_id: 13_111,
         key: "P13111",
         default_branch: "main",
-        clone_path: "/tmp/repos/capture-13111",
         active: true
       })
 
@@ -215,7 +209,6 @@ defmodule RailWeb.Components.CaptureIssueModalTest do
         github_installation_id: 13_113,
         key: "P13113",
         default_branch: "main",
-        clone_path: "/tmp/repos/capture-13113",
         active: true
       })
 
@@ -555,7 +548,6 @@ defmodule RailWeb.Components.CaptureIssueModalTest do
         github_installation_id: 13_120,
         key: "OTHCIM",
         default_branch: "main",
-        clone_path: "/tmp/repos/capture-13120",
         active: true
       })
 
@@ -610,7 +602,6 @@ defmodule RailWeb.Components.CaptureIssueModalTest do
         github_installation_id: 13_117,
         key: "P13117",
         default_branch: "main",
-        clone_path: "/tmp/repos/capture-13117",
         active: true
       })
 

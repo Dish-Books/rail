@@ -1,10 +1,13 @@
 defmodule Rail.Pipeline.Actions.PickDesignOptionTest do
   use Rail.DataCase, async: true
+  use Oban.Testing, repo: Rail.Repo
 
   alias Rail.Git
   alias Rail.Issues
   alias Rail.Pipeline
+  alias Rail.Pipeline.Schemas.DesignOption
   alias Rail.Pipeline.Schemas.Run
+  alias Rail.Pipeline.Workers.DeleteObjects
   alias Rail.Roles
   alias Rail.Tools
   alias Rail.Tools.Schemas.OsProcess
@@ -23,19 +26,17 @@ defmodule Rail.Pipeline.Actions.PickDesignOptionTest do
     Enum.each([checkout_path, checkout_path <> ".git"], &File.mkdir_p!/1)
     on_exit(fn -> File.rm_rf(checkout_path) end)
     {:ok, task} = Pipeline.update_task(task, %{checkout_path: checkout_path})
-    design_dir = Path.join(task.scratch_path, "design")
-    File.mkdir_p!(design_dir)
-    on_exit(fn -> File.rm_rf(task.scratch_path) end)
 
-    manifest =
-      ~s({"options": [{"key": "cards", "title": "Cards"}, {"key": "table", "title": "Table"}, {"key": "timeline", "title": "Timeline"}]})
+    table = %{
+      key: "table",
+      title: "Table",
+      summary: "Dense rows.",
+      good_at: ["Many per screen"],
+      costs: ["Hard to scan"],
+      assumptions: "Fifty per page."
+    }
 
-    File.write!(Path.join(design_dir, "manifest.json"), manifest)
-
-    for key <- ["cards", "table", "timeline"] do
-      File.write!(Path.join(design_dir, "#{key}.html"), "<h1>#{key}</h1>")
-      File.write!(Path.join(design_dir, "#{key}.png"), "png")
-    end
+    put_design(task, [%{key: "cards", title: "Cards"}, table, %{key: "timeline", title: "Timeline"}])
 
     {:ok, run} =
       Pipeline.create_run(%{
@@ -47,13 +48,12 @@ defmodule Rail.Pipeline.Actions.PickDesignOptionTest do
         started_at: DateTime.utc_now()
       })
 
-    %{task: task, role: role, run: run, design_dir: design_dir, manifest: manifest}
+    %{task: task, role: role, run: run, design: Pipeline.read_design(task)}
   end
 
   test "a pick at Plan records the pick, deletes the others and says only what was picked", %{
     task: %{id: task_id} = task,
-    run: run,
-    design_dir: dir
+    run: run
   } do
     stub(Tools, :start_os_process, fn spawned, _argv -> {:ok, %OsProcess{run: spawned}} end)
     Phoenix.PubSub.subscribe(Rail.PubSub, "outputs:#{task_id}")
@@ -61,83 +61,63 @@ defmodule Rail.Pipeline.Actions.PickDesignOptionTest do
     assert {:ok, %Run{}} = Pipeline.pick_design_option(system_scope(), run, "table")
 
     assert_received {:output_saved, ^task_id}
-    assert File.read!(Path.join(dir, "picked")) == "table"
-    assert Enum.sort(File.ls!(dir)) == ["manifest.json", "picked", "table.html", "table.png"]
-    assert %{picked: "table", options: [%{key: "table", title: "Table"}]} = Pipeline.read_design(task)
+
+    assert %{
+             picked: "table",
+             picked_at: %DateTime{},
+             options: [
+               %{
+                 key: "table",
+                 title: "Table",
+                 summary: "Dense rows.",
+                 good_at: ["Many per screen"],
+                 costs: ["Hard to scan"],
+                 assumptions: "Fifty per page."
+               }
+             ]
+           } = Pipeline.read_design(task)
+
     assert ["[human] I picked Table (table)." | _rest] = Enum.map(Pipeline.list_run_events(run), & &1.line)
-  end
 
-  test "the picked option keeps everything the designer wrote about it", %{run: run, design_dir: dir} do
-    stub(Tools, :start_os_process, fn spawned, _argv -> {:ok, %OsProcess{run: spawned}} end)
-
-    table = %{
-      "key" => "table",
-      "title" => "Table",
-      "summary" => "Dense rows.",
-      "good_at" => ["Many per screen"],
-      "costs" => ["Hard to scan"],
-      "assumptions" => "Fifty per page."
-    }
-
-    File.write!(
-      Path.join(dir, "manifest.json"),
-      Jason.encode!(%{"options" => ["not an option", %{"key" => "cards", "title" => "Cards"}, table]})
+    assert_enqueued(
+      worker: DeleteObjects,
+      args: %{
+        prefixes:
+          for(
+            key <- ["cards", "timeline"],
+            file <- ["#{key}.html", "#{key}.png"],
+            do: "tasks/#{task_id}/design/#{file}"
+          )
+      }
     )
-
-    assert {:ok, %Run{}} = Pipeline.pick_design_option(system_scope(), run, "table")
-
-    assert %{"options" => [^table]} = dir |> Path.join("manifest.json") |> File.read!() |> Jason.decode!()
   end
 
-  test "an option that never had its screenshot taken is removed all the same", %{run: run, design_dir: dir} do
-    stub(Tools, :start_os_process, fn spawned, _argv -> {:ok, %OsProcess{run: spawned}} end)
-    File.rm!(Path.join(dir, "timeline.png"))
-
-    assert {:ok, %Run{}} = Pipeline.pick_design_option(system_scope(), run, "table")
-
-    assert Enum.sort(File.ls!(dir)) == ["manifest.json", "picked", "table.html", "table.png"]
-  end
-
-  test "a design that already has a pick is not picked again", %{run: run, design_dir: dir, manifest: manifest} do
-    File.write!(Path.join(dir, "picked"), "cards")
+  test "a design that already has a pick is not picked again", %{task: task, run: run} do
+    Repo.delete_all(DesignOption)
+    put_design(task, [%{key: "cards", title: "Cards"}, %{key: "table", title: "Table"}], picked: "cards")
+    design = Pipeline.read_design(task)
 
     assert {:error, :already_picked} = Pipeline.pick_design_option(system_scope(), run, "table")
 
-    assert Enum.sort(File.ls!(dir)) ==
-             [
-               "cards.html",
-               "cards.png",
-               "manifest.json",
-               "picked",
-               "table.html",
-               "table.png",
-               "timeline.html",
-               "timeline.png"
-             ]
-
-    assert File.read!(Path.join(dir, "manifest.json")) == manifest
+    assert Pipeline.read_design(task) == design
+    refute_enqueued(worker: DeleteObjects)
   end
 
-  test "only an option the designer wrote can be picked", %{run: run, design_dir: dir, manifest: manifest} do
+  test "only an option the designer saved can be picked", %{task: task, run: run, design: design} do
     assert {:error, :option_not_found} = Pipeline.pick_design_option(system_scope(), run, "grid")
-    refute File.exists?(Path.join(dir, "picked"))
-
-    assert Enum.sort(File.ls!(dir)) ==
-             ["cards.html", "cards.png", "manifest.json", "table.html", "table.png", "timeline.html", "timeline.png"]
-
-    assert File.read!(Path.join(dir, "manifest.json")) == manifest
+    assert Pipeline.read_design(task) == design
   end
 
-  test "nothing is picked before the designer writes its options", %{run: run, design_dir: dir} do
-    File.rm!(Path.join(dir, "manifest.json"))
+  test "nothing is picked before the designer saves its options", %{task: task, run: run} do
+    Repo.delete_all(DesignOption)
 
     assert {:error, :design_not_found} = Pipeline.pick_design_option(system_scope(), run, "cards")
+    assert Pipeline.read_design(task) == nil
   end
 
   test "a pick while Plan is working is recorded without a message, for the next one sent to carry", %{
     task: %{id: task_id} = task,
-    run: run,
-    design_dir: dir
+    run: run
   } do
     {:ok, working} = Pipeline.update_run(run, %{status: :running})
     reject(&Tools.start_os_process/2)
@@ -147,36 +127,20 @@ defmodule Rail.Pipeline.Actions.PickDesignOptionTest do
              Pipeline.pick_design_option(system_scope(), working, "cards")
 
     assert_received {:output_saved, ^task_id}
-    assert Enum.sort(File.ls!(dir)) == ["cards.html", "cards.png", "manifest.json", "picked"]
-    assert File.read!(Path.join(dir, "picked")) == "cards"
     assert %{picked: "cards", options: [%{key: "cards"}]} = Pipeline.read_design(task)
   end
 
-  test "a task at Engineer has nothing left to pick", %{
-    task: %{id: task_id} = task,
-    run: run,
-    design_dir: dir,
-    manifest: manifest
-  } do
+  test "a task at Engineer has nothing left to pick", %{task: %{id: task_id} = task, run: run, design: design} do
     {:ok, _moved} = Pipeline.update_task(task, %{stage: :engineer})
     Phoenix.PubSub.subscribe(Rail.PubSub, "outputs:#{task_id}")
 
     assert {:error, {:invalid_stage, :engineer}} = Pipeline.pick_design_option(system_scope(), run, "cards")
 
     refute_received {:output_saved, ^task_id}
-
-    assert Enum.sort(File.ls!(dir)) ==
-             ["cards.html", "cards.png", "manifest.json", "table.html", "table.png", "timeline.html", "timeline.png"]
-
-    assert File.read!(Path.join(dir, "manifest.json")) == manifest
+    assert Pipeline.read_design(task) == design
   end
 
-  test "a pick the designer cannot hear about is not recorded", %{
-    task: task,
-    role: role,
-    design_dir: dir,
-    manifest: manifest
-  } do
+  test "a pick the designer cannot hear about is not recorded", %{task: task, role: role, design: design} do
     {:ok, silent} =
       Pipeline.create_run(%{
         task_id: task.id,
@@ -186,11 +150,6 @@ defmodule Rail.Pipeline.Actions.PickDesignOptionTest do
       })
 
     assert {:error, :chat_unavailable} = Pipeline.pick_design_option(system_scope(), silent, "cards")
-    refute File.exists?(Path.join(dir, "picked"))
-
-    assert Enum.sort(File.ls!(dir)) ==
-             ["cards.html", "cards.png", "manifest.json", "table.html", "table.png", "timeline.html", "timeline.png"]
-
-    assert File.read!(Path.join(dir, "manifest.json")) == manifest
+    assert Pipeline.read_design(task) == design
   end
 end

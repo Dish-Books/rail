@@ -5,17 +5,23 @@ defmodule Rail.Mcp.Utils.RunToolCarryScreenTest do
   alias Rail.Mcp.RunContext
   alias Rail.Pipeline
   alias Rail.Pipeline.Schemas.Round
+  alias Rail.Pipeline.Schemas.Screen
   alias Rail.Roles
   alias Rail.Tools.Schemas.OsProcess
 
   setup %{project: project} do
     task = learnings_task(project, "RCS-1", :review)
-    on_exit(fn -> File.rm_rf(task.scratch_path) end)
-    folder = Path.join([task.scratch_path, "qa", "screens", "file-list"])
-    File.mkdir_p!(folder)
-    File.write!(Path.join(folder, "1.jpg"), "jpeg")
-    shot = %{label: "File list", commit: String.duplicate("c", 40), taken_at: "2026-10-08T09:00:00Z", round: 1}
-    File.write!(Path.join(folder, "1.json"), Jason.encode!(shot))
+
+    Repo.insert!(%Screen{
+      task_id: task.id,
+      key: "file-list",
+      label: "File list",
+      file: "screens/file-list/1.jpg",
+      commit: String.duplicate("c", 40),
+      taken_at: DateTime.utc_now(),
+      round: 1
+    })
+
     Repo.insert!(%Round{task_id: task.id, number: 2})
     {:ok, qa} = Roles.get_role(project_id: project.id, stage: :qa)
 

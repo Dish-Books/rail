@@ -28,7 +28,7 @@ defmodule Rail.DataCase do
       setup :verify_on_exit!
       setup {RailTest.OwnBroadcasts, :own}
       setup :stub_agent_spawn
-      setup :stub_git_repo_check
+      setup :stub_ensure_clone
       setup :stub_prepare_turn
       setup :stub_update_plan_branch
     end
@@ -86,14 +86,12 @@ defmodule Rail.DataCase do
   end
 
   @doc """
-  Lets a project be saved with any `clone_path`.
-
-  A project's checkout is only read when a worktree is made from it, so a test
-  that never makes one has no reason to put a repository on disk. A test about
-  the check overrides it with its own `expect/3`.
+  Has every project count as cloned already, at `Rail.Projects.Schemas.Project.clone_path/1`, so reading its default
+  branch never clones from GitHub: a test with no repository there reads nothing, as git finds none. A test about
+  cloning calls the original with its own `stub/3`.
   """
-  def stub_git_repo_check(_context) do
-    Mimic.stub(Rail.Git, :git_repo?, fn _path -> true end)
+  def stub_ensure_clone(_context) do
+    Mimic.stub(Rail.Git, :ensure_clone, &{:ok, Rail.Projects.Schemas.Project.clone_path(&1)})
 
     :ok
   end

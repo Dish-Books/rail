@@ -13,9 +13,17 @@ defmodule Rail.Projects.Schemas.ProjectTest do
              github_repo: ["can't be blank"],
              github_installation_id: ["can't be blank"],
              default_branch: ["can't be blank"],
-             key: ["can't be blank"],
-             clone_path: ["can't be blank"]
+             key: ["can't be blank"]
            } = errors_on(changeset)
+  end
+
+  test "a project's clone is Rail's cache of it, named by its id" do
+    assert Project.clone_path(%Project{id: "prj_cached"}) == Path.join([Rail.cache_root(), "projects", "prj_cached"])
+  end
+
+  test "a project's .env is set on its own, never cast with its settings" do
+    refute Ecto.Changeset.changed?(Project.changeset(%Project{}, %{env_file: "FOO=1\n"}), :env_file)
+    assert Ecto.Changeset.get_change(Project.env_file_changeset(%Project{}, "FOO=1\n"), :env_file) == "FOO=1\n"
   end
 
   test "changeset validates default_branch cannot be blank" do
@@ -35,8 +43,7 @@ defmodule Rail.Projects.Schemas.ProjectTest do
       github_repo: "example/rail-app",
       github_installation_id: 12_345,
       default_branch: "main",
-      key: "RAIL",
-      clone_path: "/tmp/rail"
+      key: "RAIL"
     }
 
     changeset = Project.changeset(%Project{}, attrs)
@@ -66,8 +73,7 @@ defmodule Rail.Projects.Schemas.ProjectTest do
         name: "No Team",
         github_repo: "example/no-team-#{System.unique_integer([:positive])}",
         github_installation_id: 1,
-        default_branch: "main",
-        clone_path: "/tmp/no-team"
+        default_branch: "main"
       })
     end
   end
@@ -80,8 +86,7 @@ defmodule Rail.Projects.Schemas.ProjectTest do
       github_repo: repo,
       github_installation_id: 99_001,
       default_branch: "main",
-      key: "P1",
-      clone_path: "/tmp/p1"
+      key: "P1"
     }
 
     assert {:ok, %Project{github_repo: ^repo}} =

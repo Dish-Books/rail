@@ -8,7 +8,6 @@ defmodule RailTest.RunnerHelpers do
   import ExUnit.Assertions
 
   alias Rail.Tools.RunnerSocket
-  alias Rail.Tools.Schemas.Backend
   alias Rail.Tools.Schemas.Sandbox
 
   @doc "Hands the socket a JSON control message from the runner."
@@ -48,10 +47,13 @@ defmodule RailTest.RunnerHelpers do
   @doc "A request of the turn `proc` to Claude, as the runner opens its channel."
   def claude_open(proc, path, headers), do: %{"proc" => proc, "method" => "POST", "path" => path, "headers" => headers}
 
-  @doc "Gives `backend` a login whose token is `token`, expiring at `expires_at` in ms, or never with nil."
-  def claude_login(%Backend{} = backend, token, expires_at) do
+  @doc """
+  The credentials of a login whose token is `token`, expiring at `expires_at` in ms, or never with nil, as the CLI
+  writes them.
+  """
+  def claude_login(token, expires_at) do
     oauth = if expires_at, do: %{"accessToken" => token, "expiresAt" => expires_at}, else: %{"accessToken" => token}
-    File.write!(Path.join(Backend.config_dir(backend), ".credentials.json"), Jason.encode!(%{"claudeAiOauth" => oauth}))
+    Jason.encode!(%{"claudeAiOauth" => oauth})
   end
 
   @doc """

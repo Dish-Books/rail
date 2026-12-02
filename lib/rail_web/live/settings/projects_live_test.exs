@@ -79,7 +79,6 @@ defmodule RailWeb.Settings.ProjectsLiveTest do
                github_installation_id: 111,
                key: "ACTPRJ",
                default_branch: "main",
-               clone_path: "/tmp/active",
                active: true
              })
 
@@ -90,7 +89,6 @@ defmodule RailWeb.Settings.ProjectsLiveTest do
                github_installation_id: 222,
                key: "INACT",
                default_branch: "main",
-               clone_path: "/tmp/inactive",
                active: false
              })
 
@@ -124,22 +122,13 @@ defmodule RailWeb.Settings.ProjectsLiveTest do
         "name" => "",
         "github_repo" => "",
         "github_installation_id" => "",
-        "key" => "",
-        "clone_path" => ""
+        "key" => ""
       }
     })
     |> render_change()
 
     assert has_element?(view, "#project-name-error", "can't be blank")
     assert has_element?(view, "#project-github-repo-error", "can't be blank")
-
-    expect(Rail.Git, :git_repo?, fn "/tmp/not-a-checkout" -> false end)
-
-    view
-    |> form("#project-form", %{"project" => %{"clone_path" => "/tmp/not-a-checkout"}})
-    |> render_change()
-
-    assert render(view) =~ "is not a git repository"
 
     id = System.unique_integer([:positive])
     repo = "example/created-#{id}"
@@ -152,7 +141,6 @@ defmodule RailWeb.Settings.ProjectsLiveTest do
         "github_installation_id" => "9988",
         "default_branch" => "main",
         "key" => "BNP",
-        "clone_path" => "/tmp/bnp",
         "active" => "true"
       }
     })
@@ -180,8 +168,7 @@ defmodule RailWeb.Settings.ProjectsLiveTest do
         "github_repo" => repo,
         "github_installation_id" => "9990",
         "default_branch" => "main",
-        "key" => key,
-        "clone_path" => "/tmp/own"
+        "key" => key
       }
     })
     |> render_submit()
@@ -216,7 +203,6 @@ defmodule RailWeb.Settings.ProjectsLiveTest do
                github_installation_id: 333,
                key: "EDT",
                default_branch: "main",
-               clone_path: "/tmp/edit",
                active: true
              })
 
@@ -234,7 +220,6 @@ defmodule RailWeb.Settings.ProjectsLiveTest do
         "github_installation_id" => "333",
         "default_branch" => "develop",
         "key" => "EDT",
-        "clone_path" => "/tmp/edit",
         "active" => "false"
       }
     })
@@ -252,8 +237,7 @@ defmodule RailWeb.Settings.ProjectsLiveTest do
                github_repo: "example/setup-#{System.unique_integer([:positive])}",
                github_installation_id: 334,
                key: "SUPPRJ",
-               default_branch: "main",
-               clone_path: "/tmp/setup"
+               default_branch: "main"
              })
 
     assert {:ok, view, _html} = live(conn, ~p"/settings/projects")
@@ -331,8 +315,7 @@ defmodule RailWeb.Settings.ProjectsLiveTest do
                github_repo: "example/image-#{System.unique_integer([:positive])}",
                github_installation_id: 336,
                key: "IMGPRJ",
-               default_branch: "main",
-               clone_path: "/tmp/image"
+               default_branch: "main"
              })
 
     assert {:ok, view, _html} = live(conn, ~p"/settings/projects")
@@ -358,8 +341,7 @@ defmodule RailWeb.Settings.ProjectsLiveTest do
                github_repo: "example/memory-#{System.unique_integer([:positive])}",
                github_installation_id: 336,
                key: "MEMPRJ",
-               default_branch: "main",
-               clone_path: "/tmp/memory"
+               default_branch: "main"
              })
 
     assert {:ok, view, _html} = live(conn, ~p"/settings/projects")
@@ -376,8 +358,7 @@ defmodule RailWeb.Settings.ProjectsLiveTest do
                github_repo: "example/ci-#{System.unique_integer([:positive])}",
                github_installation_id: 335,
                key: "CIA",
-               default_branch: "main",
-               clone_path: "/tmp/ci"
+               default_branch: "main"
              })
 
     assert {:ok, view, _html} = live(conn, ~p"/settings/projects")
@@ -405,7 +386,6 @@ defmodule RailWeb.Settings.ProjectsLiveTest do
                github_installation_id: 336,
                key: "CIC",
                default_branch: "main",
-               clone_path: "/tmp/ci-cpus",
                ci_command: "mise run ci",
                ci_reserved_cpus: 3
              })
@@ -446,7 +426,6 @@ defmodule RailWeb.Settings.ProjectsLiveTest do
         github_installation_id: 337,
         key: "FOUR",
         default_branch: "main",
-        clone_path: "/tmp/four",
         ci_command: "mise run ci",
         ci_reserved_cpus: 4
       })
@@ -458,7 +437,6 @@ defmodule RailWeb.Settings.ProjectsLiveTest do
         github_installation_id: 338,
         key: "ONEPRJ",
         default_branch: "main",
-        clone_path: "/tmp/one",
         ci_command: "mix test"
       })
 
@@ -469,7 +447,6 @@ defmodule RailWeb.Settings.ProjectsLiveTest do
         github_installation_id: 339,
         key: "NONE",
         default_branch: "main",
-        clone_path: "/tmp/none",
         ci_reserved_cpus: 2
       })
 
@@ -491,8 +468,7 @@ defmodule RailWeb.Settings.ProjectsLiveTest do
                github_repo: "example/seed-#{System.unique_integer([:positive])}",
                github_installation_id: 336,
                key: "SED",
-               default_branch: "main",
-               clone_path: "/tmp/seed"
+               default_branch: "main"
              })
 
     assert {:ok, view, _html} = live(conn, ~p"/settings/projects")
@@ -534,8 +510,7 @@ defmodule RailWeb.Settings.ProjectsLiveTest do
                github_repo: "example/unseen-#{System.unique_integer([:positive])}",
                github_installation_id: 337,
                key: "UNS",
-               default_branch: "main",
-               clone_path: "/tmp/unseen"
+               default_branch: "main"
              })
 
     assert {:ok, view, _html} = live(conn, ~p"/settings/projects")
@@ -616,8 +591,7 @@ defmodule RailWeb.Settings.ProjectsLiveTest do
                github_repo: "example/edit-err-#{id}",
                github_installation_id: 444,
                key: "EE",
-               default_branch: "main",
-               clone_path: "/tmp/ee"
+               default_branch: "main"
              })
 
     assert {:ok, view, _html} = live(conn, ~p"/settings/projects")
@@ -660,8 +634,7 @@ defmodule RailWeb.Settings.ProjectsLiveTest do
                github_repo: "example/p1-#{id}",
                github_installation_id: 111,
                key: "P1PRJ",
-               default_branch: "main",
-               clone_path: "/tmp/p1"
+               default_branch: "main"
              })
 
     assert {:ok, %Project{id: p2_id}} =
@@ -670,8 +643,7 @@ defmodule RailWeb.Settings.ProjectsLiveTest do
                github_repo: "example/p2-#{id}",
                github_installation_id: 222,
                key: "P2PRJ",
-               default_branch: "main",
-               clone_path: "/tmp/p2"
+               default_branch: "main"
              })
 
     assert {:ok, view, _html} = live(conn, ~p"/settings/projects")
@@ -686,7 +658,6 @@ defmodule RailWeb.Settings.ProjectsLiveTest do
         "github_installation_id" => "111",
         "default_branch" => "main",
         "key" => "P1PRJ",
-        "clone_path" => "/tmp/p1",
         "active" => "true"
       }
     })
@@ -868,8 +839,7 @@ defmodule RailWeb.Settings.ProjectsLiveTest do
           github_repo: "example/other-#{System.unique_integer([:positive])}",
           github_installation_id: 9,
           key: "OTHPRJ",
-          default_branch: "main",
-          clone_path: "/tmp/other"
+          default_branch: "main"
         })
 
       held = %{"external_id" => posthog, "name" => "posthog-index", "slack_workspace_id" => workspace.id}
@@ -1167,9 +1137,7 @@ defmodule RailWeb.Settings.ProjectsLiveTest do
       projects =
         for {name, checkout_count} <- [two: 2, one: 1, none: 0], into: %{} do
           unique = System.unique_integer([:positive])
-          clone = Path.join(System.tmp_dir!(), "rail_env_live_#{name}_#{unique}")
-          File.mkdir_p!(clone)
-          on_exit(fn -> File.rm_rf(clone) end)
+          root = Path.join(System.tmp_dir!(), "rail_env_live_#{name}_#{unique}")
 
           {:ok, %Project{id: project_id} = project} =
             Projects.create_project(system_scope(), %{
@@ -1177,15 +1145,13 @@ defmodule RailWeb.Settings.ProjectsLiveTest do
               github_repo: "example/env-live-#{name}-#{unique}",
               github_installation_id: 1,
               key: "envl#{unique}",
-              default_branch: "main",
-              clone_path: clone
+              default_branch: "main"
             })
 
           checkouts =
             for number <- 1..checkout_count//1 do
               branch = "env-live-#{name}-#{number}-#{unique}"
-              path = Path.join(clone, "checkouts/#{branch}")
-              File.mkdir_p!(path <> ".git")
+              path = Path.join(root, "checkouts/#{branch}")
 
               issue =
                 Repo.insert!(
@@ -1217,13 +1183,12 @@ defmodule RailWeb.Settings.ProjectsLiveTest do
       admin_conn: conn,
       env: %{two: %{project: project, checkouts: checkouts}}
     } do
-      File.write!(Path.join(project.clone_path, ".env"), "# Secrets\nFOO=bar\nexport BAZ=\"q x\"\n")
+      project |> Project.env_file_changeset("# Secrets\nFOO=bar\nexport BAZ=\"q x\"\n") |> Repo.update!()
       assert {:ok, view, _html} = live(conn, ~p"/settings/projects")
 
       view |> element("#env-file-project-#{project.id}") |> render_click()
 
       assert has_element?(view, "#env-file-title", project.name)
-      assert has_element?(view, "#env-file-path", Path.join(project.clone_path, ".env"))
       assert has_element?(view, "input[aria-label=Name][value=FOO]")
       assert has_element?(view, "input[type=password][aria-label='Value of FOO'][value=bar]")
       assert has_element?(view, "input[type=password][aria-label='Value of BAZ'][value='\"q x\"']")
@@ -1244,8 +1209,8 @@ defmodule RailWeb.Settings.ProjectsLiveTest do
       |> form("#env-file-form", %{"env_file" => %{"variables" => %{"2" => %{"name" => "NEW", "value" => "1"}}}})
       |> render_submit()
 
-      assert has_element?(view, "#env-file-saved", "Saved to the clone and 2 task checkouts")
-      assert File.read!(Path.join(project.clone_path, ".env")) == "FOO=bar\nBAZ=\"q x\"\nNEW=1\n"
+      assert has_element?(view, "#env-file-saved", "Saved, and written to 2 task checkouts")
+      assert Repo.reload!(project).env_file == "FOO=bar\nBAZ=\"q x\"\nNEW=1\n"
 
       for checkout <- checkouts do
         env_path = Path.join(checkout, ".env")
@@ -1266,7 +1231,7 @@ defmodule RailWeb.Settings.ProjectsLiveTest do
       assert has_element?(view, "#env-file-modal")
 
       assert has_element?(view, "#env-file-empty", "No variables yet.")
-      assert has_element?(view, "#env-file-empty", Path.join(project.clone_path, ".env"))
+      assert has_element?(view, "#env-file-empty", "Rail keeps them encrypted")
 
       view |> form("#env-file-form") |> render_change(%{"env_file" => %{"variables_sort" => ["new"]}})
       refute has_element?(view, "#env-file-empty")
@@ -1276,14 +1241,14 @@ defmodule RailWeb.Settings.ProjectsLiveTest do
       |> render_submit()
 
       assert view |> element("#env-file-saved") |> render() |> Floki.parse_fragment!() |> Floki.text() |> String.trim() ==
-               "Saved to the clone"
+               "Saved"
 
-      assert File.read!(Path.join(project.clone_path, ".env")) == "ONLY=\n"
+      assert Repo.reload!(project).env_file == "ONLY=\n"
 
       view |> element("#close-env-file-button") |> render_click()
       refute has_element?(view, "#env-file-modal")
 
-      File.write!(Path.join(project.clone_path, ".env"), "LATER=1\n")
+      project |> Project.env_file_changeset("LATER=1\n") |> Repo.update!()
       view |> element("#env-file-project-#{project.id}") |> render_click()
       assert has_element?(view, "input[aria-label=Name][value=LATER]")
     end
@@ -1292,7 +1257,7 @@ defmodule RailWeb.Settings.ProjectsLiveTest do
       admin_conn: conn,
       env: %{two: %{project: project}}
     } do
-      File.write!(Path.join(project.clone_path, ".env"), "FOO=1\nBAR=2\n")
+      project |> Project.env_file_changeset("FOO=1\nBAR=2\n") |> Repo.update!()
       assert {:ok, view, _html} = live(conn, ~p"/settings/projects")
       view |> element("#env-file-project-#{project.id}") |> render_click()
 
@@ -1301,20 +1266,20 @@ defmodule RailWeb.Settings.ProjectsLiveTest do
       assert has_element?(view, "input[aria-label=Name][value=BAR]")
 
       view |> form("#env-file-form") |> render_submit()
-      assert File.read!(Path.join(project.clone_path, ".env")) == "BAR=2\n"
+      assert Repo.reload!(project).env_file == "BAR=2\n"
 
       view |> form("#env-file-form") |> render_change(%{"env_file" => %{"variables_drop" => ["0"]}})
       assert has_element?(view, "#env-file-empty")
 
       view |> form("#env-file-form") |> render_submit()
-      assert File.read!(Path.join(project.clone_path, ".env")) == ""
+      assert Repo.reload!(project).env_file == ""
     end
 
     test "a repeated name or one that is no variable name is shown on its row, and nothing is written", %{
       admin_conn: conn,
       env: %{two: %{project: project}}
     } do
-      File.write!(Path.join(project.clone_path, ".env"), "FOO=1\nBAR=2\n")
+      project |> Project.env_file_changeset("FOO=1\nBAR=2\n") |> Repo.update!()
       assert {:ok, view, _html} = live(conn, ~p"/settings/projects")
       view |> element("#env-file-project-#{project.id}") |> render_click()
 
@@ -1331,7 +1296,7 @@ defmodule RailWeb.Settings.ProjectsLiveTest do
       assert has_element?(view, "[id^=env-name-error-]", "FOO is already set above")
       assert has_element?(view, "input[aria-label=Name][aria-invalid=true][value=FOO]")
       refute has_element?(view, "#env-file-saved")
-      assert File.read!(Path.join(project.clone_path, ".env")) == "FOO=1\nBAR=2\n"
+      assert Repo.reload!(project).env_file == "FOO=1\nBAR=2\n"
       refute_received {:put_sandbox_files, _checkout, _files}
 
       view
@@ -1339,58 +1304,6 @@ defmodule RailWeb.Settings.ProjectsLiveTest do
       |> render_change()
 
       assert has_element?(view, "[id^=env-name-error-]", "Use letters, digits and _, not starting with a digit")
-    end
-
-    test "a clone whose .env cannot be written says so, and a later save goes through", %{
-      admin_conn: conn,
-      env: %{one: %{project: project}}
-    } do
-      assert {:ok, view, _html} = live(conn, ~p"/settings/projects")
-      view |> element("#env-file-project-#{project.id}") |> render_click()
-      File.mkdir_p!(Path.join(project.clone_path, ".env"))
-
-      view |> form("#env-file-form") |> render_change(%{"env_file" => %{"variables_sort" => ["new"]}})
-
-      view
-      |> form("#env-file-form", %{"env_file" => %{"variables" => %{"0" => %{"name" => "FOO", "value" => "1"}}}})
-      |> render_submit()
-
-      assert has_element?(
-               view,
-               "#env-file-error",
-               "Could not write #{project.clone_path}/.env: illegal operation on a directory. Nothing was saved."
-             )
-
-      refute_received {:put_sandbox_files, _checkout, _files}
-
-      File.rm_rf!(Path.join(project.clone_path, ".env"))
-      view |> form("#env-file-form") |> render_submit()
-
-      refute has_element?(view, "#env-file-error")
-      assert has_element?(view, "#env-file-saved", "Saved to the clone and 1 task checkout")
-    end
-
-    test "a clone whose .env cannot be read says why, offers no Save, and closes", %{
-      admin_conn: conn,
-      env: %{none: %{project: project}}
-    } do
-      File.mkdir_p!(Path.join(project.clone_path, ".env"))
-      assert {:ok, view, _html} = live(conn, ~p"/settings/projects")
-
-      view |> element("#env-file-project-#{project.id}") |> render_click()
-
-      assert has_element?(
-               view,
-               "#env-file-read-error",
-               "Could not read #{project.clone_path}/.env: illegal operation on a directory. " <>
-                 "Fix the file on the machine, then open it again."
-             )
-
-      refute has_element?(view, "#env-file-form")
-      refute has_element?(view, "#save-env-file-button")
-
-      view |> element("#close-env-read-error-button") |> render_click()
-      refute has_element?(view, "#env-file-modal")
     end
 
     test "a checkout whose .env cannot be written is named, the others are written, and a change clears it", %{
@@ -1408,13 +1321,13 @@ defmodule RailWeb.Settings.ProjectsLiveTest do
           :ok
       end)
 
-      File.write!(Path.join(project.clone_path, ".env"), "FOO=1\n")
+      project |> Project.env_file_changeset("FOO=1\n") |> Repo.update!()
       assert {:ok, view, _html} = live(conn, ~p"/settings/projects")
 
       view |> element("#env-file-project-#{project.id}") |> render_click()
       view |> form("#env-file-form") |> render_submit()
 
-      assert has_element?(view, "#env-file-saved", "Saved to the clone and 1 task checkout")
+      assert has_element?(view, "#env-file-saved", "Saved, and written to 1 task checkout")
       assert has_element?(view, "#env-file-refused-0", "Not written to #{refused}: #{refused}/.env: :eacces.")
       refute has_element?(view, "#env-file-refused-1")
       assert_received {:put_sandbox_files, ^written, [%{data: "# >>> " <> _block} | _exclude]}

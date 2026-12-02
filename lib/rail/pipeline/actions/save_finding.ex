@@ -22,6 +22,7 @@ defmodule Rail.Pipeline.Actions.SaveFinding do
   alias Rail.Pipeline.Schemas.FindingPlace
   alias Rail.Pipeline.Schemas.Task
   alias Rail.Repo
+  alias Rail.Storage
   alias Rail.Tools
 
   @text_limit 16_384
@@ -247,53 +248,61 @@ defmodule Rail.Pipeline.Actions.SaveFinding do
   defp attach_evidence(%Task{scratch_path: scratch_path} = task, key, entries, %{commit: _commit, at: _at} = said)
        when is_list(entries) do
     qa = Path.join(scratch_path, "qa")
-
-    for %{"path" => path} when is_binary(path) <- entries,
-        FindingEvidence.confined?(path),
-        do: Tools.fetch_scratch_file(task, Path.join(qa, path))
-
-    found = Enum.map(entries, &find(qa, &1))
+    found = Enum.map(entries, &find(task, qa, &1))
 
     case Enum.find(found, &match?({:error, _text}, &1)) do
       {:error, text} -> {:error, text}
-      nil -> {:ok, Enum.map(found, &attach(qa, key, &1, said))}
+      nil -> {:ok, Enum.map(found, &attach(task, key, &1, said))}
     end
   end
 
-  defp find(qa, %{"path" => path} = entry) when is_binary(path) do
+  defp find(%Task{} = task, qa, %{"path" => path} = entry) when is_binary(path) do
     with true <- FindingEvidence.confined?(path),
-         {:ok, %File.Stat{type: :regular, mtime: taken_at}} <- File.lstat(Path.join(qa, path), time: :posix) do
-      {:file, Map.drop(entry, ["commit", "taken_at"]), DateTime.from_unix!(taken_at)}
+         {:ok, data} <- read(task, qa, path) do
+      {:file, Map.drop(entry, ["commit", "taken_at"]), data}
     else
       _not_a_file -> {:error, "#{path} is not a file in #{qa}"}
     end
   end
 
-  defp find(_qa, %{} = entry), do: {:said, Map.drop(entry, ["commit", "taken_at"])}
+  defp find(%Task{}, _qa, %{} = entry), do: {:said, Map.drop(entry, ["commit", "taken_at"])}
 
-  defp attach(qa, key, {:file, entry, taken_at}, said),
-    do: Map.merge(copy(qa, key, entry), %{"commit" => said.commit, "taken_at" => taken_at})
+  defp read(%Task{} = task, _qa, "evidence/" <> _rest = path), do: object(FindingEvidence.object_key(task.id, path))
 
-  defp attach(_qa, _key, {:said, entry}, said), do: Map.merge(entry, %{"commit" => said.commit, "taken_at" => said.at})
+  defp read(%Task{} = task, qa, path) do
+    case Tools.get_sandbox_file(task, Path.join(qa, path)) do
+      {:ok, data} -> {:ok, data}
+      {:error, _not_in_pod} -> object(Task.qa_picture_key(task, path))
+    end
+  end
 
-  defp copy(qa, key, %{"path" => path} = entry) do
+  defp object(key) do
+    with {:ok, _content_type, data} <- Storage.get_object(key), do: {:ok, data}
+  end
+
+  defp attach(%Task{} = task, key, {:file, entry, data}, said),
+    do: Map.merge(copy(task, key, entry, data), %{"commit" => said.commit, "taken_at" => said.at})
+
+  defp attach(%Task{}, _key, {:said, entry}, said),
+    do: Map.merge(entry, %{"commit" => said.commit, "taken_at" => said.at})
+
+  defp copy(%Task{id: task_id}, key, %{"path" => path} = entry, data) do
     folder = "evidence/#{key}/"
 
     if String.starts_with?(path, folder) do
       entry
     else
       attached = "#{folder}#{System.unique_integer([:positive])}-#{Path.basename(path)}"
-      File.mkdir_p!(Path.join(qa, folder))
-      File.cp!(Path.join(qa, path), Path.join(qa, attached))
-      read_in(%{entry | "path" => attached}, Path.join(qa, attached))
+      :ok = Storage.put_object(FindingEvidence.object_key(task_id, attached), MIME.from_path(attached), data)
+      read_in(%{entry | "path" => attached}, data)
     end
   end
 
-  defp read_in(%{"text" => text} = entry, _file) when is_binary(text), do: entry
+  defp read_in(%{"text" => text} = entry, _data) when is_binary(text), do: entry
 
-  defp read_in(entry, file) do
-    with :text <- qa_evidence_kind(file),
-         {:text, text, truncated} <- read_text_head(file, @text_limit),
+  defp read_in(%{"path" => path} = entry, data) do
+    with :text <- qa_evidence_kind(path, data),
+         {:text, text, truncated} <- read_text_head(data, @text_limit),
          false <- Finding.markup?(text) do
       Map.put(entry, "text", if(truncated, do: text <> "\n[cut short here; open the file for the rest]", else: text))
     else

@@ -2,17 +2,16 @@ defmodule RailWeb.ChatImageControllerTest do
   use RailWeb.ConnCase, async: true
 
   alias Rail.Issues
-  alias Rail.Issues.Schemas.Issue
   alias Rail.Repo
   alias Rail.Scope
   alias Rail.Support
   alias Rail.Support.Schemas.Conversation
   alias Rail.Support.Schemas.IntercomWorkspace
   alias Rail.Triage
-  alias Rail.Triage.Schemas.Thread
   alias Rail.Users
 
   setup %{conn: conn, project: project} do
+    stub_bucket()
     %{project: triage_project} = triage_project()
     %{workspace: slack, channel: channel} = connect_slack_channel(triage_project)
     {:ok, thread} = Triage.handle_slack_event(slack, slack_message_event(channel, %{}))
@@ -52,11 +51,6 @@ defmodule RailWeb.ChatImageControllerTest do
     {:ok, %{images: [support_file]}} = Support.send_support_chat(scope, conversation, %{}, picture)
     {:ok, %{images: [triage_file]}} = Triage.send_triage_chat(scope, thread, %{}, picture)
 
-    on_exit(fn ->
-      for dir <- [Issue.chat_scratch_path(issue), Conversation.scratch_path(conversation), Thread.scratch_path(thread)],
-          do: File.rm_rf(dir)
-    end)
-
     %{
       conn: log_in_user(conn, user),
       user: user,
@@ -83,7 +77,7 @@ defmodule RailWeb.ChatImageControllerTest do
     end
   end
 
-  test "serves nothing a send did not write", %{conn: conn, ids: ids} do
+  test "serves nothing a send did not keep", %{conn: conn, ids: ids} do
     for prefix <- ["/issues/#{ids.issue}", "/support/#{ids.support}", "/triage/#{ids.triage}"] do
       assert conn |> get("#{prefix}/chat-images/#{Ecto.UUID.generate()}.png") |> response(404)
       assert conn |> get("#{prefix}/chat-images/..%2F..%2Fchat.md") |> response(404)

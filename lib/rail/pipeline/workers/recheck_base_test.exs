@@ -50,18 +50,14 @@ defmodule Rail.Pipeline.Workers.RecheckBaseTest do
     assert %Task{base_behind: true} = Repo.reload!(task)
   end
 
-  test "a task cleaned up or without its worktree is left alone", %{task: task} do
+  test "a task cleaned up or deleted is left alone", %{task: task} do
     reject(Git, :fetch_default_branch, 2)
     reject(Git, :base_status, 2)
 
     {:ok, cleaned} = Pipeline.update_task(task, %{cleaned_up_at: DateTime.utc_now()})
     assert :ok = perform_job(RecheckBase, %{task_id: cleaned.id})
 
-    {:ok, gone} = Pipeline.update_task(cleaned, %{cleaned_up_at: nil})
-    File.rm_rf!(gone.checkout_path <> ".git")
-    assert :ok = perform_job(RecheckBase, %{task_id: gone.id})
-
-    {:ok, _deleted} = Repo.delete(gone)
-    assert :ok = perform_job(RecheckBase, %{task_id: gone.id})
+    {:ok, _deleted} = Repo.delete(cleaned)
+    assert :ok = perform_job(RecheckBase, %{task_id: cleaned.id})
   end
 end

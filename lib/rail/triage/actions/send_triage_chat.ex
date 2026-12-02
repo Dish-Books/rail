@@ -19,7 +19,7 @@ defmodule Rail.Triage.Actions.SendTriageChat do
 
     with true <- Scope.can_access_project?(scope, thread.project_id) || {:error, :not_found},
          false <- Thread.sending?(thread) && {:error, :already_sending},
-         {:ok, files} <- ChatImages.save(Thread.scratch_path(thread), images),
+         {:ok, files} <- ChatImages.save(:triage, thread.id, images),
          {:ok, line} <- thread |> ChatMessage.person_changeset(user, attrs, files) |> Repo.insert(),
          {:ok, _thread} <-
            thread |> Ecto.Changeset.change(dismissed_at: nil, dismissed_by_id: nil) |> Repo.update!() |> enqueue_triage() do

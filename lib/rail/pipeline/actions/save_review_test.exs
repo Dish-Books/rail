@@ -2,37 +2,33 @@ defmodule Rail.Pipeline.Actions.SaveReviewTest do
   use Rail.DataCase, async: true
 
   alias Rail.Git
-  alias Rail.Issues.Schemas.Issue
   alias Rail.Pipeline
   alias Rail.Pipeline.Schemas.Run
-  alias Rail.Pipeline.Schemas.Task
   alias Rail.Roles
 
-  setup do
-    scratch = Path.join(System.tmp_dir!(), "save_review_#{System.unique_integer([:positive])}")
-    worktree = Path.join(scratch, "worktree")
+  setup %{project: project} do
+    task = learnings_task(project, "SVR-1", :review)
+    worktree = Path.join(task.scratch_path, "worktree")
     Enum.each([worktree, worktree <> ".git"], &File.mkdir_p!/1)
-    on_exit(fn -> File.rm_rf(scratch) end)
+    {:ok, task} = Pipeline.update_task(task, %{checkout_path: worktree})
+    on_exit(fn -> File.rm_rf(task.scratch_path) end)
     head = String.duplicate("a", 40)
     stub(Git, :branch_fingerprint, fn _path -> %{head_sha: head, dirty_digest: "clean"} end)
 
-    %{
-      task: %Task{id: "tsk_svr", scratch_path: scratch, checkout_path: worktree, issue: %Issue{identifier: "SVR-1"}},
-      head: head
-    }
+    %{task: task, head: head}
   end
 
   test "a pass is saved with its round, when, and the commit it read, and said to the page", %{
-    task: %{checkout_path: worktree} = task,
+    task: %{id: task_id, checkout_path: worktree} = task,
     head: head
   } do
-    Phoenix.PubSub.subscribe(Rail.PubSub, "outputs:tsk_svr")
+    Phoenix.PubSub.subscribe(Rail.PubSub, "outputs:#{task_id}")
     expect(Git, :branch_fingerprint, fn %{checkout_path: ^worktree} -> %{head_sha: head, dirty_digest: "clean"} end)
 
     assert Pipeline.read_review(task) == []
     assert {:ok, %{round: 1, head: ^head, finished_at: nil, saved_at: %DateTime{}}} = Pipeline.save_review(task)
     assert [%{round: 1, head: ^head}] = Pipeline.read_review(task)
-    assert_received {:output_saved, "tsk_svr"}
+    assert_received {:output_saved, ^task_id}
   end
 
   test "a save again at the HEAD the open pass read is that round again", %{task: task, head: head} do
@@ -53,13 +49,8 @@ defmodule Rail.Pipeline.Actions.SaveReviewTest do
   end
 
   test "a save at a HEAD whose pass was finished is the next round", %{task: task, head: head} do
-    File.mkdir_p!(Path.join(task.scratch_path, "reviews"))
     finished_at = DateTime.utc_now()
-
-    File.write!(
-      Path.join([task.scratch_path, "reviews", "SVR-1.json"]),
-      Jason.encode!(%{passes: [%{round: 1, saved_at: finished_at, head: head, finished_at: finished_at}]})
-    )
+    put_review(task, [%{round: 1, saved_at: finished_at, head: head, finished_at: finished_at}])
 
     assert {:ok, %{round: 2, head: ^head, finished_at: nil}} = Pipeline.save_review(task)
     assert [%{round: 1, finished_at: ^finished_at}, %{round: 2, finished_at: nil}] = Pipeline.read_review(task)
@@ -73,17 +64,16 @@ defmodule Rail.Pipeline.Actions.SaveReviewTest do
     assert [] = Pipeline.read_review(task)
   end
 
-  test "a worktree no longer on disk saves a pass with no commit", %{task: task} do
+  test "a task with no checkout saves a pass with no commit", %{task: task} do
     reject(Git, :branch_fingerprint, 1)
-    assert {:ok, %{round: 1, head: nil}} = Pipeline.save_review(%{task | checkout_path: "/nonexistent/svr"})
+    assert {:ok, %{round: 1, head: nil}} = Pipeline.save_review(%{task | checkout_path: nil})
   end
 
-  test "the commit read is kept on the task's Review lead run, and on no other", %{project: project, head: head} do
-    task = learnings_task(project, "SVR-2", :review)
-    worktree = Path.join(task.scratch_path, "worktree")
-    Enum.each([worktree, worktree <> ".git"], &File.mkdir_p!/1)
-    {:ok, task} = Pipeline.update_task(task, %{checkout_path: worktree})
-    on_exit(fn -> File.rm_rf(task.scratch_path) end)
+  test "the commit read is kept on the task's Review lead run, and on no other", %{
+    project: project,
+    task: task,
+    head: head
+  } do
     {:ok, engineer} = Roles.get_role(project_id: project.id, stage: :engineer)
     {:ok, lead} = Roles.get_role(project_id: project.id, stage: :review_lead)
 

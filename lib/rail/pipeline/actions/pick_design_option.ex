@@ -3,18 +3,18 @@ defmodule Rail.Pipeline.Actions.PickDesignOption do
   Records which of the design options the human chose, and tells the Plan agent, at once when it is idle and with
   the next message sent when it is working.
 
-  The pick is Rail's, not the agent's: it is written to `<scratch>/design/picked`,
-  a file the brief tells the agents never to write. Everything after it is a
-  conversation, so Plan hears about it the way it hears anything else, as a
-  message from the human, and its brief says what to do with it. The pick also
-  deletes the options not picked.
+  The pick is Rail's, not the agent's: it is stamped on the option's row, and the pod reads it as `design/picked`, a
+  file the brief tells the agents never to write. Plan hears about it as a message from the human, and its brief says
+  what to do with it. The pick also deletes the options not picked, with their pages and screenshots.
   """
 
-  import Rail.Pipeline.Utils.WriteScratchFile
+  import Ecto.Query
 
   alias Rail.Pipeline
+  alias Rail.Pipeline.Schemas.DesignOption
   alias Rail.Pipeline.Schemas.Run
   alias Rail.Pipeline.Schemas.Task
+  alias Rail.Pipeline.Workers.DeleteObjects
   alias Rail.Repo
   alias Rail.Scope
 
@@ -25,25 +25,29 @@ defmodule Rail.Pipeline.Actions.PickDesignOption do
   """
   def pick_design_option(%Scope{} = scope, %Run{} = run, key) when is_binary(key) do
     run = Repo.preload(run, [task: :runs], force: true)
-    dir = Path.join(run.task.scratch_path, "design")
+    task = run.task
 
-    with :ok <- pickable(run.task),
-         {:ok, option, others} <- option(run.task, key),
+    with :ok <- pickable(task),
+         {:ok, option, others} <- option(task, key),
          {:ok, told} <- tell(scope, run, option) do
-      manifest = Path.join(dir, "manifest.json")
-      %{"options" => entries} = manifest |> File.read!() |> Jason.decode!()
-      entry = Enum.find(entries, &match?(%{"key" => ^key}, &1))
-      write_scratch_file(manifest, Jason.encode!(%{"options" => [entry]}, pretty: true))
+      others = Enum.map(others, & &1.key)
 
-      for other <- others, path <- [other.html_path, other.screenshot_path] do
-        case File.rm(path) do
-          :ok -> :ok
-          {:error, :enoent} -> :ok
-        end
-      end
+      Repo.transaction(fn ->
+        Repo.delete_all(
+          from o in DesignOption,
+            where: o.task_id == ^task.id and o.project_id == ^task.project_id and o.key in ^others
+        )
 
-      write_scratch_file(Path.join(dir, "picked"), option.key)
-      Pipeline.broadcast_output_saved(run.task)
+        Repo.update_all(
+          from(o in DesignOption, where: o.task_id == ^task.id and o.project_id == ^task.project_id and o.key == ^key),
+          set: [picked_at: DateTime.utc_now()]
+        )
+      end)
+
+      prefixes = for other <- others, kind <- [:page, :screenshot], do: DesignOption.object_key(task.id, other, kind)
+      {:ok, _job} = %{prefixes: prefixes} |> DeleteObjects.new() |> Oban.insert()
+
+      Pipeline.broadcast_output_saved(task)
       {:ok, told}
     end
   end

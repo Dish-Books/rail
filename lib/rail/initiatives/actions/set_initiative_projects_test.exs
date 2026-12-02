@@ -16,8 +16,7 @@ defmodule Rail.Initiatives.Actions.SetInitiativeProjectsTest do
         github_repo: "example/#{key}",
         github_installation_id: 1,
         key: key,
-        default_branch: "main",
-        clone_path: "/tmp/#{key}"
+        default_branch: "main"
       })
 
     {:ok, initiative} = Initiatives.create_initiative(system_scope(), [project], %{name: "Spans #{key}"})

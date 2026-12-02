@@ -6,17 +6,15 @@ defmodule Rail.Mcp.Utils.RunToolSaveReportTest do
   alias Rail.Mcp
   alias Rail.Mcp.RunContext
   alias Rail.Pipeline
-  alias Rail.Pipeline.Schemas.Task
   alias Rail.Roles
   alias Rail.Tools.Schemas.OsProcess
 
-  setup do
+  setup %{project: project} do
     stub(Rail.Git, :read_default_branch_file, fn _project, path -> {:error, "fatal: path '#{path}' does not exist"} end)
 
-    scratch = Path.join(System.tmp_dir!(), "run_tool_save_report_#{System.unique_integer([:positive])}")
-    on_exit(fn -> File.rm_rf(scratch) end)
-
-    %{task: %Task{id: "tsk_run_tool_save_report", scratch_path: scratch}}
+    task = learnings_task(project, "RTSR-2", :review)
+    on_exit(fn -> File.rm_rf(task.scratch_path) end)
+    %{task: task}
   end
 
   test "saves the report as the calling run's role", %{task: task} do

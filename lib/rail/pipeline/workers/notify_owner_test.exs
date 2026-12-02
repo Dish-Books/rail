@@ -160,10 +160,7 @@ defmodule Rail.Pipeline.Workers.NotifyOwnerTest do
       assert_received {:posted, %{"text" => text}}
       assert text =~ "\nThe ticket is ready for you to review."
 
-      design = Path.join(task.scratch_path, "design")
-      File.mkdir_p!(design)
-      manifest = ~s({"options": [{"key": "cards", "title": "Cards"}, {"key": "table", "title": "Table"}]})
-      File.write!(Path.join(design, "manifest.json"), manifest)
+      put_design(task, [%{key: "cards", title: "Cards"}, %{key: "table", title: "Table"}])
       posted.()
       assert :ok = perform_job(NotifyOwner, %{run_id: plan_id, os_process_id: "osp_3"})
       assert_received {:posted, %{"text" => text}}

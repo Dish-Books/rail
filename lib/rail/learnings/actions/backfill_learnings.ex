@@ -45,8 +45,8 @@ defmodule Rail.Learnings.Actions.BackfillLearnings do
     end
   end
 
-  defp import_memories(%Project{clone_path: clone_path} = project) do
-    folder = String.replace(clone_path, ~r/[^A-Za-z0-9]/, "-")
+  defp import_memories(%Project{} = project) do
+    folder = project |> Project.clone_path() |> String.replace(~r/[^A-Za-z0-9]/, "-")
 
     dirs =
       for %Backend{} = backend <- Tools.list_backends(),

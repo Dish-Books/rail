@@ -45,7 +45,8 @@ defmodule Rail.Pipeline do
 
   defdelegate send_plan_to_lead(scope, run), to: Actions.SendPlanToLead
   defdelegate start_plan(scope, run), to: Actions.StartPlan
-  defdelegate read_design(task, opts \\ []), to: Actions.ReadDesign
+  defdelegate read_design(task), to: Actions.ReadDesign
+  defdelegate get_design_file(task, key, kind), to: Actions.GetDesignFile
   defdelegate save_design_option(task, attrs), to: Actions.SaveDesignOption
   defdelegate pick_design_option(scope, run, key), to: Actions.PickDesignOption
   defdelegate read_plan(task), to: Actions.ReadPlan
@@ -108,8 +109,13 @@ defmodule Rail.Pipeline do
   defdelegate read_qa_checklist(task, platform \\ nil), to: Actions.ReadQaChecklist
   defdelegate record_qa_check(task, key, outcome, note \\ nil, platform \\ nil), to: Actions.RecordQaCheck
   defdelegate get_finding_evidence(task, key, index), to: Actions.GetFindingEvidence
+  defdelegate get_attachment(task, name), to: Actions.GetAttachment
 
   defdelegate read_demo(task, platform \\ nil), to: Actions.ReadDemo
+  defdelegate get_demo(task, platform \\ nil), to: Actions.GetDemo
+  defdelegate start_demo_take(task, platform, started_at \\ nil), to: Actions.StartDemoTake
+  defdelegate save_demo_beat(task, platform, attrs), to: Actions.SaveDemoBeat
+  defdelegate save_demo_cut(task, platform, at_ms), to: Actions.SaveDemoCut
 
   defdelegate save_demo(task, attrs, os_process \\ nil), to: Actions.SaveDemo
   defdelegate list_demo_beats(task, platform \\ nil), to: Actions.ListDemoBeats
@@ -120,6 +126,7 @@ defmodule Rail.Pipeline do
   defdelegate save_screen(task, attrs), to: Actions.SaveScreen
   defdelegate carry_screen(task, key, platform \\ nil), to: Actions.CarryScreen
   defdelegate list_screens(task, opts \\ []), to: Actions.ListScreens
+  defdelegate save_qa_shot(task, file, picture), to: Actions.SaveQaShot
 
   defdelegate start_task(scope, issue), to: Actions.StartTask
   defdelegate adopt_pull_request(scope, issue), to: Actions.AdoptPullRequest
@@ -178,4 +185,5 @@ defmodule Rail.Pipeline do
   defdelegate parse_transcript(lines), to: Actions.ParseTranscript
 
   defdelegate build_prompt(opts), to: Actions.BuildPrompt
+  defdelegate list_turn_files(task), to: Actions.ListTurnFiles
 end

@@ -14,8 +14,7 @@ defmodule Rail.Roles.Actions.DeleteRoleTest do
         github_repo: "org/delete-role",
         github_installation_id: 4403,
         key: "DRL",
-        default_branch: "main",
-        clone_path: "/tmp/repos/delete-role"
+        default_branch: "main"
       })
       |> Repo.insert!()
 

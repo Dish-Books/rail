@@ -14,8 +14,7 @@ defmodule Rail.Roles.Actions.CreateRoleTest do
         github_repo: "org/create-role",
         github_installation_id: 4402,
         key: "CRL",
-        default_branch: "main",
-        clone_path: "/tmp/repos/create-role"
+        default_branch: "main"
       })
       |> Repo.insert!()
 

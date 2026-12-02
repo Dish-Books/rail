@@ -7,7 +7,6 @@ defmodule RailWeb.IssueLiveTest do
 
   alias Rail.Git
   alias Rail.Issues
-  alias Rail.Issues.Clients.ObjectStorage
   alias Rail.Issues.Schemas.ChatMessage
   alias Rail.Issues.Schemas.Comment
   alias Rail.Issues.Schemas.Issue
@@ -21,6 +20,7 @@ defmodule RailWeb.IssueLiveTest do
   alias Rail.Repo
   alias Rail.Roles
   alias Rail.Scope
+  alias Rail.Storage.Clients.ObjectStorage
   alias Rail.Tools
   alias Rail.Tools.Schemas.OsProcess
   alias Rail.Users
@@ -1327,8 +1327,7 @@ defmodule RailWeb.IssueLiveTest do
         github_repo: "example/hidden-issue",
         github_installation_id: 557,
         key: "HID",
-        default_branch: "main",
-        clone_path: "/tmp/hidden-issue"
+        default_branch: "main"
       })
 
     issue =
@@ -1498,8 +1497,7 @@ defmodule RailWeb.IssueLiveTest do
           github_repo: "example/#{key}",
           github_installation_id: 1,
           key: key,
-          default_branch: "main",
-          clone_path: "/tmp/#{key}"
+          default_branch: "main"
         })
 
       {:ok, _user} = Users.update_user(system_scope(), user, %{project_ids: [project.id, local.id]})
@@ -1719,8 +1717,7 @@ defmodule RailWeb.IssueLiveTest do
           github_repo: "example/#{key}",
           github_installation_id: 1,
           key: key,
-          default_branch: "main",
-          clone_path: "/tmp/#{key}"
+          default_branch: "main"
         })
 
       {:ok, user} = Users.update_user(system_scope(), user, %{project_ids: [project.id, local.id]})
@@ -1811,8 +1808,7 @@ defmodule RailWeb.IssueLiveTest do
           github_repo: "example/#{key}",
           github_installation_id: 1,
           key: key,
-          default_branch: "main",
-          clone_path: "/tmp/#{key}"
+          default_branch: "main"
         })
 
       {:ok, user} = Users.update_user(system_scope(), user, %{project_ids: [project.id, local.id]})
@@ -2018,8 +2014,8 @@ defmodule RailWeb.IssueLiveTest do
       refute has_element?(view, "#issue-chat-text[disabled]")
     end
 
-    test "a picture alone goes to the agent and shows in the chat", %{conn: conn, issue: %Issue{id: issue_id} = issue} do
-      on_exit(fn -> File.rm_rf(Issue.chat_scratch_path(issue)) end)
+    test "a picture alone goes to the agent and shows in the chat", %{conn: conn, issue: %Issue{id: issue_id}} do
+      bucket = stub_bucket()
       {:ok, view, _html} = live(conn, ~p"/issues/#{issue_id}")
       render_async(view)
 
@@ -2038,7 +2034,7 @@ defmodule RailWeb.IssueLiveTest do
       view |> form("#issue-chat-form", chat_message: %{text: ""}) |> render_submit()
 
       assert [%ChatMessage{text: "", images: [file]}] = Repo.all(ChatMessage)
-      assert File.read!(Path.join([Issue.chat_scratch_path(issue), "chat-images", file])) == "gif bytes"
+      assert bucket_objects(bucket) == %{"chats/issue/#{issue_id}/#{file}" => {"image/gif", "gif bytes"}}
       assert has_element?(view, "[data-qa='issue-chat-line-images'] img[src='/issues/#{issue_id}/chat-images/#{file}']")
       assert has_element?(view, "#issue-chat-running")
     end

@@ -10,17 +10,21 @@ defmodule RailTest.GitHelpers do
   @origin_glob "+refs/remotes/origin/*:refs/remotes/origin/*"
 
   @doc """
-  Creates a real temporary git repository on disk with initial commits.
-  Registers an on_exit callback to clean up the directory when the test finishes.
+  Creates a real temporary git repository on disk with initial commits, at `:dir` when given, such as a project's
+  `Rail.Projects.Schemas.Project.clone_path/1`. Registers an on_exit callback to clean up the directory when the test
+  finishes.
   """
   def create_temp_git_repo(opts \\ []) do
     prefix = Keyword.get(opts, :prefix, "rail_git_test")
     branch = Keyword.get(opts, :branch, "main")
     initial_commit? = Keyword.get(opts, :initial_commit, true)
 
-    unique_id = System.unique_integer([:positive])
-    salt = Base.encode32(:crypto.strong_rand_bytes(5), case: :lower, padding: false)
-    dir = Path.join("/tmp", "#{prefix}_#{unique_id}_#{salt}")
+    dir =
+      Keyword.get_lazy(opts, :dir, fn ->
+        salt = Base.encode32(:crypto.strong_rand_bytes(5), case: :lower, padding: false)
+        Path.join("/tmp", "#{prefix}_#{System.unique_integer([:positive])}_#{salt}")
+      end)
+
     File.rm_rf!(dir)
     File.mkdir_p!(dir)
 
@@ -43,8 +47,9 @@ defmodule RailTest.GitHelpers do
   end
 
   @doc """
-  Lays a task out as Rail and its sandbox do: `origin` (`remote`), the project's clone of it (`clone`), and a task of a
-  ticket in that project with its repository (`repo`), made by `Rail.Git.get_or_create_checkout/2`, and its checkout
+  Lays a task out as Rail and its sandbox do: `origin` (`remote`), the project's clone of it (`clone`, at
+  `Rail.Projects.Schemas.Project.clone_path/1`), and a task of a ticket in that project with its repository (`repo`),
+  made by `Rail.Git.get_or_create_checkout/2`, and its checkout
   (`checkout`), cloned from the repository at the task's `checkout_path` as the sandbox's runner would. The runner's
   `sync` call is played here too (`Rail.Tools.call_sandbox/3`): it pushes the checkout's branch, its CI receipts and a
   snapshot of its uncommitted work into the repository; any other call goes on as it would. `:project` and `:task`
@@ -55,9 +60,6 @@ defmodule RailTest.GitHelpers do
     scope = Rail.Scope.system_scope()
     remote = create_temp_git_repo(prefix: "rail_task_remote")
     git!(remote, ["config", "receive.denyCurrentBranch", "ignore"])
-    clone = Path.join(System.tmp_dir!(), "rail_task_clone_#{unique}")
-    ExUnit.Callbacks.on_exit(fn -> File.rm_rf(clone) end)
-    git!(System.tmp_dir!(), ["clone", "--quiet", remote, clone])
 
     attrs =
       Map.merge(
@@ -66,13 +68,16 @@ defmodule RailTest.GitHelpers do
           github_repo: "example/task-checkout-#{unique}",
           github_installation_id: 1,
           default_branch: "main",
-          key: "TC#{unique}",
-          clone_path: clone
+          key: "TC#{unique}"
         },
         Map.new(Keyword.get(opts, :project, []))
       )
 
     {:ok, project} = Rail.Projects.create_project(scope, attrs)
+    clone = Rail.Projects.Schemas.Project.clone_path(project)
+    ExUnit.Callbacks.on_exit(fn -> File.rm_rf(clone) end)
+    File.mkdir_p!(Path.dirname(clone))
+    git!(Path.dirname(clone), ["clone", "--quiet", remote, clone])
     {:ok, issue} = Rail.Issues.create_issue(scope, project, %{title: "Issue", description: "A task's checkout"})
     {:ok, task} = Rail.Pipeline.create_task(issue, :engineer)
     {:ok, task} = Rail.Pipeline.update_task(task, Map.new(Keyword.get(opts, :task, [])))

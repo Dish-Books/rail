@@ -46,6 +46,19 @@ defmodule Rail.Git.Actions.CheckPushTest do
     assert {:error, :history_rewritten} = Git.check_push(task)
   end
 
+  test "tells rewritten history from the pushes Rail recorded, after Rail's disk lost the task's repository", %{
+    task: task,
+    repo: repo,
+    checkout: checkout,
+    push: push
+  } do
+    assert :ok = push.()
+    git!(checkout, ["commit", "--amend", "--allow-empty", "-m", "the work, reworded"])
+    File.rm_rf!(repo)
+
+    assert {:error, :history_rewritten} = Git.check_push(task)
+  end
+
   test "a remote someone else pushed to outside Rail is said so, and merging it in is the way on", %{
     task: %{branch_name: branch} = task,
     checkout: checkout,

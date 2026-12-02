@@ -553,13 +553,7 @@ defmodule Rail.Pipeline.Actions.RunFinishedTest do
     task: task,
     exited: exited
   } do
-    design_dir = Path.join(task.scratch_path, "design")
-    File.mkdir_p!(design_dir)
-
-    File.write!(
-      Path.join(design_dir, "manifest.json"),
-      ~s({"options": [{"key": "a", "title": "A"}, {"key": "b", "title": "B"}]})
-    )
+    put_design(task, [%{key: "a", title: "A"}, %{key: "b", title: "B"}])
 
     {_run, os_process} = exited.(:plan, %{})
 
@@ -575,18 +569,7 @@ defmodule Rail.Pipeline.Actions.RunFinishedTest do
     task: task,
     exited: exited
   } do
-    design_dir = Path.join(task.scratch_path, "design")
-    File.mkdir_p!(design_dir)
-
-    File.write!(
-      Path.join(design_dir, "manifest.json"),
-      ~s({"options": [{"key": "a", "title": "A"}, {"key": "b", "title": "B"}, {"key": "c", "title": "C"}]})
-    )
-
-    for key <- ["a", "b", "c"] do
-      File.write!(Path.join(design_dir, "#{key}.html"), "<p>#{key}</p>")
-      File.write!(Path.join(design_dir, "#{key}.png"), "png")
-    end
+    put_design(task, [%{key: "a", title: "A"}, %{key: "b", title: "B"}, %{key: "c", title: "C"}])
 
     {_run, os_process} = exited.(:plan, %{})
 
@@ -775,29 +758,26 @@ defmodule Rail.Pipeline.Actions.RunFinishedTest do
     setup %{task: task, worktree: worktree} do
       stub(Tools, :get_sandbox_file, fn %Task{}, _path -> {:error, :missing} end)
 
-      clone = Path.join(task.scratch_path, "clone")
-      File.mkdir_p!(clone)
-      File.write!(Path.join(clone, ".env"), "FOO=bar\n")
       unique = System.unique_integer([:positive])
 
-      {:ok, %Project{id: project_id}} =
+      {:ok, %Project{id: project_id} = project} =
         Projects.create_project(system_scope(), %{
           name: "Setup Env",
           github_repo: "example/setup-env-#{unique}",
           github_installation_id: 1,
           key: "senv#{unique}",
           default_branch: "main",
-          clone_path: clone,
           setup_script: "scripts/setup.sh"
         })
 
+      project |> Project.env_file_changeset("FOO=bar\n") |> Repo.update!()
       {:ok, task} = Pipeline.update_task(task, %{stage: :review, checkout_path: worktree})
       Repo.update_all(from(t in Task, where: t.id == ^task.id), set: [project_id: project_id])
 
       :ok
     end
 
-    test "that succeeded leaves the clone's lines in the checkout's .env", %{worktree: worktree, exited: exited} do
+    test "that succeeded leaves the project's lines in the checkout's .env", %{worktree: worktree, exited: exited} do
       {_run, os_process} = exited.(:engineer, %{})
       os_process = os_process |> OsProcess.changeset(%{kind: :setup}) |> Repo.update!()
       env = Path.join(worktree, ".env")
@@ -947,24 +927,21 @@ defmodule Rail.Pipeline.Actions.RunFinishedTest do
       run: run,
       setup_process: setup_process
     } do
-      clone = Path.join(task.scratch_path, "clone")
-      File.mkdir_p!(clone)
-      File.write!(Path.join(clone, ".env"), "FOO=bar\n")
       stub(Tools, :get_sandbox_file, fn _task, _path -> {:error, :missing} end)
       stub(Tools, :put_sandbox_files, fn _task, _files -> {:error, "eisdir"} end)
       unique = System.unique_integer([:positive])
 
-      {:ok, %Project{id: project_id}} =
+      {:ok, %Project{id: project_id} = project} =
         Projects.create_project(system_scope(), %{
           name: "Setup Env Beside",
           github_repo: "example/setup-env-beside-#{unique}",
           github_installation_id: 1,
           key: "senvb#{unique}",
           default_branch: "main",
-          clone_path: clone,
           setup_script: "scripts/setup.sh"
         })
 
+      project |> Project.env_file_changeset("FOO=bar\n") |> Repo.update!()
       Repo.update_all(from(t in Task, where: t.id == ^task.id), set: [project_id: project_id])
 
       assert {:ok, %Run{status: :running, error: "Rail could not write the project's .env into the checkout" <> _rest}} =

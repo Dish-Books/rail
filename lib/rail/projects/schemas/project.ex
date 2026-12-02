@@ -2,12 +2,12 @@ defmodule Rail.Projects.Schemas.Project do
   @moduledoc false
   use Rail.Schema
 
-  alias Rail.Git
   alias Rail.Issues.Schemas.Issue
   alias Rail.Projects.Schemas.PlatformPath
   alias Rail.Projects.Schemas.PlatformSettings
   alias Rail.Projects.Schemas.SlackChannel
   alias Rail.Projects.Schemas.SlackWorkspace
+  alias Rail.Types.EncryptedBinary
   alias Rail.Users.Schemas.User
 
   @primary_key {:id, UXID, autogenerate: true, prefix: "prj"}
@@ -17,7 +17,7 @@ defmodule Rail.Projects.Schemas.Project do
     field :github_installation_id, :integer
     field :key, :string
     field :default_branch, :string
-    field :clone_path, :string
+    field :env_file, EncryptedBinary, redact: true
     field :active, :boolean, default: true
     field :setup_script, :string
     field :sandbox_image, :string
@@ -55,7 +55,6 @@ defmodule Rail.Projects.Schemas.Project do
     :github_installation_id,
     :key,
     :default_branch,
-    :clone_path,
     :active,
     :setup_script,
     :sandbox_image,
@@ -76,7 +75,6 @@ defmodule Rail.Projects.Schemas.Project do
     :github_installation_id,
     :key,
     :default_branch,
-    :clone_path,
     :ci_reserved_cpus
   ]
 
@@ -88,7 +86,6 @@ defmodule Rail.Projects.Schemas.Project do
     |> validate_length(:key, max: 20)
     |> unique_constraint(:key)
     |> lock_key_once_issues_exist()
-    |> validate_change(:clone_path, &validate_clone_path/2)
     |> validate_change(:setup_script, &validate_setup_script/2)
     |> validate_format(:sandbox_image, ~r/\A[a-z0-9][a-z0-9._\/:@-]*\z/, message: "must be an image reference")
     |> validate_number(:ci_timeout_minutes, greater_than: 0, message: "must be at least a minute")
@@ -106,6 +103,12 @@ defmodule Rail.Projects.Schemas.Project do
       if platforms == Enum.uniq(platforms), do: [], else: [platform_settings: "has a platform twice"]
     end)
   end
+
+  @doc "Sets `project`'s `.env`, the text Rail writes into each of its task checkouts."
+  def env_file_changeset(%__MODULE__{} = project, text) when is_binary(text), do: change(project, env_file: text)
+
+  @doc "Where Rail keeps `project`'s clone, a cache it clones again from GitHub whenever it is missing."
+  def clone_path(%__MODULE__{id: id}) when is_binary(id), do: Path.join(Rail.projects_root(), id)
 
   @doc """
   What `platform` runs with on `project`: its setup script, toolchain command, CI command and timeout, the CPUs and
@@ -194,10 +197,6 @@ defmodule Rail.Projects.Schemas.Project do
     if get_field(changeset, :learnings_channel_external_id),
       do: validate_required(changeset, [:learnings_slack_workspace_id]),
       else: changeset
-  end
-
-  defp validate_clone_path(:clone_path, path) do
-    if Git.git_repo?(path), do: [], else: [clone_path: "is not a git repository"]
   end
 
   defp validate_setup_script(:setup_script, path) do

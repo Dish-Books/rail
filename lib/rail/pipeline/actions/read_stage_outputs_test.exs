@@ -32,14 +32,9 @@ defmodule Rail.Pipeline.Actions.ReadStageOutputsTest do
            ] = Pipeline.read_stage_outputs(task)
   end
 
-  test "a file left empty or not UTF-8 reads as not saved", %{task: task} do
-    path = Path.join([task.scratch_path, "stages", "4-license-check.md"])
-    File.mkdir_p!(Path.dirname(path))
+  test "an output saved under a name its stage no longer has reads as not saved", %{task: task} do
+    put_stage_output(task, 4, "Licence check", "All MIT.")
 
-    File.write!(path, <<0xFF, 0xFE, 0x00>>)
-    assert [] = Pipeline.read_stage_outputs(task)
-
-    File.write!(path, "\n  \n")
     assert [] = Pipeline.read_stage_outputs(task)
   end
 end

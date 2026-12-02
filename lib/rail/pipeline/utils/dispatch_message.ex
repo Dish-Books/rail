@@ -160,7 +160,7 @@ defmodule Rail.Pipeline.Utils.DispatchMessage do
   defp system_prompt(%Task{}, %Role{} = role), do: role.system_prompt
 
   defp unheard_pick(%Run{} = run, %Task{} = task, message) do
-    with %{picked: key, options: options} when is_binary(key) <- Pipeline.read_design(task, pages: false),
+    with %{picked: key, options: options} when is_binary(key) <- Pipeline.read_design(task),
          %{title: title} <- Enum.find(options, &(&1.key == key)),
          false <- match?(%Round{design: %{key: ^key}}, Pipeline.read_plan(task)),
          false <- String.contains?(message, "(#{key}).") do

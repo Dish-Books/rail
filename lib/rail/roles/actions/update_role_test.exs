@@ -14,8 +14,7 @@ defmodule Rail.Roles.Actions.UpdateRoleTest do
         github_repo: "org/update-role",
         github_installation_id: 4405,
         key: "URL",
-        default_branch: "main",
-        clone_path: "/tmp/repos/update-role"
+        default_branch: "main"
       })
       |> Repo.insert!()
 

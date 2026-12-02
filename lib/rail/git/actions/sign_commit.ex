@@ -2,11 +2,12 @@ defmodule Rail.Git.Actions.SignCommit do
   @moduledoc """
   Signs a commit or tag a task's sandbox made, as `rail-sign` asks on git's behalf, with the key of the person the
   ticket belongs to, which never leaves Rail. Only an object that says it is theirs is signed: one whose committer, or
-  a tag's tagger, is the task's identity, so a sandbox cannot have Rail vouch for anyone else's work.
+  a tag's tagger, is the task's identity, so a sandbox cannot have Rail vouch for anyone else's work. The key is
+  written only for the signing, to a file of its own in a folder under the system's temp directory that is removed
+  after, since ssh-keygen signs with a file rather than an agent, and a machine's agent may know only its own keys.
   """
 
   import Rail.Git.Utils.CommitAuthor
-  import Rail.Git.Utils.SigningKeyFile
 
   alias Rail.Pipeline.Schemas.Task
   alias Rail.Tools
@@ -23,7 +24,7 @@ defmodule Rail.Git.Actions.SignCommit do
          {:ok, type, email} <- signer(payload),
          true <- email == author.email || {:error, :not_the_task_identity},
          :ok <- well_formed(type, payload) do
-      sign(signing_key_file(task, key, public), payload)
+      sign(key, public, payload)
     end
   end
 
@@ -64,8 +65,14 @@ defmodule Rail.Git.Actions.SignCommit do
     end)
   end
 
-  defp sign(key_file, payload) do
+  defp sign(key, public, payload) do
     in_temp(payload, fn file ->
+      key_file = Path.join(Path.dirname(file), "key")
+      File.write!(key_file, "", [:exclusive])
+      File.chmod!(key_file, 0o600)
+      File.write!(key_file, key)
+      File.write!(key_file <> ".pub", public)
+
       case Tools.run("ssh-keygen", ["-Y", "sign", "-q", "-n", "git", "-f", key_file, file], stderr_to_stdout: true) do
         {_output, 0} -> {:ok, File.read!(file <> ".sig")}
         {output, _code} -> {:error, String.trim(output)}

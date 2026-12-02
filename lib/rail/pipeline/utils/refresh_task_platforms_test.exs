@@ -23,7 +23,6 @@ defmodule Rail.Pipeline.Utils.RefreshTaskPlatformsTest do
         github_installation_id: 1,
         key: "RTP#{System.unique_integer([:positive])}",
         default_branch: "main",
-        clone_path: "/tmp/repos/refresh",
         platform_paths: [%{glob: "lib/rail_web/**", platform: :ios}, %{glob: "mobile/android/**", platform: :android}]
       })
       |> Repo.insert!()

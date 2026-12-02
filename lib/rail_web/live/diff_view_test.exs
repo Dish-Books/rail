@@ -476,6 +476,7 @@ defmodule RailWeb.Live.DiffViewTest do
 
   test "a comment takes pictures, which a picture's remove takes out, and is saved with pictures alone and shown once sent",
        %{conn: conn, task: task} do
+    bucket = stub_bucket()
     {:ok, view, _html} = live(conn, ~p"/tasks/#{task.id}")
     diff = with_target(view, "#diff-view")
 
@@ -508,7 +509,7 @@ defmodule RailWeb.Live.DiffViewTest do
     assert [%DiffComment{id: id, body: "", images: [file]}] =
              Repo.all(from c in DiffComment, where: c.task_id == ^task.id)
 
-    assert File.read!(Path.join([task.scratch_path, "attachments", file])) == "PNG"
+    assert bucket_objects(bucket)["tasks/#{task.id}/attachments/#{file}"] == {"image/png", "PNG"}
     assert has_element?(view, "#diff-comment-#{id} img[src='/tasks/#{task.id}/attachments/#{file}']")
 
     Repo.update_all(from(c in DiffComment, where: c.id == ^id), set: [status: :sent])

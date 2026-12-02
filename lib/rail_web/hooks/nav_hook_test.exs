@@ -28,7 +28,6 @@ defmodule RailWeb.Hooks.NavHookTest do
         github_installation_id: 13_120,
         key: "OTHNH",
         default_branch: "main",
-        clone_path: "/tmp/repos/nav-hook-other",
         active: true
       })
 

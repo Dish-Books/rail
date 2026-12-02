@@ -1,8 +1,8 @@
 defmodule Rail.Tools.Actions.CaptureDeviceEvidence do
   @moduledoc """
-  Saves a picture of the screen of the iOS simulator or Android emulator an agent's process drives, in its
-  platform's QA folder under a name Rail chooses, as `capture_browser_evidence/4` does the browser's: `simctl io
-  screenshot` or `adb exec-out screencap`, taken in the sandbox and brought to Rail's copy of the folder.
+  Takes a picture of the screen of the iOS simulator or Android emulator an agent's process drives, at a path in its
+  platform's QA folder Rail chooses, as `capture_browser_evidence/3` does the browser's: `simctl io screenshot` or
+  `adb exec-out screencap`, taken in the sandbox and read back over its socket.
   """
 
   alias Rail.Pipeline.Schemas.Task
@@ -11,9 +11,10 @@ defmodule Rail.Tools.Actions.CaptureDeviceEvidence do
   alias Rail.Tools.Schemas.OsProcess
 
   @doc """
-  Captures the device of `os_process`'s platform as `name` and returns `{:ok, path, picture}`: the path relative to
-  the task's QA folder, under the platform's own folder, which is what a finding's evidence cites, and the JPEG.
-  `opts` takes the screen state's `:key`.
+  Captures the device of `os_process`'s platform as `name` and returns `{:ok, path, picture, picture}`, as
+  `capture_browser_evidence/3` does: the path relative to the task's QA folder, under the platform's own folder,
+  which is what a finding's evidence cites, and the JPEG, which is also the copy to show. `opts` takes the screen
+  state's `:key`.
   """
   def capture_device_evidence(%OsProcess{platform: platform} = os_process, name, opts)
       when platform in [:ios, :android] do
@@ -28,9 +29,8 @@ defmodule Rail.Tools.Actions.CaptureDeviceEvidence do
     path = Path.join([scratch, "qa", file])
 
     with {:ok, _output} <- Tools.run_device(os_process, "shot", file: path),
-         :ok <- Tools.fetch_scratch_file(os_process.task, path, platform: platform),
-         {:ok, picture} <- File.read(path) do
-      {:ok, file, picture}
+         {:ok, picture} <- Tools.get_sandbox_file(os_process.task, path) do
+      {:ok, file, picture, picture}
     end
   end
 

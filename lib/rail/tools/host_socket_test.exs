@@ -23,8 +23,7 @@ defmodule Rail.Tools.HostSocketTest do
         github_repo: "example/#{key}",
         github_installation_id: 1,
         key: key,
-        default_branch: "main",
-        clone_path: "/tmp/#{key}/clone"
+        default_branch: "main"
       })
 
     tasks =

@@ -566,12 +566,12 @@ defmodule RailWeb.SupportLiveTest do
 
   test "a picture alone goes to the agent and shows in the chat; a file that is not one comes back out", %{
     conn: conn,
-    conversation: %{id: conversation_id} = conversation,
+    conversation: %{id: conversation_id},
     pass: pass,
     result: result
   } do
     pass.(result)
-    on_exit(fn -> File.rm_rf(Path.join(Conversation.scratch_path(conversation), "chat-images")) end)
+    bucket = stub_bucket()
     {:ok, view, _html} = live(conn, ~p"/support/#{conversation_id}")
 
     view
@@ -596,7 +596,7 @@ defmodule RailWeb.SupportLiveTest do
     view |> form("#support-chat-form", %{"chat_message" => %{"text" => ""}}) |> render_submit()
 
     assert [%ChatMessage{text: "", images: [file]}] = Repo.all(from c in ChatMessage, where: c.author == :person)
-    assert File.read!(Path.join([Conversation.scratch_path(conversation), "chat-images", file])) == "png bytes"
+    assert bucket_objects(bucket)["chats/support/#{conversation_id}/#{file}"] == {"image/png", "png bytes"}
 
     assert has_element?(
              view,

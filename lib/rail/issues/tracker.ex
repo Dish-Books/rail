@@ -8,7 +8,6 @@ defmodule Rail.Issues.Tracker do
   import Ecto.Query
   import Rail.Issues.Utils.WriteIssueStatus
 
-  alias Rail.Issues.Clients.ObjectStorage
   alias Rail.Issues.Schemas.Comment
   alias Rail.Issues.Schemas.Cycle
   alias Rail.Issues.Schemas.Issue
@@ -17,6 +16,7 @@ defmodule Rail.Issues.Tracker do
   alias Rail.Projects.Schemas.Project
   alias Rail.Repo
   alias Rail.Scope
+  alias Rail.Storage
   alias Rail.Users.Schemas.User
 
   @ranks %{todo: 0, in_progress: 1, in_review: 2, done: 3}
@@ -96,13 +96,13 @@ defmodule Rail.Issues.Tracker do
   def upload_asset(%Issue{id: issue_id}, filename, content_type, data_binary) do
     name = "#{Ecto.UUID.generate()}-#{calculate_asset_name(filename)}"
 
-    with :ok <- ObjectStorage.put_object("#{issue_id}/#{name}", content_type, data_binary),
+    with :ok <- Storage.put_object("#{issue_id}/#{name}", content_type, data_binary),
          do: {:ok, RailWeb.Endpoint.url() <> "/issues/#{issue_id}/assets/#{name}"}
   end
 
   def get_asset(%Issue{id: issue_id}, name) do
     if Regex.match?(@asset_name, name),
-      do: ObjectStorage.get_object("#{issue_id}/#{name}"),
+      do: Storage.get_object("#{issue_id}/#{name}"),
       else: {:error, :not_found}
   end
 

@@ -1090,6 +1090,8 @@ defmodule Rail.Triage.Actions.TriageThreadTest do
       request: request,
       result_path: result_path
     } do
+      stub_bucket()
+
       assert {:ok, %ChatMessage{author: :person, text: "Drop item 3.", images: [file]}} =
                Triage.send_triage_chat(scope, thread, %{"text" => "Drop item 3."}, [%{name: "s.png", data: "png"}])
 

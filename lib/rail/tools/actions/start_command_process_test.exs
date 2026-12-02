@@ -23,8 +23,7 @@ defmodule Rail.Tools.Actions.StartCommandProcessTest do
         github_repo: "org/command-#{System.unique_integer([:positive])}",
         github_installation_id: System.unique_integer([:positive]),
         key: "CMD",
-        default_branch: "main",
-        clone_path: Path.join(tmp_dir, "clone")
+        default_branch: "main"
       })
       |> Repo.insert!()
 
@@ -64,27 +63,25 @@ defmodule Rail.Tools.Actions.StartCommandProcessTest do
     {:ok, run} =
       Pipeline.create_run(%{task_id: task.id, role_id: role.id, status: :running, started_at: DateTime.utc_now()})
 
-    %{run: run, checkout_path: checkout_path, clone_path: project.clone_path}
+    %{run: run, checkout_path: checkout_path}
   end
 
-  test "runs the command through a shell in the checkout, which writes how it exited where Rail reads it", %{
+  test "runs the command through a shell in the checkout, writing nothing on Rail's disk", %{
     run: run,
     checkout_path: checkout_path
   } do
     assert {:ok, %OsProcess{kind: :setup, status: :running, command: "./setup.sh"} = os_process} =
              Tools.start_command_process(run, :setup, "./setup.sh", env: %{"FOO" => "bar"})
 
-    exit_path = OsProcess.exit_path(os_process)
-    script = "(\n./setup.sh\n)\nstatus=$?\necho $status > \"$__RAIL_EXIT_PATH\"\nexit $status\n"
-
     assert %{
-             "argv" => ["/bin/sh", "-c", ^script],
+             "argv" => ["/bin/sh", "-c", "./setup.sh"],
              "cwd" => ^checkout_path,
-             "env" => %{"FOO" => "bar", "__RAIL_EXIT_PATH" => ^exit_path},
+             "env" => %{"FOO" => "bar"} = env,
              "stderr" => "merge"
            } = Jason.decode!(Repo.reload!(os_process).launch)
 
-    assert {:ok, ""} = File.read(os_process.stream_path)
+    refute Map.has_key?(env, "__RAIL_EXIT_PATH")
+    refute File.exists?(Path.dirname(os_process.stream_path))
   end
 
   test "is given a deadline as far off as its timeout, and the commit it runs against", %{run: run} do
@@ -130,10 +127,10 @@ defmodule Rail.Tools.Actions.StartCommandProcessTest do
     assert {:ok, %OsProcess{status: :waiting_for_resources} = android} =
              Tools.start_command_process(run, :ci, "gradle test", platform: :android)
 
-    assert %{"args" => ["-c", "(\nrsync -a --delete " <> _rest]} = Jason.decode!(Repo.reload!(android).launch)
+    assert %{"args" => ["-c", "rsync -a --delete " <> _rest]} = Jason.decode!(Repo.reload!(android).launch)
 
     assert {:ok, %OsProcess{status: :running} = web} = Tools.start_command_process(run, :ci, "mix test", platform: :web)
-    assert %{"argv" => ["/bin/sh", "-c", "(\nmix test\n)" <> _rest]} = Jason.decode!(Repo.reload!(web).launch)
+    assert %{"argv" => ["/bin/sh", "-c", "mix test"]} = Jason.decode!(Repo.reload!(web).launch)
   end
 
   describe "a setup beside Plan's agent" do

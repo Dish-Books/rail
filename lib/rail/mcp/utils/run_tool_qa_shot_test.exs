@@ -3,16 +3,13 @@ defmodule Rail.Mcp.Utils.RunToolQaShotTest do
 
   import Rail.Mcp.Utils.RunToolQaShot
 
-  alias Rail.Pipeline.Schemas.Task
+  alias Rail.Pipeline.Schemas.QaShot
+  alias Rail.Storage.Clients.ObjectStorage
   alias Rail.Tools
   alias Rail.Tools.BrowserSession
   alias Rail.Tools.Schemas.OsProcess
 
-  setup do
-    unique = System.unique_integer([:positive])
-    scratch = Path.join([System.tmp_dir!(), "rail_qa_shot_test", to_string(unique)])
-    on_exit(fn -> File.rm_rf(scratch) end)
-
+  setup %{project: project} do
     flat = File.read!("test/support/fixtures/flat_page.png")
     empty_list = File.read!("test/support/fixtures/empty_list_page.png")
     viewport = %{"pageX" => 0, "pageY" => 0, "clientWidth" => 1920, "clientHeight" => 1080, "scale" => 1}
@@ -23,11 +20,18 @@ defmodule Rail.Mcp.Utils.RunToolQaShotTest do
       _session, _method, _params -> {:ok, %{"data" => Base.encode64("jpeg bytes")}}
     end)
 
-    %{task: %Task{id: "tsk_shot_#{unique}", scratch_path: scratch}, flat: flat, viewport: viewport}
+    %{task: learnings_task(project, "QSH-1", :review), flat: flat, viewport: viewport}
   end
 
   test "photographs the browser it names and says where it was saved, with the picture", %{task: task} do
     expect(Tools, :start_browser_session, fn ^task, "explorer-1", [{:existing, true} | _opts] -> {:ok, self()} end)
+    prefix = "/rail_bucket/tasks/#{task.id}/qa/shots/the-saved-bill-"
+
+    Req.Test.expect(ObjectStorage, fn %{method: "PUT"} = conn ->
+      assert String.starts_with?(conn.request_path, prefix)
+      assert {:ok, "jpeg bytes", conn} = Plug.Conn.read_body(conn)
+      Plug.Conn.send_resp(conn, 200, "")
+    end)
 
     assert {:ok, "Saved as shots/the-saved-bill-" <> said, "jpeg bytes"} =
              run_tool_qa_shot(task, %{"name" => "The saved bill", "browser" => "explorer-1"}, stage: :qa)
@@ -35,13 +39,22 @@ defmodule Rail.Mcp.Utils.RunToolQaShotTest do
     assert said =~ "the picture is attached"
     assert said =~ "Cite the path in your report"
     refute said =~ "back at its own width"
+    assert [%QaShot{file: "shots/the-saved-bill-" <> _name}] = Repo.all(QaShot)
+  end
 
-    assert [saved] = Path.wildcard(Path.join([task.scratch_path, "qa", "shots", "the-saved-bill-*.jpg"]))
-    assert File.read!(saved) == "jpeg bytes"
+  test "a shot the bucket will not keep is an error, and no shot", %{task: task} do
+    stub(Tools, :start_browser_session, fn _task, _name, _opts -> {:ok, self()} end)
+    Req.Test.expect(ObjectStorage, &Plug.Conn.send_resp(&1, 503, "down"))
+
+    assert {:error, {:storage_error, 503, "down"}} =
+             run_tool_qa_shot(task, %{"name" => "The saved bill", "browser" => "explorer-1"}, stage: :qa)
+
+    assert [] = Repo.all(QaShot)
   end
 
   test "a shot that names no browser photographs QA's own", %{task: task} do
     expect(Tools, :start_browser_session, fn ^task, "qa", [{:existing, false} | _opts] -> {:ok, self()} end)
+    Req.Test.expect(ObjectStorage, &Plug.Conn.send_resp(&1, 200, ""))
 
     assert {:ok, "Saved as shots/signed-in-" <> _said, _picture} =
              run_tool_qa_shot(task, %{"name" => "Signed in"}, stage: :qa)
@@ -53,7 +66,7 @@ defmodule Rail.Mcp.Utils.RunToolQaShotTest do
     assert {:refused, "No browser named `typo` on this task." <> _rest} =
              run_tool_qa_shot(task, %{"name" => "Signed in", "browser" => "typo"}, stage: :qa)
 
-    refute File.exists?(Path.join([task.scratch_path, "qa", "shots"]))
+    assert [] = Repo.all(QaShot)
   end
 
   test "a shot without a name, or with one that is not text, is refused before any browser", %{task: task} do
@@ -87,17 +100,19 @@ defmodule Rail.Mcp.Utils.RunToolQaShotTest do
              run_tool_qa_shot(task, %{"name" => "The saved bill", "browser" => "explorer-1"}, stage: :qa)
 
     assert said =~ "report that with its URL and the steps that reach it, as text"
-    refute File.exists?(Path.join([task.scratch_path, "qa", "shots"]))
+    assert [] = Repo.all(QaShot)
   end
 
   test "a width is the width the page is laid out at for the picture", %{task: task} do
     stub(Tools, :start_browser_session, fn _task, _name, _opts -> {:ok, self()} end)
 
-    expect(Tools, :capture_browser_evidence, fn _session, ^task, "Bill list at 768", [width: 768] ->
-      {:ok, "shots/bill-list-at-768-1.jpg", "jpeg bytes"}
+    expect(Tools, :capture_browser_evidence, fn _session, "Bill list at 768", [width: 768] ->
+      {:ok, "shots/bill-list-at-768-1.jpg", "jpeg bytes", "preview"}
     end)
 
-    assert {:ok, "Saved as shots/bill-list-at-768-1.jpg, and the picture is attached." <> said, "jpeg bytes"} =
+    Req.Test.expect(ObjectStorage, &Plug.Conn.send_resp(&1, 200, ""))
+
+    assert {:ok, "Saved as shots/bill-list-at-768-1.jpg, and the picture is attached." <> said, "preview"} =
              run_tool_qa_shot(task, %{"name" => "Bill list at 768", "browser" => "explorer-1", "width" => 768},
                stage: :qa
              )
@@ -108,11 +123,13 @@ defmodule Rail.Mcp.Utils.RunToolQaShotTest do
   test "a width of nil is the tab's own width", %{task: task} do
     stub(Tools, :start_browser_session, fn _task, _name, _opts -> {:ok, self()} end)
 
-    expect(Tools, :capture_browser_evidence, fn _session, ^task, "Bill list", [width: nil] ->
-      {:ok, "shots/bill-list-1.jpg", "jpeg bytes"}
+    expect(Tools, :capture_browser_evidence, fn _session, "Bill list", [width: nil] ->
+      {:ok, "shots/bill-list-1.jpg", "jpeg bytes", "preview"}
     end)
 
-    assert {:ok, "Saved as shots/bill-list-1.jpg, and the picture is attached." <> _rest, "jpeg bytes"} =
+    Req.Test.expect(ObjectStorage, &Plug.Conn.send_resp(&1, 200, ""))
+
+    assert {:ok, "Saved as shots/bill-list-1.jpg, and the picture is attached." <> _rest, "preview"} =
              run_tool_qa_shot(task, %{"name" => "Bill list", "browser" => "explorer-1", "width" => nil}, stage: :qa)
   end
 
@@ -129,7 +146,11 @@ defmodule Rail.Mcp.Utils.RunToolQaShotTest do
     android = %OsProcess{platform: :android}
     reject(Tools, :start_browser_session, 3)
 
-    expect(Tools, :capture_device_evidence, fn ^android, "Bill list" -> {:ok, "android/shots/bill-list-1.jpg", "jpeg"} end)
+    expect(Tools, :capture_device_evidence, fn ^android, "Bill list" ->
+      {:ok, "android/shots/bill-list-1.jpg", "jpeg", "jpeg"}
+    end)
+
+    Req.Test.expect(ObjectStorage, &Plug.Conn.send_resp(&1, 200, ""))
 
     assert {:ok, "Saved as android/shots/bill-list-1.jpg" <> said, "jpeg"} =
              run_tool_qa_shot(task, %{"name" => "Bill list"}, stage: :qa, os_process: android)

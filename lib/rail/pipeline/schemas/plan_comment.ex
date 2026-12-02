@@ -103,7 +103,7 @@ defmodule Rail.Pipeline.Schemas.PlanComment do
 
   @doc """
   Writes `comments`, one person's round in `calculate_round/1` order, as the one message Plan is sent, numbered as
-  the tray numbers them. `design` is the task's design as `read_design/2` reads it, for the option's title. A comment
+  the tray numbers them. `design` is the task's design as `read_design/1` reads it, for the option's title. A comment
   with pictures names their files, which go with the message as its attachments in the same order.
   """
   def calculate_message(comments, design) do

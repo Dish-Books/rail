@@ -22,8 +22,7 @@ defmodule Rail.Tools.FollowerSupervisorTest do
         github_repo: "org/supervisor-#{System.unique_integer([:positive])}",
         github_installation_id: System.unique_integer([:positive]),
         key: "SUP",
-        default_branch: "main",
-        clone_path: Path.join(tmp_dir, "clone")
+        default_branch: "main"
       })
       |> Repo.insert!()
 

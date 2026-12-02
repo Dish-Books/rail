@@ -89,7 +89,6 @@ defmodule Rail.Pipeline.Actions.StartPlanRun do
   defp spawn_os_process(%Run{task: %Task{} = task, role: %Role{} = role} = run, checkout_path) do
     task = Repo.preload(task, [issue: [comments: :replies]], force: true)
     :ok = update_plan_branch(%{run | task: task})
-    File.mkdir_p!(Path.join(task.scratch_path, "design"))
 
     prompt =
       Pipeline.build_prompt(
@@ -154,7 +153,7 @@ defmodule Rail.Pipeline.Actions.StartPlanRun do
       on?.(:product) &&
         "The ticket first. Save it with `save_plan`, giving its `title` and `description`, as soon as you have a draft, so the human can read it while you work.",
       on?.(:design) &&
-        "Then the design, only when the change has a screen: look at the app as it is in your browser first, then three options, each saved with `save_design_option`. Any change a person can see on a screen counts, its copy included: a one-word change to visible text still gets its options. Only when nothing anyone sees changes are there no options: skip them and say so in one line.",
+        "Then the design, only when the change has a screen: look at the app as it is in your browser first, then three options, each saved with `save_design_option`. Any change a person can see on a screen gets its three options, its copy included: a one-word change to visible text does, even when the ticket gives the new words exactly. This is not yours to weigh against the ticket. Only when nothing anyone sees changes are there no options: skip them and say so in one line.",
       (on?.(:architect) and on?.(:design)) &&
         "Then the implementation plan, saved with `save_plan` as `plan`. Write everything that does not hang on the screen first. Once the options are saved, either write the screen-specific details for the option you recommend, naming it as `design` when you save, or leave them until the pick. Never plan for all of them.",
       (on?.(:architect) and not on?.(:design)) &&
@@ -295,7 +294,7 @@ defmodule Rail.Pipeline.Actions.StartPlanRun do
   end
 
   defp saved(%Task{} = task, on?) do
-    design = Pipeline.read_design(task, pages: false)
+    design = Pipeline.read_design(task)
     round = Pipeline.read_plan(task)
 
     lines =

@@ -177,7 +177,7 @@ The runner pings every `ping_ms` (20 s), and reconnects with jittered backoff, 0
 ## Rail's side
 
 - `RailWeb.SandboxSocketController` checks the request and upgrades it to `Rail.Tools.RunnerSocket`, which registers the connection under the sandbox's id and runs `checkout` on each `hello` before anything else goes in.
-- **The task's repo** is a bare repository Rail keeps, with the project's bare repo as alternates. Every git read Rail does about a task runs there, after asking a running sandbox to `sync`. Rail never runs git in a folder a sandbox can write.
+- **The task's repo** is a bare repository Rail keeps, with the project's clone as alternates. Every git read Rail does about a task runs there, after asking a running sandbox to `sync`. Rail never runs git in a folder a sandbox can write. Both are caches on Rail's disk: a read that finds the repo gone queues `Rail.Git.Workers.RestoreTaskRepo`, which makes it again from `origin` (the branch as Rail last pushed it) and has the task's sandbox `sync` into it, starting a pod on its claim first when it has none.
 - **The Follower** parses a process's output from the socket into the run's log and acks it after each commit. Its liveness check reads the sandbox row: a sandbox ended because its pod failed or vanished settles the process with the pod's note.
 - **ReconcileSandboxes**, once a minute, compares the pods with the live sandboxes: a missing or failed pod ends its sandbox, a pod waiting to be scheduled updates its note and tells the running processes' runs, an idle sandbox stops, and a pod with no live sandbox is deleted.
 - **Boot** adopts each live sandbox's running processes by starting their Followers, which wait for the runner's `hello`.

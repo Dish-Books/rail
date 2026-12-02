@@ -16,8 +16,7 @@ defmodule Rail.Roles.Utils.LoadPromptsTest do
         github_repo: "org/load-prompts-#{id}",
         github_installation_id: id,
         key: "LP#{id}",
-        default_branch: "main",
-        clone_path: "/tmp/repos/load-prompts-#{id}"
+        default_branch: "main"
       })
       |> Repo.insert!()
 
@@ -84,8 +83,7 @@ defmodule Rail.Roles.Utils.LoadPromptsTest do
         github_repo: "#{project.github_repo}-other",
         github_installation_id: project.github_installation_id,
         key: "#{project.key}O",
-        default_branch: "main",
-        clone_path: "#{project.clone_path}-other"
+        default_branch: "main"
       })
       |> Repo.insert!()
 

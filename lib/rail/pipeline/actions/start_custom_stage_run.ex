@@ -28,7 +28,6 @@ defmodule Rail.Pipeline.Actions.StartCustomStageRun do
       when is_binary(name) do
     task = Repo.preload(task, [:project, issue: [comments: :replies]], force: true)
     %IssueStage{prompt: prompt} = Issue.custom_stage(task.issue, name)
-    File.mkdir_p!(task.scratch_path)
 
     prompt_text =
       Pipeline.build_prompt(

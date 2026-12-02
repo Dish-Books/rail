@@ -21,6 +21,13 @@ defmodule Rail.Git.Actions.BranchFingerprintTest do
     assert Git.branch_fingerprint(task) == nil
   end
 
+  test "returns nil for a repository git cannot read", %{task: task} do
+    File.rm_rf!(Task.repo_path(task))
+    File.mkdir_p!(Task.repo_path(task))
+
+    assert Git.branch_fingerprint(task) == nil
+  end
+
   test "a new commit advances head_sha", %{task: task, checkout: checkout} do
     fp1 = Git.branch_fingerprint(task)
 

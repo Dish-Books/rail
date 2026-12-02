@@ -15,7 +15,7 @@ defmodule RailWeb.Components.UpNextTest do
   alias Rail.Roles.Schemas.Role
   alias RailWeb.Components.UpNext
 
-  setup do
+  setup %{project: project} do
     stub(Rail.Git, :read_default_branch_file, fn _project, path -> {:error, "fatal: path '#{path}' does not exist"} end)
 
     scratch = Path.join(System.tmp_dir!(), "up_next_#{System.unique_integer([:positive])}")
@@ -30,7 +30,13 @@ defmodule RailWeb.Components.UpNextTest do
         completed_at: ~U[2026-01-01 10:00:00Z],
         questions: [],
         role: %Role{name: "#{stage} role", icon_name: "pi-robot", stage: Task.role_stage(stage)},
-        task: %Task{stage: stage, scratch_path: scratch, issue: %Issue{identifier: "UPN-1", title: "Invoice filters"}}
+        task: %Task{
+          id: "tsk_#{stage}",
+          project_id: project.id,
+          stage: stage,
+          scratch_path: scratch,
+          issue: %Issue{identifier: "UPN-1", title: "Invoice filters"}
+        }
       }
     end
 
@@ -41,7 +47,7 @@ defmodule RailWeb.Components.UpNextTest do
     assert render_component(&UpNext.up_next/1, runs: []) =~ "Nothing is waiting on you."
   end
 
-  test "every card's action is its verb", %{waiting: waiting, scratch: scratch} do
+  test "every card's action is its verb", %{waiting: waiting, project: project} do
     action = fn run ->
       (&UpNext.up_next/1)
       |> render_component(runs: [run])
@@ -67,13 +73,13 @@ defmodule RailWeb.Components.UpNextTest do
                action
              )
 
-    options = for key <- ["a", "b"], do: %{"key" => key, "title" => String.upcase(key)}
-    File.mkdir_p!(Path.join(scratch, "design"))
-    File.write!(Path.join(scratch, "design/manifest.json"), Jason.encode!(%{"options" => options}))
+    planned = learnings_task(project, "UPN-2", :plan)
+    put_design(planned, for(key <- ["a", "b"], do: %{key: key, title: String.upcase(key)}))
+    picking = %{waiting.(:plan) | task: %{waiting.(:plan).task | id: planned.id}}
 
-    assert "Pick" = action.(waiting.(:plan))
+    assert "Pick" = action.(picking)
 
-    for run <- [waiting.(:plan), asked, stopped, failed] do
+    for run <- [picking, asked, stopped, failed] do
       html = render_component(&UpNext.up_next/1, runs: [run])
 
       refute html =~ "Review the findings"
@@ -136,8 +142,8 @@ defmodule RailWeb.Components.UpNextTest do
   end
 
   test "a custom stage stopped with its file saved waits on approval, and without it needs a fix", %{
-    waiting: waiting,
-    scratch: scratch
+    project: project,
+    waiting: waiting
   } do
     stages = [
       %IssueStage{stage: :plan},
@@ -146,16 +152,19 @@ defmodule RailWeb.Components.UpNextTest do
       %IssueStage{stage: :review}
     ]
 
+    saved = learnings_task(project, "UPN-2", :review)
+    on_exit(fn -> File.rm_rf(saved.scratch_path) end)
+
     checking = %{
       waiting.(:custom)
       | stage_outcome: :in_progress,
         conversation_id: "sess_up_next_custom",
         role: %Role{name: "License check", icon_name: "pi-puzzle-piece", custom_stage: "License check"},
-        task: %Task{
-          stage: :custom,
-          custom_stage: "License check",
-          scratch_path: scratch,
-          issue: %Issue{identifier: "UPN-2", title: "Dependency updates", stages: stages}
+        task: %{
+          saved
+          | stage: :custom,
+            custom_stage: "License check",
+            issue: %{saved.issue | title: "Dependency updates", stages: stages}
         }
     }
 
@@ -164,8 +173,7 @@ defmodule RailWeb.Components.UpNextTest do
     assert html =~ ~r/data-qa="up-next-action".*>\s*Fix\s*</s
     assert html =~ "bg-red-500"
 
-    File.mkdir_p!(Path.join(scratch, "stages"))
-    File.write!(Path.join(scratch, "stages/3-license-check.md"), "sweet_xml 0.7.5 is AGPL-3.0.")
+    put_stage_output(saved, 3, "License check", "sweet_xml 0.7.5 is AGPL-3.0.")
 
     html = render_component(&UpNext.up_next/1, runs: [checking])
     assert html =~ "Ready for review"
@@ -473,34 +481,31 @@ defmodule RailWeb.Components.UpNextTest do
 
   test "a Plan run with options and no pick asks for the pick, as a card and as a row", %{
     waiting: waiting,
-    scratch: scratch
+    project: project
   } do
-    options = for key <- ["a", "b", "c"], do: %{"key" => key, "title" => String.upcase(key)}
-    File.mkdir_p!(Path.join(scratch, "design"))
-    File.write!(Path.join(scratch, "design/manifest.json"), Jason.encode!(%{"options" => options}))
+    planned = learnings_task(project, "UPN-3", :plan)
+    put_design(planned, for(key <- ["a", "b", "c"], do: %{key: key, title: String.upcase(key)}))
+    picking = %{waiting.(:plan) | task: %{waiting.(:plan).task | id: planned.id}}
 
-    html = render_component(&UpNext.up_next/1, runs: [waiting.(:plan)])
+    html = render_component(&UpNext.up_next/1, runs: [picking])
     assert html =~ "Waiting on you to pick a design."
     assert html =~ ~r/data-qa="up-next-action".*>\s*Pick\s*</s
 
-    html = render_component(&UpNext.up_next/1, runs: [waiting.(:engineer), waiting.(:plan)])
+    html = render_component(&UpNext.up_next/1, runs: [waiting.(:engineer), picking])
     assert html =~ ~r/id="up-next-row-run_plan".*pick a design.*>\s*Pick\s*</s
   end
 
   test "a Review run whose fix plan waits, out of date included, asks for its approval and opens the plan, also at Finalize",
-       %{waiting: waiting, scratch: scratch} do
-    File.mkdir_p!(Path.join(scratch, "fix_plans"))
+       %{project: project, waiting: waiting} do
+    saved = learnings_task(project, "UPN-1", :review)
+    on_exit(fn -> File.rm_rf(saved.scratch_path) end)
     sent = %{round: 1, findings: [], comments: [%{number: 1, kind: "diff", text: "Why?"}]}
 
     for stage <- [:review, :finalize] do
-      run = waiting.(stage)
-      run = %{run | role_id: "rol_lead", task: %{run.task | id: "tsk_#{stage}"}}
+      run = %{waiting.(stage) | role_id: "rol_lead", task: %{saved | stage: stage}}
       href = "/tasks/tsk_#{stage}?item=fix_plan"
 
-      File.write!(
-        Path.join(scratch, "fix_plans/UPN-1.json"),
-        Jason.encode!(Map.merge(sent, %{plan: "p", covered_comments: 1}))
-      )
+      put_fix_plan(saved, Map.merge(sent, %{plan: "p", covered_comments: 1}))
 
       card = (&UpNext.up_next/1) |> render_component(runs: [run]) |> Floki.parse_fragment!()
       assert [^href] = card |> Floki.find("[data-qa=up-next-featured]") |> Floki.attribute("href")
@@ -509,7 +514,7 @@ defmodule RailWeb.Components.UpNextTest do
 
       other = %{waiting.(:plan) | id: "run_first", completed_at: ~U[2025-12-31 10:00:00Z]}
       out_of_date = Map.merge(sent, %{plan: "p", covered_comments: 1, covered_keys: ["gone"], findings: [%{key: "gone"}]})
-      File.write!(Path.join(scratch, "fix_plans/UPN-1.json"), Jason.encode!(out_of_date))
+      put_fix_plan(saved, out_of_date)
 
       row =
         (&UpNext.up_next/1)
@@ -524,7 +529,7 @@ defmodule RailWeb.Components.UpNextTest do
     end
   end
 
-  test "no other row has a button", %{waiting: waiting, scratch: scratch} do
+  test "no other row has a button", %{project: project, waiting: waiting} do
     asked = %{
       waiting.(:review)
       | id: "run_asked",
@@ -541,10 +546,10 @@ defmodule RailWeb.Components.UpNextTest do
     assert [] = Floki.find(html, "button")
     assert 4 = html |> Floki.find("a[data-qa=up-next-row]") |> length()
 
-    lead = %{waiting.(:finalize) | role_id: "rol_lead", task: %{waiting.(:finalize).task | id: "tsk_finalize"}}
-    File.mkdir_p!(Path.join(scratch, "fix_plans"))
-    plan = %{round: 1, findings: [], comments: [], plan: "p", covered_comments: 0}
-    File.write!(Path.join(scratch, "fix_plans/UPN-1.json"), Jason.encode!(plan))
+    saved = learnings_task(project, "UPN-1", :finalize)
+    on_exit(fn -> File.rm_rf(saved.scratch_path) end)
+    lead = %{waiting.(:finalize) | role_id: "rol_lead", task: saved}
+    put_fix_plan(saved, %{round: 1, findings: [], comments: [], plan: "p", covered_comments: 0})
 
     html = (&UpNext.up_next/1) |> render_component(runs: [waiting.(:plan), lead]) |> Floki.parse_fragment!()
     assert [] = Floki.find(html, "button")
@@ -563,7 +568,7 @@ defmodule RailWeb.Components.UpNextTest do
     }
 
     for unsettled <- [writing, revising] do
-      File.write!(Path.join(scratch, "fix_plans/UPN-1.json"), Jason.encode!(unsettled))
+      put_fix_plan(saved, unsettled)
       html = (&UpNext.up_next/1) |> render_component(runs: [waiting.(:plan), lead]) |> Floki.parse_fragment!()
 
       assert [] = Floki.find(html, "button")

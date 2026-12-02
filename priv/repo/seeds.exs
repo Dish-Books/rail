@@ -30,7 +30,6 @@ default_project =
       github_installation_id: 1,
       default_branch: "main",
       key: "RAIL",
-      clone_path: "/var/rail/worktrees/rail",
       active: true
     })
     |> Repo.insert!()

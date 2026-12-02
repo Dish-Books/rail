@@ -30,8 +30,7 @@ defmodule Rail.Tools.Utils.GetFollowerPidTest do
         github_repo: "org/follower-pid-#{System.unique_integer([:positive])}",
         github_installation_id: System.unique_integer([:positive]),
         key: "FPD",
-        default_branch: "main",
-        clone_path: Path.join(tmp_dir, "clone")
+        default_branch: "main"
       })
       |> Repo.insert!()
 

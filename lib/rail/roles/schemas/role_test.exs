@@ -14,8 +14,7 @@ defmodule Rail.Roles.Schemas.RoleTest do
         github_repo: "org/role-schema",
         github_installation_id: 4401,
         key: "RSC",
-        default_branch: "main",
-        clone_path: "/tmp/repos/role-schema"
+        default_branch: "main"
       })
       |> Repo.insert!()
 

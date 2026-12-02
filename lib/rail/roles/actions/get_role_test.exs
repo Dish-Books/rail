@@ -13,8 +13,7 @@ defmodule Rail.Roles.Actions.GetRoleTest do
         github_repo: "org/get-role",
         github_installation_id: 4404,
         key: "GRL",
-        default_branch: "main",
-        clone_path: "/tmp/repos/get-role"
+        default_branch: "main"
       })
       |> Repo.insert!()
 

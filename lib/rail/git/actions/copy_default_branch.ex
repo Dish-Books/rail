@@ -9,9 +9,9 @@ defmodule Rail.Git.Actions.CopyDefaultBranch do
   Brings `task`'s repository up to the default branch the project's clone last fetched, as `origin`'s: the task's
   pod fetches it from there. Returns `:ok` or `{:error, output}`.
   """
-  def copy_default_branch(%Project{clone_path: clone_path, default_branch: branch}, %Task{} = task) do
+  def copy_default_branch(%Project{default_branch: branch} = project, %Task{} = task) do
     ref = "refs/remotes/origin/#{branch}"
-    fetch = ["fetch", "--quiet", "--no-write-fetch-head", clone_path, "+#{ref}:#{ref}"]
+    fetch = ["fetch", "--quiet", "--no-write-fetch-head", Project.clone_path(project), "+#{ref}:#{ref}"]
 
     case Tools.run("git", fetch, cd: Task.repo_path(task), stderr_to_stdout: true) do
       {_output, 0} -> :ok

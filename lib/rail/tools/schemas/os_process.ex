@@ -125,9 +125,6 @@ defmodule Rail.Tools.Schemas.OsProcess do
   def beside_agent?(%__MODULE__{kind: :setup, run: %Run{role: %Role{stage: :plan}}}), do: true
   def beside_agent?(%__MODULE__{}), do: false
 
-  @doc "Where a command process records the status it exited with."
-  def exit_path(%__MODULE__{stream_path: stream_path}), do: "#{stream_path}.exit"
-
   @doc """
   How a waiting process is to be started, as it was written when it joined the
   line, or the arguments and token a turn waiting for usage keeps.

@@ -13,12 +13,12 @@ defmodule RailWeb.TaskLiveTest do
   alias Rail.Git
   alias Rail.GitHub.Client
   alias Rail.Issues
-  alias Rail.Issues.Clients.ObjectStorage
   alias Rail.Issues.Schemas.Comment
   alias Rail.Issues.Schemas.Issue
   alias Rail.Issues.Schemas.IssueStage
   alias Rail.Learnings
   alias Rail.Pipeline
+  alias Rail.Pipeline.Schemas.DesignOption
   alias Rail.Pipeline.Schemas.DiffComment
   alias Rail.Pipeline.Schemas.Finding
   alias Rail.Pipeline.Schemas.PlanComment
@@ -32,6 +32,7 @@ defmodule RailWeb.TaskLiveTest do
   alias Rail.Repo
   alias Rail.Roles
   alias Rail.Scope
+  alias Rail.Storage.Clients.ObjectStorage
   alias Rail.Tools
   alias Rail.Tools.Schemas.Backend
   alias Rail.Tools.Schemas.BrowserSession
@@ -109,6 +110,8 @@ defmodule RailWeb.TaskLiveTest do
     {:ok, task} = Pipeline.create_task(issue, :plan)
     File.mkdir_p!(Path.join(task.scratch_path, "tickets"))
     on_exit(fn -> File.rm_rf(task.scratch_path) end)
+    bucket = stub_bucket()
+    stub(Tools, :get_sandbox_file, fn _task, path -> File.read(path) end)
 
     {:ok, run} =
       Pipeline.create_run(%{
@@ -127,7 +130,8 @@ defmodule RailWeb.TaskLiveTest do
       issue: issue,
       task: task,
       role: role,
-      run: run
+      run: run,
+      bucket: bucket
     }
   end
 
@@ -992,7 +996,8 @@ defmodule RailWeb.TaskLiveTest do
     test "a picture pasted into the answer box is saved as the answer and goes back with the round", %{
       conn: conn,
       task: task,
-      run: run
+      run: run,
+      bucket: bucket
     } do
       on_exit(fn -> File.rm_rf(task.scratch_path) end)
       test = self()
@@ -1015,7 +1020,7 @@ defmodule RailWeb.TaskLiveTest do
       refute has_element?(view, "#answer-attachments")
 
       [%Question{images: [file]}] = Repo.all(from q in Question, where: q.run_id == ^run.id and q.status == :answered)
-      assert File.read!(Path.join([task.scratch_path, "attachments", file])) == "PNG"
+      assert {"image/png", "PNG"} = bucket_objects(bucket)["tasks/#{task.id}/attachments/#{file}"]
 
       view |> element("#question-tab-0") |> render_click()
       assert has_element?(view, "#answer-held-#{String.replace(file, ".", "\\.")}")
@@ -1386,12 +1391,12 @@ defmodule RailWeb.TaskLiveTest do
 
     test "is offered with no Clean up beside it, and confirming stops the runs, deletes the task and opens the issue", %{
       conn: conn,
-      project: %{clone_path: clone_path},
+      project: %{id: project_id},
       task: %{checkout_path: checkout_path, branch_name: branch} = task,
       running: %Run{id: run_id}
     } do
       expect(Git, :delete_remote_branch, fn _project, ^branch -> :ok end)
-      expect(Git, :remove_task_checkout, fn %{clone_path: ^clone_path}, %{checkout_path: ^checkout_path} -> :ok end)
+      expect(Git, :remove_task_checkout, fn %{id: ^project_id}, %{checkout_path: ^checkout_path} -> :ok end)
       assert File.dir?(task.scratch_path)
 
       assert {:ok, view, _html} = live(conn, ~p"/tasks/#{task.id}")
@@ -1937,8 +1942,7 @@ defmodule RailWeb.TaskLiveTest do
         github_repo: "example/#{key}",
         github_installation_id: 1,
         key: key,
-        default_branch: "main",
-        clone_path: "/tmp/#{key}"
+        default_branch: "main"
       })
 
     {:ok, %Issue{id: issue_id} = issue} = Issues.create_issue(system_scope(), local, %{title: "Kept in Rail"})
@@ -2623,7 +2627,6 @@ defmodule RailWeb.TaskLiveTest do
            conn: conn,
            task: task,
            run: run,
-           design_dir: dir,
            save_ticket: save_ticket,
            save_options: save_options
          } do
@@ -2666,7 +2669,7 @@ defmodule RailWeb.TaskLiveTest do
 
       view |> element("#pick-design-table") |> render_click()
 
-      assert File.read!(Path.join(dir, "picked")) == "table"
+      assert %{picked: "table"} = Pipeline.read_design(task)
       assert Enum.any?(Pipeline.list_run_events(run), &(&1.line =~ ~r/^\[human:[^\]]+\] I picked Table \(table\)\.$/))
       refute has_element?(view, "#plan-tab-design-waiting")
       assert has_element?(view, "#plan-section-design #design-option-table", "Picked")
@@ -2678,7 +2681,6 @@ defmodule RailWeb.TaskLiveTest do
     test "every option offers Use this design in the Comment row with no Open, and it picks the option shown", %{
       conn: conn,
       task: task,
-      design_dir: dir,
       save_ticket: save_ticket,
       save_options: save_options
     } do
@@ -2698,7 +2700,7 @@ defmodule RailWeb.TaskLiveTest do
 
       view |> element("#design-comment-control #pick-design-timeline") |> render_click()
 
-      assert File.read!(Path.join(dir, "picked")) == "timeline"
+      assert %{picked: "timeline"} = Pipeline.read_design(task)
     end
 
     test "the picked design keeps its frame, takes the overlay only after the pick, and has nothing between the summary and Good at",
@@ -2750,7 +2752,6 @@ defmodule RailWeb.TaskLiveTest do
       conn: conn,
       task: task,
       run: run,
-      design_dir: dir,
       save_ticket: save_ticket,
       save_options: save_options,
       save_plan: save_plan
@@ -2758,7 +2759,11 @@ defmodule RailWeb.TaskLiveTest do
       save_ticket.()
       save_options.(["cards", "table", "timeline"])
       save_plan.("cards")
-      File.write!(Path.join(dir, "picked"), "table")
+
+      Repo.update_all(from(o in DesignOption, where: o.task_id == ^task.id and o.key == "table"),
+        set: [picked_at: DateTime.utc_now()]
+      )
+
       {:ok, working} = Pipeline.update_run(run, %{status: :running, stage_outcome: :in_progress})
 
       assert {:ok, view, _html} = live(conn, ~p"/tasks/#{task.id}")
@@ -2793,7 +2798,6 @@ defmodule RailWeb.TaskLiveTest do
       conn: conn,
       task: task,
       run: run,
-      design_dir: dir,
       save_ticket: save_ticket,
       save_options: save_options,
       save_plan: save_plan
@@ -2816,12 +2820,10 @@ defmodule RailWeb.TaskLiveTest do
       view |> element("#task-approve-plan") |> render_click()
       assert has_element?(view, "#task-actions-error", "Pick a design before approving.")
 
-      File.write!(
-        Path.join(dir, "manifest.json"),
-        ~s({"options": [{"key": "table", "title": "Table", "summary": "Dense."}]})
+      Repo.update_all(from(o in DesignOption, where: o.task_id == ^task.id and o.key == "table"),
+        set: [picked_at: DateTime.utc_now()]
       )
 
-      File.write!(Path.join(dir, "picked"), "table")
       view |> element("#task-approve-plan") |> render_click()
       assert has_element?(view, "#task-actions-error", "The plan is not written for the picked design yet.")
 
@@ -2831,11 +2833,6 @@ defmodule RailWeb.TaskLiveTest do
       assert has_element?(view, "#task-approve-plan[data-no-repeat]", "Approve plan")
       refute has_element?(view, "#task-approve-plan[phx-disable-with]")
       assert has_element?(view, "#task-approve-plan .pi-check")
-
-      Req.Test.expect(ObjectStorage, fn r2 ->
-        assert %Plug.Conn{method: "PUT"} = r2
-        Plug.Conn.send_resp(r2, 200, "")
-      end)
 
       view |> element("#task-approve-plan") |> render_click()
 
@@ -3021,7 +3018,7 @@ defmodule RailWeb.TaskLiveTest do
       conn: conn,
       task: task,
       run: run,
-      design_dir: dir,
+      bucket: bucket,
       save_ticket: save_ticket,
       save_options: save_options,
       save_plan: save_plan
@@ -3048,7 +3045,10 @@ defmodule RailWeb.TaskLiveTest do
       render_click(stage, "pick", %{"key" => "grid"})
       assert has_element?(view, "#plan-error", "That design option no longer exists.")
 
-      File.write!(Path.join(dir, "picked"), "table")
+      Repo.update_all(from(o in DesignOption, where: o.task_id == ^task.id and o.key == "table"),
+        set: [picked_at: DateTime.utc_now()]
+      )
+
       render_click(actions, "approve_plan", %{})
       assert has_element?(view, "#task-actions-error", "The plan is not written for the picked design yet.")
 
@@ -3056,15 +3056,11 @@ defmodule RailWeb.TaskLiveTest do
       assert has_element?(view, "#plan-error", "A design has already been picked.")
 
       save_plan.("table")
-      File.touch!(Path.join(dir, "table.html"), System.os_time(:second) + 60)
-      render_click(actions, "approve_plan", %{})
-      assert has_element?(view, "#task-actions-error", "The screenshot is older than the design. Ask Plan to retake it.")
-
-      File.rm!(Path.join(dir, "table.png"))
+      delete_bucket_object(bucket, "tasks/#{task.id}/design/table.png")
       render_click(actions, "approve_plan", %{})
       assert has_element?(view, "#task-actions-error", "The picked design has no screenshot yet.")
 
-      File.rm!(Path.join(dir, "picked"))
+      Repo.update_all(from(o in DesignOption, where: o.task_id == ^task.id), set: [picked_at: nil])
       {:ok, _silent} = Pipeline.update_run(run, %{conversation_id: nil})
       send(view.pid, :task_changed)
       render_click(stage, "pick", %{"key" => "cards"})
@@ -3078,7 +3074,7 @@ defmodule RailWeb.TaskLiveTest do
       Repo.insert!(%Question{task_id: blocked.task_id, run_id: blocked.id, prompt: "How many per page?"})
 
       assert {:ok, view, _html} = live(conn, ~p"/tasks/#{task.id}?item=plan")
-      reject(&Pipeline.read_design/2)
+      reject(&Pipeline.read_design/1)
       reject(&Pipeline.read_plan/1)
 
       view |> form("#answer-question-form", %{"answer" => "A, please"}) |> render_change()
@@ -3099,29 +3095,22 @@ defmodule RailWeb.TaskLiveTest do
       end)
 
       {:ok, run} = Pipeline.update_run(run, %{conversation_id: "sess_plan_comments"})
-      dir = Path.join(task.scratch_path, "design")
-      File.mkdir_p!(dir)
       stub(Tools, :start_os_process, fn spawned, _argv -> {:ok, %OsProcess{run: spawned}} end)
       stub(Git, :get_or_create_checkout, fn _project, task -> {:ok, task.checkout_path} end)
 
-      for key <- ["waiting-lanes", "one-queue"] do
-        File.write!(Path.join(dir, "#{key}.html"), ~s(<label id="group-by-project">Group by project</label>))
-        File.write!(Path.join(dir, "#{key}.png"), "png bytes")
-      end
+      page = ~s(<label id="group-by-project">Group by project</label>)
 
-      File.write!(
-        Path.join(dir, "manifest.json"),
-        ~s({"options": [{"key": "waiting-lanes", "title": "Lanes by what they wait on"}, {"key": "one-queue", "title": "One queue"}]})
-      )
+      put_design(task, [
+        %{key: "waiting-lanes", title: "Lanes by what they wait on", html: page},
+        %{key: "one-queue", title: "One queue", html: page}
+      ])
 
       pick = fn ->
-        File.write!(
-          Path.join(dir, "manifest.json"),
-          ~s({"options": [{"key": "waiting-lanes", "title": "Lanes by what they wait on"}]})
-        )
+        Repo.delete_all(from(o in DesignOption, where: o.task_id == ^task.id and o.key == "one-queue"))
 
-        File.rm!(Path.join(dir, "one-queue.html"))
-        File.write!(Path.join(dir, "picked"), "waiting-lanes")
+        Repo.update_all(from(o in DesignOption, where: o.task_id == ^task.id and o.key == "waiting-lanes"),
+          set: [picked_at: DateTime.utc_now()]
+        )
       end
 
       element = %{
@@ -3135,7 +3124,7 @@ defmodule RailWeb.TaskLiveTest do
         "y" => 90
       }
 
-      %{task: task, run: run, dir: dir, pick: pick, element: element}
+      %{task: task, run: run, pick: pick, element: element}
     end
 
     test "the Comment control sits above the frame, outside it, before and after a pick, and before it is disabled with its reason, nothing turning commenting on",
@@ -3171,7 +3160,8 @@ defmodule RailWeb.TaskLiveTest do
       scope: scope,
       task: task,
       pick: pick,
-      element: element
+      element: element,
+      bucket: bucket
     } do
       pick.()
       assert {:ok, view, _html} = live(conn, ~p"/tasks/#{task.id}")
@@ -3199,7 +3189,7 @@ defmodule RailWeb.TaskLiveTest do
 
       assert [%PlanComment{target: :design, body: "", images: [file]}] = Pipeline.list_plan_comments(scope, task)
 
-      assert File.read!(Path.join([task.scratch_path, "attachments", file])) == "lane"
+      assert {"image/png", "lane"} = bucket_objects(bucket)["tasks/#{task.id}/attachments/#{file}"]
       refute has_element?(view, "[data-qa='plan_comment_form']")
 
       view |> with_target("#plan-stage") |> render_hook("select_element", element)
@@ -3304,22 +3294,24 @@ defmodule RailWeb.TaskLiveTest do
 
     test "an option with web and phone screens opens on Mobile, a row a state, and Web shows the page as today", %{
       conn: conn,
-      task: task,
-      dir: dir
+      task: task
     } do
-      File.write!(
-        Path.join(dir, "manifest.json"),
-        ~s({"options": [{"key": "waiting-lanes", "title": "Lanes"}, {"key": "one-queue", "title": "One queue"}, {"key": "plain", "title": "Plain"}]})
-      )
+      Repo.delete_all(from(o in DesignOption, where: o.task_id == ^task.id))
 
-      File.write!(Path.join(dir, "waiting-lanes.html"), """
-      <main data-screen="web">Web</main>
-      <div data-screen="ios" data-state="This month"></div><div data-screen="android"></div>
-      <div data-screen="ios" data-state="No expenses this month"></div>
-      """)
+      put_design(task, [
+        %{
+          key: "waiting-lanes",
+          title: "Lanes",
+          html: """
+          <main data-screen="web">Web</main>
+          <div data-screen="ios" data-state="This month"></div><div data-screen="android"></div>
+          <div data-screen="ios" data-state="No expenses this month"></div>
+          """
+        },
+        %{key: "one-queue", title: "One queue", html: ~s(<div data-screen="android" data-state="Empty"></div>)},
+        %{key: "plain", title: "Plain", html: "<h1>Plain</h1>"}
+      ])
 
-      File.write!(Path.join(dir, "one-queue.html"), ~s(<div data-screen="android" data-state="Empty"></div>))
-      File.write!(Path.join(dir, "plain.html"), "<h1>Plain</h1>")
       %{options: [%{html_version: version} | _rest]} = Pipeline.read_design(task)
 
       assert {:ok, view, _html} = live(conn, ~p"/tasks/#{task.id}")
@@ -3365,17 +3357,28 @@ defmodule RailWeb.TaskLiveTest do
     test "on the pick, an element clicked in a phone opens its box in that phone, and Plan gets its selector", %{
       conn: conn,
       task: task,
-      dir: dir,
       pick: pick,
       element: element
     } do
       pick.()
 
-      File.write!(Path.join(dir, "waiting-lanes.html"), """
-      <main data-screen="web">Web</main>
-      <div data-screen="ios" data-state="This month"><div id="ios-row">Restaurant Depot</div></div>
-      <div data-screen="android" data-state="This month"></div>
-      """)
+      Repo.delete_all(from(o in DesignOption, where: o.task_id == ^task.id))
+
+      put_design(
+        task,
+        [
+          %{
+            key: "waiting-lanes",
+            title: "Lanes by what they wait on",
+            html: """
+            <main data-screen="web">Web</main>
+            <div data-screen="ios" data-state="This month"><div id="ios-row">Restaurant Depot</div></div>
+            <div data-screen="android" data-state="This month"></div>
+            """
+          }
+        ],
+        picked: "waiting-lanes"
+      )
 
       row = %{element | "selector" => "#ios-row", "text" => "Restaurant Depot", "tag" => "div", "x" => 40, "y" => 200}
       row = Map.merge(row, %{"height" => 72, "frame" => "ios-1"})
@@ -3428,16 +3431,27 @@ defmodule RailWeb.TaskLiveTest do
     test "a kept draft opens the view that holds its frame, or the page, or a phone-only option's first phone", %{
       conn: conn,
       task: task,
-      dir: dir,
       pick: pick,
       element: element
     } do
       pick.()
 
-      File.write!(Path.join(dir, "waiting-lanes.html"), """
-      <main data-screen="web"><label id="group-by-project">Group by project</label></main>
-      <div data-screen="ios"></div><div data-screen="android"></div>
-      """)
+      Repo.delete_all(from(o in DesignOption, where: o.task_id == ^task.id))
+
+      put_design(
+        task,
+        [
+          %{
+            key: "waiting-lanes",
+            title: "Lanes by what they wait on",
+            html: """
+            <main data-screen="web"><label id="group-by-project">Group by project</label></main>
+            <div data-screen="ios"></div><div data-screen="android"></div>
+            """
+          }
+        ],
+        picked: "waiting-lanes"
+      )
 
       kept = %{"commenting" => true, "draft" => Map.put(element, "option_key", "waiting-lanes")}
 
@@ -3453,7 +3467,20 @@ defmodule RailWeb.TaskLiveTest do
       assert has_element?(view, "#design-screens-mobile[aria-selected='true']")
       assert has_element?(view, "#design-screen-waiting-lanes-android-1 [data-qa='plan_comment_form']")
 
-      File.write!(Path.join(dir, "waiting-lanes.html"), ~s(<div data-screen="ios"></div><div data-screen="ios"></div>))
+      Repo.delete_all(from(o in DesignOption, where: o.task_id == ^task.id))
+
+      put_design(
+        task,
+        [
+          %{
+            key: "waiting-lanes",
+            title: "Lanes by what they wait on",
+            html: ~s(<div data-screen="ios"></div><div data-screen="ios"></div>)
+          }
+        ],
+        picked: "waiting-lanes"
+      )
+
       assert {:ok, view, _html} = live(conn, ~p"/tasks/#{task.id}")
       on_page = put_in(kept, ["draft", "frame"], "page")
       view |> with_target("#plan-stage") |> render_hook("restore_commenting", on_page)
@@ -3713,7 +3740,6 @@ defmodule RailWeb.TaskLiveTest do
       conn: conn,
       task: task,
       run: run,
-      dir: dir,
       pick: pick,
       element: element
     } do
@@ -3748,23 +3774,35 @@ defmodule RailWeb.TaskLiveTest do
       assert view |> element("[data-qa='plan_comment_form']") |> render() =~
                "top: min(calc(10.185% + 10px), calc(100% - 136px))"
 
-      File.write!(
-        Path.join(dir, "manifest.json"),
-        ~s({"options": [{"key": "waiting-lanes", "title": "Lanes"}, {"key": "one-queue", "title": "One queue"}]})
+      Repo.delete_all(from(o in DesignOption, where: o.task_id == ^task.id))
+      page = ~s(<label id="group-by-project">Group by project</label>)
+      put_design(task, [%{key: "waiting-lanes", title: "Lanes", html: page}, %{key: "one-queue", title: "One queue"}])
+
+      Repo.update_all(from(o in DesignOption, where: o.task_id == ^task.id and o.key == "one-queue"),
+        set: [picked_at: DateTime.utc_now()]
       )
 
-      File.write!(Path.join(dir, "picked"), "one-queue")
       view |> form("[data-qa='plan_comment_form']", %{"body" => "Moved under me."}) |> render_submit()
       assert has_element?(view, "#plan-error", "Only the picked design takes comments.")
 
-      File.write!(Path.join(dir, "picked"), "waiting-lanes")
+      Repo.update_all(from(o in DesignOption, where: o.task_id == ^task.id),
+        set: [picked_at: nil]
+      )
+
+      Repo.update_all(from(o in DesignOption, where: o.task_id == ^task.id and o.key == "waiting-lanes"),
+        set: [picked_at: DateTime.utc_now()]
+      )
+
       _reread = render(view)
       view |> with_target("#plan-stage") |> render_hook("select_element", element)
-      File.rm!(Path.join(dir, "picked"))
+      Repo.update_all(from(o in DesignOption, where: o.task_id == ^task.id), set: [picked_at: nil])
       view |> form("[data-qa='plan_comment_form']", %{"body" => "Unpicked under me."}) |> render_submit()
       assert has_element?(view, "#plan-error", "Pick a design to comment on it.")
 
-      File.write!(Path.join(dir, "picked"), "waiting-lanes")
+      Repo.update_all(from(o in DesignOption, where: o.task_id == ^task.id and o.key == "waiting-lanes"),
+        set: [picked_at: DateTime.utc_now()]
+      )
+
       assert {:ok, view, _html} = live(conn, ~p"/tasks/#{task.id}")
       view |> element("#design-comment-toggle") |> render_click()
       view |> with_target("#plan-stage") |> render_hook("select_element", element)
@@ -3789,15 +3827,14 @@ defmodule RailWeb.TaskLiveTest do
       end)
 
       {:ok, run} = Pipeline.update_run(run, %{conversation_id: "sess_document_comments"})
-      dir = Path.join(task.scratch_path, "design")
-      File.mkdir_p!(dir)
       stub(Tools, :start_os_process, fn spawned, _argv -> {:ok, %OsProcess{run: spawned}} end)
       stub(Git, :get_or_create_checkout, fn _project, task -> {:ok, task.checkout_path} end)
 
-      File.write!(Path.join(dir, "waiting-lanes.html"), ~s(<label id="group-by-project">Group by project</label>))
-      File.write!(Path.join(dir, "waiting-lanes.png"), "png bytes")
-      File.write!(Path.join(dir, "manifest.json"), ~s({"options": [{"key": "waiting-lanes", "title": "Lanes"}]}))
-      File.write!(Path.join(dir, "picked"), "waiting-lanes")
+      put_design(
+        task,
+        [%{key: "waiting-lanes", title: "Lanes", html: ~s(<label id="group-by-project">Group by project</label>)}],
+        picked: "waiting-lanes"
+      )
 
       description = """
       QA starts recording at first paint.
@@ -4783,7 +4820,7 @@ defmodule RailWeb.TaskLiveTest do
     end
 
     test "a cleaned-up checkout has no diff left to read", %{conn: conn, task: task} do
-      {:ok, _gone} = Pipeline.update_task(task, %{checkout_path: "/tmp/gone_#{System.unique_integer([:positive])}"})
+      {:ok, _gone} = Pipeline.update_task(task, %{cleaned_up_at: DateTime.utc_now()})
       stub(Git, :load_diff, fn _scope, _task, _filter, _previous -> {:error, :no_checkout} end)
 
       assert {:ok, view, _html} = live(conn, ~p"/tasks/#{task.id}")
@@ -5642,7 +5679,8 @@ defmodule RailWeb.TaskLiveTest do
     test "pictures sit in the box until sent, can be taken out, and show in the message once sent", %{
       conn: conn,
       task: task,
-      run: run
+      run: run,
+      bucket: bucket
     } do
       assert {:ok, view, _html} = live(conn, ~p"/tasks/#{task.id}?item=plan")
 
@@ -5679,8 +5717,9 @@ defmodule RailWeb.TaskLiveTest do
         for "[Attached image, open it with Read: " <> path <- String.split(pending, "\n"),
             do: String.trim_trailing(path, "]")
 
-      assert File.read!(header) == "PNG_BYTES"
-      assert File.read!(footer) == "FOOTER_BYTES"
+      objects = bucket_objects(bucket)
+      assert {"image/png", "PNG_BYTES"} = objects["tasks/#{task.id}/attachments/#{Path.basename(header)}"]
+      assert {"image/png", "FOOTER_BYTES"} = objects["tasks/#{task.id}/attachments/#{Path.basename(footer)}"]
       bubble = "[data-qa='human-bubble-images']"
       assert has_element?(view, "#{bubble} a:first-child[href='/tasks/#{task.id}/attachments/#{Path.basename(header)}']")
       assert has_element?(view, "#{bubble} a:last-child[href='/tasks/#{task.id}/attachments/#{Path.basename(footer)}']")
@@ -6514,9 +6553,10 @@ defmodule RailWeb.TaskLiveTest do
       scope: scope
     } do
       {:ok, _pass} = Pipeline.save_review(task)
-      File.mkdir_p!(Path.join([task.scratch_path, "qa", "screens", "toolbar"]))
-      File.write!(Path.join([task.scratch_path, "qa", "screens", "toolbar", "1.jpg"]), "jpeg")
-      {:ok, _shot} = Pipeline.save_screen(task, %{key: "toolbar", label: "Toolbar", file: "screens/toolbar/1.jpg"})
+      Req.Test.stub(ObjectStorage, &Plug.Conn.send_resp(&1, 200, ""))
+
+      {:ok, _shot} =
+        Pipeline.save_screen(task, %{key: "toolbar", label: "Toolbar", file: "screens/toolbar/1.jpg", picture: "jpeg"})
 
       assert {:ok, view, _html} = live(conn, ~p"/tasks/#{task.id}")
       view |> element("#review-item-screens") |> render_click()
@@ -7948,7 +7988,7 @@ defmodule RailWeb.TaskLiveTest do
     end
 
     test "a line's box takes a pasted picture and saves a comment of it alone, which shows under the line",
-         %{conn: conn, scope: scope, task: task} do
+         %{conn: conn, scope: scope, task: task, bucket: bucket} do
       {:ok, _saved} = Pipeline.save_stage_output(task, %{markdown: "12 keys have no German entry."})
       {:ok, view, _html} = live(conn, ~p"/tasks/#{task.id}?item=stage-1")
       key = "paragraph-#{:erlang.phash2({"12 keys have no German entry.", 1})}"
@@ -7969,7 +8009,7 @@ defmodule RailWeb.TaskLiveTest do
       view |> form("#document-comment-form-#{key}", %{"body" => ""}) |> render_submit()
 
       assert [%PlanComment{target: :output, body: "", images: [file]}] = Pipeline.list_plan_comments(scope, task)
-      assert File.read!(Path.join([task.scratch_path, "attachments", file])) == "png bytes"
+      assert {"image/png", "png bytes"} = bucket_objects(bucket)["tasks/#{task.id}/attachments/#{file}"]
       refute has_element?(view, "#document-comment-form-#{key}")
 
       assert has_element?(
@@ -8320,10 +8360,11 @@ defmodule RailWeb.TaskLiveTest do
       lead_run: lead_run,
       grace: grace
     } do
-      folder = Path.join([task.scratch_path, "qa", "screens", "tray"])
-      File.mkdir_p!(folder)
-      File.write!(Path.join(folder, "1.jpg"), "jpeg")
-      {:ok, _shot} = Pipeline.save_screen(task, %{key: "tray", label: "Tray", file: "screens/tray/1.jpg"})
+      Req.Test.stub(ObjectStorage, &Plug.Conn.send_resp(&1, 200, ""))
+
+      {:ok, _shot} =
+        Pipeline.save_screen(task, %{key: "tray", label: "Tray", file: "screens/tray/1.jpg", picture: "jpeg"})
+
       {:ok, _pass} = Pipeline.save_review(task)
       {:ok, %{id: id}} = Pipeline.create_screen_comment(grace, task, %{"key" => "tray", "body" => "Fold it."})
       {:ok, view, _html} = live(conn, ~p"/tasks/#{task.id}?item=comments")

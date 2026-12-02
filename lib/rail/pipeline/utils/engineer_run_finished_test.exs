@@ -162,9 +162,9 @@ defmodule Rail.Pipeline.Utils.EngineerRunFinishedTest do
              engineer_run_finished(run, [])
   end
 
-  test "a turn whose worktree is gone leaves the stage open", %{task: task, run: run} do
+  test "a turn on a task with no checkout leaves the stage open", %{task: task, run: run} do
     reject(&Pipeline.hand_over_work/2)
 
-    assert {:open, %Run{}} = engineer_run_finished(%{run | task: %{task | checkout_path: "/nonexistent/efn"}}, [])
+    assert {:open, %Run{}} = engineer_run_finished(%{run | task: %{task | checkout_path: nil}}, [])
   end
 end

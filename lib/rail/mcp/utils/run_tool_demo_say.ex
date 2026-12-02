@@ -12,9 +12,8 @@ defmodule Rail.Mcp.Utils.RunToolDemoSay do
   stamped against a recording that is not running. Saying so is what tells an
   agent that has forgotten the order.
 
-  Appended a line at a time rather than written whole, exactly as the QA
-  screenshots' captions are: a run that dies half way keeps every beat it had
-  already narrated, and the panel reads what is there.
+  Kept a row at a time as it is said: a run that dies half way keeps every beat
+  it had already narrated, and the panel reads what is there.
 
   The caption is never drawn on the video. It is read back beside it and rendered
   under it, so the recording stays a recording of the application and nothing
@@ -36,8 +35,8 @@ defmodule Rail.Mcp.Utils.RunToolDemoSay do
   def run_tool_demo_say(%Task{} = task, %{"text" => text} = arguments, opts) when is_binary(text) do
     recorder =
       case device_take(task, opts[:os_process]) do
-        {:recording, folder, elapsed_ms} -> {folder, elapsed_ms}
-        {:idle, _folder} -> nil
+        {:recording, platform, elapsed_ms} -> {platform, elapsed_ms}
+        {:idle, _platform} -> nil
         nil -> Tools.get_browser_recording(task)
       end
 
@@ -61,22 +60,20 @@ defmodule Rail.Mcp.Utils.RunToolDemoSay do
   def run_tool_demo_say(%Task{}, _arguments, _opts), do: {:refused, "demo_say needs a `text`. Nothing was recorded."}
 
   defp said(%Task{} = task, recorder, text, criterion) do
-    {folder, at_ms} =
+    {platform, at_ms} =
       case recorder do
-        {folder, elapsed_ms} -> {folder, elapsed_ms}
-        pid -> {Path.join(task.scratch_path, "demo"), BrowserRecorder.elapsed_ms(pid)}
+        {platform, elapsed_ms} -> {platform, elapsed_ms}
+        pid -> {:web, BrowserRecorder.elapsed_ms(pid)}
       end
 
-    append(folder, %{at_ms: at_ms, text: text, criterion: criterion})
-    Pipeline.broadcast_output_saved(task)
+    attrs = %{recorded_ms: at_ms, text: text, criterion: if(is_binary(criterion), do: criterion)}
 
-    {:ok, "Said at #{DemoBeat.stamp(at_ms)}. Do the thing you just described now, while the caption is up."}
-  end
+    case Pipeline.save_demo_beat(task, platform, attrs) do
+      {:ok, %DemoBeat{}} ->
+        {:ok, "Said at #{DemoBeat.stamp(at_ms)}. Do the thing you just described now, while the caption is up."}
 
-  defp append(folder, beat) do
-    path = Path.join(folder, "captions.jsonl")
-
-    File.mkdir_p!(Path.dirname(path))
-    File.write!(path, [Jason.encode_to_iodata!(beat), "\n"], [:append])
+      {:error, %Ecto.Changeset{}} ->
+        {:refused, "demo_say needs a `text` that says something. Nothing was recorded."}
+    end
   end
 end

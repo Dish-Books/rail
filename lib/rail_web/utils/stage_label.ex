@@ -135,7 +135,7 @@ defmodule RailWeb.Utils.StageLabel do
 
   @doc "True when `task` has design options saved and none of them picked yet."
   def waiting_on_pick?(%Task{} = task) do
-    match?(%{options: [_first | _rest], picked: nil}, Pipeline.read_design(task, pages: false))
+    match?(%{options: [_first | _rest], picked: nil}, Pipeline.read_design(task))
   end
 
   @doc """

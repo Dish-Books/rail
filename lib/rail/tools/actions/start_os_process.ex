@@ -52,7 +52,7 @@ defmodule Rail.Tools.Actions.StartOsProcess do
     run = Repo.preload(run, [:role, task: :project])
     %Run{task: %Task{} = task, role: %Role{}} = run
 
-    stream_path = prepare_stream_files(task, run)
+    stream_path = Path.join([task.scratch_path, "streams", "#{run.id}.ndjson"])
     {token, token_hash} = Mcp.issue_run_token()
     os_process = insert_os_process(run, stream_path, token_hash)
 
@@ -110,13 +110,5 @@ defmodule Rail.Tools.Actions.StartOsProcess do
     %OsProcess{}
     |> OsProcess.changeset(attrs)
     |> Repo.insert!()
-  end
-
-  defp prepare_stream_files(%Task{scratch_path: scratch_path}, %Run{id: id}) do
-    stream_path = Path.join([scratch_path, "streams", "#{id}.ndjson"])
-    stream_path |> Path.dirname() |> File.mkdir_p!()
-    File.write!(stream_path, "")
-    File.write!("#{stream_path}.err", "")
-    stream_path
   end
 end

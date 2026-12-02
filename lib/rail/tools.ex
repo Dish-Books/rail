@@ -53,7 +53,7 @@ defmodule Rail.Tools do
   defdelegate list_browser_contexts(task), to: Actions.ListBrowserContexts
   defdelegate reconcile_browser_sessions(opts \\ []), to: Actions.ReconcileBrowserSessions
 
-  defdelegate capture_browser_evidence(session, task, name, opts \\ []), to: Actions.CaptureBrowserEvidence
+  defdelegate capture_browser_evidence(session, name, opts \\ []), to: Actions.CaptureBrowserEvidence
   defdelegate capture_device_evidence(os_process, name, opts \\ []), to: Actions.CaptureDeviceEvidence
 
   defdelegate list_browser_sessions(task), to: Actions.ListBrowserSessions
@@ -61,7 +61,7 @@ defmodule Rail.Tools do
   defdelegate start_browser_recording(task, name), to: Actions.StartBrowserRecording
   defdelegate get_browser_recording(task), to: Actions.GetBrowserRecording
   defdelegate stop_browser_recording(task), to: Actions.StopBrowserRecording
-  defdelegate encode_recording(directory, marks, timing), to: Actions.EncodeRecording
+  defdelegate encode_recording(directory, marks, timing, cuts), to: Actions.EncodeRecording
   defdelegate extract_recording_frames(video, directory), to: Actions.ExtractRecordingFrames
   defdelegate record_voice_over(directory, lines), to: Actions.RecordVoiceOver
   defdelegate mix_voice_over(directory, starts_ms), to: Actions.MixVoiceOver
@@ -79,6 +79,7 @@ defmodule Rail.Tools do
   defdelegate get_sandbox_file(task, path), to: Actions.GetSandboxFile
   defdelegate put_sandbox_files(task, files), to: Actions.PutSandboxFiles
   defdelegate end_task_sandbox(task), to: Actions.EndTaskSandbox
+  defdelegate start_task_sandbox(task), to: Actions.StartTaskSandbox
   defdelegate grant_mac(os_process, opts \\ []), to: Actions.GrantMac
   defdelegate release_mac(os_process), to: Actions.ReleaseMac
   defdelegate ssh_authority_public_key(), to: Actions.SshAuthorityPublicKey

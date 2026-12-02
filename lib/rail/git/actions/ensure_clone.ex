@@ -1,34 +1,53 @@
 defmodule Rail.Git.Actions.EnsureClone do
   @moduledoc false
 
+  import Rail.Git.Utils.WithCloneLock
+
+  alias Rail.Git
+  alias Rail.Projects.Schemas.Project
   alias Rail.Tools
 
+  @timeout_ms to_timeout(minute: 10)
+
   @doc """
-  Clones a repository if not present; fetches updates if already cloned.
+  Returns `{:ok, clone_path}` for `project`'s clone on Rail's disk, cloning it from GitHub with the project's GitHub
+  App token first when it is missing, or `{:error, reason}` when it could not be cloned.
   """
-  def ensure_clone(clone_url, clone_path) when is_binary(clone_url) and is_binary(clone_path) do
-    git_dir = Path.join(clone_path, ".git")
+  def ensure_clone(%Project{} = project) do
+    clone = Project.clone_path(project)
 
-    if File.dir?(clone_path) and (File.dir?(git_dir) or File.exists?(git_dir)) do
-      case Tools.run("git", ["fetch", "--all", "--prune"],
-             cd: clone_path,
-             stderr_to_stdout: true
-           ) do
+    with_clone_lock(clone, fn ->
+      if File.exists?(Path.join(clone, ".git")), do: {:ok, clone}, else: clone(project, clone)
+    end)
+  end
+
+  defp clone(%Project{github_repo: repo} = project, clone) do
+    building = clone <> ".new"
+
+    with {:ok, env} <- Git.credential_env(project) do
+      File.rm_rf!(building)
+      File.mkdir_p!(Path.dirname(clone))
+      url = "#{Rail.github_git_url()}/#{repo}.git"
+
+      case Tools.run("git", ["clone", "--quiet", url, building], env: env, stderr_to_stdout: true, timeout: @timeout_ms) do
         {_output, 0} ->
-          {:ok, clone_path}
+          File.rm_rf!(clone)
+          File.rename!(building, clone)
+          {:ok, clone}
 
-        {output, _code} ->
+        {output, _code} when is_binary(output) ->
+          File.rm_rf!(building)
           {:error, String.trim(output)}
-      end
-    else
-      File.mkdir_p!(Path.dirname(clone_path))
 
-      case Tools.run("git", ["clone", clone_url, clone_path], stderr_to_stdout: true) do
-        {_output, 0} ->
-          {:ok, clone_path}
+        # coveralls-ignore-start (a clone that runs for ten minutes, or a git that cannot be started)
+        {:error, reason} ->
+          File.rm_rf!(building)
 
-        {output, _code} ->
-          {:error, String.trim(output)}
+          if reason == :timeout,
+            do: {:error, "The clone was still running after ten minutes, so it was stopped."},
+            else: {:error, reason}
+
+          # coveralls-ignore-stop
       end
     end
   end

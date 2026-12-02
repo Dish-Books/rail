@@ -17,7 +17,6 @@ defmodule Rail.Pipeline.Actions.EnsurePlatformSetupTest do
         github_installation_id: 1,
         key: "EPS#{System.unique_integer([:positive])}",
         default_branch: "main",
-        clone_path: "/tmp/repos/ensure",
         setup_script: "bin/setup",
         platform_settings: [%{platform: :android, setup_script: "bin/setup-android"}]
       })

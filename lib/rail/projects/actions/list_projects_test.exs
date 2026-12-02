@@ -15,8 +15,7 @@ defmodule Rail.Projects.Actions.ListProjectsTest do
                github_repo: "example/zeta-#{id}",
                github_installation_id: id,
                key: "ZET",
-               default_branch: "main",
-               clone_path: "/tmp/zeta"
+               default_branch: "main"
              })
 
     assert {:ok, %Project{id: p2_id, name: "Alpha Project"}} =
@@ -25,8 +24,7 @@ defmodule Rail.Projects.Actions.ListProjectsTest do
                github_repo: "example/alpha-#{id}",
                github_installation_id: id + 1,
                key: "ALP",
-               default_branch: "main",
-               clone_path: "/tmp/alpha"
+               default_branch: "main"
              })
 
     projects = Projects.list_projects(admin_scope)
@@ -45,8 +43,7 @@ defmodule Rail.Projects.Actions.ListProjectsTest do
                github_repo: "example/sys-#{id}",
                github_installation_id: id,
                key: "SYS",
-               default_branch: "main",
-               clone_path: "/tmp/sys"
+               default_branch: "main"
              })
 
     projects = Projects.list_projects(admin_scope)
@@ -67,8 +64,7 @@ defmodule Rail.Projects.Actions.ListProjectsTest do
                github_repo: "example/granted-#{id}",
                github_installation_id: id,
                key: "GRA",
-               default_branch: "main",
-               clone_path: "/tmp/granted"
+               default_branch: "main"
              })
 
     ids = [project_id, other_id]
@@ -94,8 +90,7 @@ defmodule Rail.Projects.Actions.ListProjectsTest do
                github_repo: "example/later-#{id}",
                github_installation_id: id,
                key: "LAT",
-               default_branch: "main",
-               clone_path: "/tmp/later"
+               default_branch: "main"
              })
 
     assert Enum.any?(Projects.list_projects(admin_scope), &(&1.id == new_id))

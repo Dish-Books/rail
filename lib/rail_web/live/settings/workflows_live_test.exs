@@ -309,7 +309,6 @@ defmodule RailWeb.Settings.WorkflowsLiveTest do
         github_installation_id: 1,
         default_branch: "main",
         key: "LEDWFL",
-        clone_path: "/tmp/repos/ledger",
         active: false
       })
 
