@@ -7,8 +7,9 @@ defmodule Rail.Tools.KubeEngine do
     scratch folder, Claude Code's config with the task's conversations, and each declared container's data are folders
     on it, mounted by `subPath`.
   - **A task's pod** runs `rail-runner` in the project's image (`Project.sandbox_image`), pulled again for every pod
-    since its tag moves with the default branch, asking for the CPUs and memory of the command that started it and
-    setting no limits, so a pod uses whatever its node leaves idle.
+    since its tag moves with the default branch. The pod as a whole asks for the CPUs and memory of the command that
+    started it and sets no limits, so it uses whatever its node leaves idle. No container asks for its own, so the
+    containers in a pod share what it has evenly when they all want more.
     Beside it, as native sidecars that are up before it starts: the task's Chrome, and the containers the project's
     `.rail/sandbox.yml` declares (`Rail.Tools.Schemas.SandboxContainer`).
   - **A pass's pod** has no claim: it works on the checkout of the default branch its image carries, and the folders
@@ -33,7 +34,6 @@ defmodule Rail.Tools.KubeEngine do
   @stop_grace_seconds 10
   @devtools_port 9222
   @state_dir "/var/lib/rail-runner"
-  @browser_requests %{"cpu" => "250m", "memory" => "512Mi"}
   @stuck [
     "ImagePullBackOff",
     "ErrImagePull",
@@ -202,7 +202,6 @@ defmodule Rail.Tools.KubeEngine do
       "command" => ["mkdir", "-p" | Enum.map(["checkout", "scratch", "claude" | data], &"/disk/#{&1}")],
       "securityContext" => restricted(),
       "terminationMessagePolicy" => "FallbackToLogsOnError",
-      "resources" => %{"requests" => %{"cpu" => "10m", "memory" => "16Mi"}},
       "volumeMounts" => [%{"name" => "disk", "mountPath" => "/disk"}]
     }
 
@@ -214,7 +213,6 @@ defmodule Rail.Tools.KubeEngine do
       "args" => browser_args(),
       "securityContext" => restricted(),
       "terminationMessagePolicy" => "FallbackToLogsOnError",
-      "resources" => %{"requests" => @browser_requests},
       "env" => [%{"name" => "HOME", "value" => "/tmp"}],
       "startupProbe" => %{
         "exec" => %{"command" => ["bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/#{@devtools_port}"]},
@@ -234,9 +232,9 @@ defmodule Rail.Tools.KubeEngine do
       disk.("claude", Backend.sandbox_config_dir())
     ]
 
-    runner = runner(sandbox, token, requests, mounts)
+    runner = runner(sandbox, token, mounts)
 
-    pod(sandbox, k8s, [prepare, browser | Enum.map(containers, &sidecar(&1, disk))], runner, [
+    pod(sandbox, k8s, requests, [prepare, browser | Enum.map(containers, &sidecar(&1, disk))], runner, [
       %{"name" => "disk", "persistentVolumeClaim" => %{"claimName" => sandbox.volume}},
       %{"name" => "browser", "emptyDir" => %{}}
     ])
@@ -246,10 +244,10 @@ defmodule Rail.Tools.KubeEngine do
     indexed = Enum.with_index(folders)
     mounts = for {path, index} <- indexed, do: %{"name" => "folder-#{index}", "mountPath" => path}
     volumes = for {_path, index} <- indexed, do: %{"name" => "folder-#{index}", "emptyDir" => %{"medium" => "Memory"}}
-    pod(sandbox, k8s, [], runner(sandbox, token, requests, mounts), volumes)
+    pod(sandbox, k8s, requests, [], runner(sandbox, token, mounts), volumes)
   end
 
-  defp pod(%Sandbox{} = sandbox, k8s, init_containers, runner, volumes) do
+  defp pod(%Sandbox{} = sandbox, k8s, requests, init_containers, runner, volumes) do
     %{
       "apiVersion" => "v1",
       "kind" => "Pod",
@@ -259,6 +257,7 @@ defmodule Rail.Tools.KubeEngine do
         "automountServiceAccountToken" => false,
         "enableServiceLinks" => false,
         "terminationGracePeriodSeconds" => @stop_grace_seconds,
+        "resources" => %{"requests" => %{"cpu" => cpu(requests.cpus), "memory" => "#{requests.memory_gb}Gi"}},
         "nodeSelector" => k8s.node_selector,
         "tolerations" => k8s.tolerations,
         "securityContext" => %{
@@ -281,7 +280,7 @@ defmodule Rail.Tools.KubeEngine do
     }
   end
 
-  defp runner(%Sandbox{} = sandbox, token, requests, mounts) do
+  defp runner(%Sandbox{} = sandbox, token, mounts) do
     %{
       "name" => "runner",
       "image" => sandbox.image,
@@ -293,7 +292,6 @@ defmodule Rail.Tools.KubeEngine do
         %{"name" => "RAIL_RUNNER_STATE", "value" => @state_dir},
         %{"name" => "RAIL_SEED_CHECKOUT", "value" => Rail.k8s().seed_checkout}
       ],
-      "resources" => %{"requests" => %{"cpu" => cpu(requests.cpus), "memory" => "#{requests.memory_gb}Gi"}},
       "securityContext" => restricted(),
       "terminationMessagePolicy" => "FallbackToLogsOnError",
       "volumeMounts" =>
@@ -318,7 +316,6 @@ defmodule Rail.Tools.KubeEngine do
       "env" => Enum.map(container.env, fn {name, value} -> %{"name" => name, "value" => value} end),
       "securityContext" => restricted(),
       "terminationMessagePolicy" => "FallbackToLogsOnError",
-      "resources" => %{"requests" => %{"cpu" => cpu(container.cpu), "memory" => container.memory}},
       "volumeMounts" => [%{"name" => "shm", "mountPath" => "/dev/shm"} | mounts]
     }
     |> put_if("command", container.command)

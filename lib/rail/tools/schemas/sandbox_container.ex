@@ -11,22 +11,22 @@ defmodule Rail.Tools.Schemas.SandboxContainer do
       env: {POSTGRES_PASSWORD: postgres}
       args: ["-c", "listen_addresses=localhost"]
       data: /var/lib/postgresql/data   # kept on the task's disk across its pod's restarts
-      cpu: 0.25
-      memory: 512Mi
       ready: {tcp: 5432}               # or {exec: [pg_isready, -h, 127.0.0.1]}
   ```
 
-  Only these fields are taken; anything else in the file is refused, so a branch cannot ask for more than this.
+  Only these fields are taken; anything else in the file is refused, so a branch cannot ask for more than this. A
+  container asks for no CPUs or memory of its own: it shares what the pod asks for. `cpu` and `memory`, which it once
+  asked with, are still let through and go unread.
   """
 
   @path ".rail/sandbox.yml"
-  @fields ["name", "image", "command", "args", "env", "data", "cpu", "memory", "ready"]
+  @fields ["name", "image", "command", "args", "env", "data", "ready"]
+  @unread ["cpu", "memory"]
   @reserved ["runner", "browser", "prepare"]
   @name ~r/\A[a-z0-9]([a-z0-9-]{0,40}[a-z0-9])?\z/
-  @memory ~r/\A[0-9]+(\.[0-9]+)?(Ki|Mi|Gi|K|M|G)?\z/
 
   @enforce_keys [:name, :image]
-  defstruct [:name, :image, :data, :ready, command: nil, args: nil, env: %{}, cpu: 0.1, memory: "256Mi"]
+  defstruct [:name, :image, :data, :ready, command: nil, args: nil, env: %{}]
 
   @doc "Where in a project's repository the file is."
   def path, do: @path
@@ -72,11 +72,20 @@ defmodule Rail.Tools.Schemas.SandboxContainer do
     name = entry["name"]
 
     cond do
-      (extra = Map.keys(entry) -- @fields) != [] -> refuse("asks for #{Enum.join(extra, ", ")}, which it may not")
-      not (is_binary(name) and name =~ @name) -> refuse("has a container whose name is not a short lowercase name")
-      name in @reserved -> refuse("names a container #{name}, which is Rail's")
-      not (is_binary(entry["image"]) and entry["image"] != "") -> refuse("has #{name} with no image")
-      true -> build(name, entry)
+      (extra = Map.keys(entry) -- (@fields ++ @unread)) != [] ->
+        refuse("asks for #{Enum.join(extra, ", ")}, which it may not")
+
+      not (is_binary(name) and name =~ @name) ->
+        refuse("has a container whose name is not a short lowercase name")
+
+      name in @reserved ->
+        refuse("names a container #{name}, which is Rail's")
+
+      not (is_binary(entry["image"]) and entry["image"] != "") ->
+        refuse("has #{name} with no image")
+
+      true ->
+        build(name, entry)
     end
   end
 
@@ -87,8 +96,6 @@ defmodule Rail.Tools.Schemas.SandboxContainer do
          {:ok, args} <- strings(entry["args"], name, "args"),
          {:ok, env} <- env(entry["env"], name),
          {:ok, data} <- data(entry["data"], name),
-         {:ok, cpu} <- cpu(entry["cpu"], name),
-         {:ok, memory} <- memory(entry["memory"], name),
          {:ok, ready} <- ready(entry["ready"], name) do
       {:ok,
        %__MODULE__{
@@ -98,8 +105,6 @@ defmodule Rail.Tools.Schemas.SandboxContainer do
          args: args,
          env: env,
          data: data,
-         cpu: cpu,
-         memory: memory,
          ready: ready
        }}
     end
@@ -128,19 +133,6 @@ defmodule Rail.Tools.Schemas.SandboxContainer do
   defp data(nil, _name), do: {:ok, nil}
   defp data("/" <> _rest = path, _name), do: {:ok, path}
   defp data(_other, name), do: refuse("has #{name}'s data not as an absolute path")
-
-  defp cpu(nil, _name), do: {:ok, 0.1}
-  defp cpu(cpu, _name) when is_number(cpu) and cpu > 0, do: {:ok, cpu}
-  defp cpu(_other, name), do: refuse("has #{name}'s cpu not as a number of CPUs")
-
-  defp memory(nil, _name), do: {:ok, "256Mi"}
-  defp memory(memory, name) when is_number(memory), do: memory(to_string(memory), name)
-
-  defp memory(memory, name) when is_binary(memory) do
-    if memory =~ @memory, do: {:ok, memory}, else: refuse("has #{name}'s memory not as a quantity like 512Mi")
-  end
-
-  defp memory(_other, name), do: refuse("has #{name}'s memory not as a quantity like 512Mi")
 
   defp ready(nil, _name), do: {:ok, nil}
   defp ready(%{"tcp" => port} = ready, _name) when map_size(ready) == 1 and is_integer(port), do: {:ok, {:tcp, port}}

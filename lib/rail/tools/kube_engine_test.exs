@@ -70,6 +70,7 @@ defmodule Rail.Tools.KubeEngineTest do
              "restartPolicy" => "Never",
              "automountServiceAccountToken" => false,
              "enableServiceLinks" => false,
+             "resources" => %{"requests" => %{"cpu" => "2000m", "memory" => "6Gi"}} = resources,
              "nodeSelector" => %{"cloud.google.com/gke-nodepool" => "sandboxes"},
              "tolerations" => [%{"key" => "railai.dev/sandboxes", "operator" => "Exists", "effect" => "NoSchedule"}],
              "securityContext" => %{
@@ -91,7 +92,6 @@ defmodule Rail.Tools.KubeEngineTest do
                    %{"name" => "RAIL_RUNNER_STATE", "value" => "/var/lib/rail-runner"},
                    %{"name" => "RAIL_SEED_CHECKOUT", "value" => "/workspace"}
                  ],
-                 "resources" => %{"requests" => %{"cpu" => "2000m", "memory" => "6Gi"}} = resources,
                  "securityContext" => %{"allowPrivilegeEscalation" => false, "capabilities" => %{"drop" => ["ALL"]}},
                  "volumeMounts" => [
                    %{"name" => "disk", "subPath" => "checkout", "mountPath" => "/work/app"},
@@ -111,6 +111,8 @@ defmodule Rail.Tools.KubeEngineTest do
            } = spec
 
     refute Map.has_key?(resources, "limits")
+    assert [runner] = spec["containers"]
+    refute Map.has_key?(runner, "resources")
   end
 
   test "a task's pod makes its folders on the disk first, then runs its Chrome beside the runner, up before it starts",
@@ -143,7 +145,6 @@ defmodule Rail.Tools.KubeEngineTest do
              "command" => ["/headless-shell/headless-shell"],
              "restartPolicy" => "Always",
              "securityContext" => ^restricted,
-             "resources" => %{"requests" => %{"cpu" => "250m", "memory" => "512Mi"}},
              "env" => [%{"name" => "HOME", "value" => "/tmp"}],
              "startupProbe" => %{"exec" => %{"command" => ["bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/9222"]}},
              "volumeMounts" => [
@@ -153,6 +154,8 @@ defmodule Rail.Tools.KubeEngineTest do
              ]
            } = browser
 
+    refute Map.has_key?(prepare, "resources")
+    refute Map.has_key?(browser, "resources")
     assert "--remote-debugging-port=9222" in browser["args"]
     assert KubeEngine.devtools_port() == 9222
   end
@@ -167,8 +170,6 @@ defmodule Rail.Tools.KubeEngineTest do
       args: ["-c", "listen_addresses=localhost"],
       env: %{"POSTGRES_PASSWORD" => "postgres"},
       data: "/var/lib/postgresql/data",
-      cpu: 0.25,
-      memory: "512Mi",
       ready: {:tcp, 5432}
     }
 
@@ -208,7 +209,6 @@ defmodule Rail.Tools.KubeEngineTest do
                "args" => ["-c", "listen_addresses=localhost"],
                "env" => [%{"name" => "POSTGRES_PASSWORD", "value" => "postgres"}],
                "securityContext" => %{"allowPrivilegeEscalation" => false, "capabilities" => %{"drop" => ["ALL"]}},
-               "resources" => %{"requests" => %{"cpu" => "250m", "memory" => "512Mi"}},
                "startupProbe" => %{"tcpSocket" => %{"port" => 5432}},
                "volumeMounts" => [
                  %{"name" => "shm", "mountPath" => "/dev/shm"},
@@ -219,13 +219,13 @@ defmodule Rail.Tools.KubeEngineTest do
                "name" => "redis",
                "command" => ["redis-server"],
                "env" => [],
-               "resources" => %{"requests" => %{"cpu" => "100m", "memory" => "256Mi"}},
                "startupProbe" => %{"exec" => %{"command" => ["redis-cli", "ping"]}},
                "volumeMounts" => [%{"name" => "shm", "mountPath" => "/dev/shm"}]
              } = redis_spec,
              %{"name" => "mail"} = mail_spec
            ] = sidecars
 
+    assert Enum.all?(sidecars, &(not Map.has_key?(&1, "resources")))
     refute Map.has_key?(pg, "command")
     refute Map.has_key?(redis_spec, "args")
     refute Map.has_key?(mail_spec, "startupProbe")
@@ -307,12 +307,12 @@ defmodule Rail.Tools.KubeEngineTest do
                      %{
                        "metadata" => %{"generateName" => "rail-sbx-01kpass-"},
                        "spec" => %{
+                         "resources" => %{"requests" => %{"cpu" => "1000m", "memory" => "4Gi"}},
                          "initContainers" => [],
                          "containers" => [
                            %{
                              "name" => "runner",
                              "imagePullPolicy" => "Always",
-                             "resources" => %{"requests" => %{"cpu" => "1000m", "memory" => "4Gi"}},
                              "volumeMounts" => [
                                %{"name" => "folder-0", "mountPath" => "/home/rail/.claude"},
                                %{"name" => "folder-1", "mountPath" => "/tmp/rail"},

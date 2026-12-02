@@ -102,10 +102,10 @@ defmodule Rail.Tools.Utils.StartSandboxTest do
     assert_received {:pod,
                      %{
                        "spec" => %{
+                         "resources" => %{"requests" => %{"cpu" => "3000m", "memory" => "8Gi"}},
                          "containers" => [
                            %{
                              "image" => "registry.test/pods:1",
-                             "resources" => %{"requests" => %{"cpu" => "3000m", "memory" => "8Gi"}},
                              "env" => env
                            }
                          ]
