@@ -223,6 +223,33 @@ defmodule RailWeb.SandboxesLiveTest do
     assert has_element?(view, "#waiting-#{waiting_ci.id} [data-qa='needs']", "4 CPUs · 8 GB")
   end
 
+  test "a platform check and a platform's CI say which platform they are for", %{
+    conn: conn,
+    now: now,
+    run_on: run_on,
+    sandbox: sandbox
+  } do
+    {run, _issue} = run_on.("Daily sales import matches the bank deposit")
+
+    check = sandbox.(run, %{kind: :check, platform: :web, command: "mix test"})
+    ios_ci = sandbox.(run, %{kind: :ci, platform: :ios, command: "fastlane test"})
+
+    android_check =
+      sandbox.(run, %{
+        kind: :check,
+        platform: :android,
+        status: :finished,
+        ended_reason: :finished,
+        ended_at: DateTime.shift(now, minute: -2)
+      })
+
+    {:ok, view, _html} = live(conn, ~p"/sandboxes")
+
+    assert has_element?(view, "#running-#{check.id} [data-qa='for']", "Platform check · web")
+    assert has_element?(view, "#running-#{ios_ci.id} [data-qa='for']", "CI · iOS")
+    assert has_element?(view, "#ended-#{android_check.id} [data-qa='for']", "Platform check · Android")
+  end
+
   test "lists what is held oldest first, with what each asks for", %{
     conn: conn,
     next: next,

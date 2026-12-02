@@ -17,6 +17,16 @@ defmodule Rail.Tools.Utils.StartSandboxTest do
   setup {Req.Test, :verify_on_exit!}
 
   setup do
+    expect_resize = fn pod ->
+      Req.Test.expect(Kube, fn conn ->
+        {:ok, body, conn} = Plug.Conn.read_body(conn)
+        assert {"PATCH", "/api/v1/namespaces/rail-sandboxes/pods/#{pod}/resize"} == {conn.method, conn.request_path}
+        assert ["application/merge-patch+json"] = Plug.Conn.get_req_header(conn, "content-type")
+        send(self(), {:resize, pod, Jason.decode!(body)})
+        Req.Test.json(conn, %{})
+      end)
+    end
+
     stub(FollowerSupervisor, :start_follower, fn _os_process -> {:ok, self()} end)
     stub(Rail.Git, :read_branch_file, fn _task, ".rail/sandbox.yml" -> {:error, :missing} end)
 
@@ -65,7 +75,7 @@ defmodule Rail.Tools.Utils.StartSandboxTest do
     {:ok, run} =
       Pipeline.create_run(%{task_id: task.id, role_id: role.id, status: :running, started_at: DateTime.utc_now()})
 
-    %{project: project, run: run, task: task}
+    %{project: project, run: run, task: task, expect_resize: expect_resize}
   end
 
   test "a task with no sandbox gets one: a claim, and a pod asking for its command's CPUs and memory", %{run: run} do
@@ -93,6 +103,8 @@ defmodule Rail.Tools.Utils.StartSandboxTest do
              image: "registry.test/pods:1",
              volume: ^volume,
              container_id: "rail-pod-x1",
+             reserved_cpus: 3,
+             reserved_memory_gb: 8,
              token_hash: <<_hash::binary-32>> = token_hash,
              started_at: %DateTime{}
            } = Repo.get!(Sandbox, sandbox_id)
@@ -102,10 +114,10 @@ defmodule Rail.Tools.Utils.StartSandboxTest do
     assert_received {:pod,
                      %{
                        "spec" => %{
+                         "resources" => %{"requests" => %{"cpu" => "3000m", "memory" => "8Gi"}},
                          "containers" => [
                            %{
                              "image" => "registry.test/pods:1",
-                             "resources" => %{"requests" => %{"cpu" => "3000m", "memory" => "8Gi"}},
                              "env" => env
                            }
                          ]
@@ -116,7 +128,10 @@ defmodule Rail.Tools.Utils.StartSandboxTest do
     assert ^hashed = token_hash
   end
 
-  test "a task's next command joins the pod it has", %{run: run} do
+  test "a task's next command joins the pod it has, resized to what runs in it together", %{
+    run: run,
+    expect_resize: expect_resize
+  } do
     Req.Test.expect(Kube, &(&1 |> Plug.Conn.put_status(201) |> Req.Test.json(%{})))
 
     Req.Test.expect(
@@ -131,10 +146,21 @@ defmodule Rail.Tools.Utils.StartSandboxTest do
       Req.Test.json(conn, %{"status" => %{"phase" => "Pending"}})
     end)
 
-    assert {:ok, %OsProcess{sandbox_id: ^sandbox_id}} = Tools.start_command_process(run, :ci, "mix test")
+    expect_resize.("rail-pod-x1")
+
+    assert {:ok, %OsProcess{sandbox_id: ^sandbox_id}} =
+             Tools.start_command_process(run, :ci, "mix test", reserved_cpus: 4, reserved_memory_gb: 8)
+
+    assert_received {:resize, "rail-pod-x1",
+                     %{"spec" => %{"resources" => %{"requests" => %{"cpu" => "5000m", "memory" => "12Gi"}}}}}
+
+    assert %Sandbox{reserved_cpus: 5, reserved_memory_gb: 12} = Repo.get!(Sandbox, sandbox_id)
   end
 
-  test "a task whose pod went or failed gets a new one at once, the old one's sandbox stopped saying why", %{run: run} do
+  test "a task whose pod went or failed gets a new one at once, the old one's sandbox stopped saying why", %{
+    run: run,
+    expect_resize: expect_resize
+  } do
     Req.Test.expect(Kube, &(&1 |> Plug.Conn.put_status(201) |> Req.Test.json(%{})))
 
     Req.Test.expect(
@@ -152,13 +178,17 @@ defmodule Rail.Tools.Utils.StartSandboxTest do
       Req.Test.expect(Kube, &(&1 |> Plug.Conn.put_status(404) |> Req.Test.json(%{})))
       Req.Test.expect(Kube, &(&1 |> Plug.Conn.put_status(409) |> Req.Test.json(%{"message" => "already exists"})))
       Req.Test.expect(Kube, &(&1 |> Plug.Conn.put_status(201) |> Req.Test.json(%{"metadata" => %{"name" => pod}})))
+      expect_resize.(pod)
 
       assert {:ok, %OsProcess{sandbox_id: ^sandbox_id}} = Tools.start_command_process(run, :ci, "mix test")
       assert %Sandbox{status: :starting, container_id: ^pod, note: nil} = Repo.get!(Sandbox, sandbox_id)
     end
   end
 
-  test "a task whose runner is connected joins its pod without asking the cluster", %{run: run} do
+  test "a task whose runner is connected joins its pod without asking the cluster", %{
+    run: run,
+    expect_resize: expect_resize
+  } do
     Req.Test.expect(Kube, &(&1 |> Plug.Conn.put_status(201) |> Req.Test.json(%{})))
 
     Req.Test.expect(
@@ -168,6 +198,7 @@ defmodule Rail.Tools.Utils.StartSandboxTest do
 
     assert {:ok, %OsProcess{sandbox_id: sandbox_id}} = Tools.start_command_process(run, :setup, "./setup.sh")
     {:ok, _owner} = Registry.register(Rail.Tools.RunnerRegistry, sandbox_id, nil)
+    expect_resize.("rail-pod-x1")
 
     assert {:ok, %OsProcess{sandbox_id: ^sandbox_id}} = Tools.start_command_process(run, :ci, "mix test")
   end
@@ -183,11 +214,15 @@ defmodule Rail.Tools.Utils.StartSandboxTest do
     assert {:ok, %OsProcess{sandbox_id: sandbox_id}} = Tools.start_command_process(run, :setup, "./setup.sh")
 
     Req.Test.expect(Kube, &(&1 |> Plug.Conn.put_status(503) |> Req.Test.json(%{"message" => "down"})))
+    Req.Test.expect(Kube, &(&1 |> Plug.Conn.put_status(503) |> Req.Test.json(%{"message" => "down"})))
     assert {:ok, %OsProcess{sandbox_id: ^sandbox_id}} = Tools.start_command_process(run, :ci, "mix test")
-    assert %Sandbox{container_id: "rail-pod-x1"} = Repo.get!(Sandbox, sandbox_id)
+    assert %Sandbox{container_id: "rail-pod-x1", reserved_cpus: 1, reserved_memory_gb: 4} = Repo.get!(Sandbox, sandbox_id)
   end
 
-  test "a stopped sandbox gets a new pod on the claim it kept, and what its last pod said is cleared", %{run: run} do
+  test "a stopped sandbox gets a new pod on the claim it kept, and what its last pod said is cleared", %{
+    run: run,
+    expect_resize: expect_resize
+  } do
     Req.Test.expect(Kube, &(&1 |> Plug.Conn.put_status(201) |> Req.Test.json(%{})))
 
     Req.Test.expect(
@@ -208,6 +243,8 @@ defmodule Rail.Tools.Utils.StartSandboxTest do
       Kube,
       &(&1 |> Plug.Conn.put_status(201) |> Req.Test.json(%{"metadata" => %{"name" => "rail-pod-x2"}}))
     )
+
+    expect_resize.("rail-pod-x2")
 
     assert {:ok, %OsProcess{sandbox_id: ^sandbox_id}} = Tools.start_command_process(run, :ci, "mix test")
     assert %Sandbox{status: :starting, container_id: "rail-pod-x2", note: nil} = Repo.get!(Sandbox, sandbox_id)

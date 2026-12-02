@@ -16,8 +16,6 @@ defmodule Rail.Tools.Schemas.SandboxContainerTest do
         args: ["-c", "listen_addresses=localhost", 5]
         env: {POSTGRES_PASSWORD: postgres, PGPORT: 5432}
         data: /var/lib/postgresql/data
-        cpu: 0.25
-        memory: 512Mi
         ready: {tcp: 5432}
       - name: redis
         image: redis:7
@@ -33,8 +31,6 @@ defmodule Rail.Tools.Schemas.SandboxContainerTest do
                 args: ["-c", "listen_addresses=localhost", "5"],
                 env: %{"POSTGRES_PASSWORD" => "postgres", "PGPORT" => "5432"},
                 data: "/var/lib/postgresql/data",
-                cpu: 0.25,
-                memory: "512Mi",
                 ready: {:tcp, 5432}
               },
               %SandboxContainer{name: "redis", image: "redis:7", ready: {:exec, ["redis-cli", "ping"]}}
@@ -49,16 +45,17 @@ defmodule Rail.Tools.Schemas.SandboxContainerTest do
                 args: nil,
                 env: %{},
                 data: nil,
-                cpu: 0.1,
-                memory: "256Mi",
                 ready: nil
               }
             ]} = SandboxContainer.parse("containers:\n  - {name: mail, image: mailpit:1}\n")
   end
 
-  test "a memory written as a bare number is taken as bytes" do
-    assert {:ok, [%SandboxContainer{memory: "536870912"}]} =
-             SandboxContainer.parse("containers:\n  - {name: mail, image: mailpit:1, memory: 536870912}\n")
+  test "a cpu or memory a container once asked with is let through unread" do
+    assert {:ok, [%SandboxContainer{name: "pg"} = container]} =
+             SandboxContainer.parse("containers:\n  - {name: pg, image: pg:17, cpu: 0.25, memory: 512Mi}\n")
+
+    refute Map.has_key?(container, :cpu)
+    refute Map.has_key?(container, :memory)
   end
 
   test "an empty file asks for no containers" do
@@ -137,20 +134,6 @@ defmodule Rail.Tools.Schemas.SandboxContainerTest do
   test "a container's data must be an absolute path" do
     assert {:error, ".rail/sandbox.yml has pg's data not as an absolute path."} =
              SandboxContainer.parse("containers:\n  - {name: pg, image: pg:17, data: pgdata}\n")
-  end
-
-  test "a cpu must be a positive number of CPUs" do
-    for cpu <- ["0", "-1", "lots"] do
-      assert {:error, ".rail/sandbox.yml has pg's cpu not as a number of CPUs."} =
-               SandboxContainer.parse("containers:\n  - {name: pg, image: pg:17, cpu: #{cpu}}\n")
-    end
-  end
-
-  test "a memory must be a quantity" do
-    for memory <- ["lots", "512MB", "[1]"] do
-      assert {:error, ".rail/sandbox.yml has pg's memory not as a quantity like 512Mi."} =
-               SandboxContainer.parse("containers:\n  - {name: pg, image: pg:17, memory: #{memory}}\n")
-    end
   end
 
   test "a ready check is a port or a command" do

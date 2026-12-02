@@ -88,7 +88,7 @@ defmodule RailTest do
 
     assert Rail.k8s_ready_ms() == 180_000
     assert Rail.pass_ready_ms() == 180_000
-    assert Rail.sandbox_idle_minutes() == 2
+    assert Rail.sandbox_idle_seconds() == 30
   end
 
   test "the sandbox settings are what Rail is configured with" do
@@ -99,7 +99,7 @@ defmodule RailTest do
       private_networks: ["10.0.0.0/8"],
       k8s_ready_ms: 1_000,
       pass_ready_ms: 2_000,
-      idle_minutes: 5
+      idle_seconds: 5
     )
 
     assert Rail.sandbox_url() == "ws://rail-socket.rail:4001/sandbox/socket"
@@ -108,7 +108,7 @@ defmodule RailTest do
     assert Rail.private_networks() == ["10.0.0.0/8"]
     assert Rail.k8s_ready_ms() == 1_000
     assert Rail.pass_ready_ms() == 2_000
-    assert Rail.sandbox_idle_minutes() == 5
+    assert Rail.sandbox_idle_seconds() == 5
   end
 
   test "a task holds six browsers at once, and waits ten minutes for one, unless configured" do

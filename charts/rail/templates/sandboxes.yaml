@@ -24,6 +24,9 @@ rules:
     resources: ["pods"]
     verbs: ["create", "get", "list", "delete"]
   - apiGroups: [""]
+    resources: ["pods/resize"]
+    verbs: ["patch"]
+  - apiGroups: [""]
     resources: ["persistentvolumeclaims"]
     verbs: ["create", "delete"]
 ---

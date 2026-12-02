@@ -30,7 +30,7 @@ defmodule Rail.Pipeline.Utils.PlatformCiTest do
         ci_command: "mise run ci",
         platform_paths: [%{glob: "mobile/ios/**", platform: :ios}, %{glob: "mobile/android/**", platform: :android}],
         platform_settings: [
-          %{platform: :ios, ci_command: "bin/ios-ci", reserved_cpus: 4},
+          %{platform: :ios, ci_command: "bin/ios-ci"},
           %{platform: :android, ci_command: " "}
         ]
       })
@@ -91,7 +91,8 @@ defmodule Rail.Pipeline.Utils.PlatformCiTest do
   end
 
   test "only the platforms with a CI command run CI, web first", %{task: task} do
-    assert [%{platform: :web, ci_command: "mise run ci"}, %{platform: :ios, reserved_cpus: 4}] = ci_platforms(task)
+    assert [%{platform: :web, ci_command: "mise run ci"}, %{platform: :ios, ci_command: "bin/ios-ci"}] =
+             ci_platforms(task)
   end
 
   test "each path is its first matching rule's, and web's when none matches", %{project: project} do

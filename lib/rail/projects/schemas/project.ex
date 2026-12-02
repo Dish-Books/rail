@@ -113,7 +113,8 @@ defmodule Rail.Projects.Schemas.Project do
   @doc """
   What `platform` runs with on `project`: its setup script, toolchain command, CI command and timeout, the CPUs and
   memory its commands reserve, and the env its sandbox adds. Web's are the project's own fields; a mobile platform
-  with no settings has none of them.
+  with no settings has none of them, and a mobile platform's commands reserve nothing of their own, since the Mac
+  they run on is lent to the task whole.
   """
   def platform_settings(%__MODULE__{} = project, :web) do
     %{
@@ -131,7 +132,7 @@ defmodule Rail.Projects.Schemas.Project do
   def platform_settings(%__MODULE__{platform_settings: settings}, platform) when platform in [:ios, :android] do
     case Enum.find(settings, &(&1.platform == platform)) do
       %PlatformSettings{} = found ->
-        found |> Map.from_struct() |> Map.delete(:id)
+        found |> Map.from_struct() |> Map.delete(:id) |> Map.merge(%{reserved_cpus: nil, reserved_memory_gb: nil})
 
       nil ->
         %{
@@ -140,7 +141,7 @@ defmodule Rail.Projects.Schemas.Project do
           toolchain_command: nil,
           ci_command: nil,
           ci_timeout_minutes: 30,
-          reserved_cpus: 1,
+          reserved_cpus: nil,
           reserved_memory_gb: nil,
           env: %{}
         }

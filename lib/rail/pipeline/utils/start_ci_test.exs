@@ -33,9 +33,7 @@ defmodule Rail.Pipeline.Utils.StartCiTest do
             platform: :ios,
             setup_script: "bin/setup-ios",
             ci_command: "bin/ios-ci",
-            ci_timeout_minutes: 50,
-            reserved_cpus: 4,
-            reserved_memory_gb: 6
+            ci_timeout_minutes: 50
           }
         ]
       })
@@ -98,7 +96,7 @@ defmodule Rail.Pipeline.Utils.StartCiTest do
     assert ios_command =~ "/tmp/sci-1-scratch/.rail/setup-ios"
     assert String.ends_with?(ios_command, "bin/ios-ci\n")
     assert ios_opts[:timeout_ms] == 3_000_000
-    assert {ios_opts[:reserved_cpus], ios_opts[:reserved_memory_gb]} == {4, 6}
+    assert {ios_opts[:reserved_cpus], ios_opts[:reserved_memory_gb]} == {nil, nil}
     assert Repo.get!(Run, run.id).status == :running
   end
 

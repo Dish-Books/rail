@@ -84,7 +84,7 @@ config :rail, RailWeb.Endpoint,
   live_view: [signing_salt: "rail_lv_salt_1234"]
 
 config :rail, :browser, max_per_task: 6
-config :rail, :sandbox, url: "ws://localhost:4001/sandbox/socket", idle_minutes: 2
+config :rail, :sandbox, url: "ws://localhost:4001/sandbox/socket", idle_seconds: 30
 
 config :rail,
   config_env: config_env(),
