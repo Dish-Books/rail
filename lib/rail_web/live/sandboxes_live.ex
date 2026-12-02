@@ -347,7 +347,9 @@ defmodule RailWeb.SandboxesLive do
   end
 
   defp sandbox_for(%OsProcess{kind: :setup}), do: "Setup"
-  defp sandbox_for(%OsProcess{kind: :ci}), do: "CI"
+  defp sandbox_for(%OsProcess{kind: :ci, platform: :web}), do: "CI"
+  defp sandbox_for(%OsProcess{kind: :ci, platform: platform}), do: "CI · #{platform_label(platform)}"
+  defp sandbox_for(%OsProcess{kind: :check, platform: platform}), do: "Platform check · #{platform_label(platform)}"
 
   defp sandbox_for(%OsProcess{kind: :agent, run: %Run{os_processes: os_processes}} = sandbox) do
     turn =
@@ -359,6 +361,10 @@ defmodule RailWeb.SandboxesLive do
 
     "Turn #{turn + 1}"
   end
+
+  defp platform_label(:web), do: "web"
+  defp platform_label(:ios), do: "iOS"
+  defp platform_label(:android), do: "Android"
 
   defp requests(%OsProcess{reserved_cpus: cpus, reserved_memory_gb: memory}) do
     [cpus && format_reservation(%{reserved_cpus: cpus}), memory && "#{memory} GB"]
