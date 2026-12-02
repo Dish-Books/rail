@@ -866,6 +866,154 @@ defmodule RailWeb.Settings.ProjectLiveTest do
       assert has_element?(view, "#learnings-channel-picker-trigger", "Don't post")
     end
 
+    test "the Slack alerts picker shows Don't post, or the channel Slack names now and its workspace", %{
+      admin_conn: conn,
+      app: app,
+      posthog: posthog,
+      workspace: workspace
+    } do
+      assert {:ok, view, _html} = live(conn, ~p"/settings/projects/#{app.id}")
+
+      assert has_element?(view, "#learnings-channel-picker", "Where Rail says a backend lost its sign-in.")
+      assert has_element?(view, "#learnings-channel-picker-trigger", "Don't post")
+      refute has_element?(view, "#learnings-channel-picker-saved")
+
+      {:ok, app} =
+        Projects.update_project(system_scope(), app, %{
+          "learnings_slack_workspace_id" => workspace.id,
+          "learnings_channel_external_id" => posthog
+        })
+
+      assert has_element?(view, "#learnings-channel-picker-trigger", "#posthog-index")
+      assert has_element?(view, "#learnings-channel-picker-trigger", "Acme")
+
+      {:ok, _app} =
+        Projects.update_project(system_scope(), app, %{
+          "learnings_slack_workspace_id" => workspace.id,
+          "learnings_channel_external_id" => "C_GONE"
+        })
+
+      assert has_element?(view, "#learnings-channel-picker-trigger", "#C_GONE")
+    end
+
+    test "the picker lists Don't post and each workspace's channels, and a search narrows them", %{
+      admin_conn: conn,
+      app: app,
+      channel: channel,
+      posthog: posthog
+    } do
+      assert {:ok, view, _html} = live(conn, ~p"/settings/projects/#{app.id}")
+      refute has_element?(view, "#learnings-channel-picker-options")
+
+      view |> element("#learnings-channel-picker-trigger") |> render_click()
+      assert has_element?(view, "#learnings-channel-picker-none", "Don't post")
+      assert has_element?(view, "#learnings-channel-picker-options", "Acme")
+      assert has_element?(view, "#learnings-channel-picker-channel-#{channel.external_id}", "#rail-feedback")
+      assert has_element?(view, "#learnings-channel-picker-channel-#{posthog}", "#posthog-index")
+
+      view |> form("#learnings-channel-picker-search-form", %{"q" => " PostHog "}) |> render_change()
+      assert has_element?(view, "#learnings-channel-picker-channel-#{posthog}")
+      refute has_element?(view, "#learnings-channel-picker-channel-#{channel.external_id}")
+      assert has_element?(view, "#learnings-channel-picker-none")
+
+      view |> form("#learnings-channel-picker-search-form", %{"q" => "nothing like it"}) |> render_change()
+      refute has_element?(view, "#learnings-channel-picker-options", "Acme")
+
+      assert has_element?(view, "#learnings-channel-picker-options[phx-key=Escape]")
+      render_keydown(element(view, "#learnings-channel-picker-options"), %{"key" => "Escape"})
+      refute has_element?(view, "#learnings-channel-picker-options")
+
+      view |> element("#learnings-channel-picker-trigger") |> render_click()
+      assert has_element?(view, "#learnings-channel-picker-channel-#{channel.external_id}")
+
+      view |> element("#learnings-channel-picker-trigger") |> render_click()
+      refute has_element?(view, "#learnings-channel-picker-options")
+    end
+
+    test "the picker never offers a channel triage marked as shared outside the team", %{
+      admin_conn: conn,
+      app: app,
+      channel: channel,
+      posthog: posthog,
+      workspace: workspace
+    } do
+      {:ok, _app} =
+        Projects.update_project(system_scope(), app, %{
+          "slack_channels" => [
+            %{
+              "id" => channel.id,
+              "external_id" => channel.external_id,
+              "name" => channel.name,
+              "slack_workspace_id" => workspace.id
+            },
+            %{
+              "external_id" => posthog,
+              "name" => "posthog-index",
+              "slack_workspace_id" => workspace.id,
+              "external" => "true"
+            }
+          ]
+        })
+
+      assert {:ok, view, _html} = live(conn, ~p"/settings/projects/#{app.id}")
+      view |> element("#learnings-channel-picker-trigger") |> render_click()
+
+      assert has_element?(view, "#learnings-channel-picker-channel-#{channel.external_id}", "#rail-feedback")
+      refute has_element?(view, "#learnings-channel-picker-channel-#{posthog}")
+
+      render_click(element(view, "#learnings-channel-picker-none"), %{
+        "workspace_id" => workspace.id,
+        "channel_id" => posthog
+      })
+
+      assert {:ok, %Project{learnings_channel_external_id: nil}} = Projects.get_project(app.id)
+    end
+
+    test "a channel the picker did not list is never saved", %{admin_conn: conn, app: app, workspace: workspace} do
+      assert {:ok, view, _html} = live(conn, ~p"/settings/projects/#{app.id}")
+      view |> element("#learnings-channel-picker-trigger") |> render_click()
+
+      render_click(element(view, "#learnings-channel-picker-none"), %{
+        "workspace_id" => workspace.id,
+        "channel_id" => "C_SMUGGLED"
+      })
+
+      assert {:ok, %Project{learnings_channel_external_id: nil}} = Projects.get_project(app.id)
+      refute has_element?(view, "#learnings-channel-picker-saved")
+    end
+
+    test "unchecking a triage channel that is also the Slack alerts channel keeps the alerts channel", %{
+      admin_conn: conn,
+      app: app,
+      channel: %{external_id: channel_id},
+      posthog: posthog,
+      workspace: %{id: workspace_id}
+    } do
+      {:ok, _app} =
+        Projects.update_project(system_scope(), app, %{
+          "learnings_slack_workspace_id" => workspace_id,
+          "learnings_channel_external_id" => channel_id
+        })
+
+      assert {:ok, view, _html} = live(conn, ~p"/settings/projects/#{app.id}")
+
+      view
+      |> form("#slack-channels-form", %{
+        "channels" => %{channel_id => %{"included" => "false"}, posthog => %{"included" => "true"}}
+      })
+      |> render_change()
+
+      view |> element("#save-project-button") |> render_click()
+
+      assert has_element?(view, "#project-saved")
+      assert [%{external_id: ^posthog}] = Projects.list_slack_channels(app)
+
+      assert {:ok, %Project{learnings_slack_workspace_id: ^workspace_id, learnings_channel_external_id: ^channel_id}} =
+               Projects.get_project(app.id)
+
+      assert has_element?(view, "#learnings-channel-picker-trigger", "#rail-feedback")
+    end
+
     test "a save elsewhere shows here, and the admin's unsaved change stays", %{
       admin_conn: conn,
       app: app,

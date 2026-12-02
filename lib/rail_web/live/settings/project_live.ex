@@ -978,8 +978,6 @@ defmodule RailWeb.Settings.ProjectLive do
   defp field_value(%Ecto.Changeset{params: %{} = params} = changeset, field),
     do: Map.get(params, Atom.to_string(field), Ecto.Changeset.get_field(changeset, field))
 
-  defp field_value(changeset, field), do: Ecto.Changeset.get_field(changeset, field)
-
   defp comparable(:platform_settings, settings) do
     settings
     |> Enum.map(&Map.delete(Map.from_struct(&1), :id))
