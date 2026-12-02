@@ -6,6 +6,7 @@ defmodule Rail.Pipeline.Actions.SendAnswersTest do
   alias Rail.Learnings.Schemas.Observation
   alias Rail.Pipeline
   alias Rail.Pipeline.Schemas.Question
+  alias Rail.Pipeline.Schemas.TaskAttachment
   alias Rail.Roles
   alias Rail.Tools
   alias Rail.Tools.Schemas.OsProcess
@@ -71,7 +72,7 @@ defmodule Rail.Pipeline.Actions.SendAnswersTest do
     task: task,
     run: run
   } do
-    on_exit(fn -> File.rm_rf(task.scratch_path) end)
+    bucket = stub_bucket()
     first = Repo.insert!(%Question{task_id: run.task_id, run_id: run.id, prompt: "Which layout?"})
     second = Repo.insert!(%Question{task_id: run.task_id, run_id: run.id, prompt: "Which colour?"})
 
@@ -88,6 +89,11 @@ defmodule Rail.Pipeline.Actions.SendAnswersTest do
     assert "[human]    The answer is in the picture #{mock}, attached below." in lines
     assert "[human]    With the picture #{swatch}, attached below." in lines
     assert Enum.take(lines, -2) == ["[human-image] #{mock}", "[human-image] #{swatch}"]
+
+    assert %{
+             TaskAttachment.object_key(task.id, mock) => {"image/png", "M"},
+             TaskAttachment.object_key(task.id, swatch) => {"image/jpeg", "S"}
+           } == bucket_objects(bucket)
 
     assert [%Observation{excerpt: "Blue"}] = Repo.all(from o in Observation, where: o.task_id == ^task.id)
 

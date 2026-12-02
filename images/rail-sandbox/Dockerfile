@@ -35,6 +35,9 @@ RUN apt-get update -y && apt-get install -y --no-install-recommends \
 ENV LANG=en_US.UTF-8
 ENV LANGUAGE=en_US:en
 ENV LC_ALL=en_US.UTF-8
+ENV PGHOST=localhost
+ENV PGUSER=postgres
+ENV PGPASSWORD=postgres
 
 RUN groupadd -g 1000 rail && \
     useradd -u 1000 -g rail -m -s /bin/bash rail

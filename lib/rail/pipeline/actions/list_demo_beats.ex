@@ -19,7 +19,7 @@ defmodule Rail.Pipeline.Actions.ListDemoBeats do
 
     from(b in DemoBeat,
       where: b.task_id == ^task_id and b.platform == ^platform,
-      order_by: [asc: b.recorded_ms, asc: b.id]
+      order_by: [asc: b.recorded_ms, asc: b.inserted_at, asc: b.id]
     )
     |> Repo.all()
     |> Enum.map(&%{&1 | at_ms: &1.video_ms || &1.recorded_ms})

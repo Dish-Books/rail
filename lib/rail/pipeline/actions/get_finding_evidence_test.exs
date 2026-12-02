@@ -5,18 +5,19 @@ defmodule Rail.Pipeline.Actions.GetFindingEvidenceTest do
   alias Rail.Pipeline
   alias Rail.Pipeline.Schemas.Finding
   alias Rail.Pipeline.Schemas.FindingEvidence
+  alias Rail.Pipeline.Schemas.Task
 
   setup %{project: project} do
     {:ok, issue} = Issues.create_issue(system_scope(), project, %{title: "Issue", description: "Get Finding Evidence"})
     {:ok, task} = Pipeline.create_task(issue, :review)
-    qa = Path.join(task.scratch_path, "qa")
-    File.mkdir_p!(Path.join(qa, "shots"))
-    on_exit(fn -> File.rm_rf(task.scratch_path) end)
 
-    File.write!(Path.join(qa, "shots/total.png"), "png bytes")
-    File.write!(Path.join(qa, "server.log"), "** (RuntimeError) boom")
-    File.write!(Path.join(qa, "invoice.pdf"), "%PDF-1.7")
-    File.write!(Path.join(qa, "export.bin"), <<0, 159, 146, 150>>)
+    bucket =
+      stub_bucket(%{
+        Task.qa_picture_key(task, "shots/total.png") => {"image/png", "png bytes"},
+        Task.qa_picture_key(task, "server.log") => {"text/plain", "** (RuntimeError) boom"},
+        Task.qa_picture_key(task, "invoice.pdf") => {"application/pdf", "%PDF-1.7"},
+        Task.qa_picture_key(task, "export.bin") => {"application/octet-stream", <<0, 159, 146, 150>>}
+      })
 
     {:ok,
      %Finding{
@@ -52,26 +53,26 @@ defmodule Rail.Pipeline.Actions.GetFindingEvidenceTest do
         ]
       })
 
-    %{task: task, qa: qa, shot: shot, log: log, pdf: pdf, bin: bin}
+    %{task: task, bucket: bucket, shot: shot, log: log, pdf: pdf, bin: bin}
   end
 
   test "each attached file is found by the finding's key and its place, with what it holds", %{
     task: task,
-    qa: qa,
     shot: shot,
     log: log,
     pdf: pdf,
     bin: bin
   } do
-    shot_file = Path.join(qa, shot)
-    log_file = Path.join(qa, log)
-    pdf_file = Path.join(qa, pdf)
-    bin_file = Path.join(qa, bin)
+    assert {:ok, %{path: ^shot, body: "png bytes", kind: :screenshot}} =
+             Pipeline.get_finding_evidence(task, "total-unrounded", 0)
 
-    assert {:ok, %{file: ^shot_file, kind: :screenshot}} = Pipeline.get_finding_evidence(task, "total-unrounded", 0)
-    assert {:ok, %{file: ^log_file, kind: :text}} = Pipeline.get_finding_evidence(task, "total-unrounded", "1")
-    assert {:ok, %{file: ^pdf_file, kind: :pdf}} = Pipeline.get_finding_evidence(task, "total-unrounded", 2)
-    assert {:ok, %{file: ^bin_file, kind: :file}} = Pipeline.get_finding_evidence(task, "total-unrounded", 3)
+    assert {:ok, %{path: ^log, body: "** (RuntimeError) boom", kind: :text}} =
+             Pipeline.get_finding_evidence(task, "total-unrounded", "1")
+
+    assert {:ok, %{path: ^pdf, body: "%PDF-1.7", kind: :pdf}} = Pipeline.get_finding_evidence(task, "total-unrounded", 2)
+
+    assert {:ok, %{path: ^bin, body: <<0, 159, 146, 150>>, kind: :file}} =
+             Pipeline.get_finding_evidence(task, "total-unrounded", 3)
   end
 
   test "a piece with no file of its own, a code range or a value, has nothing to serve", %{task: task} do
@@ -87,21 +88,10 @@ defmodule Rail.Pipeline.Actions.GetFindingEvidenceTest do
     assert {:error, :not_found} = Pipeline.get_finding_evidence(task, "no-such-finding", 0)
   end
 
-  test "a copy gone or swapped for a symlink since it was attached is not found", %{
-    task: task,
-    qa: qa,
-    shot: shot,
-    log: log
-  } do
-    outside = Path.join(System.tmp_dir!(), "gfe-outside-#{System.unique_integer([:positive])}.log")
-    File.write!(outside, "secret")
-    on_exit(fn -> File.rm(outside) end)
-
-    File.rm!(Path.join(qa, shot))
-    File.rm!(Path.join(qa, log))
-    File.ln_s!(outside, Path.join(qa, log))
+  test "an evidence object gone from the bucket is not found", %{task: task, bucket: bucket, shot: shot, log: log} do
+    delete_bucket_object(bucket, FindingEvidence.object_key(task.id, shot))
 
     assert {:error, :not_found} = Pipeline.get_finding_evidence(task, "total-unrounded", 0)
-    assert {:error, :not_found} = Pipeline.get_finding_evidence(task, "total-unrounded", 1)
+    assert {:ok, %{path: ^log}} = Pipeline.get_finding_evidence(task, "total-unrounded", 1)
   end
 end

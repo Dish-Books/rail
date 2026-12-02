@@ -89,6 +89,8 @@ if config_env() == :prod do
 end
 
 if config_env() != :test do
+  if url = System.get_env("RAIL_GITHUB_GIT_URL"), do: config(:rail, github_git_url: url)
+
   pairs = fn name -> name |> System.get_env("") |> String.split(",", trim: true) |> Enum.map(&String.trim/1) end
 
   config :rail, :browser, max_per_task: String.to_integer(System.get_env("RAIL_BROWSER_MAX_PER_TASK", "6"))

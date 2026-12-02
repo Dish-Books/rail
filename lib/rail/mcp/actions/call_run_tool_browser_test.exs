@@ -224,15 +224,20 @@ defmodule Rail.Mcp.Actions.CallRunToolBrowserTest do
       {:ok, self()}
     end)
 
+    driver = Path.join([task.scratch_path, "browser", "driver.mjs"])
+
+    expect(Tools, :put_scratch_file, fn written, ^driver, code, _opts ->
+      assert written.id == task.id
+      assert code =~ "export async function openBrowser"
+      :ok
+    end)
+
     assert {:ok, %{"content" => [%{"text" => text}]}} =
              Mcp.call_run_tool(context, "browser_connect", %{"browser" => "explorer-1"})
-
-    driver = Path.join([task.scratch_path, "browser", "driver.mjs"])
 
     assert text =~ "Your tab: ws://127.0.0.1:9333/devtools/page/TAB1"
     assert text =~ "Driver: #{driver}"
     assert text =~ "openBrowser('ws://127.0.0.1:9333/devtools/page/TAB1')"
-    assert File.read!(driver) =~ "export async function openBrowser"
 
     assert run |> Pipeline.list_run_events() |> Enum.map_join("\n", & &1.line) =~ "[browser] connect"
   end
