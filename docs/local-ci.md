@@ -14,6 +14,7 @@ mise run ci
 | `credo/` | the subproject's own gates, coverage held at 100% |
 | runner (no mix) | `rail-runner`'s Go module: `gofmt`, `go vet`, `go test -race` |
 | host (no mix) | `rail-host`'s Go module: `gofmt`, `go vet`, `go test -race` with coverage held at 100% (all but `main`) |
+| chart (no mix) | the Helm chart in `charts/rail`: `helm lint --strict`, then its helm-unittest suites in `charts/rail/tests` |
 
 The lanes run in parallel after a serial prelude that waits for Postgres at `DB_HOST`/`DB_PORT`, runs `deps.get` and installs the assets' packages. A failing gate doesn't stop the others, so one pass shows everything that is broken.
 
@@ -42,11 +43,12 @@ The hook runs only the lanes whose files the branch changed since it left `origi
 
 | Lane | Runs when the branch changes |
 |---|---|
-| dev, test | anything but `runner/`, `host/`, `docs/`, `.github/` and top-level `*.md` |
+| dev, test | anything but `runner/`, `host/`, `charts/`, `docs/`, `.github/` and top-level `*.md` |
 | tooling | `assets/` |
 | `credo/` | `credo/` |
 | runner | `runner/` |
 | host | `host/` |
+| chart | `charts/` |
 
 A change to `scripts/`, `mise.toml` or `.pre-commit-config.yaml` runs every lane, and so does a branch with no merge-base with `origin/main`. The prelude skips Postgres and `deps.get` when neither app lane runs, and `pnpm install` when neither dev nor tooling does. The receipt lists the lanes it ran under `gates`, the rest under `unchanged`, with the merge-base as `base`; the verifier accepts that only when `base` is on `origin/main` and none of the unchanged lanes' files differ between it and the tree. The paths live in `lane_paths` in `scripts/ci-receipt.sh`, which both read. `mise run ci` still runs every lane.
 

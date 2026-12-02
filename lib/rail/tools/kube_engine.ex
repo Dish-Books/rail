@@ -1,6 +1,6 @@
 defmodule Rail.Tools.KubeEngine do
   @moduledoc """
-  Where every sandbox runs: a pod in Rail's cluster, driven through the cluster's API as Rail's Google identity
+  Where every sandbox runs: a pod in Rail's cluster, driven through the cluster's API as Rail's own service account
   (`Rail.Tools.Clients.Kube`). Kubernetes schedules it, and nothing of Rail's own holds a pod back.
 
   - **A task's disk** is one PersistentVolumeClaim in `Rail.k8s/0`'s namespace, kept between pods. The checkout, the
@@ -148,8 +148,10 @@ defmodule Rail.Tools.KubeEngine do
   def describe({:kube_api_error, status, %{"message" => message}}), do: "#{status}: #{message}"
   def describe({:kube_api_error, status, _body}), do: "The cluster answered #{status}"
   def describe(:not_in_cluster), do: "Rail isn't running in a cluster"
-  def describe(:goth_disabled), do: "Goth is off, so Rail has no Google identity to reach the cluster as"
-  def describe({:goth_unavailable, reason}), do: "No Google token from Goth: #{inspect(reason)}"
+
+  def describe({:no_service_account_token, reason}),
+    do: "Rail's pod has no service account token to sign in to the cluster with: #{inspect(reason)}"
+
   def describe(%{__exception__: true} = exception), do: Exception.message(exception)
   def describe(other) when is_binary(other), do: other
   def describe(other), do: inspect(other)

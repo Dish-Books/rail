@@ -142,8 +142,15 @@ lane_host() {
     "test" "cd host && ./coverage.sh"
 }
 
+lane_chart() {
+  staged_gate chart \
+    "lint" "helm lint charts/rail --strict --set host=rail.example.com,existingSecret=rail-env" \
+    "unittest.install" "scripts/ci-helm-unittest.sh" \
+    "unittest" "helm unittest charts/rail"
+}
+
 usage() {
-  echo "usage: ci-lanes.sh prelude | lane <dev|tests|tooling|credo|runner|host> | receipt" >&2
+  echo "usage: ci-lanes.sh prelude | lane <dev|tests|tooling|credo|runner|host|chart> | receipt" >&2
   exit 2
 }
 

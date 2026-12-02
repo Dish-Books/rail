@@ -17,8 +17,6 @@ defmodule Rail.Tools.Utils.StartSandboxTest do
   setup {Req.Test, :verify_on_exit!}
 
   setup do
-    stub(Rail, :goth_enabled?, fn -> true end)
-    stub(Goth, :fetch, fn Rail.Goth -> {:ok, %Goth.Token{token: "ya29.rail"}} end)
     stub(FollowerSupervisor, :start_follower, fn _os_process -> {:ok, self()} end)
     stub(Rail.Git, :read_branch_file, fn _task, ".rail/sandbox.yml" -> {:error, :missing} end)
 

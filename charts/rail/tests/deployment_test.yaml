@@ -1,0 +1,251 @@
+suite: Rail's Deployment
+templates:
+  - templates/deployment.yaml
+release:
+  name: rail
+  namespace: rail
+set:
+  host: rail.example.com
+  existingSecret: rail-env
+tests:
+  - it: refuses to render without the host people open Rail at
+    set:
+      host: ""
+    asserts:
+      - failedTemplate: {}
+
+  - it: refuses to render without the Secret holding Rail's credentials
+    set:
+      existingSecret: ""
+    asserts:
+      - failedTemplate: {}
+
+  - it: runs one pod, replaced rather than rolled, as its own ServiceAccount
+    asserts:
+      - equal:
+          path: spec.replicas
+          value: 1
+      - equal:
+          path: spec.strategy.type
+          value: Recreate
+      - equal:
+          path: spec.template.spec.serviceAccountName
+          value: rail
+      - equal:
+          path: spec.template.spec.automountServiceAccountToken
+          value: true
+      - equal:
+          path: spec.template.metadata.annotations["kubectl.kubernetes.io/default-container"]
+          value: rail
+
+  - it: runs the chart's appVersion of the image unless a tag is set
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].image
+          value: ghcr.io/dish-books/rail:main
+
+  - it: runs a set tag in both the app and its migrations
+    set:
+      image.tag: abc123
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].image
+          value: ghcr.io/dish-books/rail:abc123
+      - equal:
+          path: spec.template.spec.initContainers[0].image
+          value: ghcr.io/dish-books/rail:abc123
+
+  - it: migrates before each start, and can leave that to someone else
+    asserts:
+      - equal:
+          path: spec.template.spec.initContainers[0].args
+          value: ["eval", "Rail.Release.migrate()"]
+      - contains:
+          path: spec.template.spec.initContainers[0].envFrom
+          content:
+            secretRef:
+              name: rail-env
+
+  - it: runs no migrations when they are off
+    set:
+      migrations.enabled: false
+    asserts:
+      - notExists:
+          path: spec.template.spec.initContainers
+
+  - it: keeps its cache on a disk a restart empties, at the path rail-host accepts
+    set:
+      cache.sizeLimit: 5Gi
+    asserts:
+      - contains:
+          path: spec.template.spec.volumes
+          content:
+            name: cache
+            emptyDir:
+              sizeLimit: 5Gi
+      - contains:
+          path: spec.template.spec.containers[0].volumeMounts
+          content:
+            name: cache
+            mountPath: /srv/rail
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: RAIL_CACHE_ROOT
+            value: /srv/rail
+
+  - it: has task pods dial the sandbox socket Service in Rail's own namespace
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: RAIL_SANDBOX_URL
+            value: ws://rail-sandbox-socket.rail.svc.cluster.local:4001/sandbox/socket
+      - contains:
+          path: spec.template.spec.containers[0].ports
+          content:
+            name: sandbox-socket
+            containerPort: 4001
+
+  - it: has task pods dial a set address instead
+    set:
+      sandboxes.url: wss://rail.example.com/sandbox/socket
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: RAIL_SANDBOX_URL
+            value: wss://rail.example.com/sandbox/socket
+
+  - it: tells Rail where and how to run task pods
+    set:
+      sandboxes:
+        namespace: sandboxes
+        privateNetworks: ["10.52.0.0/14", "10.60.0.0/20"]
+        storageClass: rail-hyperdisk
+        diskGb: 50
+        nodeSelector:
+          cloud.google.com/gke-nodepool: rail-sandboxes
+          kubernetes.io/arch: arm64
+        tolerations:
+          - key: railai.dev/sandboxes
+            value: "true"
+            effect: NoSchedule
+        browserImage: chromedp/headless-shell:140
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: RAIL_K8S_NAMESPACE
+            value: sandboxes
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: RAIL_PRIVATE_NETWORKS
+            value: 10.52.0.0/14,10.60.0.0/20
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: RAIL_K8S_STORAGE_CLASS
+            value: rail-hyperdisk
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: RAIL_K8S_DISK_GB
+            value: "50"
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: RAIL_K8S_NODE_SELECTOR
+            value: cloud.google.com/gke-nodepool=rail-sandboxes,kubernetes.io/arch=arm64
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: RAIL_K8S_TOLERATIONS
+            value: railai.dev/sandboxes=true:NoSchedule
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: RAIL_K8S_BROWSER_IMAGE
+            value: chromedp/headless-shell:140
+
+  - it: leaves out what is not set, so Rail's own defaults apply
+    asserts:
+      - notContains:
+          path: spec.template.spec.containers[0].env
+          any: true
+          content:
+            name: RAIL_K8S_STORAGE_CLASS
+      - notContains:
+          path: spec.template.spec.containers[0].env
+          any: true
+          content:
+            name: RAIL_K8S_NODE_SELECTOR
+      - notContains:
+          path: spec.template.spec.containers[0].env
+          any: true
+          content:
+            name: RAIL_K8S_TOLERATIONS
+      - notContains:
+          path: spec.template.spec.containers[0].env
+          any: true
+          content:
+            name: RAIL_K8S_BROWSER_IMAGE
+
+  - it: passes more environment as strings
+    set:
+      env:
+        POOL_SIZE: 20
+        RAIL_NO_DISPATCH: "1"
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: POOL_SIZE
+            value: "20"
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: RAIL_NO_DISPATCH
+            value: "1"
+
+  - it: runs as a non-root user that can't gain privileges
+    asserts:
+      - equal:
+          path: spec.template.spec.securityContext.runAsNonRoot
+          value: true
+      - equal:
+          path: spec.template.spec.securityContext.seccompProfile.type
+          value: RuntimeDefault
+      - equal:
+          path: spec.template.spec.containers[0].securityContext.allowPrivilegeEscalation
+          value: false
+      - equal:
+          path: spec.template.spec.containers[0].securityContext.capabilities.drop
+          value: ["ALL"]
+
+  - it: checks health on the web port
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].readinessProbe.httpGet
+          value:
+            path: /_health
+            port: http
+
+  - it: schedules where it is told
+    set:
+      nodeSelector:
+        kubernetes.io/arch: arm64
+      tolerations:
+        - key: railai.dev/sandboxes
+          operator: Equal
+          value: "true"
+          effect: NoSchedule
+    asserts:
+      - equal:
+          path: spec.template.spec.nodeSelector
+          value:
+            kubernetes.io/arch: arm64
+      - lengthEqual:
+          path: spec.template.spec.tolerations
+          count: 1

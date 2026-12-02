@@ -20,8 +20,6 @@ defmodule Rail.Tools.Actions.RunAgentTest do
     File.write!(Path.join(dir, "images/1.png"), "png")
 
     Repo.update!(Ecto.Changeset.change(project, sandbox_image: "registry.test/app:1"))
-    stub(Rail, :goth_enabled?, fn -> true end)
-    stub(Goth, :fetch, fn Rail.Goth -> {:ok, %Goth.Token{token: "ya29.rail"}} end)
 
     model = "claude-run-agent-#{System.unique_integer([:positive])}"
     {:ok, triage} = Rail.Roles.get_role(project_id: project.id, stage: :triage)

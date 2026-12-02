@@ -1,0 +1,10 @@
+apiVersion: v2
+name: rail
+description: Rail, which runs each task's agents in a pod of its own in the same cluster
+type: application
+version: 0.1.0
+appVersion: main
+kubeVersion: ">=1.30.0-0"
+home: https://github.com/Dish-Books/rail
+sources:
+  - https://github.com/Dish-Books/rail

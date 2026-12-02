@@ -1,0 +1,58 @@
+suite: Rail's Services and ServiceAccount
+templates:
+  - templates/service.yaml
+  - templates/serviceaccount.yaml
+release:
+  name: rail
+  namespace: rail
+set:
+  host: rail.example.com
+  existingSecret: rail-env
+tests:
+  - it: serves the web app on its port
+    template: templates/service.yaml
+    documentIndex: 0
+    asserts:
+      - equal:
+          path: metadata.name
+          value: rail
+      - equal:
+          path: spec.ports
+          value:
+            - name: http
+              port: 4000
+              targetPort: http
+
+  - it: serves the sandbox socket on a port of its own, inside the cluster only
+    template: templates/service.yaml
+    documentIndex: 1
+    asserts:
+      - equal:
+          path: metadata.name
+          value: rail-sandbox-socket
+      - equal:
+          path: spec.type
+          value: ClusterIP
+      - equal:
+          path: spec.ports
+          value:
+            - name: sandbox-socket
+              port: 4001
+              targetPort: sandbox-socket
+
+  - it: makes the ServiceAccount Rail runs as, with no Google account tied to it
+    template: templates/serviceaccount.yaml
+    asserts:
+      - equal:
+          path: metadata.name
+          value: rail
+      - notExists:
+          path: metadata.annotations
+
+  - it: makes none when one already exists
+    template: templates/serviceaccount.yaml
+    set:
+      serviceAccount.create: false
+    asserts:
+      - hasDocuments:
+          count: 0

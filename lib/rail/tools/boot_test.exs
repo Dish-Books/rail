@@ -231,8 +231,6 @@ defmodule Rail.Tools.BootTest do
     @describetag :real_spawn
 
     setup do
-      stub(Rail, :goth_enabled?, fn -> true end)
-      stub(Goth, :fetch, fn Rail.Goth -> {:ok, %Goth.Token{token: "ya29.rail"}} end)
       Req.Test.verify_on_exit!()
       :ok
     end

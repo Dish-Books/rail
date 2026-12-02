@@ -119,7 +119,15 @@ lane_host() {
     ./coverage.sh'
 }
 
-LANES="dev tests tooling credo runner host"
+lane_chart() {
+  sub_gate "chart" bash -c '
+    set -e
+    helm lint charts/rail --strict --set host=rail.example.com,existingSecret=rail-env
+    scripts/ci-helm-unittest.sh
+    helm unittest charts/rail'
+}
+
+LANES="dev tests tooling credo runner host chart"
 
 GATES='compile:compile (no warnings)
 format:format
@@ -131,7 +139,8 @@ tests:tests
 biome:biome
 credo_subproject:credo/ subproject
 runner:runner
-host:host'
+host:host
+chart:chart'
 
 wait_for_postgres
 mix deps.get

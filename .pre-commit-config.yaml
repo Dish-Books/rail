@@ -57,6 +57,14 @@ repos:
         priority: 1
         pass_filenames: false
 
+      - id: lane-chart
+        name: "chart: helm lint and unittest"
+        entry: scripts/ci-lanes.sh lane chart
+        language: system
+        stages: [pre-push]
+        priority: 1
+        pass_filenames: false
+
       - id: receipt
         name: "write and push the receipt"
         entry: scripts/ci-lanes.sh receipt
