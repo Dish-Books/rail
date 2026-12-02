@@ -13,8 +13,6 @@ defmodule Rail.Tools.Actions.EndTaskSandboxTest do
   setup {Req.Test, :verify_on_exit!}
 
   setup %{project: project} do
-    stub(Rail, :goth_enabled?, fn -> true end)
-    stub(Goth, :fetch, fn Rail.Goth -> {:ok, %Goth.Token{token: "ya29.rail"}} end)
     {:ok, issue} = Issues.create_issue(system_scope(), project, %{title: "Issue", description: "Ending"})
     {:ok, task} = Pipeline.create_task(issue, :review)
     %{task: task}

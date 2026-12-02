@@ -7,17 +7,11 @@ defmodule Rail.Tools.Clients.KubeTest do
 
   setup {Req.Test, :verify_on_exit!}
 
-  setup do
-    stub(Rail, :goth_enabled?, fn -> true end)
-    stub(Goth, :fetch, fn Rail.Goth -> {:ok, %Goth.Token{token: "ya29.rail"}} end)
-    :ok
-  end
-
-  test "a claim is created in its namespace as Rail's Google identity" do
+  test "a claim is created in its namespace as Rail's own service account" do
     Req.Test.expect(Kube, fn conn ->
       {:ok, body, conn} = Plug.Conn.read_body(conn)
       assert {"POST", "/api/v1/namespaces/rail/persistentvolumeclaims"} = {conn.method, conn.request_path}
-      assert ["Bearer ya29.rail"] = Plug.Conn.get_req_header(conn, "authorization")
+      assert ["Bearer kube-service-account-token"] = Plug.Conn.get_req_header(conn, "authorization")
       assert ["application/json"] = Plug.Conn.get_req_header(conn, "content-type")
       assert %{"kind" => "PersistentVolumeClaim"} = Jason.decode!(body)
       conn |> Plug.Conn.put_status(201) |> Req.Test.json(%{"metadata" => %{"name" => "rail-sbx"}})
@@ -74,21 +68,28 @@ defmodule Rail.Tools.Clients.KubeTest do
     assert {:error, %Req.TransportError{reason: :econnrefused}} = Kube.get_pod("rail", "p")
   end
 
-  test "with no Google token, nothing is asked of the cluster" do
-    stub(Goth, :fetch, fn _name -> flunk("Goth is off") end)
-    stub(Rail, :goth_enabled?, fn -> false end)
-    assert {:error, :goth_disabled} = Kube.get_pod("rail", "p")
+  @tag :tmp_dir
+  test "the token is read for every request, and with none nothing is asked of the cluster", %{tmp_dir: dir} do
+    config = Application.get_env(:rail, :kube)
+    File.cp!(Path.join(@fixtures, "ca.crt"), Path.join(dir, "ca.crt"))
+    Application.put_env(:rail, :kube, Keyword.put(config, :service_account_dir, dir))
+    on_exit(fn -> Application.put_env(:rail, :kube, config) end)
 
-    stub(Rail, :goth_enabled?, fn -> true end)
-    stub(Goth, :fetch, fn Rail.Goth -> {:error, :no_credentials} end)
-    assert {:error, {:goth_unavailable, :no_credentials}} = Kube.get_pod("rail", "p")
+    assert {:error, {:no_service_account_token, :enoent}} = Kube.get_pod("rail", "p")
 
-    stub(Goth, :fetch, fn Rail.Goth -> exit(:timeout) end)
-    assert {:error, {:goth_unavailable, :timeout}} = Kube.get_pod("rail", "p")
+    for token <- ["first", "rotated"] do
+      File.write!(Path.join(dir, "token"), token <> "\n")
+
+      Req.Test.expect(Kube, fn conn ->
+        assert ["Bearer " <> ^token] = Plug.Conn.get_req_header(conn, "authorization")
+        Req.Test.json(conn, %{"metadata" => %{"name" => "p"}})
+      end)
+
+      assert {:ok, %{"metadata" => %{"name" => "p"}}} = Kube.get_pod("rail", "p")
+    end
   end
 
   test "on a laptop, Rail asks a kubectl proxy on loopback, with no token" do
-    stub(Goth, :fetch, fn _name -> flunk("a proxy needs no token") end)
     config = Application.get_env(:rail, :kube)
 
     Req.Test.expect(Kube, fn conn ->

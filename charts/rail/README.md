@@ -11,19 +11,18 @@ Runs Rail in a Kubernetes cluster, which also runs every task's sandbox as a pod
   - `<release>-rail` on port 4000, for the web app.
   - `<release>-rail-sandbox-socket` on port 4001, which task pods dial.
   - An Ingress, optionally.
-- **A ServiceAccount**, annotated for Workload Identity.
+- **A ServiceAccount**, the only identity Rail has: it signs Rail in to the cluster, and to Google through Workload Identity Federation.
 - **The sandbox namespace** (`rail-sandboxes`), created with Pod Security `restricted` and kept when the release is uninstalled, so that removing Rail never deletes a task's disk. It holds:
-  - a Role and RoleBinding that let Rail's identity create, read and delete pods and create and delete disks there, and nothing else;
+  - a Role and RoleBinding that let Rail's ServiceAccount create, read and delete pods and create and delete disks there, and nothing else;
   - a NetworkPolicy: task pods accept no connections, and reach only DNS, Rail's socket and the internet outside private ranges.
 
 ## Before installing
 
-Rail signs in to the cluster as its Google service account, through Workload Identity on GKE. That identity needs:
+There is no Google service account to make. Rail signs in to the cluster with its pod's ServiceAccount token, and the chart's RBAC is all it needs there.
 
-- `roles/container.clusterViewer` on the cluster's project;
-- a Workload Identity binding to the chart's ServiceAccount (`<release>-rail` in the release's namespace).
-
-The chart binds it into the sandbox namespace.
+For Google's APIs (Vertex embeddings, speech, and the bucket when no `STORAGE_ACCESS_KEY_ID` is set), Rail uses the token GKE's metadata server issues for that same ServiceAccount through Workload Identity Federation. Grant IAM roles straight to its principal, `principal://iam.googleapis.com/projects/<number>/locations/global/workloadIdentityPools/<project>.svc.id.goog/subject/ns/<namespace>/sa/<release>-rail`:
+- `roles/aiplatform.user` for embeddings and speech;
+- `roles/storage.objectUser` on the bucket, if Rail reaches it without keys.
 
 Create a Secret in the release's namespace whose keys become Rail's environment:
 
@@ -44,7 +43,6 @@ helm install rail charts/rail -n rail --create-namespace -f values.yaml
 The values used for GKE are in `ci/gke-values.yaml`. Each value is described in `values.schema.json`. The required ones are:
 - `host`
 - `existingSecret`
-- `serviceAccount.googleServiceAccount` (or `sandboxes.rbac.user`)
 - `sandboxes.privateNetworks`: the cluster's pod range. Rail refuses the sandbox socket from anywhere else.
 
-Rail needs Workload Identity to reach the cluster, so on a cluster outside GKE it starts without working sandboxes.
+Outside GKE there is no metadata server for Google's APIs, so Rail runs only on GKE for now.

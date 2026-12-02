@@ -1,90 +1,217 @@
 {
   "$schema": "https://json-schema.org/draft-07/schema#",
   "type": "object",
-  "required": ["host", "existingSecret"],
+  "required": [
+    "host",
+    "existingSecret"
+  ],
   "properties": {
     "image": {
       "type": "object",
       "properties": {
-        "repository": {"type": "string"},
-        "tag": {"type": "string", "description": "Defaults to the chart's appVersion."},
-        "pullPolicy": {"type": "string", "enum": ["Always", "IfNotPresent", "Never"]}
+        "repository": {
+          "type": "string"
+        },
+        "tag": {
+          "type": "string",
+          "description": "Defaults to the chart's appVersion."
+        },
+        "pullPolicy": {
+          "type": "string",
+          "enum": [
+            "Always",
+            "IfNotPresent",
+            "Never"
+          ]
+        }
       }
     },
-    "imagePullSecrets": {"type": "array"},
-    "host": {"type": "string", "minLength": 1, "description": "The host people open Rail at, its PHX_HOST."},
+    "imagePullSecrets": {
+      "type": "array"
+    },
+    "host": {
+      "type": "string",
+      "minLength": 1,
+      "description": "The host people open Rail at, its PHX_HOST."
+    },
     "existingSecret": {
       "type": "string",
       "minLength": 1,
       "description": "A Secret in the release's namespace whose keys become Rail's environment: DATABASE_URL, SECRET_KEY_BASE, CLOAK_KEY_V1, the GITHUB_APP_* and STORAGE_* settings, and any others Rail reads."
     },
-    "env": {"type": "object", "additionalProperties": {"type": ["string", "number", "boolean"]}, "description": "More plain environment for Rail."},
+    "env": {
+      "type": "object",
+      "additionalProperties": {
+        "type": [
+          "string",
+          "number",
+          "boolean"
+        ]
+      },
+      "description": "More plain environment for Rail."
+    },
     "migrations": {
       "type": "object",
-      "properties": {"enabled": {"type": "boolean", "description": "Runs Rail's migrations in an init container before each start."}}
+      "properties": {
+        "enabled": {
+          "type": "boolean",
+          "description": "Runs Rail's migrations in an init container before each start."
+        }
+      }
     },
     "serviceAccount": {
       "type": "object",
       "properties": {
-        "create": {"type": "boolean"},
-        "name": {"type": "string"},
-        "googleServiceAccount": {"type": "string", "description": "The Google service account Rail runs as through Workload Identity."}
+        "create": {
+          "type": "boolean"
+        },
+        "name": {
+          "type": "string",
+          "description": "The Kubernetes service account Rail runs as, which signs it in to the cluster and, through GKE's Workload Identity Federation, to Google."
+        }
       }
     },
     "cache": {
       "type": "object",
-      "properties": {"sizeLimit": {"type": "string", "description": "The size of /srv/rail, Rail's cache of clones and task repos, which a restart empties."}}
+      "properties": {
+        "sizeLimit": {
+          "type": "string",
+          "description": "The size of /srv/rail, Rail's cache of clones and task repos, which a restart empties."
+        }
+      }
     },
-    "resources": {"type": "object"},
-    "nodeSelector": {"type": "object"},
-    "tolerations": {"type": "array"},
-    "affinity": {"type": "object"},
-    "podAnnotations": {"type": "object"},
+    "resources": {
+      "type": "object"
+    },
+    "nodeSelector": {
+      "type": "object"
+    },
+    "tolerations": {
+      "type": "array"
+    },
+    "affinity": {
+      "type": "object"
+    },
+    "podAnnotations": {
+      "type": "object"
+    },
     "service": {
       "type": "object",
-      "properties": {"type": {"type": "string"}, "port": {"type": "integer"}}
+      "properties": {
+        "type": {
+          "type": "string"
+        },
+        "port": {
+          "type": "integer"
+        }
+      }
     },
     "ingress": {
       "type": "object",
       "properties": {
-        "enabled": {"type": "boolean"},
-        "className": {"type": "string"},
-        "annotations": {"type": "object"},
-        "tls": {"type": "array"}
+        "enabled": {
+          "type": "boolean"
+        },
+        "className": {
+          "type": "string"
+        },
+        "annotations": {
+          "type": "object"
+        },
+        "tls": {
+          "type": "array"
+        }
       }
     },
     "sandboxes": {
       "type": "object",
       "properties": {
-        "namespace": {"type": "string", "minLength": 1, "description": "Where Rail creates each task's pod and disk."},
-        "createNamespace": {"type": "boolean", "description": "Creates the namespace with Pod Security restricted. It is kept when the release is uninstalled."},
-        "socketPort": {"type": "integer", "description": "The port task pods reach Rail on."},
-        "url": {"type": "string", "description": "The address task pods dial Rail at. Defaults to the sandbox socket Service."},
-        "privateNetworks": {"type": "array", "items": {"type": "string"}, "description": "The CIDRs task pods connect from, such as the cluster's pod range. Rail refuses the socket from anywhere else."},
-        "storageClass": {"type": "string", "description": "The StorageClass of each task's disk. Defaults to the cluster's."},
-        "diskGb": {"type": "integer", "minimum": 1},
-        "nodeSelector": {"type": "object", "additionalProperties": {"type": "string"}},
+        "namespace": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Where Rail creates each task's pod and disk."
+        },
+        "createNamespace": {
+          "type": "boolean",
+          "description": "Creates the namespace with Pod Security restricted. It is kept when the release is uninstalled."
+        },
+        "socketPort": {
+          "type": "integer",
+          "description": "The port task pods reach Rail on."
+        },
+        "url": {
+          "type": "string",
+          "description": "The address task pods dial Rail at. Defaults to the sandbox socket Service."
+        },
+        "privateNetworks": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "The CIDRs task pods connect from, such as the cluster's pod range. Rail refuses the socket from anywhere else."
+        },
+        "storageClass": {
+          "type": "string",
+          "description": "The StorageClass of each task's disk. Defaults to the cluster's."
+        },
+        "diskGb": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "nodeSelector": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          }
+        },
         "tolerations": {
           "type": "array",
           "items": {
             "type": "object",
-            "required": ["key", "value", "effect"],
-            "properties": {"key": {"type": "string"}, "value": {"type": "string"}, "effect": {"type": "string"}}
+            "required": [
+              "key",
+              "value",
+              "effect"
+            ],
+            "properties": {
+              "key": {
+                "type": "string"
+              },
+              "value": {
+                "type": "string"
+              },
+              "effect": {
+                "type": "string"
+              }
+            }
           }
         },
-        "browserImage": {"type": "string", "description": "The Chrome image in each task pod."},
+        "browserImage": {
+          "type": "string",
+          "description": "The Chrome image in each task pod."
+        },
         "rbac": {
           "type": "object",
           "properties": {
-            "create": {"type": "boolean"},
-            "user": {"type": "string", "description": "The identity the cluster sees Rail as. Defaults to serviceAccount.googleServiceAccount."}
+            "create": {
+              "type": "boolean",
+              "description": "Lets Rail's service account create, read and delete pods and create and delete disks in the sandbox namespace."
+            }
           }
         },
         "networkPolicy": {
           "type": "object",
           "properties": {
-            "enabled": {"type": "boolean", "description": "Task pods take no connections and reach only DNS, Rail's socket and the internet outside blockedCidrs."},
-            "blockedCidrs": {"type": "array", "items": {"type": "string"}}
+            "enabled": {
+              "type": "boolean",
+              "description": "Task pods take no connections and reach only DNS, Rail's socket and the internet outside blockedCidrs."
+            },
+            "blockedCidrs": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
           }
         }
       }

@@ -15,7 +15,6 @@ migrations:
 serviceAccount:
   create: true
   name: ""
-  googleServiceAccount: ""
 
 cache:
   sizeLimit: 20Gi
@@ -53,7 +52,6 @@ sandboxes:
   browserImage: ""
   rbac:
     create: true
-    user: ""
   networkPolicy:
     enabled: true
     blockedCidrs:

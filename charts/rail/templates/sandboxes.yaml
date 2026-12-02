@@ -39,9 +39,9 @@ roleRef:
   kind: Role
   name: {{ include "rail.fullname" . }}-sandboxes
 subjects:
-  - apiGroup: rbac.authorization.k8s.io
-    kind: User
-    name: {{ required "sandboxes.rbac.user or serviceAccount.googleServiceAccount names the Google service account Rail signs in to the cluster as" (include "rail.sandboxUser" .) }}
+  - kind: ServiceAccount
+    name: {{ include "rail.serviceAccountName" . }}
+    namespace: {{ .Release.Namespace }}
 ---
 {{- end }}
 {{- if .Values.sandboxes.networkPolicy.enabled }}

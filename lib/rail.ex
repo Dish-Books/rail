@@ -89,7 +89,7 @@ defmodule Rail do
   @doc "How long, in milliseconds, a task's checkout counts as synced into its repository after a sync starts."
   def checkout_sync_ms, do: Application.get_env(:rail, :checkout_sync_ms, 2_000)
 
-  @doc "Whether Goth runs, so Rail can reach Google for embeddings, storage and its cluster."
+  @doc "Whether Goth runs, so Rail can reach Google for embeddings, speech and storage."
   def goth_enabled?, do: Application.get_env(:rail, :goth_enabled, false)
 
   @doc "The Cloudflare Access team domain and application audience tag when both are set, so Access signs people in."

@@ -14,9 +14,6 @@ defmodule Rail.Tools.KubeEngineTest do
   setup {Req.Test, :verify_on_exit!}
 
   setup do
-    stub(Rail, :goth_enabled?, fn -> true end)
-    stub(Goth, :fetch, fn Rail.Goth -> {:ok, %Goth.Token{token: "ya29.rail"}} end)
-
     stub(Rail, :k8s, fn ->
       %{
         namespace: "rail-sandboxes",
@@ -502,8 +499,10 @@ defmodule Rail.Tools.KubeEngineTest do
     assert KubeEngine.describe({:kube_api_error, 403, %{"message" => "forbidden"}}) == "403: forbidden"
     assert KubeEngine.describe({:kube_api_error, 401, ""}) == "The cluster answered 401"
     assert KubeEngine.describe(:not_in_cluster) == "Rail isn't running in a cluster"
-    assert KubeEngine.describe(:goth_disabled) == "Goth is off, so Rail has no Google identity to reach the cluster as"
-    assert KubeEngine.describe({:goth_unavailable, :timeout}) == "No Google token from Goth: :timeout"
+
+    assert KubeEngine.describe({:no_service_account_token, :enoent}) ==
+             "Rail's pod has no service account token to sign in to the cluster with: :enoent"
+
     assert KubeEngine.describe(%Req.TransportError{reason: :econnrefused}) == "connection refused"
     assert KubeEngine.describe("Already said") == "Already said"
     assert KubeEngine.describe(:enoent) == ":enoent"

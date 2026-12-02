@@ -177,8 +177,6 @@ defmodule Rail.Tools.Utils.AdmitSandboxesTest do
     replies: replies,
     runs: [one, two | _rest]
   } do
-    stub(Rail, :goth_enabled?, fn -> true end)
-    stub(Goth, :fetch, fn Rail.Goth -> {:ok, %Goth.Token{token: "ya29.rail"}} end)
     stub(Rail.Git, :read_branch_file, fn _task, _path -> {:error, :missing} end)
     stub(Tools.FollowerSupervisor, :start_follower, fn _os_process -> {:ok, self()} end)
     Req.Test.expect(Kube, &(&1 |> Plug.Conn.put_status(201) |> Req.Test.json(%{})))

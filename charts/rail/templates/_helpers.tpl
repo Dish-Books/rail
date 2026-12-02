@@ -34,10 +34,6 @@ app.kubernetes.io/managed-by: {{ .Release.Service }}
 {{- .Values.sandboxes.url | default (printf "ws://%s.%s.svc.cluster.local:%d/sandbox/socket" (include "rail.sandboxSocketName" .) .Release.Namespace (int .Values.sandboxes.socketPort)) -}}
 {{- end -}}
 
-{{- define "rail.sandboxUser" -}}
-{{- .Values.sandboxes.rbac.user | default .Values.serviceAccount.googleServiceAccount -}}
-{{- end -}}
-
 {{- define "rail.pairs" -}}
 {{- $pairs := list -}}
 {{- range $key, $value := . -}}

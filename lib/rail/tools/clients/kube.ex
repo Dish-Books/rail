@@ -2,10 +2,10 @@ defmodule Rail.Tools.Clients.Kube do
   @moduledoc """
   The Kubernetes API of the cluster Rail runs in, where every sandbox runs as a pod (`Rail.Tools.KubeEngine`).
 
-  Rail reaches the API server at the cluster's own address (`KUBERNETES_SERVICE_HOST` and `_PORT`), trusting the
-  cluster's CA from the pod's service account folder, and authenticates as its Google service account: each request
-  carries Goth's access token, which GKE accepts, got from the GKE metadata server through Workload Identity. What
-  that identity may do is the cluster's RBAC for its email. No Kubernetes token is kept anywhere.
+  Rail reaches the API server at the cluster's own address (`KUBERNETES_SERVICE_HOST` and `_PORT`) and signs in as
+  its own Kubernetes service account: the CA and the token both come from the pod's service account folder, and the
+  token is read again for every request, since the kubelet rotates it. What Rail may do is the cluster's RBAC for
+  that service account. Rail keeps no credential of its own.
 
   On a laptop, `:proxy` (`RAIL_K8S_PROXY`) names a `kubectl proxy` on loopback instead, which signs each request in
   with the developer's own kubeconfig: Rail sends it plain HTTP and no token, and holds no credential either way.
@@ -96,8 +96,10 @@ defmodule Rail.Tools.Clients.Kube do
   end
 
   defp in_cluster do
-    with {:ok, cluster} <- cluster(),
-         {:ok, token} <- token() do
+    config = config()
+
+    with {:ok, cluster} <- cluster(config),
+         {:ok, token} <- token(config) do
       {:ok,
        base_url: cluster.server,
        auth: {:bearer, token},
@@ -105,16 +107,12 @@ defmodule Rail.Tools.Clients.Kube do
     end
   end
 
-  defp token do
-    if Rail.goth_enabled?() do
-      case Goth.fetch(Rail.Goth) do
-        {:ok, %{token: token}} -> {:ok, token}
-        {:error, reason} -> {:error, {:goth_unavailable, reason}}
-      end
-    else
-      {:error, :goth_disabled}
+  defp token(config) do
+    path = config |> Keyword.get(:service_account_dir, @service_account) |> Path.join("token")
+
+    case File.read(path) do
+      {:ok, token} -> {:ok, String.trim(token)}
+      {:error, reason} -> {:error, {:no_service_account_token, reason}}
     end
-  catch
-    :exit, reason -> {:error, {:goth_unavailable, reason}}
   end
 end
