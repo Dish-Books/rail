@@ -1,30 +1,28 @@
 defmodule Rail.Tools.Utils.ScratchFiles do
   @moduledoc false
 
+  alias Rail.Pipeline
   alias Rail.Pipeline.Schemas.Task
 
-  @folders ["attachments", "fix_plans", "learnings", "qa", "reports", "reviews", "stages"]
-  @design ["design/manifest.json", "design/picked"]
-  @max_bytes 10 * 1_048_576
-
   @doc """
-  The files of Rail's scratch folder for `task` an agent turn reads, as an exec's `files`, with its system prompt file
-  when `args` name one: the sandbox's scratch folder is a disk of its own, which Rail's never is.
+  The files an agent turn on `task` reads in its pod, as an exec's `files`: what the task's rows and objects say, and
+  its system prompt file when `args` name one.
   """
-  def scratch_files(%Task{scratch_path: scratch}, args) when is_list(args) do
+  def scratch_files(%Task{} = task, args) when is_list(args) do
     system_prompt =
       case Enum.split_while(args, &(&1 != "--append-system-prompt-file")) do
-        {_before, ["--append-system-prompt-file", path | _rest]} -> [path]
+        {_before, ["--append-system-prompt-file", path | _rest]} -> prompt_file(path)
         {_all, []} -> []
       end
 
-    folders = Enum.flat_map(@folders, &Path.wildcard(Path.join([scratch, &1, "**"]), match_dot: true))
-    paths = system_prompt ++ Enum.map(@design, &Path.join(scratch, &1)) ++ folders
+    for %{path: path, data: data, mode: mode} <- system_prompt ++ Pipeline.list_turn_files(task),
+        do: %{"path" => path, "data" => Base.encode64(data), "mode" => mode}
+  end
 
-    for path <- paths,
-        {:ok, %File.Stat{type: :regular, size: size}} <- [File.stat(path)],
-        size <= @max_bytes,
-        {:ok, data} <- [File.read(path)],
-        do: %{"path" => path, "data" => Base.encode64(data), "mode" => 0o644}
+  defp prompt_file(path) do
+    case File.read(path) do
+      {:ok, data} -> [%{path: path, data: data, mode: 0o644}]
+      {:error, _gone} -> []
+    end
   end
 end

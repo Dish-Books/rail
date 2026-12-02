@@ -178,4 +178,5 @@ defmodule Rail.Pipeline do
   defdelegate parse_transcript(lines), to: Actions.ParseTranscript
 
   defdelegate build_prompt(opts), to: Actions.BuildPrompt
+  defdelegate list_turn_files(task), to: Actions.ListTurnFiles
 end
