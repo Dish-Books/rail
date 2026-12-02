@@ -13,8 +13,6 @@ defmodule Rail.Projects.Schemas.PlatformSettings do
     field :toolchain_command, :string
     field :ci_command, :string
     field :ci_timeout_minutes, :integer, default: 30
-    field :reserved_cpus, :integer, default: 1
-    field :reserved_memory_gb, :integer
     field :env, {:map, :string}, default: %{}
   end
 
@@ -24,18 +22,14 @@ defmodule Rail.Projects.Schemas.PlatformSettings do
     :toolchain_command,
     :ci_command,
     :ci_timeout_minutes,
-    :reserved_cpus,
-    :reserved_memory_gb,
     :env
   ]
 
   def changeset(settings, attrs) do
     settings
     |> cast(env_lines(attrs), @fields)
-    |> validate_required([:platform, :ci_timeout_minutes, :reserved_cpus])
+    |> validate_required([:platform, :ci_timeout_minutes])
     |> validate_number(:ci_timeout_minutes, greater_than: 0, message: "must be at least a minute")
-    |> validate_number(:reserved_cpus, greater_than: 0, message: "must be at least 1 CPU")
-    |> validate_number(:reserved_memory_gb, greater_than: 0, message: "must be at least 1 GB")
     |> validate_change(:setup_script, fn :setup_script, path ->
       if Path.type(path) == :relative and ".." not in Path.split(path),
         do: [],

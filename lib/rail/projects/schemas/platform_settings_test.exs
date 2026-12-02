@@ -13,14 +13,12 @@ defmodule Rail.Projects.Schemas.PlatformSettingsTest do
       PlatformSettings.changeset(%PlatformSettings{}, %{
         "platform" => "android",
         "env" => "JAVA_HOME\n1BAD=x",
-        "setup_script" => "../outside.sh",
-        "reserved_memory_gb" => "0"
+        "setup_script" => "../outside.sh"
       })
 
     assert %{
              env: ["each line is NAME=value"],
-             setup_script: ["must be a path inside the repository"],
-             reserved_memory_gb: ["must be at least 1 GB"]
+             setup_script: ["must be a path inside the repository"]
            } = errors_on(refused)
 
     assert PlatformSettings.platforms() == [:ios, :android]

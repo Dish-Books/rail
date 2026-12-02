@@ -260,7 +260,6 @@ defmodule RailWeb.Settings.ProjectsLiveTest do
             "platform" => "ios",
             "toolchain_command" => "bin/setup --ci",
             "ci_command" => "bin/ios-ci",
-            "reserved_memory_gb" => "6",
             "env" => "DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer"
           },
           "1" => %{"platform" => "android", "ci_command" => "bin/android-ci"}
@@ -279,7 +278,6 @@ defmodule RailWeb.Settings.ProjectsLiveTest do
                %{
                  platform: :ios,
                  toolchain_command: "bin/setup --ci",
-                 reserved_memory_gb: 6,
                  env: %{"DEVELOPER_DIR" => "/Applications/Xcode.app/Contents/Developer"}
                },
                %{platform: :android, ci_command: "bin/android-ci"}
@@ -295,13 +293,15 @@ defmodule RailWeb.Settings.ProjectsLiveTest do
       |> form("#project-form", %{
         "project" => %{
           "platform_paths" => "nowhere",
-          "platform_settings" => %{"0" => %{"platform" => "ios", "reserved_cpus" => "0", "env" => "not a variable"}}
+          "platform_settings" => %{"0" => %{"platform" => "ios", "ci_timeout_minutes" => "0", "env" => "not a variable"}}
         }
       })
       |> render_change()
 
     assert html =~ "Each line needs a glob"
-    assert html =~ "Reserved cpus must be at least 1 CPU"
+    assert html =~ "Ci timeout minutes must be at least a minute"
+    refute has_element?(view, "#project-ios-cpus-input")
+    refute has_element?(view, "#project-ios-memory-input")
     assert html =~ "each line is NAME=value"
   end
 

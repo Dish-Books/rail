@@ -1353,28 +1353,6 @@ defmodule RailWeb.Settings.ProjectsLive do
             class="mt-1 block w-full rounded-md border-slate-200 dark:border-slate-700 sm:text-sm"
           />
         </label>
-        <label class="text-xs text-slate-500 dark:text-slate-400">
-          CPUs
-          <input
-            type="number"
-            min="1"
-            name={"#{@name}[reserved_cpus]"}
-            id={"project-#{@platform}-cpus-input"}
-            value={@settings.reserved_cpus}
-            class="mt-1 block w-full rounded-md border-slate-200 dark:border-slate-700 sm:text-sm"
-          />
-        </label>
-        <label class="text-xs text-slate-500 dark:text-slate-400">
-          Memory, GB
-          <input
-            type="number"
-            min="1"
-            name={"#{@name}[reserved_memory_gb]"}
-            id={"project-#{@platform}-memory-input"}
-            value={@settings.reserved_memory_gb}
-            class="mt-1 block w-full rounded-md border-slate-200 dark:border-slate-700 sm:text-sm"
-          />
-        </label>
         <label class="col-span-2 text-xs text-slate-500 dark:text-slate-400">
           Sandbox env, one NAME=value to a line <textarea
             name={"#{@name}[env]"}

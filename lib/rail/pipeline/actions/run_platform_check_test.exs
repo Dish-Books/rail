@@ -27,9 +27,7 @@ defmodule Rail.Pipeline.Actions.RunPlatformCheckTest do
           %{
             platform: :ios,
             setup_script: "bin/setup-ios",
-            ci_timeout_minutes: 20,
-            reserved_cpus: 3,
-            reserved_memory_gb: 5
+            ci_timeout_minutes: 20
           }
         ]
       })
@@ -122,7 +120,7 @@ defmodule Rail.Pipeline.Actions.RunPlatformCheckTest do
     assert_received {:started, command, opts}
     assert command =~ "./bin/setup-ios || exit $?"
     assert String.ends_with?(command, "xcodebuild test\n")
-    assert opts == [platform: :ios, head_sha: @head, timeout_ms: 1_200_000, reserved_cpus: 3, reserved_memory_gb: 5]
+    assert opts == [platform: :ios, head_sha: @head, timeout_ms: 1_200_000, reserved_cpus: nil, reserved_memory_gb: nil]
   end
 
   test "a check that could not start says why", %{task: task, engineer: engineer} do

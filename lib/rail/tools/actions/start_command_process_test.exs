@@ -95,6 +95,9 @@ defmodule Rail.Tools.Actions.StartCommandProcessTest do
     assert {:ok, %OsProcess{reserved_cpus: 1, reserved_memory_gb: 4}} =
              Tools.start_command_process(run, :setup, "./setup.sh")
 
+    assert {:ok, %OsProcess{reserved_cpus: 1, reserved_memory_gb: 4}} =
+             Tools.start_command_process(run, :ci, "bin/ios-ci", reserved_cpus: nil, reserved_memory_gb: nil)
+
     assert {:ok, %OsProcess{reserved_cpus: 3, reserved_memory_gb: 12}} =
              Tools.start_command_process(run, :ci, "mix test", reserved_cpus: 3, reserved_memory_gb: 12)
   end

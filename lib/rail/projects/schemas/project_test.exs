@@ -124,9 +124,19 @@ defmodule Rail.Projects.Schemas.ProjectTest do
            } =
              Project.platform_settings(project, :web)
 
-    assert %{platform: :ios, toolchain_command: "bin/ios", env: %{"A" => "1"}} = Project.platform_settings(project, :ios)
+    assert %{
+             platform: :ios,
+             toolchain_command: "bin/ios",
+             env: %{"A" => "1"},
+             reserved_cpus: nil,
+             reserved_memory_gb: nil
+           } =
+             Project.platform_settings(project, :ios)
+
     refute Map.has_key?(Project.platform_settings(project, :ios), :id)
-    assert %{platform: :android, ci_command: nil, ci_timeout_minutes: 30} = Project.platform_settings(project, :android)
+
+    assert %{platform: :android, ci_command: nil, ci_timeout_minutes: 30, reserved_cpus: nil} =
+             Project.platform_settings(project, :android)
   end
 
   test "the Mac's cache command is iOS's toolchain, then Android's, each once, and none without them" do
