@@ -33,12 +33,6 @@ service:
   type: ClusterIP
   port: 4000
 
-ingress:
-  enabled: false
-  className: ""
-  annotations: {}
-  tls: []
-
 sandboxes:
   namespace: rail-sandboxes
   createNamespace: true

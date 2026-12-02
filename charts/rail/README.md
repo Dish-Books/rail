@@ -10,7 +10,6 @@ Runs Rail in a Kubernetes cluster, which also runs every task's sandbox as a pod
 - **Services:**
   - `<release>-rail` on port 4000, for the web app.
   - `<release>-rail-sandbox-socket` on port 4001, which task pods dial.
-  - An Ingress, optionally.
 - **A ServiceAccount**, the only identity Rail has: it signs Rail in to the cluster, and to Google through Workload Identity Federation.
 - **The sandbox namespace** (`rail-sandboxes`), created with Pod Security `restricted` and kept when the release is uninstalled, so that removing Rail never deletes a task's disk. It holds:
   - a Role and RoleBinding that let Rail's ServiceAccount create, read and delete pods and create and delete disks there, and nothing else;

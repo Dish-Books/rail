@@ -9,8 +9,5 @@ sandboxes:
     - key: railai.dev/sandboxes
       value: "true"
       effect: NoSchedule
-ingress:
-  enabled: true
-  className: gce
 env:
   POOL_SIZE: 20

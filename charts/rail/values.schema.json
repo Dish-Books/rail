@@ -106,23 +106,6 @@
         }
       }
     },
-    "ingress": {
-      "type": "object",
-      "properties": {
-        "enabled": {
-          "type": "boolean"
-        },
-        "className": {
-          "type": "string"
-        },
-        "annotations": {
-          "type": "object"
-        },
-        "tls": {
-          "type": "array"
-        }
-      }
-    },
     "sandboxes": {
       "type": "object",
       "properties": {
