@@ -130,7 +130,7 @@ defmodule Rail.Support.Actions.RunSupportAgent do
     File.write!(Path.join(dir, "conversation.md"), conversation_file(conversation, files_dir))
     File.write!(Path.join(dir, "draft.json"), Jason.encode!(draft(conversation), pretty: true))
     File.write!(Path.join(dir, "chat.md"), chat_file(conversation))
-    :ok
+    ChatImages.write_folder(:support, conversation.id, dir, Enum.flat_map(conversation.chat_messages, & &1.images))
   end
 
   defp agent(%Conversation{} = conversation, role, checkout, token) do

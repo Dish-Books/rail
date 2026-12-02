@@ -5,6 +5,7 @@ defmodule Rail.Tools.Claude do
   """
 
   import Rail.Tools.Utils.BackendEnv
+  import Rail.Tools.Utils.WithCredentials
 
   alias Rail.Tools
   alias Rail.Tools.Schemas.Backend
@@ -14,8 +15,7 @@ defmodule Rail.Tools.Claude do
   @without_stdin ~s(exec "$0" "$@" </dev/null)
 
   @doc """
-  Probes the CLI at the backend's configured path, signed in to the account in
-  the backend's config directory.
+  Probes the CLI at the backend's configured path, signed in to the account stored on the backend's row.
 
   Returns the usage fields for `Backend.usage_changeset/2`. Every failure is
   reported as a status rather than raised, so one broken CLI cannot fail a
@@ -25,19 +25,19 @@ defmodule Rail.Tools.Claude do
     executable = backend.executable_path || ""
 
     if executable_file?(executable) do
-      check_auth(backend, executable)
+      with_credentials(backend, fn -> check_auth(backend, executable) end)
     else
       not_configured_result(executable)
     end
   end
 
   @doc """
-  The OAuth access token of `backend`'s login, which Rail's Claude proxy adds to a sandbox's requests. One about to
-  expire is refreshed first, by asking the CLI something beside Rail: no sandbox ever holds the login, so only Rail
-  refreshes it. Returns `{:ok, token}` or `{:error, reason}`.
+  The OAuth access token of the login stored on `backend`, which Rail's Claude proxy adds to a sandbox's requests. One
+  about to expire is refreshed first, by asking the CLI something beside Rail. Returns `{:ok, token}` or
+  `{:error, reason}`.
   """
   def access_token(%Backend{} = backend) do
-    case read_oauth(backend) do
+    case parse_oauth(backend.credentials) do
       {:ok, %{"accessToken" => token} = oauth} when is_binary(token) ->
         if fresh?(oauth), do: {:ok, token}, else: refresh_access_token(backend, token)
 
@@ -54,7 +54,7 @@ defmodule Rail.Tools.Claude do
   per account at a time, and a caller who finds the token already changed takes it as it is.
   """
   def refresh_access_token(%Backend{} = backend, stale) do
-    :global.trans({:rail_claude_refresh, backend.id}, fn ->
+    with_credentials(backend, fn ->
       case read_oauth(backend) do
         {:ok, %{"accessToken" => token}} when is_binary(token) and token != stale ->
           {:ok, token}
@@ -137,15 +137,19 @@ defmodule Rail.Tools.Claude do
   end
 
   defp read_oauth(backend) do
-    path = Path.join(Backend.config_dir(backend), ".credentials.json")
-
-    with {:ok, text} <- File.read(path),
-         {:ok, %{} = credentials} <- Jason.decode(text) do
-      {:ok, credentials["claudeAiOauth"] || %{}}
-    else
+    case File.read(Path.join(Backend.config_dir(backend), ".credentials.json")) do
+      {:ok, text} -> parse_oauth(text)
       {:error, :enoent} -> {:error, :signed_out}
-      {:error, reason} -> {:error, reason}
+    end
+  end
+
+  defp parse_oauth(nil), do: {:error, :signed_out}
+
+  defp parse_oauth(text) when is_binary(text) do
+    case Jason.decode(text) do
+      {:ok, %{} = credentials} -> {:ok, credentials["claudeAiOauth"] || %{}}
       {:ok, _not_a_map} -> {:error, :signed_out}
+      {:error, reason} -> {:error, reason}
     end
   end
 

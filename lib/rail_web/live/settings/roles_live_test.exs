@@ -75,8 +75,7 @@ defmodule RailWeb.Settings.RolesLiveTest do
         github_repo: "org/roles-live-13001",
         github_installation_id: 13_001,
         key: "P13001",
-        default_branch: "main",
-        clone_path: "/tmp/repos/roles-live-13001"
+        default_branch: "main"
       })
 
     scope = Rail.Scope.for_user(admin_user)
@@ -111,8 +110,7 @@ defmodule RailWeb.Settings.RolesLiveTest do
         github_repo: "org/roles-live-13002",
         github_installation_id: 13_002,
         key: "P13002",
-        default_branch: "main",
-        clone_path: "/tmp/repos/roles-live-13002"
+        default_branch: "main"
       })
 
     view |> element("#project-selector-form") |> render_change(%{"project_id" => project2.id})
@@ -126,8 +124,7 @@ defmodule RailWeb.Settings.RolesLiveTest do
         github_repo: "org/roles-live-13003",
         github_installation_id: 13_003,
         key: "P13003",
-        default_branch: "main",
-        clone_path: "/tmp/repos/roles-live-13003"
+        default_branch: "main"
       })
 
     assert {:ok, view, _html} = live(init_test_session(conn, %{selected_project_id: project.id}), ~p"/settings/roles")
@@ -198,8 +195,7 @@ defmodule RailWeb.Settings.RolesLiveTest do
         github_repo: "org/roles-live-13004",
         github_installation_id: 13_004,
         key: "P13004",
-        default_branch: "main",
-        clone_path: "/tmp/repos/roles-live-13004"
+        default_branch: "main"
       })
 
     assert {:ok, view, _html} = live(init_test_session(conn, %{selected_project_id: project.id}), ~p"/settings/roles")
@@ -233,8 +229,7 @@ defmodule RailWeb.Settings.RolesLiveTest do
         github_repo: "org/roles-live-13005",
         github_installation_id: 13_005,
         key: "P13005",
-        default_branch: "main",
-        clone_path: "/tmp/repos/roles-live-13005"
+        default_branch: "main"
       })
 
     scope = Rail.Scope.for_user(admin_user)
@@ -347,8 +342,7 @@ defmodule RailWeb.Settings.RolesLiveTest do
         github_repo: "org/roles-live-13030",
         github_installation_id: 13_030,
         key: "P13030",
-        default_branch: "main",
-        clone_path: "/tmp/repos/roles-live-13030"
+        default_branch: "main"
       })
 
     assert {:ok, %Role{id: role_id}} =
@@ -397,8 +391,7 @@ defmodule RailWeb.Settings.RolesLiveTest do
         github_repo: "org/roles-live-13031",
         github_installation_id: 13_031,
         key: "P13031",
-        default_branch: "main",
-        clone_path: "/tmp/repos/roles-live-13031"
+        default_branch: "main"
       })
 
     assert {:ok, %Role{id: role_id}} =
@@ -431,8 +424,7 @@ defmodule RailWeb.Settings.RolesLiveTest do
         github_repo: "org/roles-live-13090",
         github_installation_id: 13_090,
         key: "P13090",
-        default_branch: "main",
-        clone_path: "/tmp/repos/roles-live-13090"
+        default_branch: "main"
       })
 
     assert {:ok, %Role{id: role_id}} =
@@ -508,8 +500,7 @@ defmodule RailWeb.Settings.RolesLiveTest do
         github_repo: "org/roles-live-13020",
         github_installation_id: 13_020,
         key: "P13020",
-        default_branch: "main",
-        clone_path: "/tmp/repos/roles-live-13020"
+        default_branch: "main"
       })
 
     {:ok, _linear} =
@@ -590,8 +581,7 @@ defmodule RailWeb.Settings.RolesLiveTest do
         github_repo: "org/roles-live-13006",
         github_installation_id: 13_006,
         key: "P13006",
-        default_branch: "main",
-        clone_path: "/tmp/repos/roles-live-13006"
+        default_branch: "main"
       })
 
     scope = Rail.Scope.for_user(admin_user)
@@ -631,8 +621,7 @@ defmodule RailWeb.Settings.RolesLiveTest do
         github_repo: "org/roles-live-13007",
         github_installation_id: 13_007,
         key: "P13007",
-        default_branch: "main",
-        clone_path: "/tmp/repos/roles-live-13007"
+        default_branch: "main"
       })
 
     assert {:ok, %Role{}} =
@@ -650,8 +639,7 @@ defmodule RailWeb.Settings.RolesLiveTest do
         github_repo: "org/roles-live-13008",
         github_installation_id: 13_008,
         key: "P13008",
-        default_branch: "main",
-        clone_path: "/tmp/repos/roles-live-13008"
+        default_branch: "main"
       })
 
     assert {:ok, view, _html} =
@@ -679,7 +667,6 @@ defmodule RailWeb.Settings.RolesLiveTest do
         github_installation_id: 13_012,
         key: "P13012",
         default_branch: "main",
-        clone_path: "/tmp/repos/roles-live-13012",
         active: true
       })
 
@@ -700,7 +687,6 @@ defmodule RailWeb.Settings.RolesLiveTest do
         github_installation_id: 13_021,
         key: "P13021",
         default_branch: "main",
-        clone_path: "/tmp/repos/roles-live-13021",
         active: false
       })
 
@@ -711,7 +697,6 @@ defmodule RailWeb.Settings.RolesLiveTest do
         github_installation_id: 13_020,
         key: "P13020",
         default_branch: "main",
-        clone_path: "/tmp/repos/roles-live-13020",
         active: true
       })
 
@@ -732,8 +717,7 @@ defmodule RailWeb.Settings.RolesLiveTest do
         github_repo: "org/roles-live-13013",
         github_installation_id: 13_013,
         key: "P13013",
-        default_branch: "main",
-        clone_path: "/tmp/repos/roles-live-13013"
+        default_branch: "main"
       })
 
     {:ok, project2} =
@@ -742,8 +726,7 @@ defmodule RailWeb.Settings.RolesLiveTest do
         github_repo: "org/roles-live-13014",
         github_installation_id: 13_014,
         key: "P13014",
-        default_branch: "main",
-        clone_path: "/tmp/repos/roles-live-13014"
+        default_branch: "main"
       })
 
     assert {:ok, view, _html} = live(init_test_session(conn, %{selected_project_id: project1.id}), ~p"/settings/roles")
@@ -766,8 +749,7 @@ defmodule RailWeb.Settings.RolesLiveTest do
         github_repo: "org/roles-live-13015",
         github_installation_id: 13_015,
         key: "P13015",
-        default_branch: "main",
-        clone_path: "/tmp/repos/roles-live-13015"
+        default_branch: "main"
       })
 
     assert {:ok, view, _html} = live(init_test_session(conn, %{selected_project_id: project.id}), ~p"/settings/roles")
@@ -813,8 +795,7 @@ defmodule RailWeb.Settings.RolesLiveTest do
         github_repo: "org/roles-live-13016",
         github_installation_id: 13_016,
         key: "P13016",
-        default_branch: "main",
-        clone_path: "/tmp/repos/roles-live-13016"
+        default_branch: "main"
       })
 
     assert {:ok, view, _html} = live(init_test_session(conn, %{selected_project_id: project.id}), ~p"/settings/roles")
@@ -878,8 +859,7 @@ defmodule RailWeb.Settings.RolesLiveTest do
         github_repo: "org/roles-live-13021",
         github_installation_id: 13_021,
         key: "P13021",
-        default_branch: "main",
-        clone_path: "/tmp/repos/roles-live-13021"
+        default_branch: "main"
       })
 
     assert {:ok, view, _html} = live(init_test_session(conn, %{selected_project_id: project.id}), ~p"/settings/roles")
@@ -919,8 +899,7 @@ defmodule RailWeb.Settings.RolesLiveTest do
         github_repo: "org/roles-live-13017",
         github_installation_id: 13_017,
         key: "P13017",
-        default_branch: "main",
-        clone_path: "/tmp/repos/roles-live-13017"
+        default_branch: "main"
       })
 
     assert {:ok, view, _html} = live(init_test_session(conn, %{selected_project_id: project.id}), ~p"/settings/roles")
@@ -942,8 +921,7 @@ defmodule RailWeb.Settings.RolesLiveTest do
         github_repo: "org/roles-live-13018",
         github_installation_id: 13_018,
         key: "P13018",
-        default_branch: "main",
-        clone_path: "/tmp/repos/roles-live-13018"
+        default_branch: "main"
       })
 
     {:ok, other_project} =
@@ -952,8 +930,7 @@ defmodule RailWeb.Settings.RolesLiveTest do
         github_repo: "org/roles-live-13019",
         github_installation_id: 13_019,
         key: "P13019",
-        default_branch: "main",
-        clone_path: "/tmp/repos/roles-live-13019"
+        default_branch: "main"
       })
 
     assert {:ok, view, _html} = live(init_test_session(conn, %{selected_project_id: project.id}), ~p"/settings/roles")
@@ -985,8 +962,7 @@ defmodule RailWeb.Settings.RolesLiveTest do
         github_repo: "org/roles-live-13090",
         github_installation_id: 13_090,
         key: "P13090",
-        default_branch: "main",
-        clone_path: "/tmp/repos/roles-live-13090"
+        default_branch: "main"
       })
 
     _max = offering.(["claude-sonnet-5"], %{label: "max-2"})
@@ -1029,8 +1005,7 @@ defmodule RailWeb.Settings.RolesLiveTest do
         github_repo: "org/roles-live-13091",
         github_installation_id: 13_091,
         key: "P13091",
-        default_branch: "main",
-        clone_path: "/tmp/repos/roles-live-13091"
+        default_branch: "main"
       })
 
     _max = offering.(["claude-sonnet-5"], %{label: "max-2"})
@@ -1064,8 +1039,7 @@ defmodule RailWeb.Settings.RolesLiveTest do
         github_repo: "org/roles-live-13092",
         github_installation_id: 13_092,
         key: "P13092",
-        default_branch: "main",
-        clone_path: "/tmp/repos/roles-live-13092"
+        default_branch: "main"
       })
 
     Rail.Repo.delete!(Rail.Repo.get!(Backend, "bkd_test_seed"))

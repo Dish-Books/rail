@@ -84,8 +84,7 @@ if config_env() == :prod do
     secret_key_base: System.fetch_env!("SECRET_KEY_BASE"),
     server: System.get_env("PHX_SERVER") != nil
 
-  if scratch_root = System.get_env("RAIL_SCRATCH_ROOT"), do: config(:rail, scratch_root: scratch_root)
-  if tasks_root = System.get_env("RAIL_TASKS_ROOT"), do: config(:rail, tasks_root: tasks_root)
+  if cache_root = System.get_env("RAIL_CACHE_ROOT"), do: config(:rail, cache_root: cache_root)
   if backends_root = System.get_env("RAIL_BACKENDS_ROOT"), do: config(:rail, backends_root: backends_root)
 end
 

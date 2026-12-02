@@ -1,23 +1,27 @@
 defmodule Rail.Pipeline.Actions.SaveScreen do
   @moduledoc """
-  Records a shot an explorer took of one screen state beside the picture in the QA folder, stamped with
-  HEAD's commit, the time and the task's current round, which are Rail's to say. A state keeps only its
-  latest shot, so a retake deletes the pictures and records before it.
+  Keeps a shot an explorer took of one screen state, its picture in Rail's bucket, stamped with HEAD's commit, the time
+  and the task's current round, which are Rail's to say. A state keeps only its latest shot, so a retake deletes the
+  picture before it.
   """
-
-  import Rail.Pipeline.Utils.WriteScratchFile
 
   alias Rail.Git
   alias Rail.Pipeline
   alias Rail.Pipeline.Schemas.Round
+  alias Rail.Pipeline.Schemas.Screen
   alias Rail.Pipeline.Schemas.Task
+  alias Rail.Pipeline.Workers.DeleteObjects
+  alias Rail.Repo
+  alias Rail.Storage
 
   @doc """
-  Saves `file`, a picture under `screens/<key>/` in `task`'s QA folder, or its `platform`'s folder there for iOS and
-  Android, as the shot of the screen state `key` reading `label`, taken in `browser`. Returns `{:ok, shot}` with the commit and round it was taken on.
+  Saves `picture`, a JPEG at `file` under `screens/<key>/` in `task`'s QA folder, or its `platform`'s folder there for
+  iOS and Android, as the shot of the screen state `key` reading `label`, taken in `browser`. Returns `{:ok, screen}`
+  with the commit and round it was taken on, or the bucket's `{:error, reason}`.
   """
-  def save_screen(%Task{} = task, %{key: key, label: label, file: file} = attrs) do
+  def save_screen(%Task{} = task, %{key: key, label: label, file: file, picture: picture} = attrs) do
     head = if Task.checkout_present?(task), do: Git.branch_fingerprint(task)[:head_sha]
+    platform = if attrs[:platform] in [:ios, :android], do: attrs[:platform], else: :web
 
     round =
       case Pipeline.read_plan(task) do
@@ -25,33 +29,33 @@ defmodule Rail.Pipeline.Actions.SaveScreen do
         nil -> 0
       end
 
-    shot = %{
-      key: key,
-      label: label,
-      file: file,
-      browser: attrs[:browser],
-      platform: attrs[:platform],
-      commit: head,
-      taken_at: DateTime.utc_now(),
-      round: round
-    }
+    with :ok <- Storage.put_object(Task.qa_picture_key(task, file), "image/jpeg", picture) do
+      earlier = Repo.get_by(Screen, task_id: task.id, platform: platform, key: key)
 
-    record = Path.rootname(file) <> ".json"
+      {:ok, screen} =
+        %Screen{task_id: task.id}
+        |> Screen.changeset(%{
+          platform: platform,
+          key: key,
+          label: label,
+          file: file,
+          browser: attrs[:browser],
+          commit: head,
+          taken_at: DateTime.utc_now(),
+          round: round
+        })
+        |> Repo.insert(
+          on_conflict: {:replace, [:label, :file, :browser, :commit, :taken_at, :round, :updated_at]},
+          conflict_target: [:task_id, :platform, :key],
+          returning: true
+        )
 
-    write_scratch_file(Path.join([task.scratch_path, "qa", record]), Jason.encode!(shot))
-    remove_earlier(Path.join([task.scratch_path, "qa", Path.dirname(file)]), [Path.basename(file), Path.basename(record)])
-    Pipeline.broadcast_output_saved(task)
+      if match?(%Screen{file: earlier_file} when earlier_file != file, earlier),
+        do: {:ok, _job} = %{prefixes: [Task.qa_picture_key(task, earlier.file)]} |> DeleteObjects.new() |> Oban.insert()
 
-    {:ok, shot}
-  end
+      Pipeline.broadcast_output_saved(task)
 
-  defp remove_earlier(folder, kept) do
-    with {:ok, %File.Stat{type: :directory}} <- File.lstat(folder),
-         {:ok, names} <- File.ls(folder) do
-      for name <- names -- kept,
-          path = Path.join(folder, name),
-          match?({:ok, %File.Stat{type: type}} when type in [:regular, :symlink], File.lstat(path)),
-          do: File.rm(path)
+      {:ok, screen}
     end
   end
 end

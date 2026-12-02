@@ -1447,10 +1447,7 @@ defmodule RailWeb.Live.RunConversationTest do
     roles: roles,
     roles_map: roles_map
   } do
-    design_dir = Path.join(task.scratch_path, "design")
-    File.mkdir_p!(design_dir)
-    on_exit(fn -> File.rm_rf(task.scratch_path) end)
-    File.write!(Path.join(design_dir, "manifest.json"), ~s({"options": [{"key": "rows", "title": "Rows"}]}))
+    put_design(task, [%{key: "rows", title: "Rows"}])
 
     {:ok, run} =
       Pipeline.create_run(%{
@@ -1612,16 +1609,7 @@ defmodule RailWeb.Live.RunConversationTest do
 
   describe "plan comments" do
     setup %{task: task, roles: roles} do
-      dir = Path.join(task.scratch_path, "design")
-      File.mkdir_p!(dir)
-      on_exit(fn -> File.rm_rf(task.scratch_path) end)
-
-      File.write!(
-        Path.join(dir, "manifest.json"),
-        ~s({"options": [{"key": "waiting-lanes", "title": "Lanes by what they wait on"}]})
-      )
-
-      File.write!(Path.join(dir, "picked"), "waiting-lanes")
+      put_design(task, [%{key: "waiting-lanes", title: "Lanes by what they wait on"}], picked: "waiting-lanes")
 
       {:ok, plan} =
         Pipeline.create_run(%{
@@ -1720,7 +1708,7 @@ defmodule RailWeb.Live.RunConversationTest do
       scope: scope
     } do
       [comment] = Pipeline.list_plan_comments(scope, task)
-      message = Rail.Pipeline.Schemas.PlanComment.calculate_message([comment], Pipeline.read_design(task, pages: false))
+      message = Rail.Pipeline.Schemas.PlanComment.calculate_message([comment], Pipeline.read_design(task))
       tag = "[human:#{scope.user.id}]"
       Pipeline.append_run_events(plan.id, nil, Enum.map(String.split(message, "\n"), &"#{tag} #{&1}"))
       Pipeline.append_run_events(plan.id, nil, ["[rail] ok", "#{tag} 1 comment on the design, I think."])
@@ -1833,9 +1821,11 @@ defmodule RailWeb.Live.RunConversationTest do
       {:ok, _pass} = Pipeline.save_review(task)
       {:ok, _ruled} = Pipeline.decide_finding(system_scope(), crash, :fix)
       {:ok, _ruled} = Pipeline.decide_finding(system_scope(), nit, :skip)
-      File.mkdir_p!(Path.join([task.scratch_path, "qa", "screens", "toolbar"]))
-      File.write!(Path.join([task.scratch_path, "qa", "screens", "toolbar", "1.jpg"]), "jpeg")
-      {:ok, _shot} = Pipeline.save_screen(task, %{key: "toolbar", label: "Toolbar", file: "screens/toolbar/1.jpg"})
+      Req.Test.stub(Rail.Storage.Clients.ObjectStorage, &Plug.Conn.send_resp(&1, 200, ""))
+
+      {:ok, _shot} =
+        Pipeline.save_screen(task, %{key: "toolbar", label: "Toolbar", file: "screens/toolbar/1.jpg", picture: "jpeg"})
+
       diff = %{path: "lib/a.ex", line_kind: :added, line: 3, line_text: "x = 1", filter: :branch}
 
       %{

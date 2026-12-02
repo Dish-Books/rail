@@ -18,7 +18,6 @@ defmodule Rail.Mcp.Utils.RunToolMacConnectTest do
         github_installation_id: 1,
         key: "MAC",
         default_branch: "main",
-        clone_path: "/tmp/repos/mac",
         platform_settings: [
           %PlatformSettings{platform: :ios, env: %{"DEVELOPER_DIR" => "/Applications/Xcode 17.app/Contents/Developer"}},
           %PlatformSettings{platform: :android, env: %{"GREETING" => "it's"}}

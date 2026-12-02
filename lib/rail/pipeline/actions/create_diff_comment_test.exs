@@ -121,10 +121,11 @@ defmodule Rail.Pipeline.Actions.CreateDiffCommentTest do
     refute_receive {:diff_comments_changed, ^task_id}
   end
 
-  test "a comment can be pictures alone, kept in the task's attachments folder, and only pictures", %{
+  test "a comment can be pictures alone, kept in the bucket for the task's agents, and only pictures", %{
     task: task,
     ada: ada
   } do
+    bucket = stub_bucket()
     attrs = %{path: "lib/a.ex", line_kind: :added, line: 1, line_text: "x", filter: :branch, body: " "}
 
     assert {:ok, %DiffComment{body: "", images: [file]}} =
@@ -133,7 +134,7 @@ defmodule Rail.Pipeline.Actions.CreateDiffCommentTest do
              ])
 
     assert file =~ ~r/\A[0-9a-f-]{36}\.png\z/
-    assert File.read!(Path.join([task.scratch_path, "attachments", file])) == "PNG"
+    assert bucket_objects(bucket) == %{"tasks/#{task.id}/attachments/#{file}" => {"image/png", "PNG"}}
 
     assert {:error, %Ecto.Changeset{errors: [body: _blank]}} = Pipeline.create_diff_comment(ada, task, attrs)
 

@@ -108,11 +108,7 @@ defmodule Rail.Pipeline.Utils.DispatchMessageTest do
 
   describe "a design picked while Plan was working" do
     setup %{task: task} do
-      on_exit(fn -> File.rm_rf(task.scratch_path) end)
-      dir = Path.join(task.scratch_path, "design")
-      File.mkdir_p!(dir)
-      File.write!(Path.join(dir, "manifest.json"), ~s({"options": [{"key": "table", "title": "Table"}]}))
-      File.write!(Path.join(dir, "picked"), "table")
+      put_design(task, [%{key: "table", title: "Table"}], picked: "table")
       :ok
     end
 

@@ -312,9 +312,12 @@ defmodule Rail.Issues.Actions.RunIssueChatTest do
       Users.register_oauth_user(%{github_id: "nm_#{issue.id}", login: "nameless", email: "nm_#{issue.id}@example.com"})
 
     Repo.insert!(%ChatMessage{issue_id: issue.id, author: :person, user_id: nameless.id, text: "And be brief."})
-    Repo.insert!(%ChatMessage{issue_id: issue.id, author: :person, user_id: nameless.id, text: "", images: ["a.png"]})
+    picture = "#{Ecto.UUID.generate()}.png"
+    put_bucket_object(stub_bucket(), "chats/issue/#{issue.id}/#{picture}", "image/png", "png bytes")
+    Repo.insert!(%ChatMessage{issue_id: issue.id, author: :person, user_id: nameless.id, text: "", images: [picture]})
 
     expect(Tools, :run_agent, fn _role, argv, opts ->
+      assert File.read!(Path.join([dir, "chat-images", picture])) == "png bytes"
       assert Enum.any?(argv, &(&1 =~ Path.join(dir, "chat.md")))
       assert Enum.any?(argv, &(&1 =~ "open every one"))
       assert dir in opts[:mounts]
@@ -337,7 +340,7 @@ defmodule Rail.Issues.Actions.RunIssueChatTest do
     assert chat =~ "### You\n\nEarlier answer."
     assert chat =~ "### A teammate\n\nFrom a deleted user."
     assert chat =~ "### nameless\n\nAnd be brief."
-    assert chat =~ "### nameless\n\nImage attached: #{Path.join([dir, "chat-images", "a.png"])}\n"
+    assert chat =~ "### nameless\n\nImage attached: #{Path.join([dir, "chat-images", picture])}\n"
   end
 
   test "an issue with no description or comments says so", %{

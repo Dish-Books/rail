@@ -1,6 +1,6 @@
-defmodule Rail.Learnings.Utils.WriteRulesFile do
+defmodule Rail.Learnings.Utils.BuildRulesFile do
   @moduledoc """
-  Writes a project's rules to a file a pass reads and cites by id.
+  Lays out a project's rules as the file a pass reads and cites by id.
   """
 
   import Rail.Learnings.Utils.SearchLearnings
@@ -9,14 +9,14 @@ defmodule Rail.Learnings.Utils.WriteRulesFile do
   alias Rail.Projects.Schemas.Project
 
   @doc """
-  Writes every active and provisional rule of `project` to `path`.
+  Every active and provisional rule of `project`, as the rules file's content.
   """
-  def write_rules_file(%Project{id: project_id, name: name}, path) do
+  def build_rules_file(%Project{id: project_id, name: name}) do
     rules = search_learnings([project_id: project_id, statuses: [:active, :provisional]], nil)
     entries = Enum.map(rules, &entry/1)
     body = if entries == [], do: "There are no rules yet.\n", else: Enum.join(entries, "\n")
 
-    File.write!(path, "# The rules #{name} has learned\n\n" <> body)
+    "# The rules #{name} has learned\n\n" <> body
   end
 
   defp entry(%Learning{} = rule) do

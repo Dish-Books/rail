@@ -190,8 +190,7 @@ defmodule RailWeb.Settings.ConnectedAccountsLiveTest do
         github_repo: "org/second-project",
         github_installation_id: 47_030,
         key: "TWOCA",
-        default_branch: "main",
-        clone_path: "/tmp/repos/second-project"
+        default_branch: "main"
       })
 
     assert {:ok, view, _html} = live(conn, ~p"/settings/connected-accounts")

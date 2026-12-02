@@ -11,6 +11,7 @@ defmodule RailWeb.Live.PlanStageTest do
   alias Rail.Learnings
   alias Rail.Learnings.Schemas.Learning
   alias Rail.Pipeline
+  alias Rail.Pipeline.Schemas.DesignOption
   alias Rail.Pipeline.Schemas.PlanComment
   alias Rail.Pipeline.Schemas.Round
   alias Rail.Repo
@@ -71,6 +72,8 @@ defmodule RailWeb.Live.PlanStageTest do
 
     {:ok, task} = Pipeline.create_task(issue, :plan)
     on_exit(fn -> File.rm_rf(task.scratch_path) end)
+    bucket = stub_bucket()
+    stub(Tools, :get_sandbox_file, fn _task, path -> File.read(path) end)
 
     {:ok, run} =
       Pipeline.create_run(%{
@@ -85,7 +88,7 @@ defmodule RailWeb.Live.PlanStageTest do
     {:ok, _ticket} = Pipeline.save_plan(task, %{title: "Previews", description: "## Acceptance criteria\n\n- One\n"})
     {:ok, _plan} = Pipeline.save_plan(task, %{plan: @plan})
 
-    %{conn: log_in_user(conn, user), user: user, task: task, run: run}
+    %{conn: log_in_user(conn, user), user: user, task: task, run: run, bucket: bucket}
   end
 
   test "an approved plan reads as approved, its conversation readable but closed", %{
@@ -148,14 +151,8 @@ defmodule RailWeb.Live.PlanStageTest do
     |> Ecto.Changeset.put_embed(:stages, stages)
     |> Repo.update!()
 
-    File.mkdir_p!(Path.join(task.scratch_path, "stages"))
-
-    File.write!(
-      Path.join([task.scratch_path, "stages", "1-missing-strings.md"]),
-      "12 keys in `en.json` have no German entry.\n"
-    )
-
-    File.write!(Path.join([task.scratch_path, "stages", "4-license-check.md"]), "Not Plan's to show.\n")
+    put_stage_output(task, 1, "Missing strings", "12 keys in `en.json` have no German entry.")
+    put_stage_output(task, 4, "License check", "Not Plan's to show.")
 
     assert {:ok, view, _html} = live(conn, ~p"/tasks/#{task.id}?item=plan")
 
@@ -342,7 +339,10 @@ defmodule RailWeb.Live.PlanStageTest do
     assert has_element?(view, "#plan-section-design:not(.hidden)")
     assert has_element?(view, "#plan-tab-design-waiting")
 
-    File.write!(Path.join(dir, "picked"), "table")
+    Repo.update_all(from(o in DesignOption, where: o.task_id == ^task.id and o.key == "table"),
+      set: [picked_at: DateTime.utc_now()]
+    )
+
     assert {:ok, view, _html} = live(conn, ~p"/tasks/#{task.id}?item=plan")
     refute has_element?(view, "#plan-tab-design-waiting")
     assert has_element?(view, "#plan-section-plan:not(.hidden)")
@@ -380,10 +380,8 @@ defmodule RailWeb.Live.PlanStageTest do
 
     view |> element("#pick-design-cards-table") |> render_click()
 
-    assert File.read!(Path.join(dir, "picked")) == "cards-table"
     assert %{picked: "cards-table", options: [%{key: "cards-table"}]} = Pipeline.read_design(task)
     assert Enum.any?(Pipeline.list_run_events(run), &(&1.line =~ "I picked Title cards-table (cards-table)."))
-    refute File.exists?(Path.join(dir, "cards.html"))
     refute has_element?(view, "#plan-tab-design-waiting")
     refute has_element?(view, "[role='tablist'][aria-label='Design options']")
     assert has_element?(view, "#plan-section-design #design-option-cards-table", "Picked")
@@ -579,7 +577,8 @@ defmodule RailWeb.Live.PlanStageTest do
   test "a plan line's box takes a pasted picture, refuses a file that is not one, and saves a comment of it alone", %{
     conn: conn,
     user: user,
-    task: task
+    task: task,
+    bucket: bucket
   } do
     {:ok, _plan} = Pipeline.save_plan(task, %{plan: sheet_plan()})
     assert {:ok, view, _html} = live(conn, ~p"/tasks/#{task.id}?item=plan")
@@ -605,7 +604,7 @@ defmodule RailWeb.Live.PlanStageTest do
     assert [%PlanComment{target: :plan, body: "", images: [file]}] =
              Pipeline.list_plan_comments(Scope.for_user(user), task)
 
-    assert File.read!(Path.join([task.scratch_path, "attachments", file])) == "png bytes"
+    assert {"image/png", "png bytes"} = bucket_objects(bucket)["tasks/#{task.id}/attachments/#{file}"]
     refute has_element?(view, box)
     assert has_element?(view, "#plan-sheet [data-qa='comment-images'] img[src='/tasks/#{task.id}/attachments/#{file}']")
   end

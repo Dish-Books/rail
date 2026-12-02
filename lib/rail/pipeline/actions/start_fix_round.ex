@@ -209,7 +209,7 @@ defmodule Rail.Pipeline.Actions.StartFixRound do
   end
 
   defp finish(%Run{} = run, waiting, filed) do
-    if waiting, do: File.rm!(fix_plan_path(run.task))
+    if waiting, do: :ok = write_fix_plan(run.task, nil)
 
     note =
       join([
@@ -276,20 +276,14 @@ defmodule Rail.Pipeline.Actions.StartFixRound do
         {:error, :stage_running}
 
       {:error, {:spawn_failed, _reason, %Run{} = failed}} ->
-        put_back(run.task, before)
+        :ok = write_fix_plan(run.task, before)
         spawn_failed(run.task, sent, failed)
 
       {:error, :dispatch_disabled} ->
-        put_back(run.task, before)
+        :ok = write_fix_plan(run.task, before)
         unstarted(run, sent, :dispatch_disabled)
     end
   end
-
-  defp put_back(%Task{} = task, nil), do: File.rm!(fix_plan_path(task))
-  defp put_back(%Task{} = task, %FixPlan{} = before), do: write_fix_plan(task, before)
-
-  defp fix_plan_path(%Task{issue: issue} = task),
-    do: Path.join([task.scratch_path, "fix_plans", "#{issue.identifier}.json"])
 
   defp sent(%Task{} = task, %{finding: finding, diff: diff, screen: screen}, %Run{} = run) do
     for user_id <- finding |> Enum.map(& &1.user_id) |> Enum.uniq(), do: broadcast_finding_comments(task.id, user_id)

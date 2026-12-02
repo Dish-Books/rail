@@ -1,11 +1,11 @@
-defmodule Rail.Learnings.Actions.WriteTaskFiles do
+defmodule Rail.Learnings.Actions.BuildTaskFiles do
   @moduledoc """
-  Writes what a curator reads about one task into a directory: ticket, plan, findings, questions, rules,
-  observations, transcripts and, once there is a pull request, the code people changed after Review.
+  Lays out what a curator reads about one task: ticket, plan, findings, questions, rules, observations, transcripts
+  and, once there is a pull request, the code people changed after Review.
   """
 
   import Ecto.Query
-  import Rail.Learnings.Utils.WriteRulesFile
+  import Rail.Learnings.Utils.BuildRulesFile
 
   alias Rail.GitHub.Client, as: GitHub
   alias Rail.Issues.Schemas.Issue
@@ -20,31 +20,27 @@ defmodule Rail.Learnings.Actions.WriteTaskFiles do
   alias Rail.Repo
   alias Rail.Tools
 
-  @doc "Writes `task`'s files into `dir`, which it empties first, and returns `:ok`."
-  def write_task_files(%Task{} = task, dir) do
+  @doc """
+  `task`'s files as `{name, content}`, each name relative to the folder the curator reads them in.
+  """
+  def build_task_files(%Task{} = task) do
     %Task{issue: %Issue{} = issue} = task = Repo.preload(task, [:project, :issue])
-    File.rm_rf!(dir)
-    File.mkdir_p!(Path.join(dir, "transcripts"))
-
-    File.write!(Path.join(dir, "ticket.md"), "# #{issue.identifier} #{issue.title}\n\n#{issue.description}\n")
-
-    case Pipeline.read_plan(task) do
-      %Round{plan: content, approved_at: %DateTime{}} when is_binary(content) ->
-        File.write!(Path.join(dir, "plan.md"), content)
-
-      _unapproved ->
-        :ok
-    end
-
-    File.write!(Path.join(dir, "findings.md"), findings_file(task))
-    File.write!(Path.join(dir, "questions.md"), questions_file(task))
-    write_rules_file(task.project, Path.join(dir, "rules.md"))
-    File.write!(Path.join(dir, "observations.md"), observations_file(task))
-
     runs = Pipeline.list_runs(task_id: task.id, include_cleaned_up: true, preload: :role)
-    Enum.each(runs, &write_transcript(&1, dir))
-    write_compare(task, runs, dir)
-    :ok
+
+    plan =
+      case Pipeline.read_plan(task) do
+        %Round{plan: content, approved_at: %DateTime{}} when is_binary(content) -> [{"plan.md", content}]
+        _unapproved -> []
+      end
+
+    [{"ticket.md", "# #{issue.identifier} #{issue.title}\n\n#{issue.description}\n"}] ++
+      plan ++
+      [
+        {"findings.md", findings_file(task)},
+        {"questions.md", questions_file(task)},
+        {"rules.md", build_rules_file(task.project)},
+        {"observations.md", observations_file(task)}
+      ] ++ Enum.map(runs, &transcript/1) ++ compare(task, runs)
   end
 
   defp findings_file(%Task{} = task) do
@@ -100,14 +96,14 @@ defmodule Rail.Learnings.Actions.WriteTaskFiles do
     "# Already recorded for this task\n\n" <> Enum.join(entries, "\n") <> "\n"
   end
 
-  defp write_transcript(%Run{role: %{stage: stage, cli: cli}} = run, dir) do
+  defp transcript(%Run{role: %{stage: stage, cli: cli}} = run) do
     lines = run |> Pipeline.list_run_events() |> Enum.map(& &1.line)
     logs = cli |> Tools.parse_stream(lines) |> Map.fetch!(:logs)
 
-    File.write!(Path.join([dir, "transcripts", "#{stage}-#{run.id}.md"]), Enum.join(logs, "\n"))
+    {"transcripts/#{stage}-#{run.id}.md", Enum.join(logs, "\n")}
   end
 
-  defp write_compare(%Task{pr_number: number, project: %Project{} = project}, runs, dir) when is_integer(number) do
+  defp compare(%Task{pr_number: number, project: %Project{} = project}, runs) when is_integer(number) do
     base =
       runs
       |> Enum.filter(&(&1.role.stage == :review_lead and is_binary(&1.stage_fingerprint_head_sha)))
@@ -118,9 +114,11 @@ defmodule Rail.Learnings.Actions.WriteTaskFiles do
          {:ok, %{"head" => %{"sha" => head_sha}}} <- GitHub.get_pull_request(token, project.github_repo, number),
          {:ok, %{"files" => files}} <- GitHub.compare_commits(token, project.github_repo, base_sha, head_sha) do
       patches = Enum.map(files, &"--- #{&1["filename"]}\n#{&1["patch"]}\n")
-      File.write!(Path.join(dir, "compare.diff"), Enum.join(patches, "\n"))
+      [{"compare.diff", Enum.join(patches, "\n")}]
+    else
+      _no_compare -> []
     end
   end
 
-  defp write_compare(%Task{}, _runs, _dir), do: :ok
+  defp compare(%Task{}, _runs), do: []
 end

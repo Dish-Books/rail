@@ -618,7 +618,6 @@ defmodule RailWeb.Live.TaskActions do
   defp message(:nothing_picked), do: "Pick a design before approving."
   defp message(:plan_not_for_pick), do: "The plan is not written for the picked design yet."
   defp message(:screenshot_missing), do: "The picked design has no screenshot yet."
-  defp message(:stale_screenshot), do: "The screenshot is older than the design. Ask Plan to retake it."
   defp message({:invalid_stage, stage}), do: "This task is at #{Task.stage_label(stage)}."
   # coveralls-ignore-start (a refusal nobody has written a sentence for yet)
   defp message(reason), do: "That did not go through: #{inspect(reason)}"

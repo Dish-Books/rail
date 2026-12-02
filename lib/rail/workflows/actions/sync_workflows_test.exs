@@ -166,8 +166,7 @@ defmodule Rail.Workflows.Actions.SyncWorkflowsTest do
         github_repo: "example/quiet-workflows",
         github_installation_id: 1,
         default_branch: "main",
-        key: "QWF",
-        clone_path: seeded.clone_path
+        key: "QWF"
       })
 
     merge.(%{".rail/workflows/dependency-updates.yml" => @weekly})

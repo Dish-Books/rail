@@ -1,7 +1,12 @@
 defmodule Rail.Pipeline.Actions.ListTurnFiles do
   @moduledoc false
 
-  import Rail.Pipeline.Utils.ScratchFolderFiles
+  import Rail.Pipeline.Utils.AttachmentFiles
+  import Rail.Pipeline.Utils.CuratorFiles
+  import Rail.Pipeline.Utils.DesignFiles
+  import Rail.Pipeline.Utils.EvidenceFiles
+  import Rail.Pipeline.Utils.QaPictureFiles
+  import Rail.Pipeline.Utils.TaskDocumentFiles
 
   alias Rail.Pipeline.Schemas.Task
 
@@ -10,6 +15,13 @@ defmodule Rail.Pipeline.Actions.ListTurnFiles do
   written from the rows and objects Rail keeps for the task: Rail's own disk is a cache a deploy wipes.
   """
   def list_turn_files(%Task{} = task) do
-    Enum.concat([scratch_folder_files(task)])
+    Enum.concat([
+      task_document_files(task),
+      curator_files(task),
+      qa_picture_files(task),
+      design_files(task),
+      attachment_files(task),
+      evidence_files(task)
+    ])
   end
 end

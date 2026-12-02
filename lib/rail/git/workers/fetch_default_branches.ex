@@ -1,8 +1,8 @@
 defmodule Rail.Git.Workers.FetchDefaultBranches do
   @moduledoc """
   Fetches every active project's default branch into its clone every fifteen
-  minutes, so a merged prompt reaches the next run without waiting for a task to fetch, and each Mac host builds its
-  cache for it.
+  minutes, cloning it first when Rail's disk has none, so a merged prompt reaches the next run without waiting for a
+  task to fetch, and each Mac host builds its cache for it.
   """
   use Oban.Worker, queue: :git, max_attempts: 1, unique: [period: 895]
 
@@ -15,7 +15,7 @@ defmodule Rail.Git.Workers.FetchDefaultBranches do
 
   @impl Oban.Worker
   def perform(%Oban.Job{}) do
-    for project <- Projects.list_projects(Scope.for_system()), project.active and Git.git_repo?(project.clone_path) do
+    for project <- Projects.list_projects(Scope.for_system()), project.active do
       case Git.fetch_default_branch(project, :clone) do
         :ok ->
           _caches = Tools.refresh_host_caches(project)

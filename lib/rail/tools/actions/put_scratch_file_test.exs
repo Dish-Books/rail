@@ -13,7 +13,7 @@ defmodule Rail.Tools.Actions.PutScratchFileTest do
     %{task: task}
   end
 
-  test "writes Rail's copy and the sandbox's", %{task: task} do
+  test "writes the file into the sandbox, keeping no copy on Rail's disk", %{task: task} do
     sandbox = running_sandbox(task.id)
     path = Path.join(task.scratch_path, "browser/driver.mjs")
     test_pid = self()
@@ -31,14 +31,14 @@ defmodule Rail.Tools.Actions.PutScratchFileTest do
 
     assert_receive :registered
     assert :ok = Tools.put_scratch_file(task, path, "export {}")
-    assert File.read!(path) == "export {}"
+    refute File.exists?(path)
     assert_received {:put, [%{path: ^path, data: "export {}", mode: 0o644}]}
   end
 
-  test "keeps Rail's copy while the sandbox is not running, and writes nothing outside the folder", %{task: task} do
+  test "writes nothing while the sandbox is not running, nor outside the folder", %{task: task} do
     path = Path.join(task.scratch_path, "browser/driver.mjs")
     assert {:error, :not_running} = Tools.put_scratch_file(task, path, "x")
-    assert File.read!(path) == "x"
+    refute File.exists?(path)
 
     assert {:error, :outside_scratch} = Tools.put_scratch_file(task, Path.dirname(task.scratch_path), "x")
   end

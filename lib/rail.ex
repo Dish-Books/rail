@@ -68,11 +68,23 @@ defmodule Rail do
   @doc "Whether Rail adopts in-flight processes as it boots."
   def adopt_on_boot?, do: Application.get_env(:rail, :adopt_on_boot, true)
 
+  @doc """
+  The folder on Rail's disk that holds only what Rail can rebuild (`RAIL_CACHE_ROOT`): `projects/<id>` for each
+  project's clone, `tasks` for task repositories, and `scratch` for scratch folders.
+  """
+  def cache_root, do: Application.get_env(:rail, :cache_root) || Path.join(File.cwd!(), "output")
+
   @doc "Where scratch directories live, outside any repository."
-  def scratch_root, do: Application.get_env(:rail, :scratch_root) || Path.join(File.cwd!(), "output")
+  def scratch_root, do: Path.join(cache_root(), "scratch")
 
   @doc "Where each task's own repository lives on Rail's disk."
-  def tasks_root, do: Application.get_env(:rail, :tasks_root) || Path.join(File.cwd!(), "output/tasks")
+  def tasks_root, do: Path.join(cache_root(), "tasks")
+
+  @doc "Where each project's clone lives on Rail's disk, cloned again from GitHub whenever it is missing."
+  def projects_root, do: Path.join(cache_root(), "projects")
+
+  @doc "Where Rail clones a project's `github_repo` from, as `<url>/<owner>/<name>.git`."
+  def github_git_url, do: Application.get_env(:rail, :github_git_url, "https://github.com")
 
   @doc "How long, in milliseconds, a task's checkout counts as synced into its repository after a sync starts."
   def checkout_sync_ms, do: Application.get_env(:rail, :checkout_sync_ms, 2_000)

@@ -27,7 +27,7 @@ defmodule RailWeb.ConnCase do
       setup :verify_on_exit!
       setup {RailTest.OwnBroadcasts, :own}
       setup {Rail.DataCase, :stub_agent_spawn}
-      setup {Rail.DataCase, :stub_git_repo_check}
+      setup {Rail.DataCase, :stub_ensure_clone}
       setup {Rail.DataCase, :stub_prepare_turn}
       setup {Rail.DataCase, :stub_update_plan_branch}
     end

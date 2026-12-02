@@ -187,9 +187,11 @@ defmodule Rail.Pipeline.Utils.ReviewRunFinishedTest do
       })
 
     ada = user_scope(user: ada)
-    File.mkdir_p!(Path.join([task.scratch_path, "qa", "screens", "toolbar"]))
-    File.write!(Path.join([task.scratch_path, "qa", "screens", "toolbar", "1.jpg"]), "jpeg")
-    {:ok, _shot} = Pipeline.save_screen(task, %{key: "toolbar", label: "Toolbar", file: "screens/toolbar/1.jpg"})
+    Req.Test.stub(Rail.Storage.Clients.ObjectStorage, &Plug.Conn.send_resp(&1, 200, ""))
+
+    {:ok, _shot} =
+      Pipeline.save_screen(task, %{key: "toolbar", label: "Toolbar", file: "screens/toolbar/1.jpg", picture: "jpeg"})
+
     {:ok, _closed} = Pipeline.save_review(task)
 
     {:ok, diff} =
@@ -270,7 +272,7 @@ defmodule Rail.Pipeline.Utils.ReviewRunFinishedTest do
   end
 
   test "a pass with no commit is taken at its word", %{task: task, run: run, finding: finding} do
-    {:ok, %{head: nil}} = Pipeline.save_review(%{task | checkout_path: "/nonexistent/rfn"})
+    {:ok, %{head: nil}} = Pipeline.save_review(%{task | checkout_path: nil})
     {:ok, _ruled_later} = Pipeline.save_finding(task, %{finding | recommendation: :skip})
 
     assert %Run{error: nil} = review_run_finished(run, [])
@@ -288,13 +290,7 @@ defmodule Rail.Pipeline.Utils.ReviewRunFinishedTest do
   describe "a turn on a fix round's plan" do
     setup %{task: task, head: head} do
       {:ok, _closed} = Pipeline.save_review(task)
-      path = Path.join([task.scratch_path, "fix_plans", "TST-1.json"])
-      File.mkdir_p!(Path.dirname(path))
-
-      File.write!(
-        path,
-        Jason.encode!(%{round: 1, head: head, findings: [], comments: [%{number: 1, kind: "diff", text: "Why?"}]})
-      )
+      put_fix_plan(task, %{round: 1, head: head, findings: [], comments: [%{number: 1, kind: "diff", text: "Why?"}]})
 
       :ok
     end

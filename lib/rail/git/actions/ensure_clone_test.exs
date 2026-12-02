@@ -2,40 +2,62 @@ defmodule Rail.Git.Actions.EnsureCloneTest do
   use Rail.DataCase, async: true
 
   alias Rail.Git
+  alias Rail.GitHub.Client
+  alias Rail.Projects.Schemas.Project
 
-  test "clones a repository when destination does not exist" do
-    origin_repo = create_temp_git_repo()
-    dest_path = Path.join(System.tmp_dir!(), "clone_dest_#{System.unique_integer([:positive])}")
-    on_exit(fn -> File.rm_rf(dest_path) end)
+  setup do
+    stub(Git, :ensure_clone, &call_original(Git, :ensure_clone, [&1]))
+    unique = System.unique_integer([:positive])
 
-    assert {:ok, ^dest_path} = Git.ensure_clone(origin_repo, dest_path)
-    assert File.dir?(Path.join(dest_path, ".git"))
+    project = %Project{
+      id: "prj_ensure_clone_#{unique}",
+      github_repo: "example/ensure-#{unique}",
+      github_installation_id: 47_064,
+      default_branch: "main"
+    }
+
+    on_exit(fn -> File.rm_rf(Project.clone_path(project)) end)
+    %{project: project, origin: Path.join(Rail.github_git_url(), "example/ensure-#{unique}.git")}
   end
 
-  test "fetches updates when destination already exists" do
-    origin_repo = create_temp_git_repo()
-    dest_path = Path.join(System.tmp_dir!(), "clone_dest_#{System.unique_integer([:positive])}")
-    on_exit(fn -> File.rm_rf(dest_path) end)
+  test "clones a project Rail has no clone of from GitHub, with a token minted for the project", %{
+    project: project,
+    origin: origin
+  } do
+    create_temp_git_repo(dir: origin)
 
-    assert {:ok, ^dest_path} = Git.ensure_clone(origin_repo, dest_path)
+    Req.Test.expect(Client, fn conn ->
+      assert conn.request_path == "/app/installations/47064/access_tokens"
+      Req.Test.json(conn, %{"token" => "ghs_token"})
+    end)
 
-    assert {:ok, ^dest_path} = Git.ensure_clone(origin_repo, dest_path)
+    clone = Project.clone_path(project)
+    assert {:ok, ^clone} = Git.ensure_clone(project)
+    assert git!(clone, ["rev-parse", "origin/main"]) == git!(origin, ["rev-parse", "main"])
+    refute File.exists?(clone <> ".new")
   end
 
-  test "returns error when clone fails" do
-    dest_path = Path.join(System.tmp_dir!(), "clone_dest_fail_#{System.unique_integer([:positive])}")
-    on_exit(fn -> File.rm_rf(dest_path) end)
+  test "gives a clone already there as it is, asking GitHub nothing", %{project: project, origin: origin} do
+    create_temp_git_repo(dir: origin)
+    Req.Test.expect(Client, &Req.Test.json(&1, %{"token" => "ghs_token"}))
+    clone = Project.clone_path(project)
+    assert {:ok, ^clone} = Git.ensure_clone(project)
 
-    assert {:error, reason} = Git.ensure_clone("/nonexistent/repo/url/here", dest_path)
-    assert byte_size(reason) > 0
+    assert {:ok, ^clone} = Git.ensure_clone(project)
   end
 
-  test "returns error when fetch fails" do
-    dest_path = Path.join(System.tmp_dir!(), "fetch_fail_#{System.unique_integer([:positive])}")
-    File.mkdir_p!(Path.join(dest_path, ".git"))
-    on_exit(fn -> File.rm_rf(dest_path) end)
+  test "says what git said when the clone fails, and leaves nothing half made", %{project: project} do
+    Req.Test.expect(Client, &Req.Test.json(&1, %{"token" => "ghs_token"}))
 
-    assert {:error, reason} = Git.ensure_clone("dummy_url", dest_path)
-    assert byte_size(reason) > 0
+    assert {:error, reason} = Git.ensure_clone(project)
+    assert reason =~ project.github_repo
+    refute File.exists?(Project.clone_path(project))
+    refute File.exists?(Project.clone_path(project) <> ".new")
+  end
+
+  test "passes on GitHub refusing a token as it came", %{project: project} do
+    Req.Test.expect(Client, &(&1 |> Plug.Conn.put_status(404) |> Req.Test.json(%{"message" => "Not Found"})))
+
+    assert {:error, {:github_api_error, 404, _body}} = Git.ensure_clone(project)
   end
 end

@@ -24,7 +24,6 @@ defmodule Rail.Pipeline.Utils.CiRunFinishedTest do
         github_installation_id: 1,
         key: "CIF#{System.unique_integer([:positive])}",
         default_branch: "main",
-        clone_path: "/tmp/repos/ci-finished",
         ci_command: "mise run ci",
         platform_settings: [%{platform: :ios, ci_command: "bin/ios-ci"}]
       })

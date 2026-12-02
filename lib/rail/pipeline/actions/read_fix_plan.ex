@@ -1,23 +1,18 @@
 defmodule Rail.Pipeline.Actions.ReadFixPlan do
   @moduledoc """
-  Reads the fix plan of a task's latest fix round from `<scratch>/fix_plans/<identifier>.json`. Only Rail writes
-  it, so it is read as it stands.
+  Reads the fix plan of a task's latest fix round.
   """
 
-  alias Rail.Issues.Schemas.Issue
+  import Ecto.Query
+
   alias Rail.Pipeline.Schemas.FixPlan
   alias Rail.Pipeline.Schemas.Task
+  alias Rail.Repo
 
   @doc """
-  Returns `task`'s fix plan, or `nil` when no Send has started one. Requires `issue` to be preloaded.
+  Returns `task`'s fix plan, or `nil` when no Send has started one.
   """
-  def read_fix_plan(%Task{scratch_path: scratch_path, issue: %Issue{identifier: identifier}}) do
-    case File.read(Path.join([scratch_path, "fix_plans", "#{identifier}.json"])) do
-      {:ok, content} ->
-        %FixPlan{} |> FixPlan.changeset(Jason.decode!(content)) |> Ecto.Changeset.apply_changes()
-
-      {:error, :enoent} ->
-        nil
-    end
+  def read_fix_plan(%Task{id: task_id, project_id: project_id}) do
+    Repo.one(from f in FixPlan, where: f.task_id == ^task_id and f.project_id == ^project_id)
   end
 end

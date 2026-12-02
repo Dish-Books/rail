@@ -47,14 +47,12 @@ defmodule Rail.Workflows.Workers.StartDueWorkflowsTest do
     %{weekly_id: weekly_id, daily_id: daily_id}
   end
 
-  test "syncs each cloned project, then queues one start per due workflow", %{
+  test "syncs each project, then queues one start per due workflow", %{
     project: project,
-    github_project: github,
     weekly_id: weekly_id,
     daily_id: daily_id
   } do
     Repo.delete_all(from(w in Workflow, where: w.id == ^daily_id))
-    stub(Git, :git_repo?, fn path -> path in [project.clone_path, github.clone_path] end)
     stub(DateTime, :utc_now, fn -> ~U[2026-10-12 09:00:30.000000Z] end)
 
     log = capture_log(fn -> assert :ok = perform_job(StartDueWorkflows, %{}) end)

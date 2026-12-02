@@ -18,8 +18,6 @@ defmodule Rail.Pipeline.Utils.ScratchPath do
   Returns the scratch directory for a task under the workspace root.
   """
   def scratch_path(project_id, task_id) when is_binary(project_id) and is_binary(task_id) do
-    Path.join([root(), project_id, "scratch", task_id])
+    Path.join([Rail.scratch_root(), project_id, "scratch", task_id])
   end
-
-  defp root, do: Application.get_env(:rail, :scratch_root) || Path.join(File.cwd!(), "output")
 end

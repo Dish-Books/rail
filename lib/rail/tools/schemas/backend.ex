@@ -6,6 +6,8 @@ defmodule Rail.Tools.Schemas.Backend do
   """
   use Rail.Schema
 
+  alias Rail.Types.EncryptedBinary
+
   @names [:claude]
   @statuses [:not_configured, :signed_out, :unavailable, :ready]
 
@@ -27,6 +29,8 @@ defmodule Rail.Tools.Schemas.Backend do
     field :fetched_at, :utc_datetime_usec
     field :unavailable_reason, :string
     field :session_lost_at, :utc_datetime_usec
+    field :credentials, EncryptedBinary, redact: true
+    field :oauth_account, :map, redact: true
 
     embeds_many :usage, Usage, primary_key: false, on_replace: :delete do
       @derive Jason.Encoder
@@ -66,30 +70,19 @@ defmodule Rail.Tools.Schemas.Backend do
   def env_var(:claude), do: "CLAUDE_CONFIG_DIR"
 
   @doc """
-  Returns the directory a backend's CLI keeps its signed-in account in. It is
-  Rail's, one per backend, so no two backends can share an account by accident
-  and none touches the account the CLI uses outside Rail.
+  Returns the directory a backend's CLI runs in on Rail's side, one per backend: a cache of its login, which Rail
+  writes from `credentials` before running the CLI and reads back after.
   """
   def config_dir(%__MODULE__{id: id}) when is_binary(id) do
     root = Application.get_env(:rail, :backends_root) || Path.join(System.user_home!(), ".rail/backends")
     Path.join(root, id)
   end
 
-  @doc "Where Claude Code keeps the conversations it had in `cwd`, named as the CLI names that folder."
-  def session_dir(%__MODULE__{} = backend, cwd) when is_binary(cwd) do
-    Path.join([config_dir(backend), "projects", project_dir_name(cwd)])
-  end
-
   @doc """
-  Where Claude Code keeps its config in a sandbox: a folder of the container's own, holding no login. Rail restores a
-  conversation into it before the turn that resumes it.
+  Where Claude Code keeps its config in a task's pod: the task's own disk, so its conversations outlive the pod. It
+  holds no login.
   """
   def sandbox_config_dir, do: "/tmp/rail-claude"
-
-  @doc "Where Claude Code in a sandbox keeps the conversations it had in `cwd`."
-  def sandbox_session_dir(cwd) when is_binary(cwd) do
-    Path.join([sandbox_config_dir(), "projects", project_dir_name(cwd)])
-  end
 
   @doc "What a CLI is called wherever Rail names it."
   def cli_name(:claude), do: "Claude Code"
@@ -174,24 +167,8 @@ defmodule Rail.Tools.Schemas.Backend do
     |> cast_embed(:usage, with: &usage_group_changeset/2)
   end
 
-  defp project_dir_name(cwd) do
-    name = String.replace(cwd, ~r/[^a-zA-Z0-9]/, "-")
-
-    if byte_size(name) <= 200,
-      do: name,
-      else: "#{binary_part(name, 0, 200)}-#{calculate_path_hash(cwd)}"
-  end
-
-  defp calculate_path_hash(cwd) do
-    hash =
-      for <<unit::16 <- :unicode.characters_to_binary(cwd, :utf8, :utf16)>>, reduce: 0 do
-        acc ->
-          <<wrapped::signed-32>> = <<acc * 31 + unit::32>>
-          wrapped
-      end
-
-    hash |> abs() |> Integer.to_string(36) |> String.downcase()
-  end
+  @doc "Builds a changeset for the account's login as the CLI last left it: its credentials and its account."
+  def login_changeset(backend, attrs), do: cast(backend, attrs, [:credentials, :oauth_account])
 
   defp windows(%{"windows" => windows}) when is_list(windows), do: windows
   defp windows(%{"remaining_percent" => percent} = window) when is_number(percent), do: [window]

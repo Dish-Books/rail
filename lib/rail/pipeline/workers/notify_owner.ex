@@ -71,7 +71,7 @@ defmodule Rail.Pipeline.Workers.NotifyOwner do
 
   defp reason(:done, %Task{stage: :plan, issue: %Issue{} = issue} = task, %Run{}) do
     cond do
-      match?(%{options: [_first | _rest], picked: nil}, Pipeline.read_design(task, pages: false)) -> "Pick a design."
+      match?(%{options: [_first | _rest], picked: nil}, Pipeline.read_design(task)) -> "Pick a design."
       Issue.skips_step?(issue, :architect) -> "The ticket is ready for you to review."
       true -> "The plan is ready for you to review."
     end

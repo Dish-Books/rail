@@ -62,13 +62,20 @@ defmodule Rail.Mcp.Utils.RunToolSaveScreen do
         do: "#{platform}-#{key}",
         else: key
 
-    with {:ok, browser, file, picture} <- capture(task, key, label, width, arguments, opts),
+    with {:ok, browser, file, picture, preview} <- capture(task, key, label, width, arguments, opts),
          {:ok, %{commit: commit}} <-
-           Pipeline.save_screen(task, %{key: key, label: label, file: file, browser: browser, platform: platform}) do
+           Pipeline.save_screen(task, %{
+             key: key,
+             label: label,
+             file: file,
+             picture: picture,
+             browser: browser,
+             platform: platform
+           }) do
       {:ok,
        "Saved as #{file}, the image of #{key} on #{String.slice(commit || "no commit", 0, 7)}, and the picture " <>
          "is attached. Check now that it shows the state its label says, and save it again if it does not. Cite " <>
-         "the path in your report for a finding that turns on this screen." <> if(width, do: @unsized, else: ""), picture}
+         "the path in your report for a finding that turns on this screen." <> if(width, do: @unsized, else: ""), preview}
     else
       {:error, :flat_screenshot} ->
         {:refused,
@@ -90,13 +97,13 @@ defmodule Rail.Mcp.Utils.RunToolSaveScreen do
   defp capture(%Task{} = task, key, label, width, arguments, opts) do
     case opts[:os_process] do
       %OsProcess{platform: platform} = os_process when platform in [:ios, :android] ->
-        with {:ok, file, picture} <- Tools.capture_device_evidence(os_process, label, key: key),
-             do: {:ok, nil, file, picture}
+        with {:ok, file, picture, preview} <- Tools.capture_device_evidence(os_process, label, key: key),
+             do: {:ok, nil, file, picture, preview}
 
       _web ->
         with {:ok, browser, session} <- named_browser(task, arguments, opts),
-             {:ok, file, picture} <- Tools.capture_browser_evidence(session, task, label, key: key, width: width),
-             do: {:ok, browser, file, picture}
+             {:ok, file, picture, preview} <- Tools.capture_browser_evidence(session, label, key: key, width: width),
+             do: {:ok, browser, file, picture, preview}
     end
   end
 

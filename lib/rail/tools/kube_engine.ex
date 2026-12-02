@@ -4,7 +4,8 @@ defmodule Rail.Tools.KubeEngine do
   (`Rail.Tools.Clients.Kube`). Kubernetes schedules it, and nothing of Rail's own holds a pod back.
 
   - **A task's disk** is one PersistentVolumeClaim in `Rail.k8s/0`'s namespace, kept between pods. The checkout, the
-    scratch folder, and each declared container's data are folders on it, mounted by `subPath`.
+    scratch folder, Claude Code's config with the task's conversations, and each declared container's data are folders
+    on it, mounted by `subPath`.
   - **A task's pod** runs `rail-runner` in the project's image (`Project.sandbox_image`), asking for the CPUs and
     memory of the command that started it and setting no limits, so a pod uses whatever its node leaves idle.
     Beside it, as native sidecars that are up before it starts: the task's Chrome, and the containers the project's
@@ -19,6 +20,7 @@ defmodule Rail.Tools.KubeEngine do
 
   alias Rail.Pipeline.Schemas.Task
   alias Rail.Tools.Clients.Kube
+  alias Rail.Tools.Schemas.Backend
   alias Rail.Tools.Schemas.Sandbox
   alias Rail.Tools.Schemas.SandboxContainer
 
@@ -193,7 +195,7 @@ defmodule Rail.Tools.KubeEngine do
     prepare = %{
       "name" => "prepare",
       "image" => sandbox.image,
-      "command" => ["mkdir", "-p" | Enum.map(["checkout", "scratch" | data], &"/disk/#{&1}")],
+      "command" => ["mkdir", "-p" | Enum.map(["checkout", "scratch", "claude" | data], &"/disk/#{&1}")],
       "securityContext" => restricted(),
       "terminationMessagePolicy" => "FallbackToLogsOnError",
       "resources" => %{"requests" => %{"cpu" => "10m", "memory" => "16Mi"}},
@@ -222,8 +224,13 @@ defmodule Rail.Tools.KubeEngine do
       ]
     }
 
-    runner =
-      runner(sandbox, token, requests, [disk.("checkout", task.checkout_path), disk.("scratch", task.scratch_path)])
+    mounts = [
+      disk.("checkout", task.checkout_path),
+      disk.("scratch", task.scratch_path),
+      disk.("claude", Backend.sandbox_config_dir())
+    ]
+
+    runner = runner(sandbox, token, requests, mounts)
 
     pod(sandbox, k8s, [prepare, browser | Enum.map(containers, &sidecar(&1, disk))], runner, [
       %{"name" => "disk", "persistentVolumeClaim" => %{"claimName" => sandbox.volume}},

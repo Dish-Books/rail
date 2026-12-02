@@ -65,16 +65,8 @@ defmodule Rail.Pipeline.Actions.SendPlanCommentsTest do
     Enum.each([checkout_path, checkout_path <> ".git"], &File.mkdir_p!/1)
     on_exit(fn -> File.rm_rf(checkout_path) end)
     {:ok, task} = Pipeline.update_task(task, %{checkout_path: checkout_path})
-    dir = Path.join(task.scratch_path, "design")
-    File.mkdir_p!(dir)
-    on_exit(fn -> File.rm_rf(task.scratch_path) end)
-
-    File.write!(
-      Path.join(dir, "manifest.json"),
-      ~s({"options": [{"key": "waiting-lanes", "title": "Lanes by what they wait on"}]})
-    )
-
-    File.write!(Path.join(dir, "picked"), "waiting-lanes")
+    stub_bucket()
+    put_design(task, [%{key: "waiting-lanes", title: "Lanes by what they wait on"}], picked: "waiting-lanes")
 
     {:ok, run} =
       Pipeline.create_run(%{
@@ -114,7 +106,6 @@ defmodule Rail.Pipeline.Actions.SendPlanCommentsTest do
       task: task,
       role: role,
       run: run,
-      dir: dir,
       attrs: attrs,
       ada: user_scope(user: ada),
       grace: user_scope(user: grace)

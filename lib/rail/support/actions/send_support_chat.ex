@@ -15,7 +15,7 @@ defmodule Rail.Support.Actions.SendSupportChat do
   """
   def send_support_chat(%Scope{user: user} = scope, %Conversation{} = conversation, attrs, images \\ []) do
     with true <- Scope.can_access_project?(scope, conversation.project_id) || {:error, :not_found},
-         {:ok, files} <- ChatImages.save(Conversation.scratch_path(conversation), images),
+         {:ok, files} <- ChatImages.save(:support, conversation.id, images),
          {:ok, message} <- conversation |> ChatMessage.person_changeset(user, attrs, files) |> Repo.insert(),
          {:ok, _conversation} <- request_support_draft(conversation) do
       {:ok, message}

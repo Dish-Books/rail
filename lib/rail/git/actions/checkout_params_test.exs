@@ -9,11 +9,9 @@ defmodule Rail.Git.Actions.CheckoutParamsTest do
   setup %{project: project} do
     {:ok, issue} = Issues.create_issue(system_scope(), project, %{title: "Issue", description: "Checkout Params"})
     {:ok, task} = Pipeline.create_task(issue, :engineer)
-    clone = Path.join(System.tmp_dir!(), "rail_checkout_params_#{System.unique_integer([:positive])}")
-    File.mkdir_p!(clone)
-    on_exit(fn -> Enum.each([clone, task.scratch_path], &File.rm_rf/1) end)
+    on_exit(fn -> File.rm_rf(task.scratch_path) end)
 
-    %{task: task, issue: issue, project: %{project | clone_path: clone, setup_script: nil}}
+    %{task: task, issue: issue, project: %{project | setup_script: nil}}
   end
 
   test "names the checkout's path and branch, and has it commit unsigned as the bot for a ticket with nobody on it", %{
@@ -66,7 +64,7 @@ defmodule Rail.Git.Actions.CheckoutParamsTest do
   end
 
   test "gives a project with no setup script its .env, and one with a script none", %{project: project, task: task} do
-    File.write!(Path.join(project.clone_path, ".env"), "FOO=bar\n")
+    project = %{project | env_file: "FOO=bar\n"}
 
     assert {:ok, %{"files" => [%{"path" => ".git/info/exclude"}, %{"path" => ".env", "data" => env, "mode" => 0o644}]}} =
              Git.checkout_params(project, task)
@@ -75,12 +73,5 @@ defmodule Rail.Git.Actions.CheckoutParamsTest do
 
     assert {:ok, %{"files" => [%{"path" => ".git/info/exclude"}]}} =
              Git.checkout_params(%{project | setup_script: "bin/setup"}, task)
-  end
-
-  test "says which file it could not read", %{project: project, task: task} do
-    File.mkdir_p!(Path.join(project.clone_path, ".env"))
-    source = Path.join(project.clone_path, ".env")
-
-    assert {:error, ^source <> ": illegal operation on a directory"} = Git.checkout_params(project, task)
   end
 end

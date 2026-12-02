@@ -7,16 +7,16 @@ defmodule Rail.Git do
   can write: the sandbox's checkout syncs its branch and uncommitted work into it, and
   every git read Rail makes about the task runs there. The agent commits in the
   checkout itself, as the ticket's owner and signed with their key, which Rail keeps.
-  Pushing stays Rail's, since the credential is the project's. The clone's `.env`
-  is the project's, and reaches every task's checkout once it is set up.
+  Pushing stays Rail's, since the credential is the project's, and each tip it pushes is recorded. The project's clone
+  and every task's repository are caches Rail rebuilds when they are missing. The project's `.env` is kept on its row,
+  and reaches every task's checkout once it is set up.
   Reading the result is the other half of the same thing, so parsing a diff and
   remembering who has read which file of it live here too.
   """
 
   alias Rail.Git.Actions
 
-  defdelegate git_repo?(path), to: Actions.GitRepo
-  defdelegate ensure_clone(clone_url, clone_path), to: Actions.EnsureClone
+  defdelegate ensure_clone(project), to: Actions.EnsureClone
   defdelegate get_or_create_checkout(project, task), to: Actions.GetOrCreateCheckout
   defdelegate remove_task_checkout(project, task), to: Actions.RemoveTaskCheckout
   defdelegate delete_branch(repo_path, branch, opts \\ []), to: Actions.DeleteBranch
@@ -51,8 +51,7 @@ defmodule Rail.Git do
   defdelegate list_default_branch_files(project, directory), to: Actions.ListDefaultBranchFiles
   defdelegate list_default_branch_paths(project, paths), to: Actions.ListDefaultBranchPaths
   defdelegate list_branch_paths(task, paths), to: Actions.ListBranchPaths
-  defdelegate read_env_file(project), to: Actions.ReadEnvFile
-  defdelegate save_env_file(project, content), to: Actions.SaveEnvFile
+  defdelegate copy_env_files(project), to: Actions.CopyEnvFiles
   defdelegate copy_env_file(project, task), to: Actions.CopyEnvFile
 
   defdelegate load_diff(scope, task, filter \\ :branch, previous_files \\ []), to: Actions.LoadDiff

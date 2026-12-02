@@ -88,7 +88,7 @@ defmodule Rail.Pipeline.Actions.SavePlan do
 
   defp design(%Task{} = task, given) do
     options =
-      case Pipeline.read_design(task, pages: false) do
+      case Pipeline.read_design(task) do
         %{options: options} -> options
         nil -> []
       end

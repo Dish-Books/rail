@@ -12,6 +12,7 @@ defmodule Rail.Learnings.Actions.BackfillLearningsTest do
   alias Rail.Learnings.Workers.IssueFinished
   alias Rail.Pipeline
   alias Rail.Projects
+  alias Rail.Projects.Schemas.Project
   alias Rail.Tools
   alias Rail.Tools.Schemas.Backend
 
@@ -24,12 +25,12 @@ defmodule Rail.Learnings.Actions.BackfillLearningsTest do
         github_repo: "example/backfill",
         github_installation_id: 1,
         default_branch: "main",
-        key: "BFL",
-        clone_path: "/tmp/repos/backfill.#{unique}"
+        key: "BFL"
       })
 
     {:ok, backend} = Tools.get_backend("bkd_test_seed")
-    memory = Path.join([Backend.config_dir(backend), "projects", "-tmp-repos-backfill-#{unique}", "memory"])
+    folder = project |> Project.clone_path() |> String.replace(~r/[^A-Za-z0-9]/, "-")
+    memory = Path.join([Backend.config_dir(backend), "projects", folder, "memory"])
     elsewhere = Path.join([Backend.config_dir(backend), "projects", "-tmp-repos-elsewhere-#{unique}", "memory"])
     File.mkdir_p!(memory)
     File.mkdir_p!(elsewhere)

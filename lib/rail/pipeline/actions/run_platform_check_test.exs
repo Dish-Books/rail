@@ -23,7 +23,6 @@ defmodule Rail.Pipeline.Actions.RunPlatformCheckTest do
         github_installation_id: 1,
         key: "RPC#{System.unique_integer([:positive])}",
         default_branch: "main",
-        clone_path: "/tmp/repos/check",
         platform_settings: [
           %{
             platform: :ios,

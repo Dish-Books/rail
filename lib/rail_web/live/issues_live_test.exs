@@ -107,7 +107,6 @@ defmodule RailWeb.IssuesLiveTest do
                github_installation_id: 601,
                key: "ISSILS",
                default_branch: "main",
-               clone_path: "/tmp/issues-project",
                active: true
              })
 
@@ -336,8 +335,7 @@ defmodule RailWeb.IssuesLiveTest do
         github_repo: "example/hidden",
         github_installation_id: 556,
         key: "HIDILS",
-        default_branch: "main",
-        clone_path: "/tmp/hidden"
+        default_branch: "main"
       })
 
     [here, hidden] =
@@ -782,7 +780,6 @@ defmodule RailWeb.IssuesLiveTest do
                github_installation_id: 801,
                key: "KEY",
                default_branch: "main",
-               clone_path: "/tmp/with-key",
                active: true
              })
 
@@ -2191,8 +2188,7 @@ defmodule RailWeb.IssuesLiveTest do
           github_repo: "example/out-of-reach",
           github_installation_id: 557,
           key: "OOR",
-          default_branch: "main",
-          clone_path: "/tmp/out-of-reach"
+          default_branch: "main"
         })
 
       hidden = insert.("OOR-1", %{project_id: hidden_id, state: :todo})
@@ -2477,7 +2473,6 @@ defmodule RailWeb.IssuesLiveTest do
               github_installation_id: 558,
               key: key,
               default_branch: "main",
-              clone_path: "/tmp/#{String.downcase(key)}",
               active: active
             })
 
@@ -3026,8 +3021,7 @@ defmodule RailWeb.IssuesLiveTest do
           github_repo: "example/#{key}",
           github_installation_id: 1,
           key: key,
-          default_branch: "main",
-          clone_path: "/tmp/#{key}"
+          default_branch: "main"
         })
 
       {:ok, %Issue{id: blocked_id} = blocked} = Issues.create_issue(system_scope(), local, %{title: "Waits"})
@@ -3116,8 +3110,7 @@ defmodule RailWeb.IssuesLiveTest do
           github_repo: "example/#{key}",
           github_installation_id: 1,
           key: key,
-          default_branch: "main",
-          clone_path: "/tmp/#{key}"
+          default_branch: "main"
         })
 
       {:ok, viewer} =

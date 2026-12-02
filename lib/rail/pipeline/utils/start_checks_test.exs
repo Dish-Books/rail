@@ -33,6 +33,7 @@ defmodule Rail.Pipeline.Utils.StartChecksTest do
 
   test "QA and the demo start once for each platform the task spans, and the code reviewer once", %{task: task} do
     {:ok, _saved} = Pipeline.save_report(task, :qa, "Last round, on Android.", :android)
+    {:ok, _saved} = Pipeline.save_report(task, :engineer, "Filtered the list.")
 
     assert :ok = start_checks(task)
 
@@ -41,6 +42,6 @@ defmodule Rail.Pipeline.Utils.StartChecksTest do
     assert_received {:started, :review, nil}
     assert_received {:started, :demo, nil}
     assert_received {:started, :demo, :android}
-    refute File.exists?(Path.join([task.scratch_path, "reports", "qa-android.md"]))
+    assert [engineer: "Filtered the list."] = Pipeline.read_reports(task)
   end
 end

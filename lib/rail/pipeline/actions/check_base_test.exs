@@ -64,9 +64,6 @@ defmodule Rail.Pipeline.Actions.CheckBaseTest do
 
   test "a task's repository reads as behind once its project's clone has fetched a newer default" do
     remote = create_temp_git_repo(prefix: "rail_ckb_remote")
-    clone = Path.join(System.tmp_dir!(), "rail_ckb_clone_#{System.unique_integer([:positive])}")
-    git!(remote, ["clone", "--quiet", remote, clone])
-    on_exit(fn -> File.rm_rf(clone) end)
     Req.Test.stub(Client, &Req.Test.json(&1, %{"token" => "ghs_token"}))
 
     {:ok, project} =
@@ -75,10 +72,12 @@ defmodule Rail.Pipeline.Actions.CheckBaseTest do
         github_repo: "org/check-base",
         github_installation_id: 7004,
         key: "CKB",
-        default_branch: "main",
-        clone_path: clone
+        default_branch: "main"
       })
 
+    clone = Rail.Projects.Schemas.Project.clone_path(project)
+    git!(remote, ["clone", "--quiet", remote, clone])
+    on_exit(fn -> File.rm_rf(clone) end)
     on_exit(fn -> File.rm_rf(Path.join(Rail.tasks_root(), project.id)) end)
     task = learnings_task(project, "CKB-2", :review)
     on_exit(fn -> File.rm_rf(task.scratch_path) end)
@@ -98,6 +97,6 @@ defmodule Rail.Pipeline.Actions.CheckBaseTest do
   test "a task with no checkout is left as it is", %{task: task} do
     reject(&Git.base_status/2)
 
-    assert {:ok, %Task{base_checked_at: nil}} = Pipeline.check_base(%{task | checkout_path: "/nonexistent/ckb"})
+    assert {:ok, %Task{base_checked_at: nil}} = Pipeline.check_base(%{task | checkout_path: nil})
   end
 end

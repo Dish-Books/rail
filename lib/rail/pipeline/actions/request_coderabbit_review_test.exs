@@ -109,10 +109,8 @@ defmodule Rail.Pipeline.Actions.RequestCoderabbitReviewTest do
     {:ok, task} =
       Pipeline.update_task(task, %{stage: :finalize, marked_ready_at: DateTime.utc_now()})
 
-    reviews_file = Path.join([task.scratch_path, "reviews", "#{Repo.preload(task, :issue).issue.identifier}.json"])
-    passes = reviews_file |> File.read!() |> Jason.decode!()
-    finished = put_in(passes, ["passes", Access.at(0), "finished_at"], DateTime.to_iso8601(DateTime.utc_now()))
-    File.write!(reviews_file, Jason.encode!(finished))
+    [pass] = Pipeline.read_review(task)
+    put_review(task, [%{pass | finished_at: DateTime.utc_now()}])
 
     Req.Test.expect(Client, &(&1 |> Plug.Conn.put_status(201) |> Req.Test.json(%{"id" => 1})))
 
@@ -154,8 +152,8 @@ defmodule Rail.Pipeline.Actions.RequestCoderabbitReviewTest do
     assert {:error, :cleaned_up} = Pipeline.request_coderabbit_review(scope, cleaned)
   end
 
-  test "a task whose checkout is gone has no commit to review", %{task: task, scope: scope} do
-    {:ok, task} = Pipeline.update_task(task, %{checkout_path: "/nonexistent/coderabbit"})
+  test "a task whose repository cannot be read has no commit to review", %{task: task, scope: scope} do
+    stub(Git, :branch_fingerprint, fn _task -> nil end)
     assert {:error, :no_checkout} = Pipeline.request_coderabbit_review(scope, task)
   end
 

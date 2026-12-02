@@ -15,8 +15,7 @@ defmodule Rail.Roles.Actions.CopyRolesTest do
         github_repo: "org/copy-roles-source",
         github_installation_id: 4301,
         key: "CPS",
-        default_branch: "main",
-        clone_path: "/tmp/repos/copy-roles-source"
+        default_branch: "main"
       })
 
     {:ok, target} =
@@ -25,8 +24,7 @@ defmodule Rail.Roles.Actions.CopyRolesTest do
         github_repo: "org/copy-roles-target",
         github_installation_id: 4302,
         key: "CPT",
-        default_branch: "main",
-        clone_path: "/tmp/repos/copy-roles-target"
+        default_branch: "main"
       })
 
     %{source: source, target: target}

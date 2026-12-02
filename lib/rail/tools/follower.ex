@@ -30,7 +30,6 @@ defmodule Rail.Tools.Follower do
   import Rail.Tools.Utils.GetFollowerPid
   import Rail.Tools.Utils.NewEventState
   import Rail.Tools.Utils.ParseLine
-  import Rail.Tools.Utils.PumpStream
   import Rail.Tools.Utils.RejectToken
 
   alias Rail.Pipeline
@@ -44,14 +43,11 @@ defmodule Rail.Tools.Follower do
   alias Rail.Tools.Schemas.OsProcess
   alias Rail.Tools.Schemas.Sandbox
 
-  require Logger
-
   @default_tail_interval 120
   @default_batch_interval 250
   @sandbox_check_interval_ms 1_000
   @default_result_grace 10_000
   @err_tail_bytes 65_536
-  @transcript_timeout_ms 60_000
 
   defstruct [
     :os_process_id,
@@ -410,13 +406,9 @@ defmodule Rail.Tools.Follower do
   defp do_child_exit(state) do
     state = ensure_resumed(state)
 
-    {final_lines, final_offset, _remaining_partial} =
-      pump_stream(state.stream_path, state.file_offset, state.partial_line, final: true)
-
-    {event_state, pending_events} =
-      process_incoming_lines(final_lines, %{state | file_offset: final_offset})
-
-    flush_pending_events(%{state | pending_events: pending_events, logged_offset: final_offset})
+    final_lines = if state.partial_line == "", do: [], else: [state.partial_line]
+    {event_state, pending_events} = process_incoming_lines(final_lines, state)
+    flush_pending_events(%{state | pending_events: pending_events, logged_offset: state.file_offset})
 
     raw_stderr =
       state.err
@@ -443,7 +435,6 @@ defmodule Rail.Tools.Follower do
           |> Repo.update()
 
         updated_run = update_run(state.run_id, event_state)
-        keep_transcript(updated_os_process, updated_run)
         outcome = build_outcome(exit_code, error, event_state, updated_os_process, updated_run)
 
         Pipeline.run_finished(updated_os_process, outcome)
@@ -456,37 +447,10 @@ defmodule Rail.Tools.Follower do
           {:os_process_finished, updated_os_process, outcome}
         )
 
-        {updated_os_process, %{state | file_offset: final_offset, pending_events: [], event_state: event_state}}
+        {updated_os_process, %{state | pending_events: [], event_state: event_state}}
 
       nil ->
-        {nil, %{state | file_offset: final_offset, pending_events: [], event_state: event_state}}
-    end
-  end
-
-  defp keep_transcript(%OsProcess{kind: :agent, sandbox_id: sandbox_id} = os_process, %Run{conversation_id: id})
-       when is_binary(sandbox_id) and is_binary(id) do
-    name = "#{id}.jsonl"
-
-    with %OsProcess{backend: %Backend{} = backend, task: task} <- Repo.preload(os_process, [:backend, :task]) do
-      path = Path.join(Backend.sandbox_session_dir(task.checkout_path), name)
-      dest = Path.join(Backend.session_dir(backend, task.checkout_path), name)
-
-      case copy_transcript(sandbox_id, path, dest, 2) do
-        :ok -> :ok
-        other -> Logger.error("Kept no transcript of #{os_process.id} (#{name}): #{inspect(other)}")
-      end
-    end
-  end
-
-  defp keep_transcript(%OsProcess{}, _run), do: :ok
-
-  defp copy_transcript(sandbox_id, path, dest, attempts) do
-    case RunnerSocket.get_file(sandbox_id, path, dest, @transcript_timeout_ms) do
-      {:error, reason} when attempts > 1 and reason not in [:missing, :not_running] ->
-        copy_transcript(sandbox_id, path, dest, attempts - 1)
-
-      result ->
-        result
+        {nil, %{state | pending_events: [], event_state: event_state}}
     end
   end
 

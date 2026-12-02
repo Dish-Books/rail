@@ -81,8 +81,7 @@ defmodule Rail.Pipeline.Actions.ListTasksTest do
         github_repo: "org/list-tasks-7108",
         github_installation_id: 7108,
         key: "P7108",
-        default_branch: "main",
-        clone_path: "/tmp/repos/list-tasks-7108"
+        default_branch: "main"
       })
 
     Repo.update_all(from(i in Issue, where: i.id == ^Repo.get!(Task, task.id).issue_id), set: [title: "P1 Task"])

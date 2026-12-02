@@ -6,6 +6,7 @@ defmodule Rail.Pipeline.Actions.StartCheckRun do
   report, and the review agent that follows them decides what is a finding.
   """
 
+  import Ecto.Query
   import Rail.Pipeline.Utils.ChangeContext
   import Rail.Pipeline.Utils.LearningsBrief
   import Rail.Pipeline.Utils.MobileAppBrief
@@ -16,7 +17,9 @@ defmodule Rail.Pipeline.Actions.StartCheckRun do
   alias Rail.Pipeline
   alias Rail.Pipeline.Schemas.Round
   alias Rail.Pipeline.Schemas.Run
+  alias Rail.Pipeline.Schemas.Screen
   alias Rail.Pipeline.Schemas.Task
+  alias Rail.Pipeline.Workers.DeleteObjects
   alias Rail.Repo
   alias Rail.Roles.Schemas.Role
   alias Rail.Tools
@@ -27,8 +30,6 @@ defmodule Rail.Pipeline.Actions.StartCheckRun do
   def start_check_run(%Run{task: %Task{} = task, role: %Role{stage: stage} = role} = run)
       when stage in [:qa, :review, :demo] do
     task = Repo.preload(task, [:project, issue: [comments: :replies]], force: true)
-    File.mkdir_p!(Path.join([task.scratch_path, "qa", "evidence"]))
-    File.mkdir_p!(Path.join(task.scratch_path, "demo"))
     if stage == :qa, do: prune_screens(task, run.platform)
 
     prompt =
@@ -187,12 +188,14 @@ defmodule Rail.Pipeline.Actions.StartCheckRun do
           round < current,
           do: state
 
-    if earlier != [] do
-      newest = earlier |> Enum.map(& &1.round) |> Enum.max()
+    newest = earlier |> Enum.map(& &1.round) |> Enum.max(fn -> 0 end)
+    pruned = Enum.filter(earlier, &(&1.round < newest))
 
-      for %{round: round, key: key} <- earlier,
-          round < newest,
-          do: File.rm_rf!(Path.join([Task.platform_folder(task, "qa", platform), "screens", key]))
+    if pruned != [] do
+      Repo.delete_all(from(s in Screen, where: s.task_id == ^task.id and s.id in ^Enum.map(pruned, & &1.id)))
+
+      {:ok, _job} =
+        %{prefixes: Enum.map(pruned, &Task.qa_picture_key(task, &1.file))} |> DeleteObjects.new() |> Oban.insert()
     end
   end
 

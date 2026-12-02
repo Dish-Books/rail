@@ -553,8 +553,7 @@ defmodule RailWeb.LearningsLiveTest do
         github_repo: "example/hidden-lrn",
         github_installation_id: 1,
         default_branch: "main",
-        key: "HIDLRN",
-        clone_path: "/tmp/repos/hidden"
+        key: "HIDLRN"
       })
 
     rule = learning(hidden, %{rule: "Hidden rule", kind: :convention})
@@ -778,8 +777,7 @@ defmodule RailWeb.LearningsLiveTest do
         github_repo: "example/keep-rule",
         github_installation_id: 1,
         default_branch: "main",
-        key: "KPR",
-        clone_path: "/tmp/repos/keep-rule"
+        key: "KPR"
       })
 
     {:ok, _user} = Users.update_user(system_scope(), user, %{project_ids: [granted.id, project.id]})

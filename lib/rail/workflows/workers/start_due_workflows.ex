@@ -1,10 +1,9 @@
 defmodule Rail.Workflows.Workers.StartDueWorkflows do
   @moduledoc """
-  The one-minute cron: reads every cloned project's workflow files, then queues a start for each due workflow.
+  The one-minute cron: reads every project's workflow files, then queues a start for each due workflow.
   """
   use Oban.Worker, queue: :issues, max_attempts: 1
 
-  alias Rail.Git
   alias Rail.Projects
   alias Rail.Scope
   alias Rail.Workflows
@@ -14,7 +13,7 @@ defmodule Rail.Workflows.Workers.StartDueWorkflows do
 
   @impl Oban.Worker
   def perform(%Oban.Job{}) do
-    for project <- Projects.list_projects(Scope.for_system()), Git.git_repo?(project.clone_path) do
+    for project <- Projects.list_projects(Scope.for_system()) do
       with {:error, reason} <- Workflows.sync_workflows(project) do
         Logger.warning("Could not read #{project.name}'s workflows: #{reason}")
       end

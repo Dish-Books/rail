@@ -8,10 +8,10 @@ defmodule Rail.Learnings.Actions.CurateLearnings do
   import Ecto.Query
   import Rail.Learnings.Utils.ApplyProposal
   import Rail.Learnings.Utils.BroadcastLearningsChanged
+  import Rail.Learnings.Utils.BuildRulesFile
   import Rail.Learnings.Utils.EnqueueEmbedding
   import Rail.Learnings.Utils.EnqueuePullRequests
   import Rail.Learnings.Utils.RunCuratorRole
-  import Rail.Learnings.Utils.WriteRulesFile
 
   alias Rail.Learnings.Schemas.CuratorPass
   alias Rail.Learnings.Schemas.Learning
@@ -84,7 +84,7 @@ defmodule Rail.Learnings.Actions.CurateLearnings do
   defp write_files(%Project{} = project, dir, observations, since) do
     File.rm_rf!(dir)
     File.mkdir_p!(dir)
-    write_rules_file(project, Path.join(dir, "rules.md"))
+    File.write!(Path.join(dir, "rules.md"), build_rules_file(project))
     File.write!(Path.join(dir, "proposals.md"), proposals_file(project))
     File.write!(Path.join(dir, "observations.md"), observations_file(observations))
     File.write!(Path.join(dir, "broken.md"), broken_file(project, since))

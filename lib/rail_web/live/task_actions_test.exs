@@ -10,6 +10,7 @@ defmodule RailWeb.Live.TaskActionsTest do
   alias Rail.Issues
   alias Rail.Pipeline
   alias Rail.Pipeline.Schemas.CoderabbitReview
+  alias Rail.Pipeline.Schemas.FixPlan
   alias Rail.Pipeline.Schemas.PlanComment
   alias Rail.Pipeline.Schemas.Round
   alias Rail.Pipeline.Schemas.Run
@@ -138,9 +139,7 @@ defmodule RailWeb.Live.TaskActionsTest do
     refute has_element?(view, "#task-ready-for-review")
 
     {:ok, _done} = Pipeline.update_run(running, %{status: :finished, stage_outcome: :done})
-    File.mkdir_p!(Path.join(task.scratch_path, "fix_plans"))
-    plan = %{"version" => 1, "round" => 1, "plan" => "### What changes\n\nRename the heading."}
-    File.write!(Path.join([task.scratch_path, "fix_plans", "TAT-1.json"]), Jason.encode!(plan))
+    put_fix_plan(task, %{"version" => 1, "round" => 1, "plan" => "### What changes\n\nRename the heading."})
     assert {:ok, view, _html} = live(log_in_user(conn, dan), ~p"/tasks/#{task.id}")
     refute has_element?(view, "#task-ready-for-review")
   end
@@ -151,14 +150,12 @@ defmodule RailWeb.Live.TaskActionsTest do
     dan: dan
   } do
     assert {:ok, view, _html} = live(log_in_user(conn, dan), ~p"/tasks/#{task.id}")
-    File.mkdir_p!(Path.join(task.scratch_path, "fix_plans"))
-    plan = %{"version" => 1, "round" => 1, "plan" => "### What changes\n\nRename the heading."}
-    File.write!(Path.join([task.scratch_path, "fix_plans", "TAT-1.json"]), Jason.encode!(plan))
+    put_fix_plan(task, %{"version" => 1, "round" => 1, "plan" => "### What changes\n\nRename the heading."})
 
     view |> element("#task-ready-for-review") |> render_click()
     assert has_element?(view, "#task-actions-error", "This task's fix plan waits on approval.")
 
-    File.rm!(Path.join([task.scratch_path, "fix_plans", "TAT-1.json"]))
+    Repo.delete_all(from(f in FixPlan, where: f.task_id == ^task.id))
     assert {:ok, view, _html} = live(log_in_user(conn, dan), ~p"/tasks/#{task.id}")
     Repo.update_all(from(r in Run, where: r.conversation_id == "sess_tat_lead"), set: [status: :running])
 
@@ -1416,7 +1413,6 @@ defmodule RailWeb.Live.TaskActionsTest do
             {:nothing_picked, "Pick a design before approving."},
             {:plan_not_for_pick, "The plan is not written for the picked design yet."},
             {:screenshot_missing, "The picked design has no screenshot yet."},
-            {:stale_screenshot, "The screenshot is older than the design. Ask Plan to retake it."},
             {{:invalid_stage, :engineer}, "This task is at Implement."}
           ] do
         expect(Pipeline, :approve_plan, fn _scope, _run -> {:error, reason} end)

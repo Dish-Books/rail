@@ -476,8 +476,7 @@ defmodule Rail.Tools.FollowerTest do
         github_repo: "org/follower-12502",
         github_installation_id: 12_502,
         key: "P12502",
-        default_branch: "main",
-        clone_path: "/tmp/repos/follower-12502"
+        default_branch: "main"
       })
 
     {:ok, role} =
@@ -608,66 +607,24 @@ defmodule Rail.Tools.FollowerTest do
     assert_receive {:host_got, {:tell, "stop", %{sandbox: ^task_id}}}
   end
 
-  describe "an agent's conversation" do
-    setup %{os_process: os_process, run: run, task: task} do
-      {:ok, backend} =
-        Tools.create_backend(system_scope(), %{name: :claude, executable_path: "/usr/bin/true", label: "Kept"})
+  test "an agent's conversation stays on its task's disk: nothing of it is brought to Rail", %{
+    os_process: os_process,
+    run: run
+  } do
+    {:ok, backend} =
+      Tools.create_backend(system_scope(), %{name: :claude, executable_path: "/usr/bin/true", label: "Kept"})
 
-      %OsProcess{id: id} =
-        os_process = os_process |> OsProcess.changeset(%{kind: :agent, backend_id: backend.id}) |> Repo.update!()
+    %OsProcess{id: id} =
+      os_process = os_process |> OsProcess.changeset(%{kind: :agent, backend_id: backend.id}) |> Repo.update!()
 
-      on_exit(fn -> File.rm_rf(Backend.config_dir(backend)) end)
+    {:ok, follower} = FollowerSupervisor.start_follower(%{os_process | run: run}, tail_interval_ms: 20)
+    assert_receive {:follow, ^follower, ^id, 0, 0, _exec}
+    send(follower, {:runner_data, id, 1, 0, ~s({"type":"system","subtype":"init","session_id":"sess-kept"}\n)})
+    assert_receive {:ack_proc, ^id, 1, _offset}
+    send(follower, {:runner_exit, id, %{code: 0, oom: false}})
 
-      {:ok, follower} = FollowerSupervisor.start_follower(%{os_process | run: run}, tail_interval_ms: 20)
-      assert_receive {:follow, ^follower, ^id, 0, 0, _exec}
-      init = ~s({"type":"system","subtype":"init","session_id":"sess-kept"}\n)
-      send(follower, {:runner_data, id, 1, 0, init})
-      assert_receive {:ack_proc, ^id, 1, _offset}
-
-      %{
-        dest: Path.join(Backend.session_dir(backend, task.checkout_path), "sess-kept.jsonl"),
-        follower: follower,
-        id: id,
-        path: Path.join(Backend.sandbox_session_dir(task.checkout_path), "sess-kept.jsonl")
-      }
-    end
-
-    test "is brought from its sandbox to its account after the turn, tried again once if it fails", %{
-      dest: dest,
-      follower: follower,
-      id: id,
-      path: path
-    } do
-      send(follower, {:runner_exit, id, %{code: 0, oom: false}})
-
-      assert_receive {:transfer, from, ref, {:get_file, ^path, ^dest}}
-      send(from, {ref, {:error, "the runner closed the file before its end"}})
-      assert_receive {:transfer, from, ref, {:get_file, ^path, ^dest}}
-      File.mkdir_p!(Path.dirname(dest))
-      File.write!(dest, "transcript\n")
-      send(from, {ref, :ok})
-
-      assert_receive {:os_process_finished, %OsProcess{}, _outcome}
-      assert File.read!(dest) == "transcript\n"
-    end
-
-    test "that is not there is said loudly, and the turn settles all the same", %{
-      dest: dest,
-      follower: follower,
-      id: id,
-      path: path
-    } do
-      log =
-        ExUnit.CaptureLog.capture_log(fn ->
-          send(follower, {:runner_exit, id, %{code: 0, oom: false}})
-          assert_receive {:transfer, from, ref, {:get_file, ^path, ^dest}}
-          send(from, {ref, {:error, :missing}})
-          assert_receive {:os_process_finished, %OsProcess{}, _outcome}
-        end)
-
-      assert log =~ "Kept no transcript of #{id} (sess-kept.jsonl): {:error, :missing}"
-      refute_received {:transfer, _from, _ref, _request}
-    end
+    assert_receive {:os_process_finished, %OsProcess{}, _outcome}
+    refute_received {:transfer, _from, _ref, _request}
   end
 
   test "a Follower that starts on a process partly logged hears all of it again, and logs only the rest", %{

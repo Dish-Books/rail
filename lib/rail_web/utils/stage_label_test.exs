@@ -6,6 +6,7 @@ defmodule RailWeb.Utils.StageLabelTest do
 
   alias Rail.Issues.Schemas.Issue
   alias Rail.Issues.Schemas.IssueStage
+  alias Rail.Pipeline.Schemas.FixPlan
   alias Rail.Pipeline.Schemas.Question
   alias Rail.Pipeline.Schemas.Round
   alias Rail.Pipeline.Schemas.Run
@@ -59,39 +60,31 @@ defmodule RailWeb.Utils.StageLabelTest do
     assert stage_label(%Task{stage: :plan}, %Run{status: :finished}) == "Plan stopped"
   end
 
-  test "a stage that concluded says what the human has to decide" do
+  test "a stage that concluded says what the human has to decide", %{project: project} do
     done = %Run{status: :finished, stage_outcome: :done}
-    scratch = Path.join(System.tmp_dir!(), "stage_label_#{System.unique_integer([:positive])}")
-    on_exit(fn -> File.rm_rf(scratch) end)
 
-    assert stage_label(%Task{stage: :plan, scratch_path: scratch}, done) == "Review the plan"
+    assert stage_label(learnings_task(project, "STL-3", :plan), done) == "Review the plan"
     assert stage_label(%Task{stage: :engineer}, done) == "Review the diff"
     assert stage_label(%Task{stage: :review}, done) == "Review"
     assert approval_label(%Task{stage: :merged}) == "Waiting on you"
   end
 
-  test "a Review run done reads the findings until the review is finished, and then is ready to merge" do
+  test "a Review run done reads the findings until the review is finished, and then is ready to merge", %{
+    project: project
+  } do
     done = %Run{status: :finished, stage_outcome: :done}
-    scratch = Path.join(System.tmp_dir!(), "stage_label_#{System.unique_integer([:positive])}")
-    on_exit(fn -> File.rm_rf(scratch) end)
-    task = %Task{stage: :review, scratch_path: scratch, issue: %Issue{identifier: "STL-1"}}
-    File.mkdir_p!(Path.join(scratch, "reviews"))
+    task = learnings_task(project, "STL-1", :review)
+    on_exit(fn -> File.rm_rf(task.scratch_path) end)
 
     assert approval_label(task) == "Review"
     refute ready_to_merge?(task, done)
 
-    File.write!(
-      Path.join(scratch, "reviews/STL-1.json"),
-      ~s({"passes": [{"round": 1, "saved_at": "2026-10-01T10:00:00Z", "head": "abc"}]})
-    )
+    put_review(task, [%{round: 1, saved_at: "2026-10-01T10:00:00Z", head: "abc"}])
 
     assert stage_label(task, done) == "Review"
     refute ready_to_merge?(task, done)
 
-    File.write!(
-      Path.join(scratch, "reviews/STL-1.json"),
-      ~s({"passes": [{"round": 1, "saved_at": "2026-10-01T10:00:00Z", "head": "abc", "finished_at": "2026-10-01T11:00:00Z"}]})
-    )
+    put_review(task, [%{round: 1, saved_at: "2026-10-01T10:00:00Z", head: "abc", finished_at: "2026-10-01T11:00:00Z"}])
 
     assert stage_label(task, done) == "Ready to merge"
     assert ready_to_merge?(task, done)
@@ -99,16 +92,10 @@ defmodule RailWeb.Utils.StageLabelTest do
     refute ready_to_merge?(%{task | stage: :engineer}, done)
   end
 
-  test "a Review lead run that stopped, failed or asked reads so, even with a saved pass on disk" do
-    scratch = Path.join(System.tmp_dir!(), "stage_label_#{System.unique_integer([:positive])}")
-    on_exit(fn -> File.rm_rf(scratch) end)
-    task = %Task{stage: :review, scratch_path: scratch, issue: %Issue{identifier: "STL-2"}}
-    File.mkdir_p!(Path.join(scratch, "reviews"))
-
-    File.write!(
-      Path.join(scratch, "reviews/STL-2.json"),
-      ~s({"passes": [{"round": 1, "saved_at": "2026-10-01T10:00:00Z", "head": "abc"}]})
-    )
+  test "a Review lead run that stopped, failed or asked reads so, even with a saved pass", %{project: project} do
+    task = learnings_task(project, "STL-2", :review)
+    on_exit(fn -> File.rm_rf(task.scratch_path) end)
+    put_review(task, [%{round: 1, saved_at: "2026-10-01T10:00:00Z", head: "abc"}])
 
     lead = %Run{status: :finished, role: %Role{stage: :review_lead}, questions: []}
 
@@ -118,10 +105,9 @@ defmodule RailWeb.Utils.StageLabelTest do
     assert stage_label(task, %{lead | status: :blocked_on_input}) == "Review needs an answer"
   end
 
-  test "only a done Review lead run at Review that is not ready to merge waits on a review" do
-    scratch = Path.join(System.tmp_dir!(), "stage_label_#{System.unique_integer([:positive])}")
-    on_exit(fn -> File.rm_rf(scratch) end)
-    task = %Task{stage: :review, scratch_path: scratch, issue: %Issue{identifier: "STL-3"}}
+  test "only a done Review lead run at Review that is not ready to merge waits on a review", %{project: project} do
+    task = learnings_task(project, "STL-3", :review)
+    on_exit(fn -> File.rm_rf(task.scratch_path) end)
     done = %Run{status: :finished, stage_outcome: :done, role: %Role{stage: :review_lead}}
 
     assert review_waiting?(task, done)
@@ -134,33 +120,26 @@ defmodule RailWeb.Utils.StageLabelTest do
     refute review_waiting?(%{task | stage: :engineer}, %{done | role: %Role{stage: :engineer}})
     refute review_waiting?(task, nil)
 
-    File.mkdir_p!(Path.join(scratch, "reviews"))
-
-    File.write!(
-      Path.join(scratch, "reviews/STL-3.json"),
-      ~s({"passes": [{"round": 1, "saved_at": "2026-10-01T10:00:00Z", "head": "abc", "finished_at": "2026-10-01T11:00:00Z"}]})
-    )
+    put_review(task, [%{round: 1, saved_at: "2026-10-01T10:00:00Z", head: "abc", finished_at: "2026-10-01T11:00:00Z"}])
 
     refute review_waiting?(task, done)
   end
 
-  test "a Plan run done with options and no pick asks for the pick, and once picked for the review" do
+  test "a Plan run done with options and no pick asks for the pick, and once picked for the review", %{
+    project: project
+  } do
     done = %Run{status: :finished, stage_outcome: :done}
-    scratch = Path.join(System.tmp_dir!(), "stage_label_#{System.unique_integer([:positive])}")
-    on_exit(fn -> File.rm_rf(scratch) end)
-    task = %Task{stage: :plan, scratch_path: scratch}
-
-    options = for key <- ["a", "b", "c"], do: %{"key" => key, "title" => String.upcase(key)}
-    File.mkdir_p!(Path.join(scratch, "design"))
-    File.write!(Path.join(scratch, "design/manifest.json"), Jason.encode!(%{"options" => options}))
+    task = learnings_task(project, "STL-4", :plan)
+    picked = learnings_task(project, "STL-5", :plan)
+    options = for key <- ["a", "b", "c"], do: %{key: key, title: String.upcase(key)}
+    put_design(task, options)
+    put_design(picked, options, picked: "b")
 
     assert waiting_on_pick?(task)
     assert stage_label(task, done) == "Pick a design"
 
-    File.write!(Path.join(scratch, "design/picked"), "b")
-
-    refute waiting_on_pick?(task)
-    assert stage_label(task, done) == "Review the plan"
+    refute waiting_on_pick?(picked)
+    assert stage_label(picked, done) == "Review the plan"
   end
 
   test "a plan sent to the tech leads reads Ready for tech lead once its run is done, and as its run otherwise" do
@@ -201,11 +180,13 @@ defmodule RailWeb.Utils.StageLabelTest do
     assert stage_label(%Task{stage: :merged, merged_at: now}, running) == "Merged"
   end
 
-  test "a custom stage reads by its name, and once its agent stops waits on a person's Approve or on its file" do
-    scratch = Path.join(System.tmp_dir!(), "stage_label_custom_#{System.unique_integer([:positive])}")
-    on_exit(fn -> File.rm_rf(scratch) end)
+  test "a custom stage reads by its name, and once its agent stops waits on a person's Approve or on its output", %{
+    project: project
+  } do
     stages = [%IssueStage{stage: :custom, name: "License check", prompt: "Check."}, %IssueStage{stage: :review}]
-    task = %Task{stage: :custom, custom_stage: "License check", scratch_path: scratch, issue: %Issue{stages: stages}}
+    task = learnings_task(project, "STL-4", :review)
+    on_exit(fn -> File.rm_rf(task.scratch_path) end)
+    task = %{task | stage: :custom, custom_stage: "License check", issue: %{task.issue | stages: stages}}
     stopped = %Run{status: :finished, stage_outcome: :in_progress}
 
     assert stage_label(task, %Run{status: :running}) == "License check running"
@@ -214,8 +195,7 @@ defmodule RailWeb.Utils.StageLabelTest do
     refute custom_stage_waiting?(task, stopped)
     assert %{icon: "pi-warning-circle"} = run_state_style(stopped, task)
 
-    File.mkdir_p!(Path.join(scratch, "stages"))
-    File.write!(Path.join([scratch, "stages", "1-license-check.md"]), "All MIT.")
+    put_stage_output(task, 1, "License check", "All MIT.")
 
     assert stage_label(task, stopped) == "Review License check"
     assert custom_stage_waiting?(task, stopped)
@@ -236,99 +216,91 @@ defmodule RailWeb.Utils.StageLabelTest do
   end
 
   describe "fix_plan_waiting?/1" do
-    setup do
-      scratch = Path.join(System.tmp_dir!(), "stage_label_fix_plan_#{System.unique_integer([:positive])}")
-      on_exit(fn -> File.rm_rf(scratch) end)
-      File.mkdir_p!(Path.join(scratch, "fix_plans"))
-      task = %Task{id: "tsk_stage_label_plan", stage: :review, scratch_path: scratch, issue: %Issue{identifier: "SLP-1"}}
-      %{task: task, path: Path.join(scratch, "fix_plans/SLP-1.json")}
+    setup %{project: project} do
+      task = learnings_task(project, "SLP-1", :review)
+      on_exit(fn -> File.rm_rf(task.scratch_path) end)
+      %{task: task}
     end
 
-    test "is true for a saved plan waiting on the person, approvable or out of date", %{task: task, path: path} do
+    test "is true for a saved plan waiting on the person, approvable or out of date", %{task: task} do
       sent = %{round: 1, findings: [], comments: [%{number: 1, kind: "diff", text: "Why?"}]}
-      File.write!(path, Jason.encode!(Map.merge(sent, %{plan: "### What changes", covered_comments: 1, version: 1})))
+      put_fix_plan(task, Map.merge(sent, %{plan: "### What changes", covered_comments: 1, version: 1}))
       assert fix_plan_waiting?(task)
 
       out_of_date = Map.merge(sent, %{plan: "p", covered_comments: 1, covered_keys: ["gone"], findings: [%{key: "gone"}]})
-      File.write!(path, Jason.encode!(out_of_date))
+      put_fix_plan(task, out_of_date)
       assert fix_plan_waiting?(task)
 
       assert approval_label(task) == "Review"
     end
 
-    test "is false while the plan is written, revised or approved, and with none", %{task: task, path: path} do
+    test "is false while the plan is written, revised or approved, and with none", %{task: task} do
       sent = %{round: 1, findings: [], comments: [%{number: 1, kind: "diff", text: "Why?"}]}
-      File.write!(path, Jason.encode!(sent))
+      put_fix_plan(task, sent)
       refute fix_plan_waiting?(task)
 
-      File.write!(path, Jason.encode!(Map.merge(sent, %{plan: "p", covered_comments: 0})))
+      put_fix_plan(task, Map.merge(sent, %{plan: "p", covered_comments: 0}))
       refute fix_plan_waiting?(task)
 
-      File.write!(
-        path,
-        Jason.encode!(Map.merge(sent, %{plan: "p", covered_comments: 1, approved_at: "2026-10-12T16:58:00Z"}))
-      )
-
+      put_fix_plan(task, Map.merge(sent, %{plan: "p", covered_comments: 1, approved_at: "2026-10-12T16:58:00Z"}))
       refute fix_plan_waiting?(task)
 
-      File.rm!(path)
+      Repo.delete_all(FixPlan)
       refute fix_plan_waiting?(task)
       refute fix_plan_waiting?(%Task{stage: :review})
     end
   end
 
   describe "waiting_path/1" do
-    setup do
-      scratch = Path.join(System.tmp_dir!(), "waiting_path_#{System.unique_integer([:positive])}")
-      on_exit(fn -> File.rm_rf(scratch) end)
+    setup %{project: project} do
+      saved = learnings_task(project, "WTP-1", :review)
+      on_exit(fn -> File.rm_rf(saved.scratch_path) end)
 
       waiting = fn stage, role_stage, attrs ->
-        task = %Task{id: "tsk_1", stage: stage, scratch_path: scratch, issue: %Issue{identifier: "WTP-1"}}
-        struct(%Run{task_id: "tsk_1", questions: [], task: task, role: %Role{stage: role_stage}}, attrs)
+        task = %{saved | stage: stage}
+        struct(%Run{task_id: saved.id, questions: [], task: task, role: %Role{stage: role_stage}}, attrs)
       end
 
-      %{scratch: scratch, waiting: waiting}
+      %{task: saved, waiting: waiting, path: "/tasks/#{saved.id}"}
     end
 
-    test "opens a question in its agent's conversation, unless the task opens there by itself", %{waiting: waiting} do
+    test "opens a question in its agent's conversation, unless the task opens there by itself", %{
+      waiting: waiting,
+      path: path
+    } do
       asked = %{status: :blocked_on_input}
 
-      assert waiting_path(waiting.(:engineer, :engineer, asked)) == "/tasks/tsk_1?item=plan&agent=engineer"
-      assert waiting_path(waiting.(:plan, :plan, asked)) == "/tasks/tsk_1"
-      assert waiting_path(waiting.(:review, :review_lead, asked)) == "/tasks/tsk_1"
-      assert waiting_path(waiting.(:plan, :engineer, asked)) == "/tasks/tsk_1?item=plan&agent=engineer"
+      assert waiting_path(waiting.(:engineer, :engineer, asked)) == "#{path}?item=plan&agent=engineer"
+      assert waiting_path(waiting.(:plan, :plan, asked)) == path
+      assert waiting_path(waiting.(:review, :review_lead, asked)) == path
+      assert waiting_path(waiting.(:plan, :engineer, asked)) == "#{path}?item=plan&agent=engineer"
     end
 
-    test "a custom stage's own agent takes its question where the task opens", %{waiting: waiting} do
+    test "a custom stage's own agent takes its question where the task opens", %{waiting: waiting, path: path} do
       run = waiting.(:custom, nil, %{status: :blocked_on_input})
       task = %{run.task | custom_stage: "License check"}
 
-      assert waiting_path(%{run | task: task, role: %Role{custom_stage: "License check"}}) == "/tasks/tsk_1"
+      assert waiting_path(%{run | task: task, role: %Role{custom_stage: "License check"}}) == path
     end
 
     test "a change ready to merge opens on its findings, and one at Finalize on the task", %{
-      scratch: scratch,
-      waiting: waiting
+      waiting: waiting,
+      path: path
     } do
-      File.mkdir_p!(Path.join(scratch, "reviews"))
       done = %{status: :finished, stage_outcome: :done}
       at_finalize = waiting.(:finalize, :review_lead, done)
 
-      assert waiting_path(at_finalize) == "/tasks/tsk_1"
+      assert waiting_path(at_finalize) == path
       refute ready_to_merge?(waiting.(:review, :review_lead, done))
       refute ready_to_merge?(waiting.(:plan, :plan, done))
     end
 
     test "a fix plan waiting on a person opens the plan, at Review and at Finalize", %{
-      scratch: scratch,
-      waiting: waiting
+      task: task,
+      waiting: waiting,
+      path: path
     } do
-      File.mkdir_p!(Path.join(scratch, "fix_plans"))
-
-      File.write!(
-        Path.join(scratch, "fix_plans/WTP-1.json"),
-        Jason.encode!(%{round: 1, findings: [], comments: [], plan: "p", covered_comments: 0})
-      )
+      put_fix_plan(task, %{round: 1, findings: [], comments: [], plan: "p", covered_comments: 0})
 
       done = %{status: :finished, stage_outcome: :done}
 
@@ -336,7 +308,7 @@ defmodule RailWeb.Utils.StageLabelTest do
         run = waiting.(stage, :review_lead, done)
 
         assert waiting_fix_plan?(run)
-        assert waiting_path(run) == "/tasks/tsk_1?item=fix_plan"
+        assert waiting_path(run) == "#{path}?item=fix_plan"
       end
 
       refute waiting_fix_plan?(waiting.(:review, :review_lead, %{status: :running}))

@@ -28,8 +28,7 @@ defmodule Rail.Tools.BootTest do
         github_repo: "org/boot-#{System.unique_integer([:positive])}",
         github_installation_id: System.unique_integer([:positive]),
         key: "BOO",
-        default_branch: "main",
-        clone_path: Path.join(tmp_dir, "clone")
+        default_branch: "main"
       })
       |> Repo.insert!()
 

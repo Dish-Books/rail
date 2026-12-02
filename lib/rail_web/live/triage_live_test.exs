@@ -278,9 +278,9 @@ defmodule RailWeb.TriageLiveTest do
 
   test "a picture alone goes to the agent from the chat and shows in it", %{
     conn: conn,
-    thread: %Thread{id: thread_id} = thread
+    thread: %Thread{id: thread_id}
   } do
-    on_exit(fn -> File.rm_rf(Path.join(Thread.scratch_path(thread), "chat-images")) end)
+    bucket = stub_bucket()
     {:ok, view, _html} = live(conn, ~p"/triage/#{thread_id}")
 
     view
@@ -300,7 +300,7 @@ defmodule RailWeb.TriageLiveTest do
     assert [%ChatMessage{images: [file]}] =
              Repo.all(from c in ChatMessage, where: c.thread_id == ^thread_id and c.author == :person)
 
-    assert File.read!(Path.join([Thread.scratch_path(thread), "chat-images", file])) == "jpg bytes"
+    assert bucket_objects(bucket) == %{"chats/triage/#{thread_id}/#{file}" => {"image/jpeg", "jpg bytes"}}
     assert has_element?(view, "[data-qa='triage-chat-line-images'] img[src='/triage/#{thread_id}/chat-images/#{file}']")
   end
 

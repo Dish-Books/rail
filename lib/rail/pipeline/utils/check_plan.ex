@@ -8,7 +8,7 @@ defmodule Rail.Pipeline.Utils.CheckPlan do
 
   @doc """
   Checks that `task`'s plan is whole enough to send on: a ticket, a plan and, when there are design options, a
-  pick the plan is saved for with a screenshot as new as its page. With Architect off it needs no plan, and the pick
+  pick the plan is saved for, whose screenshot Rail keeps. With Architect off it needs no plan, and the pick
   alone. Returns `{:ok, round, design}`, `design` being `{option, screenshot}` or `nil` when no screen changes, or
   `{:error, reason}` naming what is missing.
   """
@@ -28,27 +28,22 @@ defmodule Rail.Pipeline.Utils.CheckPlan do
   end
 
   defp design(%Task{} = task, %Round{design: design}) do
-    manifest = Pipeline.read_design(task, pages: false)
+    manifest = Pipeline.read_design(task)
 
     written_for =
       if Issue.skips_step?(task.issue, :architect), do: manifest && manifest.picked, else: design && design.key
 
     case manifest do
-      %{options: []} -> {:ok, nil}
       %{picked: nil} -> {:error, :nothing_picked}
-      %{picked: ^written_for, options: options} -> options |> Enum.find(&(&1.key == written_for)) |> screenshot()
+      %{picked: ^written_for, options: options} -> screenshot(task, Enum.find(options, &(&1.key == written_for)))
       %{picked: _other} -> {:error, :plan_not_for_pick}
       nil -> {:ok, nil}
     end
   end
 
-  defp screenshot(option) do
-    with {:ok, %File.Stat{mtime: html_mtime}} <- File.stat(option.html_path, time: :posix),
-         {:ok, %File.Stat{mtime: screenshot_mtime}} <- File.stat(option.screenshot_path, time: :posix) do
-      if screenshot_mtime >= html_mtime,
-        do: {:ok, {option, File.read!(option.screenshot_path)}},
-        else: {:error, :stale_screenshot}
-    else
+  defp screenshot(%Task{} = task, option) do
+    case Pipeline.get_design_file(task, option.key, :screenshot) do
+      {:ok, screenshot} -> {:ok, {option, screenshot}}
       {:error, _missing} -> {:error, :screenshot_missing}
     end
   end

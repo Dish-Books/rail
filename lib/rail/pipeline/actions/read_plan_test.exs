@@ -17,12 +17,7 @@ defmodule Rail.Pipeline.Actions.ReadPlanTest do
 
   test "returns the round with the ticket, the plan, the option it is written for and when it was saved",
        %{task: task} do
-    File.mkdir_p!(Path.join(task.scratch_path, "design"))
-
-    File.write!(
-      Path.join(task.scratch_path, "design/manifest.json"),
-      Jason.encode!(%{"options" => [%{"key" => "rows", "title" => "Charts in the row"}]})
-    )
+    put_design(task, [%{key: "rows", title: "Charts in the row"}])
 
     {:ok, _saved} = Pipeline.save_plan(task, %{title: "A ticket", description: "The body.", plan: @plan, design: "rows"})
 

@@ -1,17 +1,15 @@
 defmodule Rail.Projects.Actions.ReadEnvFile do
   @moduledoc false
 
-  alias Rail.Git
+  import Ecto.Query
+
   alias Rail.Projects.Schemas.EnvFile
   alias Rail.Projects.Schemas.Project
+  alias Rail.Repo
 
-  @doc """
-  `{:ok, env_file}` of the variables `project`'s clone's `.env` sets, or `{:error, posix}` when it cannot be read.
-  """
-  def read_env_file(_scope, %Project{} = project) do
-    with {:ok, text} <- Git.read_env_file(project) do
-      env_file = text |> String.replace_invalid() |> EnvFile.from_text()
-      {:ok, env_file}
-    end
+  @doc "`{:ok, env_file}` of the variables `project`'s `.env` sets, as Rail last saved it."
+  def read_env_file(_scope, %Project{id: project_id}) do
+    text = Repo.one!(from p in Project, where: p.id == ^project_id, select: p.env_file)
+    {:ok, EnvFile.from_text(text || "")}
   end
 end

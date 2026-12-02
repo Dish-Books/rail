@@ -87,10 +87,9 @@ defmodule Rail.Pipeline.Utils.UpdatePlanBranchTest do
              Pipeline.list_run_events(run)
   end
 
-  test "has nothing to move for a task whose repository is gone", %{run: run, task: task} do
-    File.rm_rf!(Task.repo_path(task))
+  test "has nothing to move for a task with no checkout", %{run: run, task: task} do
     reject(&Git.fast_forward_branch/2)
 
-    assert :ok = update_plan_branch(run)
+    assert :ok = update_plan_branch(%{run | task: %{task | checkout_path: nil}})
   end
 end

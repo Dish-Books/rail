@@ -7,21 +7,30 @@ defmodule Rail.Pipeline.Actions.ReturnToPlan do
   import Ecto.Query
   import Rail.Pipeline.Utils.BroadcastPipelineChanged
   import Rail.Pipeline.Utils.ClearBranch
-  import Rail.Pipeline.Utils.StageOutputPath
 
   alias Rail.Git
   alias Rail.Issues
   alias Rail.Issues.Schemas.Issue
-  alias Rail.Issues.Schemas.IssueStage
   alias Rail.Pipeline
+  alias Rail.Pipeline.Schemas.Demo
+  alias Rail.Pipeline.Schemas.DemoBeat
   alias Rail.Pipeline.Schemas.DiffComment
   alias Rail.Pipeline.Schemas.Finding
   alias Rail.Pipeline.Schemas.FindingComment
+  alias Rail.Pipeline.Schemas.FixPlan
   alias Rail.Pipeline.Schemas.PlanComment
+  alias Rail.Pipeline.Schemas.QaChecklist
+  alias Rail.Pipeline.Schemas.QaShot
+  alias Rail.Pipeline.Schemas.Report
+  alias Rail.Pipeline.Schemas.ReviewPass
   alias Rail.Pipeline.Schemas.Round
   alias Rail.Pipeline.Schemas.Run
+  alias Rail.Pipeline.Schemas.Screen
   alias Rail.Pipeline.Schemas.ScreenComment
+  alias Rail.Pipeline.Schemas.StageOutput
   alias Rail.Pipeline.Schemas.Task
+  alias Rail.Pipeline.Schemas.TaskAttachment
+  alias Rail.Pipeline.Workers.DeleteObjects
   alias Rail.Repo
   alias Rail.Roles.Schemas.Role
   alias Rail.Scope
@@ -52,7 +61,7 @@ defmodule Rail.Pipeline.Actions.ReturnToPlan do
     kept =
       if :plan in sequence, do: for({:custom, name} <- Enum.take_while(sequence, &(&1 != :plan)), do: name), else: []
 
-    remove_work(task, kept)
+    remove_work(task)
 
     {:ok, planning} =
       Repo.transaction(fn ->
@@ -63,7 +72,12 @@ defmodule Rail.Pipeline.Actions.ReturnToPlan do
         Repo.delete_all(from(r in Round, where: r.task_id == ^task_id and r.number > 1))
         task.rounds |> Enum.find(&(&1.number == 1)) |> Round.return_to_plan_changeset() |> Repo.update!()
 
-        for schema <- [FindingComment, DiffComment, ScreenComment, Finding],
+        for schema <- [FindingComment, DiffComment, ScreenComment, Finding, Report, ReviewPass, FixPlan, QaChecklist],
+            do: Repo.delete_all(from(row in schema, where: row.task_id == ^task_id))
+
+        Repo.delete_all(from(o in StageOutput, where: o.task_id == ^task_id and o.name not in ^kept))
+
+        for schema <- [Screen, QaShot, Demo, DemoBeat, TaskAttachment],
             do: Repo.delete_all(from(row in schema, where: row.task_id == ^task_id))
 
         Repo.delete_all(
@@ -87,16 +101,17 @@ defmodule Rail.Pipeline.Actions.ReturnToPlan do
     {:ok, Repo.reload!(planning)}
   end
 
-  defp remove_work(%Task{project: project, scratch_path: scratch_path} = task, kept) do
-    if is_binary(project.clone_path), do: Git.remove_task_checkout(project, task)
+  defp remove_work(%Task{project: project, scratch_path: scratch_path} = task) do
+    :ok = Git.remove_task_checkout(project, task)
 
     for path <- Path.wildcard(Path.join(scratch_path, "*"), match_dot: true),
-        Path.basename(path) not in ["design", "stages"],
+        Path.basename(path) != "design",
         do: File.rm_rf!(path)
 
-    for {%IssueStage{stage: :custom, name: name}, position} <- Enum.with_index(task.issue.stages, 1),
-        name not in kept,
-        do: File.rm_rf!(stage_output_path(task, position, name))
+    {:ok, _job} =
+      %{prefixes: Enum.map(["qa", "demo", "attachments", "evidence"], &"tasks/#{task.id}/#{&1}/")}
+      |> DeleteObjects.new()
+      |> Oban.insert()
   end
 
   defp reset_ticket(%Issue{state: state} = issue) do

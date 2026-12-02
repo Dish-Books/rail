@@ -26,8 +26,7 @@ defmodule RailWeb.InitiativeLiveTest do
         github_repo: "example/#{key}",
         github_installation_id: 1,
         key: key,
-        default_branch: "main",
-        clone_path: "/tmp/#{key}"
+        default_branch: "main"
       })
 
     {:ok, user} =
@@ -413,8 +412,7 @@ defmodule RailWeb.InitiativeLiveTest do
         github_repo: "example/#{key}",
         github_installation_id: 1,
         key: key,
-        default_branch: "main",
-        clone_path: "/tmp/#{key}"
+        default_branch: "main"
       })
 
     {:ok, _user} = Users.update_user(system_scope(), user, %{project_ids: [local.id, other.id]})

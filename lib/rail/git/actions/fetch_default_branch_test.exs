@@ -7,10 +7,16 @@ defmodule Rail.Git.Actions.FetchDefaultBranchTest do
 
   setup do
     remote = create_temp_git_repo(prefix: "rail_fetch_remote")
-    repo = create_temp_git_repo()
+
+    project = %Project{
+      id: "prj_fetch_#{System.unique_integer([:positive])}",
+      github_installation_id: 47_061,
+      default_branch: "main"
+    }
+
+    repo = create_temp_git_repo(dir: Project.clone_path(project))
     git!(repo, ["remote", "add", "origin", remote])
 
-    project = %Project{github_installation_id: 47_061, default_branch: "main", clone_path: repo}
     %{project: project, remote: remote, repo: repo}
   end
 

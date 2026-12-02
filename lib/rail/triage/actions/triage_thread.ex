@@ -180,7 +180,7 @@ defmodule Rail.Triage.Actions.TriageThread do
     File.write!(Path.join(dir, "thread.md"), thread_file(thread, images))
     File.write!(Path.join(dir, "draft.json"), Jason.encode!(draft(thread), pretty: true))
     File.write!(Path.join(dir, "chat.md"), chat_file(thread))
-    :ok
+    ChatImages.write_folder(:triage, thread.id, dir, Enum.flat_map(thread.chat_messages, & &1.images))
   end
 
   defp image_file({%Message.Image{url: url} = image, n}, %Message{} = message, %Thread{} = thread, dir)

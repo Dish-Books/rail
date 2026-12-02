@@ -26,6 +26,7 @@ defmodule RailWeb.Live.TaskDetail do
   alias Rail.Learnings
   alias Rail.Learnings.Schemas.LearningProposal
   alias Rail.Pipeline
+  alias Rail.Pipeline.Schemas.Demo
   alias Rail.Pipeline.Schemas.DiffComment
   alias Rail.Pipeline.Schemas.Finding
   alias Rail.Pipeline.Schemas.FindingComment
@@ -985,7 +986,7 @@ defmodule RailWeb.Live.TaskDetail do
 
     socket
     |> assign(:beats, Pipeline.list_demo_beats(task, socket.assigns.demo_platform))
-    |> assign(:recorded, Task.demo_recorded?(task, socket.assigns.demo_platform))
+    |> assign(:recorded, match?(%Demo{video: "" <> _key}, socket.assigns.demo))
     |> assign(:recording, recording)
     |> assign(:sessions, sessions)
     |> assign(:browser, browser)

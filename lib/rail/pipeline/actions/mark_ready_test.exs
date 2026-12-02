@@ -114,14 +114,12 @@ defmodule Rail.Pipeline.Actions.MarkReadyTest do
   test "a task whose fix plan waits on approval is refused", %{task: task, dan: dan} do
     task = Repo.preload(task, :issue)
     on_exit(fn -> File.rm_rf(task.scratch_path) end)
-    path = Path.join([task.scratch_path, "fix_plans", "#{task.issue.identifier}.json"])
-    File.mkdir_p!(Path.dirname(path))
-    File.write!(path, Jason.encode!(%{round: 1, findings: [], comments: [], plan: "p"}))
+    put_fix_plan(task, %{round: 1, findings: [], comments: [], plan: "p"})
 
     assert {:error, :fix_plan_waiting} = Pipeline.mark_ready(Scope.for_user(dan), task)
     assert %Task{marked_ready_at: nil} = Repo.reload!(task)
 
-    File.write!(path, Jason.encode!(%{round: 1, findings: [], comments: [], plan: "p", approved_at: DateTime.utc_now()}))
+    put_fix_plan(task, %{round: 1, findings: [], comments: [], plan: "p", approved_at: DateTime.utc_now()})
     assert {:ok, %Task{marked_ready_at: %DateTime{}}} = Pipeline.mark_ready(Scope.for_user(dan), task)
   end
 end

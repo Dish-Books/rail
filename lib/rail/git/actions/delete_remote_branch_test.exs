@@ -10,10 +10,15 @@ defmodule Rail.Git.Actions.DeleteRemoteBranchTest do
     remote = create_temp_git_repo(prefix: "rail_delete_remote_branch_remote")
     git!(remote, ["branch", "rail-7-pushed"])
 
-    repo = create_temp_git_repo()
+    project = %Project{
+      id: "prj_delete_#{System.unique_integer([:positive])}",
+      github_installation_id: 47_063,
+      default_branch: "main"
+    }
+
+    repo = create_temp_git_repo(dir: Project.clone_path(project))
     git!(repo, ["remote", "add", "origin", remote])
 
-    project = %Project{github_installation_id: 47_063, default_branch: "main", clone_path: repo}
     %{project: project, remote: remote}
   end
 
@@ -25,6 +30,14 @@ defmodule Rail.Git.Actions.DeleteRemoteBranchTest do
 
     assert :ok = Git.delete_remote_branch(project, "rail-7-pushed")
     assert "" = git!(remote, ["branch", "--list", "rail-7-pushed"])
+  end
+
+  test "forgets the tips Rail pushed to the branch it deleted" do
+    %{project: project, task: %{id: task_id} = task, checkout: checkout} = create_task_checkout()
+    assert :ok = Git.push_branch(system_scope(), task, String.trim(git!(checkout, ["rev-parse", "HEAD"])))
+
+    assert :ok = Git.delete_remote_branch(project, task.branch_name)
+    assert [] = Repo.all(from p in Rail.Git.Schemas.BranchPush, where: p.task_id == ^task_id)
   end
 
   test "counts a branch origin never had as deleted", %{project: project} do

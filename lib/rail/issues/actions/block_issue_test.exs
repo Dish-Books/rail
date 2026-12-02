@@ -16,8 +16,7 @@ defmodule Rail.Issues.Actions.BlockIssueTest do
         github_repo: "example/#{key}",
         github_installation_id: 1,
         key: key,
-        default_branch: "main",
-        clone_path: "/tmp/#{key}"
+        default_branch: "main"
       })
 
     {:ok, blocker} = Issues.create_issue(system_scope(), local, %{title: "Goes first"})
@@ -57,8 +56,7 @@ defmodule Rail.Issues.Actions.BlockIssueTest do
         github_repo: "example/#{key}",
         github_installation_id: 1,
         key: key,
-        default_branch: "main",
-        clone_path: "/tmp/#{key}"
+        default_branch: "main"
       })
 
     {:ok, elsewhere} = Issues.create_issue(system_scope(), other, %{title: "Elsewhere"})

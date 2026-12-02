@@ -1,10 +1,13 @@
 defmodule Rail.Pipeline.Actions.StartCheckRunTest do
   use Rail.DataCase, async: true
+  use Oban.Testing, repo: Rail.Repo
 
   alias Rail.Git
   alias Rail.Pipeline
   alias Rail.Pipeline.Schemas.Round
   alias Rail.Pipeline.Schemas.Run
+  alias Rail.Pipeline.Schemas.Screen
+  alias Rail.Pipeline.Workers.DeleteObjects
   alias Rail.Roles
   alias Rail.Tools
   alias Rail.Tools.Schemas.OsProcess
@@ -55,8 +58,7 @@ defmodule Rail.Pipeline.Actions.StartCheckRunTest do
     end)
 
     assert {:ok, %OsProcess{}} = Pipeline.start_check_run(runs.qa)
-    assert File.dir?(Path.join([task.scratch_path, "qa", "evidence"]))
-    assert File.dir?(Path.join(task.scratch_path, "demo"))
+    refute File.exists?(Path.join([task.scratch_path, "qa", "evidence"]))
   end
 
   test "QA and the demo on iOS or Android drive their device, and each platform's QA report is labelled", %{
@@ -219,12 +221,10 @@ defmodule Rail.Pipeline.Actions.StartCheckRunTest do
 
     assert {:ok, %OsProcess{}} = Pipeline.start_check_run(runs.qa)
 
-    folder = Path.join([task.scratch_path, "qa", "screens", "file-list"])
-    File.mkdir_p!(folder)
-    File.write!(Path.join(folder, "1.jpg"), "jpeg")
+    Req.Test.expect(Rail.Storage.Clients.ObjectStorage, &Plug.Conn.send_resp(&1, 200, ""))
 
     {:ok, %{commit: commit}} =
-      Pipeline.save_screen(task, %{key: "file-list", label: "File list", file: "screens/file-list/1.jpg"})
+      Pipeline.save_screen(task, %{key: "file-list", label: "File list", file: "screens/file-list/1.jpg", picture: "jpeg"})
 
     expect(Tools, :start_os_process, fn %Run{} = spawned, ["-p", prompt | _rest] ->
       assert prompt =~ "Read what changed since with `git diff <commit> HEAD`"
@@ -244,19 +244,26 @@ defmodule Rail.Pipeline.Actions.StartCheckRunTest do
     Repo.insert!(%Round{task_id: task.id, number: 1})
     Repo.insert!(%Round{task_id: task.id, number: 2})
     Repo.insert!(%Round{task_id: task.id, number: 3})
-    screens = Path.join([task.scratch_path, "qa", "screens"])
 
     for {key, round} <- [{"dropped", 1}, {"kept", 2}, {"current", 3}] do
-      File.mkdir_p!(Path.join(screens, key))
-      File.write!(Path.join([screens, key, "1.jpg"]), "jpeg")
-      shot = %{label: key, taken_at: "2026-10-08T09:00:00Z", round: round}
-      File.write!(Path.join([screens, key, "1.json"]), Jason.encode!(shot))
+      Repo.insert!(%Screen{
+        task_id: task.id,
+        key: key,
+        label: key,
+        file: "screens/#{key}/1.jpg",
+        taken_at: DateTime.utc_now(),
+        round: round
+      })
     end
 
     stub(Tools, :start_os_process, fn %Run{} = spawned, _argv -> {:ok, %OsProcess{run: spawned}} end)
 
     assert {:ok, %OsProcess{}} = Pipeline.start_check_run(runs.qa)
-    assert screens |> File.ls!() |> Enum.sort() == ["current", "kept"]
+    assert [%Screen{key: "current"}, %Screen{key: "kept"}] = Pipeline.list_screens(task, all_rounds: true)
+    assert_enqueued(worker: DeleteObjects, args: %{prefixes: ["tasks/#{task.id}/qa/screens/dropped/1.jpg"]})
+
+    assert {:ok, %OsProcess{}} = Pipeline.start_check_run(runs.qa)
+    assert [%Oban.Job{}] = all_enqueued(worker: DeleteObjects)
   end
 
   test "the demo recorder films one walkthrough in its own browser and saves it", %{runs: runs} do

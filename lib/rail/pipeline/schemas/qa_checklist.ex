@@ -1,7 +1,6 @@
 defmodule Rail.Pipeline.Schemas.QaChecklist do
   @moduledoc """
-  What a QA pass said it would check, as it stands on disk. There is no table
-  behind this.
+  What a QA pass said it would check, one per task and platform.
 
   It is written once, before the browser is opened, and each row is marked as the
   pass reaches it. That gives the human watching something better than a spinner:
@@ -10,16 +9,25 @@ defmodule Rail.Pipeline.Schemas.QaChecklist do
   at.
 
   Like the verdict, it belongs to one pass. The next pass replaces all of it, and
-  it goes with the scratch directory when the task is cleaned up. The findings are
-  what survives, and they name the check they came out of.
+  it goes when the task is cleaned up. The findings are what survives, and they
+  name the check they came out of.
   """
   use Rail.Schema
 
   alias Rail.Pipeline.Schemas.QaCheck
+  alias Rail.Pipeline.Schemas.Task
+  alias Rail.Projects.Schemas.Project
 
-  @primary_key false
-  embedded_schema do
-    embeds_many :checks, QaCheck
+  @primary_key {:id, UXID, autogenerate: true, prefix: "qcl"}
+  schema "qa_checklists" do
+    field :platform, Ecto.Enum, values: [:web, :ios, :android], default: :web
+
+    embeds_many :checks, QaCheck, on_replace: :delete
+
+    belongs_to :project, Project
+    belongs_to :task, Task
+
+    timestamps()
   end
 
   @doc """

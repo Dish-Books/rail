@@ -8,19 +8,14 @@ defmodule Rail.Git.Utils.WriteEnvBlock do
   alias Rail.Tools
 
   @doc """
-  Writes the clone's `.env` into the top of `task`'s checkout's, in its sandbox, between Rail's markers, keeping each
-  of the checkout's own lines that sets no variable the clone's does, and has git ignore it. Returns `:ok`,
+  Writes the project's `.env` into the top of `task`'s checkout's, in its sandbox, between Rail's markers, keeping each
+  of the checkout's own lines that sets no variable the project's does, and has git ignore it. Returns `:ok`,
   `{:error, :not_running}` when the sandbox is not there to write in, or `{:error, "<path>: <reason>"}`.
   """
-  def write_env_block(%Project{clone_path: clone}, %Task{} = task) do
-    source = Path.join(clone, ".env")
+  def write_env_block(%Project{env_file: project_env}, %Task{} = task) when is_binary(project_env),
+    do: write(project_env, task)
 
-    case File.read(source) do
-      {:ok, project_env} -> write(project_env, task)
-      {:error, :enoent} -> :ok
-      {:error, reason} -> {:error, "#{source}: #{:file.format_error(reason)}"}
-    end
-  end
+  def write_env_block(%Project{env_file: nil}, %Task{}), do: :ok
 
   defp write(project_env, %Task{checkout_path: checkout_path} = task) do
     target = Path.join(checkout_path, ".env")

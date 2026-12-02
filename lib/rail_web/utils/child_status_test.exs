@@ -1,5 +1,5 @@
 defmodule RailWeb.Utils.ChildStatusTest do
-  use ExUnit.Case, async: true
+  use Rail.DataCase, async: true
 
   import RailWeb.Utils.ChildStatus
 
@@ -18,6 +18,7 @@ defmodule RailWeb.Utils.ChildStatusTest do
       struct(
         %Task{
           id: "tsk_#{position}",
+          project_id: "prj_child_status",
           split_position: position,
           builds_on: [],
           stage: :engineer,
@@ -158,16 +159,18 @@ defmodule RailWeb.Utils.ChildStatusTest do
   end
 
   test "a child whose Review round waits on a person takes the Findings icon, until it is ready to merge", %{
+    project: project,
     child: child,
     run: run
   } do
-    scratch = Path.join(System.tmp_dir!(), "child_status_#{System.unique_integer([:positive])}")
-    on_exit(fn -> File.rm_rf(scratch) end)
+    saved = learnings_task(project, "SPL-1", :review)
+    on_exit(fn -> File.rm_rf(saved.scratch_path) end)
 
     at_review =
       child.(1,
+        id: saved.id,
+        project_id: saved.project_id,
         stage: :review,
-        scratch_path: scratch,
         runs: [run.(:review_lead, status: :finished, stage_outcome: :done)]
       )
 
@@ -182,12 +185,7 @@ defmodule RailWeb.Utils.ChildStatusTest do
     assert %{icon: "pi-chat-text", cells: [%{chip: %{label: "Diff", icon: "pi-chat-text"}}, _review, _finalize]} =
              child_status(diff_ready, [diff_ready])
 
-    File.mkdir_p!(Path.join(scratch, "reviews"))
-
-    File.write!(
-      Path.join(scratch, "reviews/SPL-1.json"),
-      ~s({"passes": [{"round": 1, "saved_at": "2026-10-01T10:00:00Z", "head": "abc", "finished_at": "2026-10-01T11:00:00Z"}]})
-    )
+    put_review(saved, [%{round: 1, saved_at: "2026-10-01T10:00:00Z", head: "abc", finished_at: "2026-10-01T11:00:00Z"}])
 
     assert %{
              label: "Ready to merge",

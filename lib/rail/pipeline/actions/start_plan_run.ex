@@ -89,7 +89,6 @@ defmodule Rail.Pipeline.Actions.StartPlanRun do
   defp spawn_os_process(%Run{task: %Task{} = task, role: %Role{} = role} = run, checkout_path) do
     task = Repo.preload(task, [issue: [comments: :replies]], force: true)
     :ok = update_plan_branch(%{run | task: task})
-    File.mkdir_p!(Path.join(task.scratch_path, "design"))
 
     prompt =
       Pipeline.build_prompt(
@@ -295,7 +294,7 @@ defmodule Rail.Pipeline.Actions.StartPlanRun do
   end
 
   defp saved(%Task{} = task, on?) do
-    design = Pipeline.read_design(task, pages: false)
+    design = Pipeline.read_design(task)
     round = Pipeline.read_plan(task)
 
     lines =

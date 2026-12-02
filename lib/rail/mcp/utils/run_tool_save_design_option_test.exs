@@ -5,16 +5,14 @@ defmodule Rail.Mcp.Utils.RunToolSaveDesignOptionTest do
 
   alias Rail.Issues
   alias Rail.Pipeline
+  alias Rail.Tools
   alias Rail.Tools.Schemas.BrowserSession
 
   setup %{project: project} do
     {:ok, issue} = Issues.create_issue(system_scope(), project, %{title: "Issue", description: "Run Tool Design"})
     {:ok, task} = Pipeline.create_task(issue, :plan)
-    dir = Path.join(task.scratch_path, "design")
-    File.mkdir_p!(dir)
-    File.write!(Path.join(dir, "round-bar.html"), "<html></html>")
-    File.write!(Path.join(dir, "round-bar.png"), "png")
-    on_exit(fn -> File.rm_rf(task.scratch_path) end)
+    stub_bucket()
+    stub(Tools, :get_sandbox_file, fn _task, path -> {:ok, "<html>#{Path.basename(path)}</html>"} end)
 
     %{task: task}
   end
@@ -23,7 +21,8 @@ defmodule Rail.Mcp.Utils.RunToolSaveDesignOptionTest do
     option = %{"key" => "round-bar", "title" => "Round bar", "summary" => "A bar.", "html" => "<script>"}
 
     assert {:ok, "Saved option round-bar: Round bar. " <> _rest} = run_tool_save_design_option(task, option, [])
-    assert %{options: [%{key: "round-bar", html: "<html></html>"}]} = Pipeline.read_design(task)
+    assert %{options: [%{key: "round-bar", title: "Round bar"}]} = Pipeline.read_design(task)
+    assert {:ok, "<html>round-bar.html</html>"} = Pipeline.get_design_file(task, "round-bar", :page)
   end
 
   test "a refusal is passed back as the changeset", %{task: task} do

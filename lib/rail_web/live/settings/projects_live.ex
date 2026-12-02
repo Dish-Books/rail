@@ -320,25 +320,6 @@ defmodule RailWeb.Settings.ProjectsLive do
               </div>
 
               <div>
-                <label class="block text-sm font-medium text-slate-900 dark:text-slate-100">Clone Path</label>
-                <input
-                  type="text"
-                  name="project[clone_path]"
-                  id="project-clone-path-input"
-                  value={Ecto.Changeset.get_field(@changeset, :clone_path)}
-                  placeholder="/path/to/local/clone"
-                  class="mt-1 block w-full rounded-md border-slate-200 dark:border-slate-700 shadow-sm focus:border-indigo-500 focus:ring-indigo-500 sm:text-sm"
-                />
-                <span
-                  :if={@changeset.errors[:clone_path]}
-                  class="text-xs text-red-600"
-                  id="project-clone-path-error"
-                >
-                  {elem(@changeset.errors[:clone_path], 0)}
-                </span>
-              </div>
-
-              <div>
                 <label
                   for="project-setup-script-input"
                   class="block text-sm font-medium text-slate-900 dark:text-slate-100"
@@ -848,7 +829,7 @@ defmodule RailWeb.Settings.ProjectsLive do
         role="dialog"
         aria-modal="true"
         aria-labelledby="env-file-title"
-        phx-mounted={JS.focus_first(to: "#env-file-form, #env-file-read-failed")}
+        phx-mounted={JS.focus_first(to: "#env-file-form")}
         class="w-full max-w-3xl max-h-[calc(100dvh-4rem)] overflow-y-auto rounded-lg bg-slate-50 dark:bg-slate-800 p-6 shadow-xl space-y-4 ring-1 ring-slate-200 dark:ring-slate-700"
       >
         <div class="flex items-start justify-between gap-4 border-b border-slate-200 dark:border-slate-700 pb-4">
@@ -859,12 +840,6 @@ defmodule RailWeb.Settings.ProjectsLive do
             >
               {@env_project.name} <span class="font-mono text-slate-400 font-normal">.env</span>
             </h2>
-            <p
-              id="env-file-path"
-              class="mt-0.5 font-mono text-xs text-slate-500 dark:text-slate-400 truncate"
-            >
-              {@env_path}
-            </p>
           </div>
           <button
             type="button"
@@ -877,24 +852,8 @@ defmodule RailWeb.Settings.ProjectsLive do
           </button>
         </div>
 
-        <div :if={@env_read_error} id="env-file-read-failed" class="space-y-4">
-          <p
-            id="env-file-read-error"
-            class="text-xs text-red-600 dark:text-red-400 flex items-start gap-1.5"
-          >
-            <.icon name="pi-warning-circle" class="size-3.5 mt-0.5" />
-            <span>
-              Could not read <span class="font-mono break-all">{@env_path}</span>: {@env_read_error}. Fix the file on the machine, then open it again.
-            </span>
-          </p>
-          <div class="flex flex-wrap items-center justify-end gap-3 pt-2 border-t border-slate-200 dark:border-slate-700">
-            <.button id="close-env-read-error-button" phx-click={@close_env_file}>Close</.button>
-          </div>
-        </div>
-
         <.form
           :let={form}
-          :if={!@env_read_error}
           for={@env_changeset}
           as={:env_file}
           id="env-file-form"
@@ -909,9 +868,9 @@ defmodule RailWeb.Settings.ProjectsLive do
           >
             <p class="font-medium text-slate-700 dark:text-slate-300">No variables yet.</p>
             <p class="mt-1 break-words">
-              Rail writes them to
-              <code class="font-mono text-[13px] text-slate-700 dark:text-slate-300 break-all">{@env_path}</code>
-              and every task checkout of {@env_project.name} once you save.
+              Rail keeps them encrypted and writes them to the
+              <code class="font-mono text-[13px] text-slate-700 dark:text-slate-300">.env</code>
+              of every task checkout of {@env_project.name} once you save.
             </p>
           </div>
 
@@ -1038,19 +997,10 @@ defmodule RailWeb.Settings.ProjectsLive do
             <.icon name="pi-plus" class="size-4" />Add variable
           </button>
           <p class="text-xs text-slate-500 dark:text-slate-400">
-            Saved into the clone and every task checkout of this project, and into each new checkout once it is set up.
+            Kept encrypted in Rail and saved into every task checkout of this project, and into each new checkout once it
+            is set up.
             A variable here replaces a checkout's own line for the same name.
             Git ignores the file.
-          </p>
-          <p
-            :if={@env_error}
-            id="env-file-error"
-            class="text-xs text-red-600 dark:text-red-400 flex items-start gap-1.5"
-          >
-            <.icon name="pi-warning-circle" class="size-3.5 mt-0.5" />
-            <span>
-              Could not write <span class="font-mono break-all">{@env_path}</span>: {@env_error}. Nothing was saved.
-            </span>
           </p>
           <p
             :for={{{path, message}, index} <- Enum.with_index(@env_refused)}
@@ -1240,17 +1190,8 @@ defmodule RailWeb.Settings.ProjectsLive do
   def handle_event("open_env_file", %{"project_id" => project_id}, socket) do
     project = Enum.find(socket.assigns.projects, &(&1.id == project_id))
 
-    socket =
-      case Projects.read_env_file(socket.assigns.current_scope, project) do
-        {:ok, %EnvFile{} = env_file} ->
-          assign_env_file(socket, project, env_file, EnvFile.changeset(env_file, %{}))
-
-        {:error, reason} when reason != :not_authorized ->
-          socket
-          |> assign_env_file(project, nil, nil)
-          |> assign(:env_read_error, to_string(:file.format_error(reason)))
-      end
-
+    {:ok, %EnvFile{} = env_file} = Projects.read_env_file(socket.assigns.current_scope, project)
+    socket = assign_env_file(socket, project, env_file, EnvFile.changeset(env_file, %{}))
     {:noreply, socket}
   end
 
@@ -1274,11 +1215,6 @@ defmodule RailWeb.Settings.ProjectsLive do
 
         {:error, %Ecto.Changeset{} = changeset} ->
           assign_env_file(socket, project, env_file, changeset)
-
-        {:error, reason} ->
-          socket
-          |> assign_env_file(project, env_file, EnvFile.changeset(env_file, params))
-          |> assign(:env_error, to_string(:file.format_error(reason)))
       end
 
     {:noreply, socket}
@@ -1307,13 +1243,10 @@ defmodule RailWeb.Settings.ProjectsLive do
     |> assign(:env_project, project)
     |> assign(:env_file, env_file)
     |> assign(:env_changeset, changeset)
-    |> assign(:env_path, project && Path.join(project.clone_path, ".env"))
     |> assign(:show_env_empty, changeset != nil and Ecto.Changeset.get_field(changeset, :variables) == [])
     |> assign(:close_env_file, close)
     |> assign(:env_saved, nil)
-    |> assign(:env_error, nil)
     |> assign(:env_refused, [])
-    |> assign(:env_read_error, nil)
   end
 
   defp name_error(variable, %Ecto.Changeset{action: action}) do
@@ -1328,9 +1261,9 @@ defmodule RailWeb.Settings.ProjectsLive do
   defp labelled(prefix, name) when name in [nil, ""], do: String.replace_suffix(prefix, " of", "")
   defp labelled(prefix, name), do: "#{prefix} #{name}"
 
-  defp saved_message(0), do: "Saved to the clone"
-  defp saved_message(1), do: "Saved to the clone and 1 task checkout"
-  defp saved_message(checkouts), do: "Saved to the clone and #{checkouts} task checkouts"
+  defp saved_message(0), do: "Saved"
+  defp saved_message(1), do: "Saved, and written to 1 task checkout"
+  defp saved_message(checkouts), do: "Saved, and written to #{checkouts} task checkouts"
 
   defp assign_changeset(socket, changeset), do: assign(socket, :changeset, changeset)
 

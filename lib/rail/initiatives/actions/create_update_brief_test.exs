@@ -23,8 +23,7 @@ defmodule Rail.Initiatives.Actions.CreateUpdateBriefTest do
         github_repo: "example/#{key}",
         github_installation_id: 1,
         key: key,
-        default_branch: "main",
-        clone_path: "/tmp/#{key}"
+        default_branch: "main"
       })
 
     {:ok, paulo} =
@@ -198,8 +197,7 @@ defmodule Rail.Initiatives.Actions.CreateUpdateBriefTest do
         github_repo: "example/#{other_key}",
         github_installation_id: 1,
         key: other_key,
-        default_branch: "main",
-        clone_path: "/tmp/#{other_key}"
+        default_branch: "main"
       })
 
     {:ok, initiative} = Initiatives.set_initiative_projects(system_scope(), initiative, [project, other])

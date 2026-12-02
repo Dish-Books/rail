@@ -5,6 +5,7 @@ defmodule Rail.Pipeline.Actions.CreatePlanCommentTest do
   alias Rail.Issues
   alias Rail.Issues.Schemas.IssueStage
   alias Rail.Pipeline
+  alias Rail.Pipeline.Schemas.DesignOption
   alias Rail.Pipeline.Schemas.PlanComment
   alias Rail.Pipeline.Schemas.PlanCommentCapture
   alias Rail.Pipeline.Schemas.Run
@@ -55,14 +56,8 @@ defmodule Rail.Pipeline.Actions.CreatePlanCommentTest do
     Enum.each([checkout_path, checkout_path <> ".git"], &File.mkdir_p!/1)
     on_exit(fn -> File.rm_rf(checkout_path) end)
     {:ok, task} = Pipeline.update_task(task, %{checkout_path: checkout_path})
-    dir = Path.join(task.scratch_path, "design")
-    File.mkdir_p!(dir)
-    on_exit(fn -> File.rm_rf(task.scratch_path) end)
-
-    File.write!(
-      Path.join(dir, "manifest.json"),
-      ~s({"options": [{"key": "waiting-lanes", "title": "Lanes"}, {"key": "one-queue", "title": "Queue"}]})
-    )
+    bucket = stub_bucket()
+    put_design(task, [%{key: "waiting-lanes", title: "Lanes"}, %{key: "one-queue", title: "Queue"}])
 
     {:ok, run} =
       Pipeline.create_run(%{
@@ -102,7 +97,7 @@ defmodule Rail.Pipeline.Actions.CreatePlanCommentTest do
       task: task,
       role: role,
       run: run,
-      dir: dir,
+      bucket: bucket,
       attrs: attrs,
       ada: user_scope(user: ada),
       grace: user_scope(user: grace)
@@ -114,8 +109,8 @@ defmodule Rail.Pipeline.Actions.CreatePlanCommentTest do
     assert Pipeline.list_plan_comments(ada, task) == []
   end
 
-  test "a design comment is refused on an option other than the pick", %{run: run, dir: dir, ada: ada, attrs: attrs} do
-    File.write!(Path.join(dir, "picked"), "one-queue")
+  test "a design comment is refused on an option other than the pick", %{run: run, ada: ada, attrs: attrs} do
+    Repo.update_all(from(o in DesignOption, where: o.key == "one-queue"), set: [picked_at: DateTime.utc_now()])
 
     assert {:error, :not_the_pick} = Pipeline.create_plan_comment(ada, run, attrs)
   end
@@ -123,12 +118,11 @@ defmodule Rail.Pipeline.Actions.CreatePlanCommentTest do
   test "a design comment on the pick is saved unsent for its author with its capture, and tells only their tabs", %{
     task: %{id: task_id} = task,
     run: run,
-    dir: dir,
     ada: %{user: %{id: ada_id}} = ada,
     grace: grace,
     attrs: attrs
   } do
-    File.write!(Path.join(dir, "picked"), "waiting-lanes")
+    Repo.update_all(from(o in DesignOption, where: o.key == "waiting-lanes"), set: [picked_at: DateTime.utc_now()])
     Phoenix.PubSub.subscribe(Rail.PubSub, "plan_comments:#{task_id}:#{ada_id}")
     Phoenix.PubSub.subscribe(Rail.PubSub, "plan_comments:#{task_id}:#{grace.user.id}")
 
@@ -150,11 +144,10 @@ defmodule Rail.Pipeline.Actions.CreatePlanCommentTest do
   test "with the task at Engineer a comment is saved while Plan can be messaged, and refused once it cannot", %{
     task: task,
     role: role,
-    dir: dir,
     ada: ada,
     attrs: attrs
   } do
-    File.write!(Path.join(dir, "picked"), "waiting-lanes")
+    Repo.update_all(from(o in DesignOption, where: o.key == "waiting-lanes"), set: [picked_at: DateTime.utc_now()])
     {:ok, task} = Pipeline.update_task(task, %{stage: :engineer})
 
     {:ok, chatty} =
@@ -174,21 +167,21 @@ defmodule Rail.Pipeline.Actions.CreatePlanCommentTest do
     assert {:error, :not_found} = Pipeline.create_plan_comment(ada, %Run{id: "run_gone"}, attrs)
   end
 
-  test "a comment in the wrong shape is refused naming what is wrong", %{run: run, dir: dir, ada: ada, attrs: attrs} do
-    File.write!(Path.join(dir, "picked"), "waiting-lanes")
+  test "a comment in the wrong shape is refused naming what is wrong", %{run: run, ada: ada, attrs: attrs} do
+    Repo.update_all(from(o in DesignOption, where: o.key == "waiting-lanes"), set: [picked_at: DateTime.utc_now()])
 
     assert {:error, changeset} = Pipeline.create_plan_comment(ada, run, %{attrs | body: " "})
     assert %{body: ["can't be blank"]} = errors_on(changeset)
   end
 
-  test "a comment of pictures alone is saved with them in the task's attachments folder", %{
+  test "a comment of pictures alone is saved with them in the bucket", %{
     task: task,
     run: run,
-    dir: dir,
+    bucket: bucket,
     ada: ada,
     attrs: attrs
   } do
-    File.write!(Path.join(dir, "picked"), "waiting-lanes")
+    Repo.update_all(from(o in DesignOption, where: o.key == "waiting-lanes"), set: [picked_at: DateTime.utc_now()])
     images = [%{name: "Screen Shot.PNG", data: "png bytes"}, %{name: "b.jpg", data: "jpg bytes"}]
 
     assert {:ok, %PlanComment{body: "", images: [first, second]}} =
@@ -196,12 +189,15 @@ defmodule Rail.Pipeline.Actions.CreatePlanCommentTest do
 
     assert first =~ ~r/\A[0-9a-f-]{36}\.png\z/
     assert second =~ ~r/\A[0-9a-f-]{36}\.jpg\z/
-    assert File.read!(Path.join([task.scratch_path, "attachments", first])) == "png bytes"
-    assert File.read!(Path.join([task.scratch_path, "attachments", second])) == "jpg bytes"
+
+    assert bucket_objects(bucket) == %{
+             "tasks/#{task.id}/attachments/#{first}" => {"image/png", "png bytes"},
+             "tasks/#{task.id}/attachments/#{second}" => {"image/jpeg", "jpg bytes"}
+           }
   end
 
-  test "a file that is not a picture is refused and nothing is saved", %{run: run, dir: dir, ada: ada, attrs: attrs} do
-    File.write!(Path.join(dir, "picked"), "waiting-lanes")
+  test "a file that is not a picture is refused and nothing is saved", %{run: run, ada: ada, attrs: attrs} do
+    Repo.update_all(from(o in DesignOption, where: o.key == "waiting-lanes"), set: [picked_at: DateTime.utc_now()])
 
     assert {:error, :not_an_image} =
              Pipeline.create_plan_comment(ada, run, attrs, [%{name: "notes.txt", data: "words"}])
@@ -273,23 +269,17 @@ defmodule Rail.Pipeline.Actions.CreatePlanCommentTest do
     }
 
     task = Repo.preload(task, :issue)
-    path = Path.join([task.scratch_path, "fix_plans", "#{task.issue.identifier}.json"])
-    File.mkdir_p!(Path.dirname(path))
-
     assert {:error, :no_fix_plan} = Pipeline.create_plan_comment(ada, run, attrs)
 
-    File.write!(path, Jason.encode!(%{round: 1, plan: nil, version: 0}))
+    put_fix_plan(task, %{round: 1, plan: nil, version: 0})
     assert {:error, :no_fix_plan} = Pipeline.create_plan_comment(ada, run, attrs)
 
-    File.write!(path, Jason.encode!(%{round: 1, plan: "Guard nil.", version: 1}))
+    put_fix_plan(task, %{round: 1, plan: "Guard nil.", version: 1})
 
     assert {:ok, %PlanComment{target: :fix_plan, status: :unsent, element_label: "Fix finding nil-crash, paragraph 1"}} =
              Pipeline.create_plan_comment(ada, run, attrs)
 
-    File.write!(
-      path,
-      Jason.encode!(%{round: 1, plan: "Guard nil.", version: 1, approved_by: "ada", approved_at: DateTime.utc_now()})
-    )
+    put_fix_plan(task, %{round: 1, plan: "Guard nil.", version: 1, approved_by: "ada", approved_at: DateTime.utc_now()})
 
     assert {:error, :no_fix_plan} = Pipeline.create_plan_comment(ada, run, %{attrs | body: "And this."})
     assert [%PlanComment{body: "Guard it at the caller instead."}] = Pipeline.list_plan_comments(ada, task)

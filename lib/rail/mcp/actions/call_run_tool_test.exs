@@ -407,12 +407,7 @@ defmodule Rail.Mcp.Actions.CallRunToolTest do
 
     test "a lead's save_fix_plan saves the plan a Send made due", %{lead: lead, task: task} do
       task = Repo.preload(task, :issue)
-      File.mkdir_p!(Path.join(task.scratch_path, "fix_plans"))
-
-      File.write!(
-        Path.join([task.scratch_path, "fix_plans", "#{task.issue.identifier}.json"]),
-        Jason.encode!(%{round: 1, findings: [], comments: [%{number: 1, kind: "diff", text: "Why?"}]})
-      )
+      put_fix_plan(task, %{round: 1, findings: [], comments: [%{number: 1, kind: "diff", text: "Why?"}]})
 
       assert {:ok, %{"content" => [%{"text" => "Fix plan saved as version 1" <> _rest}]}} =
                Mcp.call_run_tool(lead, "save_fix_plan", %{"plan" => "### What changes\n\n#### Comment 1\n\nAnswered."})
@@ -544,8 +539,7 @@ defmodule Rail.Mcp.Actions.CallRunToolTest do
               github_repo: "example/#{key}",
               github_installation_id: 1,
               key: key,
-              default_branch: "main",
-              clone_path: "/tmp/#{key}"
+              default_branch: "main"
             })
 
           project

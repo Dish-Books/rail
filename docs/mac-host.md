@@ -96,7 +96,7 @@ cd ~/rail-host-install && sudo bash mac/install.sh ./rail-host
 
 The first run writes the example config and stops; fill it in (`sudo nano /etc/rail-host/config.json`) and run it again. It:
 
-- makes `/srv` (a `synthetic.conf` link to `/System/Volumes/Data/srv`, since the root volume is read-only; if `apfs.util -t` can't stitch it in, restart the Mac and run it again) and `/srv/rail`, root's. A task's checkout and scratch folders keep the paths they have in its pod, so Rail's `RAIL_TASKS_ROOT` and `RAIL_SCRATCH_ROOT` must be under `/srv/rail`, and `rail-host` makes each task's under it, owned by its user;
+- makes `/srv` (a `synthetic.conf` link to `/System/Volumes/Data/srv`, since the root volume is read-only; if `apfs.util -t` can't stitch it in, restart the Mac and run it again) and `/srv/rail`, root's. A task's checkout and scratch folders keep the paths they have in its pod, so Rail's `RAIL_CACHE_ROOT`, which holds both (`tasks/` and `scratch/`), must be under `/srv/rail`, and `rail-host` makes each task's under it, owned by its user;
 - makes the `rail-sandbox` group, adds it to Remote Login, and installs `mac/sshd-rail-host.conf` as `/etc/ssh/sshd_config.d/010-rail-host.conf`, checked with `sshd -t`;
 - installs the binary as `/usr/local/libexec/rail-host`, root's;
 - installs `com.dishbooks.rail-host` in `/Library/LaunchDaemons` and starts it. It runs as root, at boot, and launchd restarts it if it stops.

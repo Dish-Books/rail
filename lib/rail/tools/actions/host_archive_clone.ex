@@ -14,7 +14,7 @@ defmodule Rail.Tools.Actions.HostArchiveClone do
   def host_archive_clone(project_id, commit) when is_binary(project_id) and is_binary(commit) do
     with %Project{active: true} = project <- Repo.get(Project, project_id),
          %{commit: ^commit} <- host_cache_params(project) do
-      {:ok, project.clone_path}
+      {:ok, Project.clone_path(project)}
     else
       _other -> nil
     end

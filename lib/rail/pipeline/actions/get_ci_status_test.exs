@@ -18,7 +18,6 @@ defmodule Rail.Pipeline.Actions.GetCiStatusTest do
         github_installation_id: 47_051,
         key: "CIS",
         default_branch: "main",
-        clone_path: "/tmp/repos/ci-status",
         ci_command: "mise run ci"
       })
       |> Repo.insert!()

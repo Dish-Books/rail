@@ -5,9 +5,6 @@ defmodule Rail.Tools.Actions.RefreshHostCachesTest do
   alias Rail.Tools
 
   setup do
-    clone = create_temp_git_repo(prefix: "rail_host_cache")
-    git!(clone, ["update-ref", "refs/remotes/origin/main", "HEAD"])
-    {head, 0} = Tools.run("git", ["rev-parse", "HEAD"], cd: clone)
     key = "HC#{System.unique_integer([:positive])}"
 
     {:ok, %{id: project_id} = project} =
@@ -17,9 +14,12 @@ defmodule Rail.Tools.Actions.RefreshHostCachesTest do
         github_installation_id: 1,
         key: key,
         default_branch: "main",
-        clone_path: clone,
         platform_settings: [%{platform: :ios, toolchain_command: "bin/setup"}]
       })
+
+    clone = create_temp_git_repo(dir: Rail.Projects.Schemas.Project.clone_path(project))
+    git!(clone, ["update-ref", "refs/remotes/origin/main", "HEAD"])
+    {head, 0} = Tools.run("git", ["rev-parse", "HEAD"], cd: clone)
 
     %{project: project, project_id: project_id, clone: clone, head: String.trim(head)}
   end

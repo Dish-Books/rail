@@ -35,7 +35,11 @@ defmodule Rail.Learnings.Actions.ExtractTaskLearnings do
     dir = Path.join([Rail.scratch_root(), project.id, "learnings", "tasks", task.id])
 
     try do
-      :ok = Learnings.write_task_files(task, dir)
+      File.rm_rf!(dir)
+      File.mkdir_p!(Path.join(dir, "transcripts"))
+
+      for {name, content} <- Learnings.build_task_files(task),
+          do: File.write!(Path.join(dir, name), content)
 
       with {:ok, result} <- run_curator_role(project, dir, brief(task, dir)) do
         record(task, result)

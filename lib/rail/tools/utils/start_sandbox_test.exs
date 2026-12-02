@@ -33,7 +33,6 @@ defmodule Rail.Tools.Utils.StartSandboxTest do
         github_installation_id: 1,
         key: key,
         default_branch: "main",
-        clone_path: Path.join(tmp_dir, "clone"),
         sandbox_image: "registry.test/pods:1"
       })
 

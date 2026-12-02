@@ -59,8 +59,7 @@ defmodule Rail.Issues.Schemas.IssueTest do
         github_repo: "org/issue-schema",
         github_installation_id: 5001,
         key: "ISS",
-        default_branch: "main",
-        clone_path: "/tmp/repos/issue-schema"
+        default_branch: "main"
       })
 
     issue_attrs = %{

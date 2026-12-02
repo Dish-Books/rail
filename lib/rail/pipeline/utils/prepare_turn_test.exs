@@ -78,10 +78,10 @@ defmodule Rail.Pipeline.Utils.PrepareTurnTest do
                "merge origin/#{branch} in before anything else, so Rail can push the branch when this turn ends.\n\n"
   end
 
-  test "leaves a checkout that is gone alone", %{run: %Run{task: task} = run} do
+  test "leaves a task with no checkout alone", %{run: %Run{task: task} = run} do
     reject(&Git.fetch_default_branch/2)
     reject(&Git.check_push/1)
 
-    assert "" = prepare_turn(%{run | task: %{task | checkout_path: "/nonexistent/ptn"}})
+    assert "" = prepare_turn(%{run | task: %{task | checkout_path: nil}})
   end
 end

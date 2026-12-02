@@ -15,7 +15,10 @@ defmodule Rail.Tools.Actions.StartBackendLogin do
   Only Claude Code can be signed in this way.
   """
   def start_backend_login(_scope, %Backend{name: :claude} = backend, owner) do
-    with {:ok, session} <- DynamicSupervisor.start_child(Rail.Tools.LoginSupervisor, {LoginSession, {backend, owner}}),
+    callers = [self() | Process.get(:"$callers", [])]
+
+    with {:ok, session} <-
+           DynamicSupervisor.start_child(Rail.Tools.LoginSupervisor, {LoginSession, {backend, owner, callers}}),
          {:ok, url} <- await_url(session) do
       {:ok, %{session: session, url: url}}
     end

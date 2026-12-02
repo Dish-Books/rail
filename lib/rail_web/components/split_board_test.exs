@@ -1,5 +1,5 @@
 defmodule RailWeb.Components.SplitBoardTest do
-  use ExUnit.Case, async: true
+  use Rail.DataCase, async: true
 
   import Phoenix.LiveViewTest
   import RailWeb.Utils.ChildStatus
@@ -35,6 +35,7 @@ defmodule RailWeb.Components.SplitBoardTest do
           struct(
             %Task{
               id: "tsk_#{position}",
+              project_id: "prj_split_board",
               split_position: position,
               builds_on: [],
               stage: :engineer,

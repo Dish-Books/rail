@@ -37,19 +37,11 @@ defmodule Rail.Pipeline.Actions.StartReviewRunTest do
 
   test "spawns the review agent on its own model with no agents of its own, handed the round's reports and not the design page or its images",
        %{task: task, run: run} do
-    File.mkdir_p!(Path.join(task.scratch_path, "reports"))
-    File.write!(Path.join([task.scratch_path, "reports", "qa.md"]), "Saving twice shows two rows.")
-    File.write!(Path.join([task.scratch_path, "reports", "review.md"]), "Nothing to report.")
-    File.write!(Path.join([task.scratch_path, "reports", "coderabbit.md"]), "lib/a.ex:3 compares tokens with ==.")
-    design_dir = Path.join(task.scratch_path, "design")
-    File.mkdir_p!(design_dir)
-    File.write!(Path.join(design_dir, "manifest.json"), ~s({"options": [{"key": "cards", "title": "Cards"}]}))
-    File.write!(Path.join(design_dir, "picked"), "cards")
-
-    File.write!(
-      Path.join(design_dir, "cards.html"),
-      ~s(<h1>REVIEW-DESIGN-MARKER</h1><img src="data:image/png;base64,#{String.duplicate("iVBORw0K", 1_000)}">)
-    )
+    put_report(task, :qa, "Saving twice shows two rows.")
+    put_report(task, :review, "Nothing to report.")
+    put_report(task, :coderabbit, "lib/a.ex:3 compares tokens with ==.")
+    html = ~s(<h1>REVIEW-DESIGN-MARKER</h1><img src="data:image/png;base64,#{String.duplicate("iVBORw0K", 1_000)}">)
+    put_design(task, [%{key: "cards", title: "Cards", html: html}], picked: "cards", bucket: stub_bucket())
 
     expect(Tools, :start_os_process, fn %Run{} = spawned, ["-p", prompt, "--model", "claude-opus-5-5" | _rest] = argv ->
       refute "--agents" in argv
@@ -81,8 +73,7 @@ defmodule Rail.Pipeline.Actions.StartReviewRunTest do
     |> Ecto.Changeset.put_embed(:stages, stages)
     |> Repo.update!()
 
-    File.mkdir_p!(Path.join(task.scratch_path, "stages"))
-    File.write!(Path.join([task.scratch_path, "stages", "3-license-check.md"]), "sweet_xml 0.7.5 is AGPL-3.0.\n")
+    put_stage_output(task, 3, "License check", "sweet_xml 0.7.5 is AGPL-3.0.")
 
     expect(Tools, :start_os_process, fn %Run{} = spawned, ["-p", prompt | _rest] ->
       assert prompt =~ ~s(<stage_output stage="License check">\nsweet_xml 0.7.5 is AGPL-3.0.\n</stage_output>)

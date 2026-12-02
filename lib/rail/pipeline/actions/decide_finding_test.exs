@@ -78,13 +78,7 @@ defmodule Rail.Pipeline.Actions.DecideFindingTest do
     finding: finding
   } do
     task = Rail.Repo.preload(task, :issue)
-    path = Path.join([task.scratch_path, "fix_plans", "#{task.issue.identifier}.json"])
-    File.mkdir_p!(Path.dirname(path))
-
-    File.write!(
-      path,
-      Jason.encode!(%{round: 1, plan: "### What changes", version: 1, findings: [], comments: [], covered_keys: []})
-    )
+    put_fix_plan(task, %{round: 1, plan: "### What changes", version: 1, findings: [], comments: [], covered_keys: []})
 
     Phoenix.PubSub.subscribe(Rail.PubSub, "outputs:#{task_id}")
 

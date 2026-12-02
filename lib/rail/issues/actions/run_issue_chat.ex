@@ -121,7 +121,7 @@ defmodule Rail.Issues.Actions.RunIssueChat do
     File.rm(Path.join(dir, "result.json"))
     File.write!(Path.join(dir, "issue.md"), issue_file(issue))
     File.write!(Path.join(dir, "chat.md"), chat_file(issue))
-    :ok
+    ChatImages.write_folder(:issue, issue.id, dir, Enum.flat_map(issue.chat_messages, & &1.images))
   end
 
   defp agent(%Issue{} = issue, role, checkout, token) do

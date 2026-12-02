@@ -27,7 +27,6 @@ defmodule Rail.Pipeline.Utils.PlatformCiTest do
         github_installation_id: 1,
         key: "PCI#{System.unique_integer([:positive])}",
         default_branch: "main",
-        clone_path: "/tmp/repos/platform-ci",
         ci_command: "mise run ci",
         platform_paths: [%{glob: "mobile/ios/**", platform: :ios}, %{glob: "mobile/android/**", platform: :android}],
         platform_settings: [

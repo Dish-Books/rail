@@ -21,7 +21,6 @@ defmodule Rail.Pipeline.Actions.RunCiTest do
         github_installation_id: 47_041,
         key: "RCI",
         default_branch: "main",
-        clone_path: "/tmp/repos/run-ci",
         ci_command: "mise run ci",
         ci_timeout_minutes: 45
       })

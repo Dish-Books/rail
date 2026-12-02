@@ -18,8 +18,7 @@ defmodule Rail.Projects.Actions.UpdateProjectTest do
                github_repo: repo,
                github_installation_id: 55_667,
                key: "ORIG",
-               default_branch: "main",
-               clone_path: "/tmp/orig"
+               default_branch: "main"
              })
 
     assert {:ok, %Project{id: ^project_id, name: "Updated Name", active: false, default_branch: "develop"}} =
@@ -39,8 +38,7 @@ defmodule Rail.Projects.Actions.UpdateProjectTest do
                github_repo: "example/tracked-#{System.unique_integer([:positive])}",
                github_installation_id: 55_669,
                key: "TRK",
-               default_branch: "main",
-               clone_path: "/tmp/tracked"
+               default_branch: "main"
              })
 
     assert {:ok, %Project{key: "trk"} = project} = Projects.update_project(admin_scope, project, %{key: "trk"})
@@ -65,8 +63,7 @@ defmodule Rail.Projects.Actions.UpdateProjectTest do
                github_repo: "example/same-key-#{System.unique_integer([:positive])}",
                github_installation_id: 55_670,
                key: github_project.key,
-               default_branch: "main",
-               clone_path: "/tmp/same-key"
+               default_branch: "main"
              })
 
     assert %{key: ["has already been taken"]} = errors_on(changeset)
@@ -82,8 +79,7 @@ defmodule Rail.Projects.Actions.UpdateProjectTest do
                github_repo: repo,
                github_installation_id: 55_669,
                key: "INV",
-               default_branch: "main",
-               clone_path: "/tmp/inv"
+               default_branch: "main"
              })
 
     assert {:error, changeset} = Projects.update_project(admin_scope, project, %{name: ""})
@@ -100,8 +96,7 @@ defmodule Rail.Projects.Actions.UpdateProjectTest do
                github_repo: repo,
                github_installation_id: 55_670,
                key: "GRD",
-               default_branch: "main",
-               clone_path: "/tmp/guard"
+               default_branch: "main"
              })
 
     user_scope = Scope.for_user(%{admin: false})
@@ -118,8 +113,7 @@ defmodule Rail.Projects.Actions.UpdateProjectTest do
                github_repo: repo,
                github_installation_id: 55_671,
                key: "GRDN",
-               default_branch: "main",
-               clone_path: "/tmp/guard_nil"
+               default_branch: "main"
              })
 
     assert {:error, :not_authorized} = Projects.update_project(nil, project, %{name: "Hacked"})
@@ -134,8 +128,7 @@ defmodule Rail.Projects.Actions.UpdateProjectTest do
                github_repo: "example/setup-repo-#{System.unique_integer([:positive])}",
                github_installation_id: 55_670,
                key: "SET",
-               default_branch: "main",
-               clone_path: "/tmp/set"
+               default_branch: "main"
              })
 
     assert {:ok, %Project{setup_script: "scripts/setup.sh"}} =
@@ -277,8 +270,7 @@ defmodule Rail.Projects.Actions.UpdateProjectTest do
           github_repo: "example/other-#{System.unique_integer([:positive])}",
           github_installation_id: 2,
           key: "OTHUP",
-          default_branch: "main",
-          clone_path: "/tmp/other"
+          default_branch: "main"
         })
 
       {:ok, other} = Projects.get_project(other_id)
@@ -361,8 +353,7 @@ defmodule Rail.Projects.Actions.UpdateProjectTest do
           github_repo: "example/other-#{System.unique_integer([:positive])}",
           github_installation_id: 2,
           key: "OTHUP",
-          default_branch: "main",
-          clone_path: "/tmp/other"
+          default_branch: "main"
         })
 
       assert {:ok, _held} = Projects.update_project(system_scope(), other, %{"slack_channels" => [feedback]})

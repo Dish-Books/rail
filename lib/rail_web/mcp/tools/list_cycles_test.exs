@@ -13,8 +13,7 @@ defmodule RailWeb.Mcp.Tools.ListCyclesTest do
         github_repo: "example/#{key}",
         github_installation_id: 1,
         key: key,
-        default_branch: "main",
-        clone_path: "/tmp/#{key}"
+        default_branch: "main"
       })
 
     %{local: local, scope: user_scope(project_ids: [local.id])}

@@ -137,10 +137,10 @@ defmodule Rail.Pipeline.Actions.ApproveFixPlan do
   end
 
   defp design_section(%Task{issue: %Issue{} = issue, project: project} = task) do
-    case Pipeline.read_design(task, pages: false) do
+    case Pipeline.read_design(task) do
       %{picked: key, options: options} when is_binary(key) ->
         option = Enum.find(options, &(&1.key == key))
-        screenshot = File.read!(Path.join([task.scratch_path, "design", "#{key}.png"]))
+        {:ok, screenshot} = Pipeline.get_design_file(task, key, :screenshot)
 
         image =
           case Issues.upload_asset(%{issue | project: project}, "#{issue.identifier}-#{key}.png", "image/png", screenshot) do

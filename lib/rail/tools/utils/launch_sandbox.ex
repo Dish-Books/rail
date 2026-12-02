@@ -66,7 +66,7 @@ defmodule Rail.Tools.Utils.LaunchSandbox do
         "cwd" => spec["cwd"],
         "files" => claude_files(os_process, spec) ++ turn_files(os_process, spec) ++ Enum.map(files, &encode_file/1),
         "claude" => os_process.kind == :agent,
-        "stdin" => spec["stdin_path"] && Base.encode64(File.read!(spec["stdin_path"])),
+        "stdin" => spec["stdin"] && Base.encode64(spec["stdin"]),
         "stderr" => if(spec["stdout_path"] == spec["stderr_path"], do: "merge", else: "separate")
       }
 
@@ -83,31 +83,15 @@ defmodule Rail.Tools.Utils.LaunchSandbox do
 
   defp claude_env(env, %OsProcess{}), do: env
 
-  defp claude_files(%OsProcess{kind: :agent, backend: %Backend{} = backend}, %{"cwd" => cwd, "args" => args}) do
+  defp claude_files(%OsProcess{kind: :agent}, %{"cwd" => cwd}) do
     trust = %{"projects" => %{cwd => %{"hasTrustDialogAccepted" => true}}}
-
-    config = %{
-      "path" => Path.join(Backend.sandbox_config_dir(), ".claude.json"),
-      "data" => encode(trust),
-      "mode" => 0o600
-    }
-
-    transcript =
-      with {_before, ["--resume", conversation_id | _rest]} <- Enum.split_while(args, &(&1 != "--resume")),
-           name = "#{conversation_id}.jsonl",
-           {:ok, data} <- File.read(Path.join(Backend.session_dir(backend, cwd), name)) do
-        [%{"path" => Path.join(Backend.sandbox_session_dir(cwd), name), "data" => Base.encode64(data), "mode" => 0o600}]
-      else
-        _none -> []
-      end
-
-    [config | transcript]
+    [%{"path" => Path.join(Backend.sandbox_config_dir(), ".claude.json"), "data" => encode(trust), "mode" => 0o600}]
   end
 
   defp claude_files(%OsProcess{}, _spec), do: []
 
-  defp turn_files(%OsProcess{kind: :agent, task: task} = os_process, %{"args" => args}),
-    do: scratch_files(task, args) ++ kit_files(os_process)
+  defp turn_files(%OsProcess{kind: :agent, task: task} = os_process, spec),
+    do: scratch_files(task, spec) ++ kit_files(os_process)
 
   defp turn_files(%OsProcess{}, _spec), do: []
 

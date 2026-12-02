@@ -1,4 +1,4 @@
-defmodule Rail.Git.Actions.SaveEnvFileTest do
+defmodule Rail.Git.Actions.CopyEnvFilesTest do
   use Rail.DataCase, async: true
 
   alias Rail.Git
@@ -12,7 +12,6 @@ defmodule Rail.Git.Actions.SaveEnvFileTest do
     projects =
       for {name, script} <- [scripted: "scripts/setup.sh", unscripted: nil, other: "scripts/setup.sh"], into: %{} do
         unique = System.unique_integer([:positive])
-        clone = create_temp_git_repo(prefix: "rail_env_#{name}")
 
         {:ok, %Project{} = project} =
           Projects.create_project(system_scope(), %{
@@ -21,7 +20,6 @@ defmodule Rail.Git.Actions.SaveEnvFileTest do
             github_installation_id: 1,
             key: "env#{unique}",
             default_branch: "main",
-            clone_path: clone,
             setup_script: script
           })
 
@@ -40,8 +38,6 @@ defmodule Rail.Git.Actions.SaveEnvFileTest do
         %Project{id: project_id} = projects[project_name]
         branch = "env-#{key}-#{System.unique_integer([:positive])}"
         path = create_temp_git_repo(prefix: "rail_env_#{key}")
-        File.mkdir_p!(path <> ".git")
-        on_exit(fn -> File.rm_rf(path <> ".git") end)
 
         issue =
           Repo.insert!(
@@ -93,7 +89,8 @@ defmodule Rail.Git.Actions.SaveEnvFileTest do
     OWN=mine
     """)
 
-    assert {:ok, %{written: 1, refused: []}} = Git.save_env_file(project, "API_KEY=new\nFOO=\"two words\"\n")
+    assert {:ok, %{written: 1, refused: []}} =
+             Git.copy_env_files(%{project | env_file: "API_KEY=new\nFOO=\"two words\"\n"})
 
     written = """
     # >>> Rail: the project's .env, rewritten on every save >>>
@@ -110,12 +107,13 @@ defmodule Rail.Git.Actions.SaveEnvFileTest do
     """
 
     assert File.read!(Path.join(checkout, ".env")) == written
-    assert File.read!(Path.join(project.clone_path, ".env")) == "API_KEY=new\nFOO=\"two words\"\n"
 
-    assert {:ok, %{written: 1, refused: []}} = Git.save_env_file(project, "API_KEY=new\nFOO=\"two words\"\n")
+    assert {:ok, %{written: 1, refused: []}} =
+             Git.copy_env_files(%{project | env_file: "API_KEY=new\nFOO=\"two words\"\n"})
+
     assert File.read!(Path.join(checkout, ".env")) == written
 
-    assert {:ok, %{written: 1, refused: []}} = Git.save_env_file(project, "FOO=three\n")
+    assert {:ok, %{written: 1, refused: []}} = Git.copy_env_files(%{project | env_file: "FOO=three\n"})
     assert File.read!(Path.join(checkout, ".env")) =~ ~r/\A# >>> Rail[^\n]*\nFOO=three\n# <<< Rail/
     refute File.read!(Path.join(checkout, ".env")) =~ "API_KEY"
   end
@@ -131,7 +129,7 @@ defmodule Rail.Git.Actions.SaveEnvFileTest do
     # <<< Rail: the project's .env <<<
     """)
 
-    assert {:ok, %{written: 1, refused: []}} = Git.save_env_file(project, "FOO=new\n")
+    assert {:ok, %{written: 1, refused: []}} = Git.copy_env_files(%{project | env_file: "FOO=new\n"})
 
     assert File.read!(Path.join(checkout, ".env")) == """
            # >>> Rail: the project's .env, rewritten on every save >>>
@@ -142,34 +140,27 @@ defmodule Rail.Git.Actions.SaveEnvFileTest do
   end
 
   test "only the project's set-up checkouts are written, and git never lists the file", %{
-    projects: %{scripted: project, other: other},
+    projects: %{scripted: project},
     checkouts: checkouts
   } do
     File.write!(Path.join(checkouts.other, ".env"), "OTHER=1\n")
 
-    assert {:ok, %{written: 1, refused: []}} = Git.save_env_file(project, "FOO=bar\n")
+    assert {:ok, %{written: 1, refused: []}} = Git.copy_env_files(%{project | env_file: "FOO=bar\n"})
 
     assert File.read!(Path.join(checkouts.set_up, ".env")) =~ "\nFOO=bar\n"
     assert git!(checkouts.set_up, ["status", "--porcelain"]) == ""
     refute File.exists?(Path.join(checkouts.waiting, ".env"))
     refute File.exists?(Path.join(checkouts.cleaned_up, ".env"))
     assert File.read!(Path.join(checkouts.other, ".env")) == "OTHER=1\n"
-    refute File.exists?(Path.join(other.clone_path, ".env"))
   end
 
   test "a checkout of a project with no setup script is set up as soon as it is made", %{
     projects: %{unscripted: project},
     checkouts: %{unscripted: checkout}
   } do
-    assert {:ok, %{written: 1, refused: []}} = Git.save_env_file(project, "FOO=bar\n")
+    assert {:ok, %{written: 1, refused: []}} = Git.copy_env_files(%{project | env_file: "FOO=bar\n"})
     assert File.read!(Path.join(checkout, ".env")) =~ "\nFOO=bar\n"
     assert File.read!(Path.join(checkout, ".git/info/exclude")) =~ ~r/\n\/\.env\n\z/
-  end
-
-  test "a task whose repository is gone is skipped", %{projects: %{scripted: project}, checkouts: checkouts} do
-    File.rm_rf!(checkouts.set_up <> ".git")
-
-    assert {:ok, %{written: 0, refused: []}} = Git.save_env_file(project, "FOO=bar\n")
   end
 
   test "a checkout whose .env cannot be read or written is named, and the others are still written", %{
@@ -180,8 +171,6 @@ defmodule Rail.Git.Actions.SaveEnvFileTest do
     %Task{} = set_up = Repo.get_by!(Task, checkout_path: first)
     branch = "env-second-#{System.unique_integer([:positive])}"
     second = create_temp_git_repo(prefix: "rail_env_second")
-    File.mkdir_p!(second <> ".git")
-    on_exit(fn -> File.rm_rf(second <> ".git") end)
 
     issue =
       Repo.insert!(
@@ -209,7 +198,7 @@ defmodule Rail.Git.Actions.SaveEnvFileTest do
 
     message = "#{first}/.env: :eisdir"
 
-    assert {:ok, %{written: 1, refused: [{^first, ^message}]}} = Git.save_env_file(project, "FOO=bar\n")
+    assert {:ok, %{written: 1, refused: [{^first, ^message}]}} = Git.copy_env_files(%{project | env_file: "FOO=bar\n"})
     assert File.read!(Path.join(second, ".env")) =~ "\nFOO=bar\n"
   end
 
@@ -222,7 +211,7 @@ defmodule Rail.Git.Actions.SaveEnvFileTest do
     File.mkdir_p!(exclude)
     message = "#{checkout}/.env: :eisdir"
 
-    assert {:ok, %{written: 0, refused: [{^checkout, ^message}]}} = Git.save_env_file(project, "FOO=bar\n")
+    assert {:ok, %{written: 0, refused: [{^checkout, ^message}]}} = Git.copy_env_files(%{project | env_file: "FOO=bar\n"})
     refute File.exists?(Path.join(checkout, ".env"))
   end
 
@@ -233,20 +222,9 @@ defmodule Rail.Git.Actions.SaveEnvFileTest do
     exclude = Path.join(checkout, ".git/info/exclude")
     File.write!(exclude, "# mine\n*.log\n\n")
 
-    assert {:ok, %{written: 1, refused: []}} = Git.save_env_file(project, "FOO=bar\n")
-    assert {:ok, %{written: 1, refused: []}} = Git.save_env_file(project, "FOO=baz\n")
+    assert {:ok, %{written: 1, refused: []}} = Git.copy_env_files(%{project | env_file: "FOO=bar\n"})
+    assert {:ok, %{written: 1, refused: []}} = Git.copy_env_files(%{project | env_file: "FOO=baz\n"})
     assert File.read!(exclude) == "# mine\n*.log\n/.env\n"
-  end
-
-  test "a clone whose .env cannot be written writes no checkout", %{
-    projects: %{scripted: project},
-    checkouts: %{set_up: checkout}
-  } do
-    File.mkdir_p!(Path.join(project.clone_path, ".env"))
-    File.write!(Path.join(checkout, ".env"), "OWN=mine\n")
-
-    assert {:error, :eisdir} = Git.save_env_file(project, "FOO=bar\n")
-    assert File.read!(Path.join(checkout, ".env")) == "OWN=mine\n"
   end
 
   test "a task whose sandbox is not running is refused, unless its project has no setup script", %{
@@ -256,8 +234,8 @@ defmodule Rail.Git.Actions.SaveEnvFileTest do
     stub(Tools, :get_sandbox_file, &call_original(Tools, :get_sandbox_file, [&1, &2]))
 
     assert {:ok, %{written: 0, refused: [{^set_up, "The task's sandbox is not running, so its .env was not written."}]}} =
-             Git.save_env_file(scripted, "FOO=bar\n")
+             Git.copy_env_files(%{scripted | env_file: "FOO=bar\n"})
 
-    assert {:ok, %{written: 1, refused: []}} = Git.save_env_file(unscripted, "FOO=bar\n")
+    assert {:ok, %{written: 1, refused: []}} = Git.copy_env_files(%{unscripted | env_file: "FOO=bar\n"})
   end
 end

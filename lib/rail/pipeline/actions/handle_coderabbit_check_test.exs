@@ -125,14 +125,13 @@ defmodule Rail.Pipeline.Actions.HandleCoderabbitCheckTest do
     assert {:ok, %CoderabbitReview{id: ^id, status: :done, comment_count: 2, finished_at: %DateTime{}}} =
              Pipeline.handle_coderabbit_check(project, check.("completed", %{"conclusion" => "success"}))
 
-    report = [task.scratch_path, "reports", "coderabbit.md"] |> Path.join() |> File.read!()
+    assert [coderabbit: report] = Pipeline.read_reports(task)
     assert report =~ "### lib/auth.ex:10-14"
     assert report =~ "### lib/long.ex:3"
     assert report =~ "Nitpicks: 1"
     assert report =~ "[cut]"
     refute report =~ "lib/old.ex"
     refute report =~ "Not CodeRabbit"
-    assert Keyword.has_key?(Pipeline.read_reports(task), :coderabbit)
 
     assert %Run{pending_chat: note} = Repo.reload!(lead)
     assert note =~ "raised_by: coderabbit"
@@ -155,7 +154,7 @@ defmodule Rail.Pipeline.Actions.HandleCoderabbitCheckTest do
     assert {:ok, %CoderabbitReview{status: :done, comment_count: 0}} =
              Pipeline.handle_coderabbit_check(project, check.("completed", %{"conclusion" => "neutral"}))
 
-    refute File.exists?(Path.join([task.scratch_path, "reports", "coderabbit.md"]))
+    assert [] = Pipeline.read_reports(task)
     assert %Run{pending_chat: note} = Repo.reload!(lead)
     assert note =~ "ended with nothing to add (Done)"
   end
@@ -216,7 +215,7 @@ defmodule Rail.Pipeline.Actions.HandleCoderabbitCheckTest do
     assert {:ok, %CoderabbitReview{status: :done}} =
              Pipeline.handle_coderabbit_check(project, check.("completed", %{"conclusion" => "success"}))
 
-    assert File.exists?(Path.join([task.scratch_path, "reports", "coderabbit.md"]))
+    assert [coderabbit: _report] = Pipeline.read_reports(task)
     assert %Run{pending_chat: nil} = Repo.reload!(lead)
   end
 

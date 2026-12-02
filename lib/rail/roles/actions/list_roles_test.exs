@@ -15,8 +15,7 @@ defmodule Rail.Roles.Actions.ListRolesTest do
         github_repo: "org/list-roles",
         github_installation_id: 4201,
         key: "LR1",
-        default_branch: "main",
-        clone_path: "/tmp/repos/list-roles"
+        default_branch: "main"
       })
       |> Repo.insert!()
 
@@ -78,8 +77,7 @@ defmodule Rail.Roles.Actions.ListRolesTest do
         github_repo: "org/list-roles-other",
         github_installation_id: 4202,
         key: "LR2",
-        default_branch: "main",
-        clone_path: "/tmp/repos/list-roles-other"
+        default_branch: "main"
       })
 
     {:ok, %Role{id: role_a_id}} =

@@ -146,10 +146,6 @@ defmodule RailWeb.SandboxSocketControllerTest do
     end
 
     test "a project's default branch, as a tar, at the commit the host was told to cache", %{conn: conn} do
-      clone = create_temp_git_repo(prefix: "rail_host_archive")
-      git!(clone, ["update-ref", "refs/remotes/origin/main", "HEAD"])
-      {head, 0} = Rail.Tools.run("git", ["rev-parse", "HEAD"], cd: clone)
-      head = String.trim(head)
       key = "HA#{System.unique_integer([:positive])}"
 
       {:ok, project} =
@@ -159,9 +155,13 @@ defmodule RailWeb.SandboxSocketControllerTest do
           github_installation_id: 1,
           key: key,
           default_branch: "main",
-          clone_path: clone,
           platform_settings: [%{platform: :ios, toolchain_command: "bin/setup"}]
         })
+
+      clone = create_temp_git_repo(dir: Rail.Projects.Schemas.Project.clone_path(project))
+      git!(clone, ["update-ref", "refs/remotes/origin/main", "HEAD"])
+      {head, 0} = Rail.Tools.run("git", ["rev-parse", "HEAD"], cd: clone)
+      head = String.trim(head)
 
       archived = get(conn, ~p"/sandbox/socket/host/archive?project=#{project.id}&commit=#{head}")
       assert archived.status == 200

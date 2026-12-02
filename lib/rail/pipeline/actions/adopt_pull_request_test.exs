@@ -22,17 +22,13 @@ defmodule Rail.Pipeline.Actions.AdoptPullRequestTest do
   setup do
     scope = system_scope()
 
-    clone_path = Path.join(System.tmp_dir!(), "rail_adopt_#{System.unique_integer([:positive])}")
-    on_exit(fn -> File.rm_rf(clone_path) end)
-
     {:ok, %Project{id: project_id} = project} =
       Projects.create_project(scope, %{
         name: "Adopt Project",
         github_repo: "org/adopt",
         github_installation_id: 7003,
         key: "ADP",
-        default_branch: "main",
-        clone_path: clone_path
+        default_branch: "main"
       })
 
     for stage <- [:qa, :review, :review_lead] do
@@ -74,7 +70,7 @@ defmodule Rail.Pipeline.Actions.AdoptPullRequestTest do
       end
     end)
 
-    on_exit(fn -> File.rm_rf(Path.join(Application.fetch_env!(:rail, :scratch_root), project.id)) end)
+    on_exit(fn -> File.rm_rf(Path.join(Rail.scratch_root(), project.id)) end)
     on_exit(fn -> File.rm_rf(Path.join(Rail.tasks_root(), project.id)) end)
 
     stub(Git, :get_or_create_checkout, fn %Project{id: ^project_id},

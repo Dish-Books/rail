@@ -5,6 +5,7 @@ defmodule RailWeb.EvidenceControllerTest do
   alias Rail.Pipeline
   alias Rail.Pipeline.Schemas.Finding
   alias Rail.Pipeline.Schemas.FindingEvidence
+  alias Rail.Tools
   alias Rail.Users
 
   setup %{conn: conn, project: project} do
@@ -20,15 +21,18 @@ defmodule RailWeb.EvidenceControllerTest do
     {:ok, issue} = Issues.create_issue(system_scope(), project, %{title: "Issue", description: "Evidence Controller"})
     {:ok, task} = Pipeline.create_task(issue, :review)
     qa = Path.join(task.scratch_path, "qa")
-    File.mkdir_p!(Path.join(qa, "shots"))
-    on_exit(fn -> File.rm_rf(task.scratch_path) end)
+    bucket = stub_bucket()
 
-    File.write!(Path.join(qa, "shots/total.png"), "png bytes")
-    File.write!(Path.join(qa, "server.log"), "** (RuntimeError) boom")
-    File.write!(Path.join(qa, "page.html"), "<script>alert(1)</script>")
-    File.write!(Path.join(qa, "bill.jpg"), "jpeg bytes")
-    File.write!(Path.join(qa, "invoice.pdf"), "%PDF-1.7")
-    File.write!(Path.join(qa, "export.bin"), <<0, 159, 146, 150>>)
+    pod = %{
+      "shots/total.png" => "png bytes",
+      "server.log" => "** (RuntimeError) boom",
+      "page.html" => "<script>alert(1)</script>",
+      "bill.jpg" => "jpeg bytes",
+      "invoice.pdf" => "%PDF-1.7",
+      "export.bin" => <<0, 159, 146, 150>>
+    }
+
+    stub(Tools, :get_sandbox_file, fn _task, path -> {:ok, Map.fetch!(pod, Path.relative_to(path, qa))} end)
 
     {:ok, %Finding{evidence: [%FindingEvidence{path: shot} | _rest]}} =
       Pipeline.save_finding(task, %{
@@ -57,7 +61,7 @@ defmodule RailWeb.EvidenceControllerTest do
         ]
       })
 
-    %{conn: log_in_user(conn, user), task: task, qa: qa, shot: shot}
+    %{conn: log_in_user(conn, user), task: task, bucket: bucket, shot: shot}
   end
 
   test "serves the screenshot a finding attached", %{conn: conn, task: task} do
@@ -69,8 +73,8 @@ defmodule RailWeb.EvidenceControllerTest do
     assert ["private, no-cache"] = get_resp_header(conn, "cache-control")
   end
 
-  test "serves the copy, whatever became of the file it was copied from", %{conn: conn, task: task, qa: qa} do
-    File.write!(Path.join(qa, "shots/total.png"), "a later pass's picture")
+  test "serves the copy, whatever became of the file it was copied from", %{conn: conn, task: task} do
+    stub(Tools, :get_sandbox_file, fn _task, _path -> {:ok, "a later pass's picture"} end)
 
     conn = get(conn, ~p"/tasks/#{task.id}/findings/total-unrounded/evidence/0")
 
@@ -126,12 +130,8 @@ defmodule RailWeb.EvidenceControllerTest do
     assert conn |> get("/tasks/#{task.id}/findings/total-unrounded/evidence/..%2F..%2Fsecret.log") |> response(404)
   end
 
-  test "a copy swapped for a symlink is not served", %{conn: conn, task: task, qa: qa, shot: shot} do
-    outside = Path.join(System.tmp_dir!(), "ect-outside-#{System.unique_integer([:positive])}.png")
-    File.write!(outside, "secret")
-    on_exit(fn -> File.rm(outside) end)
-    File.rm!(Path.join(qa, shot))
-    File.ln_s!(outside, Path.join(qa, shot))
+  test "a copy the bucket lost is not served", %{conn: conn, task: task, bucket: bucket, shot: shot} do
+    delete_bucket_object(bucket, "tasks/#{task.id}/#{shot}")
 
     assert conn |> get(~p"/tasks/#{task.id}/findings/total-unrounded/evidence/0") |> response(404) == "Not found"
   end

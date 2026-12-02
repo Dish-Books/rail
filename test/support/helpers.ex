@@ -27,6 +27,18 @@ defmodule RailTest.Helpers do
 
   defdelegate support_conversation(project, parts \\ []), to: RailTest.SupportHelpers
 
+  defdelegate stub_bucket(objects \\ %{}), to: RailTest.BucketHelpers
+  defdelegate bucket_objects(bucket), to: RailTest.BucketHelpers
+  defdelegate put_bucket_object(bucket, key, content_type, body), to: RailTest.BucketHelpers
+  defdelegate delete_bucket_object(bucket, key), to: RailTest.BucketHelpers
+  defdelegate put_design(task, options, opts \\ []), to: RailTest.DesignHelpers
+
+  defdelegate put_report(task, role, body), to: RailTest.DocumentHelpers
+  defdelegate put_review(task, passes), to: RailTest.DocumentHelpers
+  defdelegate put_fix_plan(task, attrs), to: RailTest.DocumentHelpers
+  defdelegate put_stage_output(task, position, name, markdown), to: RailTest.DocumentHelpers
+  defdelegate put_qa_checklist(task, checks, platform \\ :web), to: RailTest.DocumentHelpers
+
   @doc """
   Runs `fun` until its assertions hold, or `timeout` passes.
 

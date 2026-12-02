@@ -14,7 +14,6 @@ defmodule Rail.Learnings.Workers.ScheduleCuratorsTest do
         github_installation_id: 1,
         default_branch: "main",
         key: "INA",
-        clone_path: "/tmp/repos/inactive",
         active: false
       })
 

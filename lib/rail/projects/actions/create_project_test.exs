@@ -15,8 +15,7 @@ defmodule Rail.Projects.Actions.CreateProjectTest do
       github_repo: repo,
       github_installation_id: 12_345,
       key: "RAIL",
-      default_branch: "main",
-      clone_path: "/tmp/rail"
+      default_branch: "main"
     }
 
     assert {:ok, %Project{name: "Rail Admin Project", github_repo: ^repo, default_branch: "main"}} =
@@ -32,8 +31,7 @@ defmodule Rail.Projects.Actions.CreateProjectTest do
       github_repo: repo,
       github_installation_id: 67_890,
       key: "SYS",
-      default_branch: "main",
-      clone_path: "/tmp/sys"
+      default_branch: "main"
     }
 
     assert {:ok, %Project{name: "System Project", github_repo: ^repo}} =
@@ -49,8 +47,7 @@ defmodule Rail.Projects.Actions.CreateProjectTest do
                github_repo: "example/#{key}",
                github_installation_id: 1,
                key: key,
-               default_branch: "main",
-               clone_path: "/tmp/#{key}"
+               default_branch: "main"
              })
 
     {:ok, _issue} = Issues.create_issue(Scope.for_system(), project, %{title: "First"})
@@ -68,27 +65,8 @@ defmodule Rail.Projects.Actions.CreateProjectTest do
              name: ["can't be blank"],
              github_repo: ["can't be blank"],
              github_installation_id: ["can't be blank"],
-             key: ["can't be blank"],
-             clone_path: ["can't be blank"]
+             key: ["can't be blank"]
            } = errors_on(changeset)
-  end
-
-  test "rejects a clone_path that is not a git repository" do
-    scope = Scope.for_user(%{admin: true})
-
-    expect(Rail.Git, :git_repo?, fn "/tmp/not-a-checkout" -> false end)
-
-    attrs = %{
-      name: "Not A Checkout",
-      github_repo: "example/not-a-checkout-#{System.unique_integer([:positive])}",
-      github_installation_id: 44_444,
-      key: "NAC",
-      default_branch: "main",
-      clone_path: "/tmp/not-a-checkout"
-    }
-
-    assert {:error, changeset} = Projects.create_project(scope, attrs)
-    assert %{clone_path: ["is not a git repository"]} = errors_on(changeset)
   end
 
   test "returns error changeset on duplicate github_repo" do
@@ -100,8 +78,7 @@ defmodule Rail.Projects.Actions.CreateProjectTest do
       github_repo: repo,
       github_installation_id: 11_111,
       key: "FIRST",
-      default_branch: "main",
-      clone_path: "/tmp/first"
+      default_branch: "main"
     }
 
     assert {:ok, %Project{github_repo: ^repo}} = Projects.create_project(scope, attrs)
@@ -121,8 +98,7 @@ defmodule Rail.Projects.Actions.CreateProjectTest do
       github_repo: repo,
       github_installation_id: 22_222,
       key: "UNAUTH",
-      default_branch: "main",
-      clone_path: "/tmp/unauth"
+      default_branch: "main"
     }
 
     assert {:error, :not_authorized} = Projects.create_project(scope, attrs)
@@ -136,8 +112,7 @@ defmodule Rail.Projects.Actions.CreateProjectTest do
       github_repo: repo,
       github_installation_id: 33_333,
       key: "NIL",
-      default_branch: "main",
-      clone_path: "/tmp/nil"
+      default_branch: "main"
     }
 
     assert {:error, :not_authorized} = Projects.create_project(nil, attrs)

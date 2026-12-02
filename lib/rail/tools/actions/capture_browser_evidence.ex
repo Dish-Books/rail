@@ -1,12 +1,11 @@
 defmodule Rail.Tools.Actions.CaptureBrowserEvidence do
   @moduledoc """
-  Saves a screenshot of the browser in the task's QA folder under a name Rail chooses, so no path arrives
-  from outside; a finding that cites the path attaches a copy. A screen state's shot goes in that state's
-  own folder, named for when it was taken, so its shots sort oldest first. The caller also gets a smaller
-  copy to show the agent, while the file keeps the page at full size.
+  Takes a screenshot of the browser and names its path in the task's QA folder, so no path arrives from outside;
+  a finding that cites the path attaches a copy. A screen state's shot goes in that state's own folder, named for
+  when it was taken, so its shots sort oldest first. The caller also gets a smaller copy to show the agent, while the
+  picture it keeps is the page at full size.
   """
 
-  alias Rail.Pipeline.Schemas.Task
   alias Rail.Tools.BrowserSession
 
   @settle """
@@ -27,17 +26,17 @@ defmodule Rail.Tools.Actions.CaptureBrowserEvidence do
   @preview_within 1568
 
   @doc """
-  Captures the page as `name` and returns `{:ok, path, preview}`: the path relative to the task's QA folder,
-  which is what a finding's evidence cites, and the picture as a JPEG whose longest side is at most
+  Captures the page as `name` and returns `{:ok, path, picture, preview}`: the path relative to the task's QA folder,
+  which is what a finding's evidence cites, the JPEG to keep there, and a copy whose longest side is at most
   #{@preview_within} pixels. `opts` takes the screen state's `:key` and the `:width` to lay the page out at.
   """
-  def capture_browser_evidence(session, %Task{scratch_path: scratch_path}, name, opts \\ []) do
+  def capture_browser_evidence(session, name, opts \\ []) do
     width = opts[:width]
 
     :global.trans({{:capture_browser_evidence, session}, self()}, fn ->
       with {:ok, _sized} <- size(session, width) do
         try do
-          capture(session, scratch_path, name, opts[:key])
+          capture(session, name, opts[:key])
         after
           unsize(session, width)
         end
@@ -59,7 +58,7 @@ defmodule Rail.Tools.Actions.CaptureBrowserEvidence do
   defp unsize(_session, nil), do: {:ok, nil}
   defp unsize(session, _width), do: BrowserSession.call(session, "Emulation.clearDeviceMetricsOverride", %{})
 
-  defp capture(session, scratch_path, name, key) do
+  defp capture(session, name, key) do
     with {:ok, _settled} <-
            BrowserSession.call(session, "Runtime.evaluate", %{
              expression: @settle,
@@ -86,11 +85,7 @@ defmodule Rail.Tools.Actions.CaptureBrowserEvidence do
           do: "screens/#{slug(key)}/#{System.os_time(:microsecond)}.jpg",
           else: "shots/#{slug(name)}-#{System.unique_integer([:positive])}.jpg"
 
-      path = Path.join([scratch_path, "qa", file])
-      File.mkdir_p!(Path.dirname(path))
-      File.write!(path, bytes)
-
-      {:ok, file, preview}
+      {:ok, file, bytes, preview}
     else
       true -> {:error, :flat_screenshot}
       :error -> {:error, :unreadable_screenshot}

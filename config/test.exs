@@ -49,5 +49,5 @@ config :rail, :speech, req_options: [plug: {Req.Test, Rail.Tools.Clients.Speech}
 config :rail, :triage_runner, false
 config :rail, :vertex, req_options: [plug: {Req.Test, Rail.Learnings.Clients.Vertex}, retry: false]
 config :rail, admission_lock: :caller
+config :rail, cache_root: Path.join(System.tmp_dir!(), "rail")
 config :rail, dev_routes: true
-config :rail, scratch_root: Path.join(System.tmp_dir!(), "rail")

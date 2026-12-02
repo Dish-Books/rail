@@ -5,6 +5,7 @@ defmodule RailWeb.Mcp.Tools.ListFindingsTest do
   alias Rail.Issues
   alias Rail.Pipeline
   alias Rail.Projects
+  alias Rail.Tools
   alias Rail.Users
 
   setup do
@@ -17,8 +18,7 @@ defmodule RailWeb.Mcp.Tools.ListFindingsTest do
         github_repo: "example/#{key}",
         github_installation_id: 1,
         key: key,
-        default_branch: "main",
-        clone_path: "/tmp/#{key}"
+        default_branch: "main"
       })
 
     {:ok, user} =
@@ -27,11 +27,8 @@ defmodule RailWeb.Mcp.Tools.ListFindingsTest do
     {:ok, user} = Users.update_user(system_scope(), user, %{project_ids: [project.id]})
     {:ok, issue} = Issues.create_issue(system_scope(), project, %{title: "Reviewed", owner_user_id: user.id})
     {:ok, task} = Pipeline.create_task(issue, :review)
-    on_exit(fn -> File.rm_rf(task.scratch_path) end)
-
-    shot = Path.join([task.scratch_path, "qa", "shots", "send-twice.png"])
-    File.mkdir_p!(Path.dirname(shot))
-    File.write!(shot, "png bytes")
+    stub_bucket()
+    stub(Tools, :get_sandbox_file, fn _task, _path -> {:ok, "png bytes"} end)
 
     {:ok, finding} =
       Pipeline.save_finding(task, %{

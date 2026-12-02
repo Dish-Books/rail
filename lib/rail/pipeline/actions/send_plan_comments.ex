@@ -34,7 +34,7 @@ defmodule Rail.Pipeline.Actions.SendPlanComments do
     task = Repo.get!(Task, task_id)
 
     with [_first | _rest] <- comments,
-         message = PlanComment.calculate_message(comments, Pipeline.read_design(task, pages: false)),
+         message = PlanComment.calculate_message(comments, Pipeline.read_design(task)),
          pictures = Enum.flat_map(comments, & &1.images),
          {:ok, delivery, _run} = sent <- Pipeline.send_message(scope, run, message, attachments: pictures) do
       if delivery == :queued, do: broadcast_plan_comments(task_id, user_id)

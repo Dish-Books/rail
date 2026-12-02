@@ -22,6 +22,7 @@ defmodule Rail.Mcp.Utils.RunToolDemoStart do
   import Rail.Mcp.Utils.NamedBrowser
 
   alias Rail.Issues.Schemas.Issue
+  alias Rail.Pipeline
   alias Rail.Pipeline.Schemas.Task
   alias Rail.Repo
   alias Rail.Tools
@@ -36,6 +37,7 @@ defmodule Rail.Mcp.Utils.RunToolDemoStart do
          nil <- device_take(task, opts[:os_process]),
          {:ok, name} <- filmed(task, arguments, opts) do
       _discarded = Tools.stop_browser_recording(task)
+      {:ok, _demo} = Pipeline.start_demo_take(task, :web)
       {:ok, recording} = Tools.start_browser_recording(task, name)
 
       with "" <> frame <- Tools.get_browser_frame(task, name), do: send(recording, {:browser_frame, task.id, name, frame})
@@ -43,20 +45,19 @@ defmodule Rail.Mcp.Utils.RunToolDemoStart do
       {:ok, "Recording. Everything from here is in the video, so do the walkthrough you rehearsed."}
     else
       true -> {:refused, "Not recording: the demo is off for this task's workflow, so it has no demo."}
-      {:idle, folder} -> device(Keyword.fetch!(opts, :os_process), folder)
-      {:recording, folder, _elapsed_ms} -> device(Keyword.fetch!(opts, :os_process), folder)
+      {:idle, platform} -> device(task, Keyword.fetch!(opts, :os_process), platform)
+      {:recording, platform, _elapsed_ms} -> device(task, Keyword.fetch!(opts, :os_process), platform)
       refused -> refused
     end
   end
 
-  defp device(%OsProcess{} = os_process, folder) do
-    for name <- ["captions.jsonl", "cuts.jsonl", "frames", "frames.jsonl", "take.json"],
-        do: File.rm_rf!(Path.join(folder, name))
+  defp device(%Task{} = task, %OsProcess{} = os_process, platform) do
+    folder = Task.platform_folder(task, "demo", platform)
+    for name <- ["frames", "frames.jsonl"], do: File.rm_rf!(Path.join(folder, name))
 
     case Tools.run_device(os_process, "record-start", file: Path.join(folder, "take.mp4")) do
       {:ok, _output} ->
-        File.mkdir_p!(folder)
-        File.write!(Path.join(folder, "take.json"), Jason.encode!(%{started_ms: System.system_time(:millisecond)}))
+        {:ok, _demo} = Pipeline.start_demo_take(task, platform, DateTime.utc_now())
         {:ok, "Recording the device's screen. Everything from here is in the video, so do the walkthrough you rehearsed."}
 
       {:error, {:failed, output}} ->

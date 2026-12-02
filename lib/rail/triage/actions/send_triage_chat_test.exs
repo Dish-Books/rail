@@ -55,13 +55,13 @@ defmodule Rail.Triage.Actions.SendTriageChatTest do
              Repo.get!(Thread, thread_id)
   end
 
-  test "a line of pictures alone keeps each in the thread's chat folder", %{thread: thread, scope: scope} do
-    on_exit(fn -> File.rm_rf(Thread.scratch_path(thread)) end)
+  test "a line of pictures alone keeps each in the bucket under the thread's chat", %{thread: thread, scope: scope} do
+    bucket = stub_bucket()
 
     assert {:ok, %ChatMessage{text: "", images: [file]}} =
              Triage.send_triage_chat(scope, thread, %{}, [%{name: "shot.webp", data: "webp bytes"}])
 
-    assert File.read!(Path.join([Thread.scratch_path(thread), "chat-images", file])) == "webp bytes"
+    assert bucket_objects(bucket) == %{"chats/triage/#{thread.id}/#{file}" => {"image/webp", "webp bytes"}}
     assert {:error, :not_an_image} = Triage.send_triage_chat(scope, thread, %{}, [%{name: "shot", data: "?"}])
   end
 

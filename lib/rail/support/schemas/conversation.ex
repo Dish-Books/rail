@@ -140,8 +140,7 @@ defmodule Rail.Support.Schemas.Conversation do
   Where a pass writes the conversation, the draft and its result, outside any repository.
   """
   def scratch_path(%__MODULE__{id: id, project_id: project_id}) do
-    root = Application.get_env(:rail, :scratch_root) || Path.join(File.cwd!(), "output")
-    Path.join([root, project_id, "support", id])
+    Path.join([Rail.scratch_root(), project_id, "support", id])
   end
 
   defp transcript_entry(%Message{} = message) do

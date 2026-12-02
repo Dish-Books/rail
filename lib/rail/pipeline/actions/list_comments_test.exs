@@ -41,9 +41,8 @@ defmodule Rail.Pipeline.Actions.ListCommentsTest do
       })
 
     {:ok, _ticket} = Pipeline.save_plan(task, %{title: "Comments", description: "- List every comment."})
-    File.mkdir_p!(Path.join([task.scratch_path, "qa", "screens", "tray"]))
-    File.write!(Path.join([task.scratch_path, "qa", "screens", "tray", "1.jpg"]), "jpeg")
-    {:ok, _shot} = Pipeline.save_screen(task, %{key: "tray", label: "Tray", file: "screens/tray/1.jpg"})
+    Req.Test.stub(Rail.Storage.Clients.ObjectStorage, &Plug.Conn.send_resp(&1, 200, ""))
+    {:ok, _shot} = Pipeline.save_screen(task, %{key: "tray", label: "Tray", file: "screens/tray/1.jpg", picture: "jpeg"})
 
     {:ok, finding} =
       Pipeline.save_finding(task, %{

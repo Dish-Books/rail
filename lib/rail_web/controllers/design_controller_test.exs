@@ -17,16 +17,12 @@ defmodule RailWeb.DesignControllerTest do
 
     {:ok, issue} = Issues.create_issue(system_scope(), project, %{title: "Issue", description: "Design Controller"})
     {:ok, task} = Pipeline.create_task(issue, :plan)
-    design_dir = Path.join(task.scratch_path, "design")
-    File.mkdir_p!(design_dir)
-    on_exit(fn -> File.rm_rf(task.scratch_path) end)
+    bucket = stub_bucket()
+    put_design(task, [%{key: "cards", title: "Cards", html: "<h1>Cards</h1>", png: "png bytes"}], bucket: bucket)
+    put_bucket_object(bucket, "tasks/#{task.id}/design/stray.html", "text/html", "<h1>Not an option</h1>")
+    page = "tasks/#{task.id}/design/cards.html"
 
-    File.write!(Path.join(design_dir, "manifest.json"), ~s({"options": [{"key": "cards", "title": "Cards"}]}))
-    File.write!(Path.join(design_dir, "cards.html"), "<h1>Cards</h1>")
-    File.write!(Path.join(design_dir, "cards.png"), "png bytes")
-    File.write!(Path.join(design_dir, "stray.html"), "<h1>Not an option</h1>")
-
-    %{conn: log_in_user(conn, user), task: task, design_dir: design_dir}
+    %{conn: log_in_user(conn, user), task: task, bucket: bucket, page: page}
   end
 
   test "serves an option's page sandboxed away from Rail's origin", %{conn: conn, task: task} do
@@ -59,12 +55,15 @@ defmodule RailWeb.DesignControllerTest do
   test "a page linking Rail's kit by its local address loads the kit from Rail's own origin", %{
     conn: conn,
     task: task,
-    design_dir: dir
+    bucket: bucket,
+    page: page
   } do
     local = "http://localhost:#{RailWeb.Endpoint.config(:http)[:port]}/design-kit"
 
-    File.write!(
-      Path.join(dir, "cards.html"),
+    put_bucket_object(
+      bucket,
+      page,
+      "text/html",
       ~s(<script src="#{local}/tailwind.js"></script><link rel="stylesheet" href="#{local}/phosphor.css"><h1>Cards</h1>)
     )
 
@@ -77,8 +76,10 @@ defmodule RailWeb.DesignControllerTest do
       refute html =~ "localhost"
     end
 
-    File.write!(
-      Path.join(dir, "cards.html"),
+    put_bucket_object(
+      bucket,
+      page,
+      "text/html",
       ~s(<script src="file:///srv/rail/scratch/t1/design-kit/tailwind.js"></script>)
     )
 
@@ -87,18 +88,28 @@ defmodule RailWeb.DesignControllerTest do
     refute html =~ "file://"
   end
 
-  test "a page saved linking the CDNs is served exactly as saved", %{conn: conn, task: task, design_dir: dir} do
+  test "a page saved linking the CDNs is served exactly as saved", %{
+    conn: conn,
+    task: task,
+    bucket: bucket,
+    page: path
+  } do
     page =
       ~s(<script src="https://cdn.jsdelivr.net/npm/@tailwindcss/browser@4"></script><link rel="stylesheet" href="https://unpkg.com/@phosphor-icons/web@2.1.1/src/regular/style.css"><h1>Cards</h1>)
 
-    File.write!(Path.join(dir, "cards.html"), page)
+    put_bucket_object(bucket, path, "text/html", page)
 
     assert conn |> get(~p"/tasks/#{task.id}/design/cards") |> html_response(200) == page
   end
 
-  test "a page asked for at an earlier version is served as it is now", %{conn: conn, task: task, design_dir: dir} do
+  test "a page asked for at an earlier version is served as it is now", %{
+    conn: conn,
+    task: task,
+    bucket: bucket,
+    page: page
+  } do
     %{options: [%{html_version: before}]} = Pipeline.read_design(task)
-    File.write!(Path.join(dir, "cards.html"), "<h1>Cards, without the links</h1>")
+    put_bucket_object(bucket, page, "text/html", "<h1>Cards, without the links</h1>")
 
     conn = get(conn, ~p"/tasks/#{task.id}/design/cards?v=#{before}")
 
@@ -113,11 +124,15 @@ defmodule RailWeb.DesignControllerTest do
     assert get_resp_header(conn, "cache-control") == ["private, no-cache"]
   end
 
-  test "serves nothing the manifest does not name", %{conn: conn, task: task, design_dir: dir} do
+  test "serves no option the designer did not save, nor one the bucket lost", %{
+    conn: conn,
+    task: task,
+    bucket: bucket
+  } do
     assert conn |> get(~p"/tasks/#{task.id}/design/stray") |> response(404)
     assert conn |> get(~p"/tasks/tsk_missing/design/cards") |> response(404)
 
-    File.rm!(Path.join(dir, "cards.png"))
+    delete_bucket_object(bucket, "tasks/#{task.id}/design/cards.png")
     assert conn |> get(~p"/tasks/#{task.id}/design/cards/screenshot") |> response(404)
   end
 

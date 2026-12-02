@@ -11,7 +11,8 @@ defmodule Rail.Git.Actions.RemoveTaskCheckout do
   @doc """
   Removes `task`'s repository and its sandbox, with the checkout on its disk. Returns `:ok`.
   """
-  def remove_task_checkout(%Project{clone_path: clone_path}, %Task{checkout_path: path} = task) when is_binary(path) do
+  def remove_task_checkout(%Project{} = project, %Task{checkout_path: path} = task) when is_binary(path) do
+    clone_path = Project.clone_path(project)
     repo = Task.repo_path(task)
     :ok = Tools.end_task_sandbox(task)
     Enum.each([path <> ".new", repo <> ".new"], &File.rm_rf!/1)

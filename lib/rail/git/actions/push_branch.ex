@@ -9,6 +9,8 @@ defmodule Rail.Git.Actions.PushBranch do
   The push goes from the project's clone, which fetches the commit from the task's
   repository after the checkout has synced into it, and pushes it with its own config.
   No hook runs, the project's or anyone's, and no git of Rail's runs where a sandbox writes.
+  The clone and the repository are made first when Rail's disk has lost them, and each
+  commit pushed is recorded as a `BranchPush`, which `check_push/1` reads.
 
   The receipt is `refs/ci-receipts/<tree>`, as the checkout holds it after CI wrote it
   there, and goes up only with the CI run that passed on that commit: Rail never vouches
@@ -23,6 +25,7 @@ defmodule Rail.Git.Actions.PushBranch do
   import Rail.Git.Utils.WithCloneLock
 
   alias Rail.Git
+  alias Rail.Git.Schemas.BranchPush
   alias Rail.Pipeline.Schemas.Task
   alias Rail.Projects.Schemas.Project
   alias Rail.Repo
@@ -49,14 +52,20 @@ defmodule Rail.Git.Actions.PushBranch do
   def push_branch(%Scope{}, %Task{}, nil), do: {:error, "git could not say which commit the branch is on."}
 
   defp push(%Task{branch_name: branch} = task, sha, ci_passed?) do
-    %Project{clone_path: clone_path} = project = Repo.get!(Project, task.project_id)
+    project = Repo.get!(Project, task.project_id)
     repo = Task.repo_path(task)
 
     with true <- sha =~ ~r/\A[0-9a-f]{40}([0-9a-f]{24})?\z/ || {:error, "#{inspect(sha)} is not a commit SHA."},
+         {:ok, _checkout} <- Git.get_or_create_checkout(project, task),
          _synced = Git.sync_checkout(task, fresh: true),
+         {:ok, clone_path} <- Git.ensure_clone(project),
          {:ok, env} <- Git.credential_env(project),
          {:ok, receipt} <- with_clone_lock(clone_path, fn -> take(clone_path, repo, sha, ci_passed?) end),
          :ok <- git_push(clone_path, ["#{sha}:refs/heads/#{branch}" | receipt], env) do
+      %BranchPush{task_id: task.id, project_id: task.project_id}
+      |> BranchPush.changeset(%{branch: branch, sha: sha})
+      |> Repo.insert!()
+
       track(repo, branch, sha)
     end
   end

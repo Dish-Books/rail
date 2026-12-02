@@ -2,6 +2,7 @@ defmodule Rail.Git.Actions.PushBranchTest do
   use Rail.DataCase, async: true
 
   alias Rail.Git
+  alias Rail.Git.Schemas.BranchPush
   alias Rail.GitHub.Client
   alias Rail.Tools.Schemas.OsProcess
 
@@ -30,6 +31,27 @@ defmodule Rail.Git.Actions.PushBranchTest do
     assert git!(remote, ["rev-parse", "feature"]) == sha <> "\n"
     assert git!(repo, ["rev-parse", "refs/remotes/origin/feature"]) == sha <> "\n"
     refute Git.branch_unpushed?(task)
+  end
+
+  test "records each commit it pushes as the task's branch", %{scope: scope, task: %{id: task_id} = task, sha: sha} do
+    assert :ok = Git.push_branch(scope, task, sha)
+
+    assert [%BranchPush{task_id: ^task_id, branch: "feature", sha: ^sha}] =
+             Repo.all(from p in BranchPush, where: p.task_id == ^task_id)
+  end
+
+  test "makes the task's repository again when Rail's disk lost it, and pushes what the sandbox syncs into it", %{
+    scope: scope,
+    task: task,
+    repo: repo,
+    remote: remote,
+    sha: sha
+  } do
+    File.rm_rf!(repo)
+
+    assert :ok = Git.push_branch(scope, task, sha)
+    assert git!(remote, ["rev-parse", "feature"]) == sha <> "\n"
+    assert git!(repo, ["rev-parse", "refs/remotes/origin/feature"]) == sha <> "\n"
   end
 
   test "pushes the commit it is given, not one committed since", %{

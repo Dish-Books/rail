@@ -1684,7 +1684,7 @@ defmodule RailWeb.Live.RunConversation do
 
   defp no_screen?(%{selected_run: %Run{} = run, task: task} = assigns) do
     plan_run?(assigns) and not Run.running?(run) and
-      not match?(%{options: [_first | _rest]}, Pipeline.read_design(task, pages: false))
+      not match?(%{options: [_first | _rest]}, Pipeline.read_design(task))
   end
 
   defp no_screen?(_assigns), do: false

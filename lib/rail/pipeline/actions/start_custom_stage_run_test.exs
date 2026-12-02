@@ -54,9 +54,8 @@ defmodule Rail.Pipeline.Actions.StartCustomStageRunTest do
       approved_at: DateTime.utc_now()
     })
 
-    File.mkdir_p!(Path.join(task.scratch_path, "stages"))
-    File.write!(Path.join([task.scratch_path, "stages", "1-missing-strings.md"]), "12 keys.\n")
-    File.write!(Path.join([task.scratch_path, "stages", "4-license-check.md"]), "My own last save.\n")
+    put_stage_output(task, 1, "Missing strings", "12 keys.")
+    put_stage_output(task, 4, "License check", "My own last save.")
 
     expect(Tools, :start_os_process, fn %Run{} = spawned, ["-p", prompt, "--model", ^model | _rest] = argv ->
       assert "Check each changed dependency against LICENSES.md." in argv

@@ -7,6 +7,7 @@ defmodule Rail.Mcp.Actions.CallRunToolBrowserTest do
   alias Rail.Pipeline
   alias Rail.Roles
   alias Rail.Roles.Schemas.Role
+  alias Rail.Storage.Clients.ObjectStorage
   alias Rail.Tools
   alias Rail.Tools.BrowserSession
   alias Rail.Tools.Schemas.OsProcess
@@ -100,18 +101,16 @@ defmodule Rail.Mcp.Actions.CallRunToolBrowserTest do
   end
 
   test "another take discards the one before it", %{context: context, task: task} do
-    captions = Path.join([task.scratch_path, "demo", "captions.jsonl"])
-
     {:ok, _rolling} = Mcp.call_run_tool(%{context | role: %Role{stage: :demo}}, "demo_start", %{"browser" => "demo"})
 
     {:ok, _said} =
       Mcp.call_run_tool(%{context | role: %Role{stage: :demo}}, "demo_say", %{"text" => "A take that went wrong"})
 
-    assert File.exists?(captions)
+    assert [_said] = Pipeline.list_demo_beats(task)
 
     {:ok, _again} = Mcp.call_run_tool(%{context | role: %Role{stage: :demo}}, "demo_start", %{"browser" => "demo"})
 
-    refute File.exists?(captions)
+    assert [] = Pipeline.list_demo_beats(task)
   end
 
   test "a caption is filed under the demo and says when it landed", %{context: context, task: task} do
@@ -124,12 +123,7 @@ defmodule Rail.Mcp.Actions.CallRunToolBrowserTest do
 
     assert said =~ "Said at 0:00"
 
-    assert [%{"text" => "Entering a bill for Sysco"}] =
-             [task.scratch_path, "demo", "captions.jsonl"]
-             |> Path.join()
-             |> File.read!()
-             |> String.split("\n", trim: true)
-             |> Enum.map(&Jason.decode!/1)
+    assert [%{text: "Entering a bill for Sysco"}] = Pipeline.list_demo_beats(task)
   end
 
   test "the log carries the caption and the moment it landed", %{context: context, run: run} do
@@ -153,7 +147,7 @@ defmodule Rail.Mcp.Actions.CallRunToolBrowserTest do
     assert {:ok, %{"content" => [%{"text" => "Cut at 0:00." <> _left_out}]}} =
              Mcp.call_run_tool(%{context | role: %Role{stage: :demo}}, "demo_cut", %{})
 
-    assert File.exists?(Path.join([task.scratch_path, "demo", "cuts.jsonl"]))
+    assert %{cuts: [0]} = Pipeline.get_demo(task)
 
     log = run |> Pipeline.list_run_events() |> Enum.map_join("\n", & &1.line)
 
@@ -250,6 +244,7 @@ defmodule Rail.Mcp.Actions.CallRunToolBrowserTest do
     end)
 
     assert {:ok, _drained} = Mcp.call_run_tool(context, "browser_problems", %{"browser" => "explorer 2"})
+    Req.Test.expect(ObjectStorage, &Plug.Conn.send_resp(&1, 200, ""))
     assert {:ok, _filed} = Mcp.call_run_tool(context, "qa_shot", %{"name" => "Signed in", "browser" => "explorer 2"})
 
     assert {:error, {:refused, "`browser` is a name" <> _rest}} =
@@ -305,6 +300,8 @@ defmodule Rail.Mcp.Actions.CallRunToolBrowserTest do
   end
 
   test "a screenshot is described rather than located, and attached", %{context: context, task: task} do
+    Req.Test.expect(ObjectStorage, &Plug.Conn.send_resp(&1, 200, ""))
+
     assert {:ok,
             %{
               "content" => [
@@ -315,7 +312,8 @@ defmodule Rail.Mcp.Actions.CallRunToolBrowserTest do
              Mcp.call_run_tool(context, "qa_shot", %{"name" => "The bill total as rendered", "browser" => "explorer-1"})
 
     assert {:ok, _jpeg} = Base.decode64(data)
-    assert [_saved] = Path.wildcard(Path.join([task.scratch_path, "qa", "shots", "the-bill-total-as-rendered-*.jpg"]))
+    assert [%{file: "shots/the-bill-total-as-rendered-" <> _name}] = Rail.Repo.all(Rail.Pipeline.Schemas.QaShot)
+    refute File.exists?(Path.join([task.scratch_path, "qa", "shots"]))
   end
 
   test "the browser's own complaints are drained, not accumulated", %{context: context} do

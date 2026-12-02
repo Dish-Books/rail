@@ -49,22 +49,22 @@ defmodule Rail.Pipeline.Actions.AnswerQuestionTest do
     assert Pipeline.list_run_events(run) == []
   end
 
-  test "an answer can be pictures alone, kept in the task's attachments folder", %{run: run} do
-    on_exit(fn -> File.rm_rf(run.task.scratch_path) end)
+  test "an answer can be pictures alone, kept in the bucket for the task's agents", %{run: run} do
+    bucket = stub_bucket()
     question = Repo.insert!(%Question{task_id: run.task_id, run_id: run.id, prompt: "Which layout?"})
 
     assert {:ok, %Question{status: :answered, answer: nil, images: [file]}} =
              Pipeline.answer_question(system_scope(), question, " ", images: [%{name: "Mock.PNG", data: "PNG"}])
 
     assert file =~ ~r/\A[0-9a-f-]{36}\.png\z/
-    assert File.read!(Path.join([run.task.scratch_path, "attachments", file])) == "PNG"
+    assert bucket_objects(bucket) == %{"tasks/#{run.task_id}/attachments/#{file}" => {"image/png", "PNG"}}
 
     assert {:error, :not_an_image} =
              Pipeline.answer_question(system_scope(), question, "See", images: [%{name: "spec.pdf", data: "PDF"}])
   end
 
   test "a changed answer keeps the pictures it is told to and adds new ones after them", %{run: run} do
-    on_exit(fn -> File.rm_rf(run.task.scratch_path) end)
+    stub_bucket()
     question = Repo.insert!(%Question{task_id: run.task_id, run_id: run.id, prompt: "Which layout?"})
     images = [%{name: "a.png", data: "A"}, %{name: "b.png", data: "B"}]
 

@@ -43,7 +43,6 @@ defmodule Rail.Pipeline.Actions.StartEngineerRun do
   """
   def start_engineer_run(%Run{task: %Task{} = task, role: %Role{} = role} = run) do
     task = Repo.preload(task, [:project, issue: [comments: :replies]])
-    File.mkdir_p!(task.scratch_path)
     behind = prepare_turn(%{run | task: task})
 
     prompt =
@@ -164,7 +163,8 @@ defmodule Rail.Pipeline.Actions.StartEngineerRun do
 
   defp design(%Task{} = task) do
     with %{picked: key, options: options} when is_binary(key) <- Pipeline.read_design(task),
-         %{title: title, html: html} = option when is_binary(html) <- Enum.find(options, &(&1.key == key)) do
+         %{title: title} = option <- Enum.find(options, &(&1.key == key)),
+         {:ok, html} <- Pipeline.get_design_file(task, key, :page) do
       page = @data_uri |> Regex.replace(html, &leave_out_data_uri/2) |> String.trim()
 
       if String.length(page) <= @page_limit do

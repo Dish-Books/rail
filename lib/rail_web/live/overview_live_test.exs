@@ -23,6 +23,7 @@ defmodule RailWeb.OverviewLiveTest do
   alias Rail.Roles
   alias Rail.Roles.Schemas.Role
   alias Rail.Scope
+  alias Rail.Tools
   alias Rail.Tools.Schemas.OsProcess
   alias Rail.Users
 
@@ -190,7 +191,6 @@ defmodule RailWeb.OverviewLiveTest do
                github_installation_id: 111,
                key: "P1OVW",
                default_branch: "main",
-               clone_path: "/tmp/p1",
                active: true
              })
 
@@ -201,7 +201,6 @@ defmodule RailWeb.OverviewLiveTest do
                github_installation_id: 222,
                key: "P2OVW",
                default_branch: "main",
-               clone_path: "/tmp/p2",
                active: true
              })
 
@@ -246,7 +245,6 @@ defmodule RailWeb.OverviewLiveTest do
                github_installation_id: 333,
                key: "PRE",
                default_branch: "main",
-               clone_path: "/tmp/preset",
                active: true
              })
 
@@ -486,9 +484,7 @@ defmodule RailWeb.OverviewLiveTest do
       {:ok, %Run{id: run_id}} = Pipeline.create_run(Map.put(done, :task_id, task.id))
 
       assert {:ok, view, _html} = live(conn, ~p"/")
-      path = Path.join([task.scratch_path, "fix_plans", "#{task.issue.identifier}.json"])
-      File.mkdir_p!(Path.dirname(path))
-      File.write!(path, Jason.encode!(%{round: 1, findings: [], comments: [], plan: "p", covered_comments: 0}))
+      put_fix_plan(task, %{round: 1, findings: [], comments: [], plan: "p", covered_comments: 0})
 
       view |> element("#up-next-finalize-#{run_id}") |> render_click()
 
@@ -546,9 +542,7 @@ defmodule RailWeb.OverviewLiveTest do
           started_at: DateTime.utc_now()
         })
 
-      path = Path.join([task.scratch_path, "fix_plans", "#{task.issue.identifier}.json"])
-      File.mkdir_p!(Path.dirname(path))
-      File.write!(path, Jason.encode!(%{round: 1, findings: [], comments: [%{number: 1, kind: "diff", text: "Why?"}]}))
+      put_fix_plan(task, %{round: 1, findings: [], comments: [%{number: 1, kind: "diff", text: "Why?"}]})
       {:ok, _saved} = Pipeline.save_fix_plan(task, %{"plan" => "### What changes\n\n#### Comment 1\n\nAnswered."})
 
       assert {:ok, view, _html} = live(conn, ~p"/")
@@ -1247,14 +1241,7 @@ defmodule RailWeb.OverviewLiveTest do
     } do
       now = DateTime.utc_now()
       task = task_for.("Warn on duplicate bills", %{stage: :plan})
-      design_dir = Path.join(task.scratch_path, "design")
-      File.mkdir_p!(design_dir)
-      on_exit(fn -> File.rm_rf(task.scratch_path) end)
-
-      File.write!(
-        Path.join(design_dir, "manifest.json"),
-        ~s({"options": [{"key": "a", "title": "A"}, {"key": "b", "title": "B"}, {"key": "c", "title": "C"}]})
-      )
+      put_design(task, for(key <- ["a", "b", "c"], do: %{key: key, title: String.upcase(key)}))
 
       {:ok, design_run} =
         Pipeline.create_run(%{
@@ -1394,9 +1381,8 @@ defmodule RailWeb.OverviewLiveTest do
       assert has_element?(lead_view, queued)
       refute has_element?(owner_view, "#up-next-featured-#{run_id}")
 
-      design = Path.join(task.scratch_path, "design")
-      File.mkdir_p!(design)
-      for file <- ["cards.html", "cards.png"], do: File.write!(Path.join(design, file), "cards")
+      stub_bucket()
+      stub(Tools, :get_sandbox_file, fn _task, _path -> {:ok, "cards"} end)
 
       {:ok, _option} =
         Pipeline.save_design_option(task, %{"key" => "cards", "title" => "Cards", "summary" => "As cards."})
@@ -2054,8 +2040,7 @@ defmodule RailWeb.OverviewLiveTest do
           github_repo: "example/other-ovw",
           github_installation_id: 444,
           key: "OTHOVW",
-          default_branch: "main",
-          clone_path: "/tmp/other"
+          default_branch: "main"
         })
 
       mine = task_for.("Work in this project", %{})
@@ -2096,8 +2081,7 @@ defmodule RailWeb.OverviewLiveTest do
           github_repo: "example/other-ovw",
           github_installation_id: 444,
           key: "OTHOVW",
-          default_branch: "main",
-          clone_path: "/tmp/other"
+          default_branch: "main"
         })
 
       {:ok, other_role} =
@@ -2370,8 +2354,7 @@ defmodule RailWeb.OverviewLiveTest do
           github_repo: "example/other-ovw",
           github_installation_id: 444,
           key: "OTHOVW",
-          default_branch: "main",
-          clone_path: "/tmp/other"
+          default_branch: "main"
         })
 
       mine = task_for.("My work here", %{})

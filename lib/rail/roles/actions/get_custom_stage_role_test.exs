@@ -13,8 +13,7 @@ defmodule Rail.Roles.Actions.GetCustomStageRoleTest do
         github_repo: "org/custom-stage-role",
         github_installation_id: 4405,
         key: "CSR",
-        default_branch: "main",
-        clone_path: "/tmp/repos/custom-stage-role"
+        default_branch: "main"
       })
       |> Repo.insert!()
 

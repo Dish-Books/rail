@@ -4,6 +4,7 @@ defmodule Rail.Tools.Utils.LaunchSandboxTest do
   alias Rail.Issues.Schemas.Issue
   alias Rail.Pipeline
   alias Rail.Pipeline.Schemas.Task
+  alias Rail.Pipeline.Schemas.TaskAttachment
   alias Rail.Projects
   alias Rail.Roles
   alias Rail.Tools
@@ -29,8 +30,7 @@ defmodule Rail.Tools.Utils.LaunchSandboxTest do
         github_repo: "example/#{key}",
         github_installation_id: 1,
         key: key,
-        default_branch: "main",
-        clone_path: clone_path
+        default_branch: "main"
       })
 
     model = "claude-launch-#{System.unique_integer([:positive])}"
@@ -130,17 +130,20 @@ defmodule Rail.Tools.Utils.LaunchSandboxTest do
     scratch_path: scratch_path
   } do
     for {path, data} <- [
-          {"design/manifest.json", "{}"},
           {"design/plan-a.html", "the designer's own"},
-          {"qa/evidence/F-1/1-log.txt", "log"},
-          {"reports/qa.md", "report"},
-          {"attachments/a.png", "png"},
-          {"demo/frames/1.jpg", "Rail's alone"},
-          {"reviews/big.json", :binary.copy("x", 10 * 1_048_576 + 1)}
+          {"demo/frames/1.jpg", "Rail's alone"}
         ] do
       File.mkdir_p!(Path.dirname(Path.join(scratch_path, path)))
       File.write!(Path.join(scratch_path, path), data)
     end
+
+    task = Repo.get!(Task, run.task_id)
+    bucket = stub_bucket()
+    put_design(task, [%{key: "plan-a", title: "Plan A"}])
+    put_bucket_object(bucket, "tasks/#{task.id}/attachments/a.png", "image/png", "png")
+    Repo.insert!(%TaskAttachment{task_id: task.id, project_id: task.project_id, name: "a.png"})
+
+    put_report(task, :qa, "report")
 
     assert {:ok, %OsProcess{} = os_process} =
              Tools.start_os_process(run, ["-p", "Build it.", "--append-system-prompt", "Be brief."])
@@ -150,13 +153,11 @@ defmodule Rail.Tools.Utils.LaunchSandboxTest do
     sent = Map.new(files, &{&1["path"], Base.decode64!(&1["data"])})
 
     assert sent[system_prompt] == "Be brief."
-    assert sent[Path.join(scratch_path, "design/manifest.json")] == "{}"
-    assert sent[Path.join(scratch_path, "qa/evidence/F-1/1-log.txt")] == "log"
-    assert sent[Path.join(scratch_path, "reports/qa.md")] == "report"
+    assert %{"options" => [%{"key" => "plan-a"}]} = Jason.decode!(sent[Path.join(scratch_path, "design/manifest.json")])
+    assert sent[Path.join(scratch_path, "reports/qa.md")] == "report\n"
     assert sent[Path.join(scratch_path, "attachments/a.png")] == "png"
     refute Map.has_key?(sent, Path.join(scratch_path, "design/plan-a.html"))
     refute Map.has_key?(sent, Path.join(scratch_path, "demo/frames/1.jpg"))
-    refute Map.has_key?(sent, Path.join(scratch_path, "reviews/big.json"))
   end
 
   test "a design turn gets a copy of Rail's design kit in its scratch folder, and no other turn does", %{
@@ -193,23 +194,16 @@ defmodule Rail.Tools.Utils.LaunchSandboxTest do
     refute Enum.any?(Jason.decode!(Repo.reload!(building).launch)["files"], &(&1["path"] =~ "design-kit"))
   end
 
-  test "a turn that resumes a conversation finds it where its CLI looks, put back from the account's copy", %{
-    backend: backend,
-    run: run,
-    checkout_path: checkout_path
+  test "a turn that resumes a conversation is sent no copy of it: the conversation is on its task's disk", %{
+    run: run
   } do
-    session_dir = Backend.session_dir(backend, checkout_path)
-    File.mkdir_p!(session_dir)
-    File.write!(Path.join(session_dir, "conv-1.jsonl"), ~s({"type":"user"}\n))
-
     {:ok, run} = Pipeline.update_run(run, %{conversation_id: "conv-1"})
 
     assert {:ok, %OsProcess{} = os_process} =
              Tools.start_os_process(run, ["-p", "Go on.", "--resume", "conv-1"])
 
-    assert %{"files" => [_config, transcript]} = Jason.decode!(Repo.reload!(os_process).launch)
-    assert transcript["path"] == Path.join(Backend.sandbox_session_dir(checkout_path), "conv-1.jsonl")
-    assert Base.decode64!(transcript["data"]) == ~s({"type":"user"}\n)
+    assert %{"argv" => ["claude", "-p", "--resume", "conv-1"], "files" => [%{"path" => "/tmp/rail-claude/.claude.json"}]} =
+             Jason.decode!(Repo.reload!(os_process).launch)
   end
 
   test "a command gets no way to Claude", %{run: run} do

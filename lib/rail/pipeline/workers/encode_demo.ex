@@ -1,8 +1,9 @@
 defmodule Rail.Pipeline.Workers.EncodeDemo do
   @moduledoc """
-  Encodes the take the demo recorder just saved, and publishes it as the video on the issue and the pull
-  request. One job per task and platform while one is queued or running, so a write-up saved twice encodes once; a
-  demo on iOS or Android is encoded from its own folder, as the frames its device recording became.
+  Encodes the take the demo recorder just saved, keeps the video in Rail's bucket for the panel, and publishes it on
+  the issue and the pull request. One job per task and platform while one is queued or running, so a write-up saved
+  twice encodes once; a demo on iOS or Android is encoded from its own folder, as the frames its device recording
+  became. The frames are working files on Rail's disk, so a take a deploy wiped says it has to be recorded again.
 
   Each caption is spoken first, with Gemini's text-to-speech, and the voice-over is mixed into the video once it
   is encoded. A voiced take is timed by how long each line takes to say, each starting as its action lands, and a
@@ -14,6 +15,8 @@ defmodule Rail.Pipeline.Workers.EncodeDemo do
     queue: :issues,
     max_attempts: 2,
     unique: [keys: [:task_id, :platform], states: [:available, :scheduled, :executing, :retryable], period: :infinity]
+
+  import Ecto.Query
 
   alias Rail.GitHub.Client, as: GitHub
   alias Rail.Issues
@@ -28,11 +31,12 @@ defmodule Rail.Pipeline.Workers.EncodeDemo do
   alias Rail.Roles
   alias Rail.Roles.Schemas.Role
   alias Rail.Scope
+  alias Rail.Storage
   alias Rail.Tools
 
   @impl Oban.Worker
   def perform(%Oban.Job{args: %{"task_id" => task_id} = args}) do
-    platform = Map.get(%{"ios" => :ios, "android" => :android}, args["platform"])
+    platform = Map.get(%{"ios" => :ios, "android" => :android}, args["platform"], :web)
 
     case Repo.get(Task, task_id) do
       %Task{} = task -> encode(Repo.preload(task, :issue), platform)
@@ -46,7 +50,11 @@ defmodule Rail.Pipeline.Workers.EncodeDemo do
     if File.dir?(Path.join(directory, "frames")) do
       encoded(task, directory, platform)
     else
-      say(task, "The demo recorder never called demo_start, so nothing was recorded.")
+      say(
+        task,
+        "Nothing was recorded: the demo recorder never called demo_start, or Rail restarted during the take and its " <>
+          "frames went with it. Record the demo again."
+      )
     end
 
     Pipeline.broadcast_output_saved(task)
@@ -57,16 +65,23 @@ defmodule Rail.Pipeline.Workers.EncodeDemo do
     beats = Pipeline.list_demo_beats(task, platform)
     voice = voice_over(task, directory, beats)
 
+    cuts =
+      case Pipeline.get_demo(task, platform) do
+        %Demo{cuts: cuts} -> cuts
+        nil -> []
+      end
+
     encoded =
       if voice,
-        do: Tools.encode_recording(directory, Enum.zip_with(beats, voice, &{&1.recorded_ms, &2}), :spoken),
-        else: Tools.encode_recording(directory, Enum.map(beats, &{&1.recorded_ms, DemoBeat.reading_ms(&1)}), :reading)
+        do: Tools.encode_recording(directory, Enum.zip_with(beats, voice, &{&1.recorded_ms, &2}), :spoken, cuts),
+        else:
+          Tools.encode_recording(directory, Enum.map(beats, &{&1.recorded_ms, DemoBeat.reading_ms(&1)}), :reading, cuts)
 
     case encoded do
-      {:ok, _video, video_times} ->
-        timed(directory, beats, video_times)
+      {:ok, video, video_times} ->
+        timed(beats, video_times)
         if voice, do: voiced(task, directory, video_times)
-        published(task, platform)
+        kept(task, platform, video)
 
       {:error, :nothing_recorded} ->
         say(task, "The browser painted no frames, so there is no demo to watch.")
@@ -103,38 +118,49 @@ defmodule Rail.Pipeline.Workers.EncodeDemo do
     end
   end
 
-  defp timed(directory, beats, video_times) do
-    lines =
-      beats
-      |> Enum.zip(video_times)
-      |> Enum.map(fn {%DemoBeat{} = beat, video_ms} ->
-        [
-          Jason.encode_to_iodata!(%{
-            at_ms: beat.recorded_ms,
-            video_ms: video_ms,
-            text: beat.text,
-            criterion: beat.criterion
-          }),
-          "\n"
-        ]
-      end)
+  defp timed(beats, video_times) do
+    ids = Enum.map(beats, &to_string(&1.id))
 
-    File.write!(Path.join(directory, "captions.jsonl"), lines)
+    Repo.update_all(
+      from(b in DemoBeat,
+        join: v in fragment("SELECT * FROM unnest(?::text[], ?::integer[]) AS v(id, video_ms)", ^ids, ^video_times),
+        on: v.id == b.id,
+        update: [set: [video_ms: v.video_ms]]
+      ),
+      []
+    )
   end
 
-  defp published(%Task{} = task, platform) do
+  defp kept(%Task{id: task_id} = task, platform, video) do
+    key = "tasks/#{task_id}/demo/#{platform}/demo.webm"
+
+    with {:ok, bytes} <- File.read(video),
+         :ok <- Storage.put_object(key, "video/webm", bytes) do
+      Repo.insert!(%Demo{task_id: task_id, platform: platform, video: key},
+        on_conflict: {:replace, [:video, :updated_at]},
+        conflict_target: [:task_id, :platform]
+      )
+
+      published(task, platform, bytes)
+    else
+      {:error, reason} -> say(task, "The demo was encoded but could not be kept: #{inspect(reason)}")
+    end
+  end
+
+  defp published(%Task{} = task, platform, video) do
     case Pipeline.read_demo(task, platform) do
-      %Demo{} = demo -> publish(task, demo, platform)
+      %Demo{} = demo -> publish(task, demo, platform, video)
       nil -> say(task, "The demo recorder did not save a write-up, so the demo was not published.")
     end
   end
 
-  defp publish(%Task{issue: %Issue{} = issue} = task, %Demo{} = demo, platform) do
+  defp publish(%Task{issue: %Issue{} = issue} = task, %Demo{} = demo, platform, video) do
     %Project{} = project = Repo.get!(Project, task.project_id)
-    name = if platform, do: "#{issue.identifier}-#{platform}-demo.webm", else: "#{issue.identifier}-demo.webm"
 
-    with {:ok, video} <- File.read(Path.join(Task.platform_folder(task, "demo", platform), "demo.webm")),
-         {:ok, asset_url} <- Issues.upload_asset(%{issue | project: project}, name, "video/webm", video),
+    name =
+      if platform == :web, do: "#{issue.identifier}-demo.webm", else: "#{issue.identifier}-#{platform}-demo.webm"
+
+    with {:ok, asset_url} <- Issues.upload_asset(%{issue | project: project}, name, "video/webm", video),
          {:ok, _comment} <- Issues.comment(Scope.for_system(), issue, %{body: comment(demo, asset_url, platform)}),
          :ok <- link_from_pull_request(project, task, asset_url, platform) do
       :ok
@@ -147,7 +173,7 @@ defmodule Rail.Pipeline.Workers.EncodeDemo do
     String.trim("## #{heading(platform)}: #{title}\n\n#{summary}") <> "\n\n[Watch the demo](#{asset_url})"
   end
 
-  defp heading(nil), do: "Demo"
+  defp heading(:web), do: "Demo"
   defp heading(:ios), do: "iOS demo"
   defp heading(:android), do: "Android demo"
 

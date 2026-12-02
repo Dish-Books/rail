@@ -60,11 +60,11 @@ defmodule Rail.Support.Actions.SendSupportChatTest do
     assert_enqueued(worker: RunSupportAgent, args: %{"conversation_id" => conversation_id})
   end
 
-  test "a message of pictures alone keeps each in the conversation's chat folder", %{
+  test "a message of pictures alone keeps each in the bucket under the conversation's chat", %{
     conversation: %{id: conversation_id} = conversation,
     user: user
   } do
-    on_exit(fn -> File.rm_rf(Conversation.scratch_path(conversation)) end)
+    bucket = stub_bucket()
 
     assert {:ok, %ChatMessage{text: "", images: [first, second]}} =
              Support.send_support_chat(Scope.for_user(user), conversation, %{"text" => ""}, [
@@ -72,9 +72,11 @@ defmodule Rail.Support.Actions.SendSupportChatTest do
                %{name: "b.jpg", data: "second"}
              ])
 
-    folder = Path.join(Conversation.scratch_path(conversation), "chat-images")
-    assert File.read!(Path.join(folder, first)) == "first"
-    assert File.read!(Path.join(folder, second)) == "second"
+    assert bucket_objects(bucket) == %{
+             "chats/support/#{conversation_id}/#{first}" => {"image/png", "first"},
+             "chats/support/#{conversation_id}/#{second}" => {"image/jpeg", "second"}
+           }
+
     assert String.ends_with?(second, ".jpg")
     assert_enqueued(worker: RunSupportAgent, args: %{"conversation_id" => conversation_id})
   end

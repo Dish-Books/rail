@@ -1,12 +1,15 @@
 defmodule Rail.Git.Actions.GetOrCreateCheckout do
   @moduledoc false
 
+  import Ecto.Query
   import Rail.Git.Utils.TaskBranch
   import Rail.Git.Utils.WithCloneLock
 
   alias Rail.Git
+  alias Rail.Git.Schemas.BranchPush
   alias Rail.Pipeline.Schemas.Task
   alias Rail.Projects.Schemas.Project
+  alias Rail.Repo
   alias Rail.Tools
 
   @doc """
@@ -14,9 +17,9 @@ defmodule Rail.Git.Actions.GetOrCreateCheckout do
   over its socket (`Rail.Git.checkout_params/2`).
 
   The repository is bare and Rail's: its config is Rail's own, its objects are borrowed from the project's clone, and
-  it holds the branch, the remote branches Rail fetched, and what the checkout last synced into it. A task with a pull
-  request continues its branch as `origin` has it; any other starts a new one from `origin/<default branch>`, fetched
-  first.
+  it holds the branch, the remote branches Rail fetched, and what the checkout last synced into it. It is a cache: one
+  Rail's disk lost is made again the same way. A task with a pull request, or whose branch Rail has pushed, continues
+  its branch as `origin` has it; any other starts a new one from `origin/<default branch>`, fetched first.
   """
   def get_or_create_checkout(%Project{} = project, %Task{checkout_path: path} = task) when is_binary(path) do
     repo = Task.repo_path(task)
@@ -52,7 +55,8 @@ defmodule Rail.Git.Actions.GetOrCreateCheckout do
     end
   end
 
-  defp init(%Project{clone_path: clone, default_branch: default}, building) do
+  defp init(%Project{default_branch: default} = project, building) do
+    clone = Project.clone_path(project)
     ref = "refs/remotes/origin/#{default}"
 
     with {:ok, format} <- git(clone, ["rev-parse", "--show-object-format"]),
@@ -84,10 +88,15 @@ defmodule Rail.Git.Actions.GetOrCreateCheckout do
   defp branch(%Project{} = project, %Task{} = task, building) do
     branch = task_branch(task)
 
-    if is_integer(task.pr_number),
+    if is_integer(task.pr_number) or pushed?(task, branch),
       do: Git.fetch_branch(project, building, branch),
       else: new_branch(project, building, branch)
   end
+
+  defp pushed?(%Task{id: task_id}, branch) when is_binary(task_id),
+    do: Repo.exists?(from p in BranchPush, where: p.task_id == ^task_id and p.branch == ^branch)
+
+  defp pushed?(%Task{id: nil}, _branch), do: false
 
   defp new_branch(%Project{default_branch: default}, building, branch),
     do: ok(git(building, ["branch", "--no-track", branch, "origin/#{default}"]))

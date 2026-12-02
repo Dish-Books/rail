@@ -5,50 +5,63 @@ defmodule Rail.Pipeline.Actions.SaveDesignOptionTest do
   alias Rail.Pipeline
   alias Rail.Pipeline.Schemas.Round
   alias Rail.Repo
+  alias Rail.Tools
 
   setup %{project: project} do
     {:ok, issue} = Issues.create_issue(system_scope(), project, %{title: "Issue", description: "Save Design Option"})
     {:ok, task} = Pipeline.create_task(issue, :plan)
     dir = Path.join(task.scratch_path, "design")
-    File.mkdir_p!(dir)
+    bucket = stub_bucket()
 
-    for key <- ["round-bar", "inline", "drawer", "fourth"], file <- ["#{key}.html", "#{key}.png"] do
-      File.write!(Path.join(dir, file), "<html>#{key}</html>")
-    end
+    stub(Tools, :get_sandbox_file, fn _task, path ->
+      case Path.basename(path) do
+        "missing" <> _ext -> {:error, :missing}
+        file -> {:ok, "<html>#{file}</html>"}
+      end
+    end)
 
-    on_exit(fn -> File.rm_rf(task.scratch_path) end)
     Phoenix.PubSub.subscribe(Rail.PubSub, "outputs:#{task.id}")
 
-    %{task: task, dir: dir, option: %{"key" => "round-bar", "title" => "Round bar above the diff", "summary" => "A bar."}}
+    %{
+      task: task,
+      dir: dir,
+      bucket: bucket,
+      option: %{"key" => "round-bar", "title" => "Round bar above the diff", "summary" => "A bar."}
+    }
   end
 
-  test "an option with its page and screenshot is added to the manifest and broadcast", %{
+  test "an option with its page and screenshot is kept with both in the bucket and broadcast", %{
     task: %{id: task_id} = task,
+    bucket: bucket,
     option: option
   } do
-    assert {:ok, %{key: "round-bar", title: "Round bar above the diff", good_at: [], html: "<html>round-bar</html>"}} =
+    assert {:ok, %{key: "round-bar", title: "Round bar above the diff", good_at: [], html_version: version}} =
              Pipeline.save_design_option(task, option)
 
+    assert version =~ ~r/\A[\w-]{16}\z/
     assert %{options: [%{key: "round-bar"}], picked: nil} = Pipeline.read_design(task)
     assert_received {:output_saved, ^task_id}
+
+    assert bucket_objects(bucket) == %{
+             "tasks/#{task_id}/design/round-bar.html" => {"text/html", "<html>round-bar.html</html>"},
+             "tasks/#{task_id}/design/round-bar.png" => {"image/png", "<html>round-bar.png</html>"}
+           }
   end
 
-  test "the page and screenshot the designer wrote in the sandbox are what Rail keeps and reads", %{
-    task: task,
-    dir: dir
-  } do
+  test "the page and screenshot are read from the task's sandbox", %{task: %{id: task_id} = task, dir: dir} do
     html = Path.join(dir, "sandboxed.html")
     png = Path.join(dir, "sandboxed.png")
 
-    expect(Rail.Tools, :fetch_scratch_file, 2, fn
-      %{id: id}, ^html when id == task.id -> File.write(html, "<main>new</main>")
-      %{id: id}, ^png when id == task.id -> File.write(png, "png")
+    expect(Tools, :get_sandbox_file, 2, fn
+      %{id: ^task_id}, ^html -> {:ok, "<main>new</main>"}
+      %{id: ^task_id}, ^png -> {:ok, "png"}
     end)
 
-    assert {:ok, %{key: "sandboxed", html: "<main>new</main>"}} =
+    assert {:ok, %{key: "sandboxed"}} =
              Pipeline.save_design_option(task, %{"key" => "sandboxed", "title" => "Sandboxed", "summary" => "S."})
 
-    assert File.read!(png) == "png"
+    assert {:ok, "<main>new</main>"} = Pipeline.get_design_file(task, "sandboxed", :page)
+    assert {:ok, "png"} = Pipeline.get_design_file(task, "sandboxed", :screenshot)
   end
 
   test "an option saved after the plan was sent takes it back from the tech leads and tells Overview", %{
@@ -73,15 +86,17 @@ defmodule Rail.Pipeline.Actions.SaveDesignOptionTest do
     assert %Round{ready_at: ^sent_at} = Pipeline.read_plan(task)
   end
 
-  test "an option without its page or screenshot is refused naming each", %{task: task, dir: dir, option: option} do
-    File.rm!(Path.join(dir, "inline.html"))
-    File.rm!(Path.join(dir, "inline.png"))
-
-    assert {:error, changeset} = Pipeline.save_design_option(task, %{option | "key" => "inline"})
+  test "an option without its page or screenshot is refused naming each, keeping nothing", %{
+    task: task,
+    bucket: bucket,
+    option: option
+  } do
+    assert {:error, changeset} = Pipeline.save_design_option(task, %{option | "key" => "missing"})
     assert %{page: [page], screenshot: [screenshot]} = errors_on(changeset)
-    assert page =~ "inline.html does not exist yet"
-    assert screenshot =~ "inline.png does not exist yet"
+    assert page =~ "missing.html does not exist yet"
+    assert screenshot =~ "missing.png does not exist yet"
     assert Pipeline.read_design(task) == nil
+    assert bucket_objects(bucket) == %{}
   end
 
   test "a bad key or a blank title is refused", %{task: task, option: option} do
@@ -93,8 +108,11 @@ defmodule Rail.Pipeline.Actions.SaveDesignOptionTest do
     {:ok, _first} = Pipeline.save_design_option(task, option)
     {:ok, _inline} = Pipeline.save_design_option(task, %{option | "key" => "inline", "title" => "Inline"})
 
-    assert {:ok, %{title: "Renamed", costs: ["44px"]}} =
-             Pipeline.save_design_option(task, Map.merge(option, %{"title" => "Renamed", "costs" => ["44px"]}))
+    assert {:ok, %{title: "Renamed", costs: ["44px"], assumptions: ""}} =
+             Pipeline.save_design_option(
+               task,
+               Map.merge(option, %{"title" => "Renamed", "costs" => ["44px", " "], "assumptions" => nil})
+             )
 
     assert %{options: [%{key: "round-bar", title: "Renamed"}, %{key: "inline"}]} = Pipeline.read_design(task)
   end
@@ -120,43 +138,26 @@ defmodule Rail.Pipeline.Actions.SaveDesignOptionTest do
            } = Pipeline.read_design(task)
   end
 
-  test "after a pick from four options every other key is refused, a new one too", %{
+  test "after a pick every other key is refused, a new one too, and the picked one can be saved", %{
     task: task,
-    dir: dir,
     option: option
   } do
-    for key <- ["round-bar", "inline", "drawer", "fourth"],
-        do: {:ok, _saved} = Pipeline.save_design_option(task, %{option | "key" => key})
+    put_design(task, [%{key: "round-bar", title: "Round bar"}, %{key: "fourth", title: "Fourth"}], picked: "fourth")
 
-    File.write!(Path.join(dir, "picked"), "fourth")
-    File.write!(Path.join(dir, "fifth.html"), "<html>fifth</html>")
-    File.write!(Path.join(dir, "fifth.png"), "png")
-
-    for key <- ["round-bar", "inline", "drawer", "fifth"] do
+    for key <- ["round-bar", "fifth"] do
       assert {:error, changeset} = Pipeline.save_design_option(task, %{option | "key" => key})
       assert %{key: ["is not the picked option fourth, the only one that can be saved now"]} = errors_on(changeset)
     end
 
-    assert {:ok, %{key: "fourth"}} = Pipeline.save_design_option(task, %{option | "key" => "fourth"})
+    assert {:ok, %{key: "fourth", summary: "Refined."}} =
+             Pipeline.save_design_option(task, %{option | "key" => "fourth", "summary" => "Refined."})
+
+    assert %{picked: "fourth"} = Pipeline.read_design(task)
   end
 
-  test "after a pick only the picked key can be saved", %{task: task, dir: dir, option: option} do
-    {:ok, _saved} = Pipeline.save_design_option(task, option)
-    File.write!(Path.join(dir, "picked"), "round-bar")
+  test "an option on a task whose workflow turned Design off is refused", %{task: task, option: option} do
+    Repo.preload(task, :issue).issue |> Ecto.Changeset.change(skipped_steps: [:design]) |> Repo.update!()
 
-    assert {:error, changeset} = Pipeline.save_design_option(task, %{option | "key" => "inline"})
-    assert %{key: ["is not the picked option round-bar, the only one that can be saved now"]} = errors_on(changeset)
-
-    assert {:ok, %{key: "round-bar", summary: "Refined."}} =
-             Pipeline.save_design_option(task, %{option | "summary" => "Refined."})
-  end
-
-  test "an entry in the manifest that is not an object is dropped on the rewrite", %{task: task, dir: dir, option: option} do
-    File.write!(Path.join(dir, "manifest.json"), ~s({"options": ["junk", {"key": "inline", "title": "Inline"}]}))
-
-    assert {:ok, _saved} = Pipeline.save_design_option(task, option)
-
-    assert %{"options" => [%{"key" => "inline"}, %{"key" => "round-bar"}]} =
-             dir |> Path.join("manifest.json") |> File.read!() |> Jason.decode!()
+    assert {:error, {:step_off, :design}} = Pipeline.save_design_option(Repo.reload!(task), option)
   end
 end

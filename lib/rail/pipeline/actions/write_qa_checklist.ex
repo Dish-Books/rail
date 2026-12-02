@@ -1,13 +1,13 @@
 defmodule Rail.Pipeline.Actions.WriteQaChecklist do
   @moduledoc """
-  Writes the checklist a QA pass is working to into its task's scratch directory.
+  Saves the checklist a QA pass is working to for its task and platform.
 
   The whole list every time, because it is a statement of the pass rather than a
   journal of it: the rows are written before anything is driven and each one
   carries whatever it has come to since. `Rail.Pipeline.record_qa_check/4` marks a
   row off by handing the list back through here.
 
-  A second call replaces the file, so a pass that re-plans mid-way says so rather
+  A second call replaces the list, so a pass that re-plans mid-way says so rather
   than leaving a row nobody will reach. One thing survives it: a row whose key
   was already on the list and had been run keeps its outcome, marked as carried.
 
@@ -16,12 +16,11 @@ defmodule Rail.Pipeline.Actions.WriteQaChecklist do
   as they were answered rather than being driven a second time for no reason.
   """
 
-  import Rail.Pipeline.Utils.WriteScratchFile
-
   alias Rail.Pipeline
   alias Rail.Pipeline.Schemas.QaCheck
   alias Rail.Pipeline.Schemas.QaChecklist
   alias Rail.Pipeline.Schemas.Task
+  alias Rail.Repo
 
   @doc """
   Records `checks` as `task`'s checklist for `platform`, web's by default, and returns it, or the changeset that
@@ -31,13 +30,19 @@ defmodule Rail.Pipeline.Actions.WriteQaChecklist do
     changeset = QaChecklist.changeset(%QaChecklist{}, %{checks: checks})
 
     with {:ok, %QaChecklist{} = checklist} <- Ecto.Changeset.apply_action(changeset, :insert) do
-      checklist = %{checklist | checks: Enum.map(checklist.checks, &carry(&1, answered(task, platform)))}
-      path = Path.join(Task.platform_folder(task, "qa", platform), "checklist.json")
+      checks = Enum.map(checklist.checks, &carry(&1, answered(task, platform)))
 
-      write_scratch_file(path, Jason.encode_to_iodata!(%{checks: Enum.map(checklist.checks, &row/1)}))
+      {:ok, saved} =
+        Repo.insert(
+          %{checklist | project_id: task.project_id, task_id: task.id, platform: platform || :web, checks: checks},
+          on_conflict: {:replace, [:checks, :updated_at]},
+          conflict_target: [:task_id, :platform],
+          returning: true
+        )
+
       Pipeline.broadcast_output_saved(task)
 
-      {:ok, checklist}
+      {:ok, saved}
     end
   end
 
@@ -57,16 +62,4 @@ defmodule Rail.Pipeline.Actions.WriteQaChecklist do
   end
 
   defp carry(%QaCheck{} = check, _answered), do: check
-
-  defp row(%QaCheck{} = check) do
-    %{
-      key: check.key,
-      title: check.title,
-      group: check.group,
-      criterion: check.criterion,
-      outcome: check.outcome,
-      note: check.note,
-      carried: check.carried
-    }
-  end
 end
