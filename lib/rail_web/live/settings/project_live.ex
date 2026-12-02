@@ -50,7 +50,23 @@ defmodule RailWeb.Settings.ProjectLive do
       |> assign(:slack_channel_options, [])
       |> assign(:learnings_channel_name, nil)
 
-    case {socket.assigns.live_action, params} do
+    with {:edit, %{"id" => id}} <- {socket.assigns.live_action, params},
+         {:ok, project} <- Projects.get_project(id) do
+      stored = Projects.list_slack_channels(project)
+
+      socket =
+        socket
+        |> assign(:page_title, project.name)
+        |> assign(:project, project)
+        |> assign(:show_new, false)
+        |> read_env(project)
+        |> assign_channels(stored)
+        |> assign(:slack_channel_options, if(connected?(socket), do: slack_channel_options(stored), else: []))
+        |> assign(:learnings_channel_name, if(connected?(socket), do: LearningsChannelPicker.channel_name(project)))
+        |> assign_form(project, %{}, nil)
+
+      {:ok, socket}
+    else
       {:new, _params} ->
         socket =
           socket
@@ -62,27 +78,8 @@ defmodule RailWeb.Settings.ProjectLive do
 
         {:ok, socket}
 
-      {:edit, %{"id" => id}} ->
-        case Projects.get_project(id) do
-          {:ok, project} ->
-            stored = Projects.list_slack_channels(project)
-
-            socket =
-              socket
-              |> assign(:page_title, project.name)
-              |> assign(:project, project)
-              |> assign(:show_new, false)
-              |> read_env(project)
-              |> assign_channels(stored)
-              |> assign(:slack_channel_options, if(connected?(socket), do: slack_channel_options(stored), else: []))
-              |> assign(:learnings_channel_name, if(connected?(socket), do: LearningsChannelPicker.channel_name(project)))
-              |> assign_form(project, %{}, nil)
-
-            {:ok, socket}
-
-          {:error, :not_found} ->
-            {:ok, push_navigate(socket, to: ~p"/settings/projects")}
-        end
+      {:error, :not_found} ->
+        {:ok, push_navigate(socket, to: ~p"/settings/projects")}
     end
   end
 
@@ -676,7 +673,14 @@ defmodule RailWeb.Settings.ProjectLive do
   end
 
   def handle_event("validate", %{"project" => params}, socket) do
-    socket = socket |> assign(:outcome, nil) |> assign_form(socket.assigns.project || %Project{}, params, :validate)
+    previous = socket.assigns
+
+    socket =
+      socket
+      |> assign(:outcome, nil)
+      |> assign_form(previous.project || %Project{}, params, :validate)
+      |> keep_refusals(previous)
+
     {:noreply, socket}
   end
 
@@ -740,22 +744,22 @@ defmodule RailWeb.Settings.ProjectLive do
     {:noreply, socket}
   end
 
-  def handle_info({:project_changed, id}, %{assigns: %{project: %Project{id: id} = previous}} = socket) do
+  def handle_info({:project_changed, id}, %{assigns: %{project: %Project{id: id} = previous_project}} = socket) do
+    previous = socket.assigns
     {:ok, project} = Projects.get_project(id)
-    kept = Map.take(socket.assigns.params, Enum.map(socket.assigns.unsaved_fields, &Atom.to_string/1))
-    name = LearningsChannelPicker.channel_name(project, previous, socket.assigns.learnings_channel_name)
-    %{changeset: refused, channels_error: channels_error} = socket.assigns
+    kept = Map.take(previous.params, Enum.map(previous.unsaved_fields, &Atom.to_string/1))
+    name = LearningsChannelPicker.channel_name(project, previous_project, previous.learnings_channel_name)
 
     socket =
       socket
       |> assign(:project, project)
       |> assign(:page_title, project.name)
-      |> assign(:projects, update_list_item(socket.assigns.projects, project))
+      |> assign(:projects, update_list_item(previous.projects, project))
       |> assign(:learnings_channel_name, name)
       |> merge_channels(Projects.list_slack_channels(project))
       |> reread_env(project)
-      |> assign_form(project, kept, refused.action)
-      |> keep_refusals(refused, channels_error)
+      |> assign_form(project, kept, previous.changeset.action)
+      |> keep_refusals(previous)
 
     {:noreply, socket}
   end
@@ -904,13 +908,15 @@ defmodule RailWeb.Settings.ProjectLive do
     assign_changeset(socket, changeset, params)
   end
 
-  defp keep_refusals(%{assigns: %{outcome: :error}} = socket, refused, channels_error) do
+  defp keep_refusals(socket, %{changeset: refused, params: refused_params, channels_error: channels_error}) do
     %{changeset: changeset, params: params, unsaved_fields: fields, channels_unsaved: channels_unsaved} = socket.assigns
 
     fields_carried =
       for {field, _error} = error <- refused.errors,
           field in fields,
           not Keyword.has_key?(changeset.errors, field),
+          key = Atom.to_string(field),
+          params[key] == refused_params[key],
           do: error
 
     carried =
@@ -921,8 +927,6 @@ defmodule RailWeb.Settings.ProjectLive do
     changeset = %{changeset | errors: changeset.errors ++ carried, valid?: changeset.valid? and carried == []}
     assign_changeset(socket, changeset, params)
   end
-
-  defp keep_refusals(socket, _refused, _channels_error), do: socket
 
   defp assign_changeset(socket, changeset, params) do
     socket
@@ -1288,30 +1292,6 @@ defmodule RailWeb.Settings.ProjectLive do
             id={"project-#{@platform}-ci-timeout-input"}
             form="project-form"
             value={@settings.ci_timeout_minutes}
-            class="mt-1 block w-full rounded-md border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1.5 text-sm text-slate-900 dark:text-slate-100"
-          />
-        </label>
-        <label class="text-xs text-slate-500 dark:text-slate-400">
-          CPUs
-          <input
-            type="number"
-            min="1"
-            name={"#{@name}[reserved_cpus]"}
-            id={"project-#{@platform}-cpus-input"}
-            form="project-form"
-            value={@settings.reserved_cpus}
-            class="mt-1 block w-full rounded-md border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1.5 text-sm text-slate-900 dark:text-slate-100"
-          />
-        </label>
-        <label class="text-xs text-slate-500 dark:text-slate-400">
-          Memory, GB
-          <input
-            type="number"
-            min="1"
-            name={"#{@name}[reserved_memory_gb]"}
-            id={"project-#{@platform}-memory-input"}
-            form="project-form"
-            value={@settings.reserved_memory_gb}
             class="mt-1 block w-full rounded-md border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1.5 text-sm text-slate-900 dark:text-slate-100"
           />
         </label>

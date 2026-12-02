@@ -342,6 +342,38 @@ defmodule RailWeb.Settings.ProjectLiveTest do
     refute has_element?(view, "#project-status-error")
   end
 
+  test "a refused Key stays beside it while the admin types elsewhere, and goes once the Key changes", %{
+    admin_conn: conn,
+    admin: admin,
+    app: app
+  } do
+    {:ok, other} =
+      Projects.create_project(Scope.for_user(admin), %{
+        name: "Other",
+        github_repo: "example/other-#{System.unique_integer([:positive])}",
+        github_installation_id: 9,
+        key: "OTHKEY#{System.unique_integer([:positive])}",
+        default_branch: "main"
+      })
+
+    assert {:ok, view, _html} = live(conn, ~p"/settings/projects/#{app.id}")
+    view |> form("#project-form", %{"project" => %{"key" => other.key}}) |> render_change()
+    view |> element("#save-project-button") |> render_click()
+    assert has_element?(view, "#project-key-error", "has already been taken")
+
+    view |> form("#project-form", %{"project" => %{"ci_command" => "mise run ci --seed 7"}}) |> render_change()
+
+    assert has_element?(view, "#project-key-error", "has already been taken")
+    assert has_element?(view, "#index-general-unsaved")
+    assert has_element?(view, "#project-status-unsaved", "Unsaved changes")
+
+    view |> form("#project-form", %{"project" => %{"ci_command" => "mise run ci --seed 8"}}) |> render_change()
+    assert has_element?(view, "#project-key-error", "has already been taken")
+
+    view |> form("#project-form", %{"project" => %{"key" => "FREEKEY"}}) |> render_change()
+    refute has_element?(view, "#project-key-error")
+  end
+
   test "a project with issues keeps its key, and says so", %{admin_conn: conn, github_project: project} do
     github_issue(project)
 
@@ -377,7 +409,6 @@ defmodule RailWeb.Settings.ProjectLiveTest do
             "platform" => "ios",
             "toolchain_command" => "bin/setup --ci",
             "ci_command" => "bin/ios-ci",
-            "reserved_memory_gb" => "6",
             "env" => "DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer"
           },
           "1" => %{"platform" => "android", "ci_command" => "bin/android-ci"}
@@ -397,7 +428,6 @@ defmodule RailWeb.Settings.ProjectLiveTest do
                %{
                  platform: :ios,
                  toolchain_command: "bin/setup --ci",
-                 reserved_memory_gb: 6,
                  env: %{"DEVELOPER_DIR" => "/Applications/Xcode.app/Contents/Developer"}
                },
                %{platform: :android, ci_command: "bin/android-ci"}
@@ -413,13 +443,15 @@ defmodule RailWeb.Settings.ProjectLiveTest do
       |> form("#project-form", %{
         "project" => %{
           "platform_paths" => "nowhere",
-          "platform_settings" => %{"0" => %{"platform" => "ios", "reserved_cpus" => "0", "env" => "not a variable"}}
+          "platform_settings" => %{"0" => %{"platform" => "ios", "ci_timeout_minutes" => "0", "env" => "not a variable"}}
         }
       })
       |> render_change()
 
     assert html =~ "Each line needs a glob"
-    assert html =~ "Reserved cpus must be at least 1 CPU"
+    assert html =~ "Ci timeout minutes must be at least a minute"
+    refute has_element?(view, "#project-ios-cpus-input")
+    refute has_element?(view, "#project-ios-memory-input")
     assert html =~ "each line is NAME=value"
   end
 
