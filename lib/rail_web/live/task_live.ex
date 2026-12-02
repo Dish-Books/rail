@@ -53,7 +53,7 @@ defmodule RailWeb.TaskLive do
   @frame_interval_ms 250
 
   @items ["issue", "plan", "children", "comments", "findings", "fix_plan", "diff", "screens", "demo", "browser"]
-  @plan_closed "Only Plan, and then the review agent, take messages. This is a record of what this agent did."
+  @plan_closed "Only Plan, the engineer and the review agent take messages, each while the task is at its stage. This is a record of what this agent did."
   @learnings_closed "This task is merged, so this conversation is closed."
 
   @agents [:plan, :engineer, :qa, :review, :demo, :review_lead]
@@ -984,6 +984,7 @@ defmodule RailWeb.TaskLive do
       case task.stage do
         :plan -> runs[:plan]
         :custom -> runs[Task.current_stage(task)]
+        :engineer -> runs[:engineer]
         _later -> runs[:review_lead]
       end
 

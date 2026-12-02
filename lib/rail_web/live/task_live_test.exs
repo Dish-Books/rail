@@ -3684,7 +3684,13 @@ defmodule RailWeb.TaskLiveTest do
              )
 
       assert {:ok, view, _html} = live(conn, ~p"/tasks/#{task.id}?item=plan&agent=plan")
-      assert has_element?(view, "#conversation-closed", "Only Plan, and then the review agent, take messages.")
+
+      assert has_element?(
+               view,
+               "#conversation-closed",
+               "Only Plan, the engineer and the review agent take messages, each while the task is at its stage."
+             )
+
       refute has_element?(view, "#chat-input")
     end
 
@@ -4242,7 +4248,7 @@ defmodule RailWeb.TaskLiveTest do
       %{task: task, role: role, engineer_run: engineer_run, repo: repo}
     end
 
-    test "a round asked through the tool shows no card while the turn runs, then takes the closed note's place", %{
+    test "a round asked through the tool shows no card while the turn runs, then takes the composer's place", %{
       conn: conn,
       task: task,
       engineer_run: run
@@ -4267,14 +4273,14 @@ defmodule RailWeb.TaskLiveTest do
         ])
 
       assert {:ok, view, _html} = live(conn, ~p"/tasks/#{task.id}?item=plan&agent=engineer")
-      assert has_element?(view, "#conversation-closed")
+      assert has_element?(view, "#chat-composer-form")
       refute has_element?(view, "[data-qa='question-card']")
 
       {:ok, _settled} = Pipeline.run_finished(os_process, %{exit_code: 0})
       send(view.pid, {:pipeline_changed, task.id})
 
       assert has_element?(view, "[data-qa='question-card'] #question-prompt", "Which database?")
-      refute has_element?(view, "#conversation-closed")
+      refute has_element?(view, "#chat-composer-form")
       refute render(view) =~ "Asked during"
       assert has_element?(view, "#question-option-0 [data-qa='recommended']", "Recommended")
       refute has_element?(view, "#question-option-1 [data-qa='recommended']")
@@ -4292,7 +4298,32 @@ defmodule RailWeb.TaskLiveTest do
       view |> element("#send-answers-button") |> render_click()
 
       refute has_element?(view, "[data-qa='question-card']")
-      assert has_element?(view, "#conversation-closed")
+      assert has_element?(view, "#chat-composer-form")
+      refute has_element?(view, "#conversation-closed")
+    end
+
+    test "a message typed to the engineer while the task is at Engineer goes to its run", %{
+      conn: conn,
+      task: task,
+      engineer_run: %Run{id: run_id} = run
+    } do
+      test = self()
+      stub(Git, :get_or_create_checkout, fn _project, task -> {:ok, task.checkout_path} end)
+
+      stub(Tools, :start_os_process, fn spawned, _argv ->
+        send(test, {:spawned, spawned.id})
+        {:ok, %OsProcess{run: spawned}}
+      end)
+
+      assert {:ok, view, _html} = live(conn, ~p"/tasks/#{task.id}?item=plan")
+
+      assert has_element?(view, "#conversation-agent-engineer[aria-current='true'] .pi-chat-text")
+      refute has_element?(view, "#conversation-closed")
+
+      view |> form("#chat-composer-form", %{"message" => "Name the flag after the setting"}) |> render_submit()
+
+      assert_receive {:spawned, ^run_id}
+      assert Enum.any?(Pipeline.list_run_events(run), &(&1.line =~ "Name the flag after the setting"))
     end
 
     test "working in the question card does not read the diff, the checkout or CI again", %{
@@ -4457,7 +4488,7 @@ defmodule RailWeb.TaskLiveTest do
       assert has_element?(
                view,
                "#conversation-closed",
-               "Only Plan, and then the review agent, take messages. This is a record of what this agent did."
+               "Only Plan, the engineer and the review agent take messages, each while the task is at its stage. This is a record of what this agent did."
              )
 
       view |> with_target("#conversation-tab-root") |> render_click("send_chat", %{"message" => "One more thing"})
