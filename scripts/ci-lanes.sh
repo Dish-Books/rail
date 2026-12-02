@@ -142,8 +142,14 @@ lane_host() {
     "test" "cd host && ./coverage.sh"
 }
 
+lane_chart() {
+  staged_gate chart \
+    "lint" "helm lint charts/rail --strict -f charts/rail/ci/gke-values.yaml" \
+    "template" "helm template rail charts/rail -f charts/rail/ci/gke-values.yaml >/dev/null"
+}
+
 usage() {
-  echo "usage: ci-lanes.sh prelude | lane <dev|tests|tooling|credo|runner|host> | receipt" >&2
+  echo "usage: ci-lanes.sh prelude | lane <dev|tests|tooling|credo|runner|host|chart> | receipt" >&2
   exit 2
 }
 

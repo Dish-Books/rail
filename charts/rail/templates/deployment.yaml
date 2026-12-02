@@ -1,0 +1,149 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "rail.fullname" . }}
+  labels:
+    {{- include "rail.labels" . | nindent 4 }}
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      {{- include "rail.selectorLabels" . | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "rail.selectorLabels" . | nindent 8 }}
+      annotations:
+        kubectl.kubernetes.io/default-container: rail
+        {{- with .Values.podAnnotations }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
+    spec:
+      serviceAccountName: {{ include "rail.serviceAccountName" . }}
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        fsGroup: 1000
+        seccompProfile:
+          type: RuntimeDefault
+      {{- if .Values.migrations.enabled }}
+      initContainers:
+        - name: migrate
+          image: "{{ .Values.image.repository }}:{{ .Values.image.tag | default .Chart.AppVersion }}"
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          args: ["eval", "Rail.Release.migrate()"]
+          envFrom:
+            - secretRef:
+                name: {{ required "existingSecret names the Secret holding Rail's credentials" .Values.existingSecret }}
+          env:
+            - name: PHX_HOST
+              value: {{ .Values.host | quote }}
+            - name: RAIL_SANDBOX_URL
+              value: {{ include "rail.sandboxUrl" . | quote }}
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]
+      {{- end }}
+      containers:
+        - name: rail
+          image: "{{ .Values.image.repository }}:{{ .Values.image.tag | default .Chart.AppVersion }}"
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          ports:
+            - name: http
+              containerPort: 4000
+            - name: sandbox-socket
+              containerPort: {{ .Values.sandboxes.socketPort }}
+          envFrom:
+            - secretRef:
+                name: {{ required "existingSecret names the Secret holding Rail's credentials" .Values.existingSecret }}
+          env:
+            - name: PHX_HOST
+              value: {{ required "host is the address people open Rail at" .Values.host | quote }}
+            - name: PORT
+              value: "4000"
+            - name: RAIL_CACHE_ROOT
+              value: /srv/rail
+            - name: RAIL_BACKENDS_ROOT
+              value: /srv/rail/backends
+            - name: RAIL_SANDBOX_URL
+              value: {{ include "rail.sandboxUrl" . | quote }}
+            - name: RAIL_SANDBOX_LISTEN_PORT
+              value: {{ .Values.sandboxes.socketPort | quote }}
+            - name: RAIL_PRIVATE_NETWORKS
+              value: {{ join "," .Values.sandboxes.privateNetworks | quote }}
+            - name: RAIL_K8S_NAMESPACE
+              value: {{ .Values.sandboxes.namespace | quote }}
+            - name: RAIL_K8S_DISK_GB
+              value: {{ .Values.sandboxes.diskGb | quote }}
+            {{- with .Values.sandboxes.storageClass }}
+            - name: RAIL_K8S_STORAGE_CLASS
+              value: {{ . | quote }}
+            {{- end }}
+            {{- with .Values.sandboxes.nodeSelector }}
+            - name: RAIL_K8S_NODE_SELECTOR
+              value: {{ include "rail.pairs" . | quote }}
+            {{- end }}
+            {{- with .Values.sandboxes.tolerations }}
+            - name: RAIL_K8S_TOLERATIONS
+              value: {{ include "rail.tolerations" . | quote }}
+            {{- end }}
+            {{- with .Values.sandboxes.browserImage }}
+            - name: RAIL_K8S_BROWSER_IMAGE
+              value: {{ . | quote }}
+            {{- end }}
+            {{- range $name, $value := .Values.env }}
+            - name: {{ $name }}
+              value: {{ $value | quote }}
+            {{- end }}
+          volumeMounts:
+            - name: cache
+              mountPath: /srv/rail
+          startupProbe:
+            httpGet:
+              path: /_health
+              port: http
+            periodSeconds: 5
+            failureThreshold: 60
+          readinessProbe:
+            httpGet:
+              path: /_health
+              port: http
+            periodSeconds: 10
+          livenessProbe:
+            httpGet:
+              path: /_health
+              port: http
+            periodSeconds: 20
+            failureThreshold: 6
+          {{- with .Values.resources }}
+          resources:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]
+      volumes:
+        - name: cache
+          emptyDir:
+            sizeLimit: {{ .Values.cache.sizeLimit }}
+      {{- with .Values.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.tolerations }}
+      tolerations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.affinity }}
+      affinity:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}

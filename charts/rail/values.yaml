@@ -1,0 +1,64 @@
+image:
+  repository: ghcr.io/dish-books/rail
+  tag: ""
+  pullPolicy: IfNotPresent
+
+imagePullSecrets: []
+
+host: ""
+existingSecret: ""
+env: {}
+
+migrations:
+  enabled: true
+
+serviceAccount:
+  create: true
+  name: ""
+  googleServiceAccount: ""
+
+cache:
+  sizeLimit: 20Gi
+
+resources:
+  requests:
+    cpu: "1"
+    memory: 2Gi
+
+nodeSelector: {}
+tolerations: []
+affinity: {}
+podAnnotations: {}
+
+service:
+  type: ClusterIP
+  port: 4000
+
+ingress:
+  enabled: false
+  className: ""
+  annotations: {}
+  tls: []
+
+sandboxes:
+  namespace: rail-sandboxes
+  createNamespace: true
+  socketPort: 4001
+  url: ""
+  privateNetworks: []
+  storageClass: ""
+  diskGb: 20
+  nodeSelector: {}
+  tolerations: []
+  browserImage: ""
+  rbac:
+    create: true
+    user: ""
+  networkPolicy:
+    enabled: true
+    blockedCidrs:
+      - 10.0.0.0/8
+      - 100.64.0.0/10
+      - 169.254.0.0/16
+      - 172.16.0.0/12
+      - 192.168.0.0/16

@@ -6,7 +6,7 @@ RECEIPT_REF_PREFIX="refs/ci-receipts"
 
 RECEIPT_MAIN_REF="origin/main"
 
-ci_lanes() { echo "dev tests tooling credo runner host"; }
+ci_lanes() { echo "dev tests tooling credo runner host chart"; }
 
 lane_gates() {
   case $1 in
@@ -16,6 +16,7 @@ lane_gates() {
   credo) echo "credo_subproject" ;;
   runner) echo "runner" ;;
   host) echo "host" ;;
+  chart) echo "chart" ;;
   *) return 1 ;;
   esac
 }
@@ -23,11 +24,12 @@ lane_gates() {
 lane_paths() {
   echo "scripts mise.toml .pre-commit-config.yaml"
   case $1 in
-  dev | tests) echo ". :(exclude)runner :(exclude)host :(exclude)docs :(exclude).github :(exclude,glob)*.md" ;;
+  dev | tests) echo ". :(exclude)runner :(exclude)host :(exclude)charts :(exclude)docs :(exclude).github :(exclude,glob)*.md" ;;
   tooling) echo "assets" ;;
   credo) echo "credo" ;;
   runner) echo "runner" ;;
   host) echo "host" ;;
+  chart) echo "charts" ;;
   *) return 1 ;;
   esac
 }

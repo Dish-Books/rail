@@ -1,0 +1,18 @@
+host: rail.example.com
+existingSecret: rail-env
+serviceAccount:
+  googleServiceAccount: rail@example-project.iam.gserviceaccount.com
+sandboxes:
+  privateNetworks: ["10.52.0.0/14"]
+  storageClass: rail-hyperdisk
+  nodeSelector:
+    cloud.google.com/gke-nodepool: rail-sandboxes
+  tolerations:
+    - key: railai.dev/sandboxes
+      value: "true"
+      effect: NoSchedule
+ingress:
+  enabled: true
+  className: gce
+env:
+  POOL_SIZE: 20
