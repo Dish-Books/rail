@@ -965,7 +965,7 @@ defmodule RailWeb.TaskLive do
     |> assign(:task, task)
     |> assign(:page_title, task.issue.title)
     |> assign(:roles_map, Map.new(roles, &{&1.id, &1}))
-    |> assign(:open_item, open_item(socket.assigns.item, task, socket.assigns.parent))
+    |> assign(:open_item, kept_item(socket.assigns, task) || open_item(socket.assigns.item, task, socket.assigns.parent))
     |> assign(:rounds, rounds)
     |> assign_runs(runs, task)
     |> assign_sidebar(runs, task)
@@ -1129,6 +1129,9 @@ defmodule RailWeb.TaskLive do
       {:error, :not_found} -> nil
     end
   end
+
+  defp kept_item(%{item: nil, task: %Task{id: id}, open_item: item}, %Task{id: id}), do: item
+  defp kept_item(_assigns, %Task{}), do: nil
 
   defp open_item(nil, %Task{id: id}, %Task{id: id}), do: :children
 
