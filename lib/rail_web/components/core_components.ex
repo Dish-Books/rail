@@ -43,6 +43,7 @@ defmodule RailWeb.CoreComponents do
   defdelegate dispatch_banner(assigns), to: Components.DispatchBanner
   defdelegate document_comment(assigns), to: Components.DocumentComment
   defdelegate element_preview(assigns), to: Components.ElementPreview
+  defdelegate env_file_table(assigns), to: Components.EnvFileTable
   defdelegate finding_code(assigns), to: Components.FindingCode
   defdelegate finding_detail(assigns), to: Components.FindingDetail
   defdelegate finding_issue(assigns), to: Components.FindingIssue
@@ -108,6 +109,7 @@ defmodule RailWeb.CoreComponents do
   defdelegate triage_image(assigns), to: Components.TriageImage
   defdelegate triage_image_view(assigns), to: Components.TriageImageView
   defdelegate triage_queue(assigns), to: Components.TriageQueue
+  defdelegate triage_channel_list(assigns), to: Components.TriageChannelList
   defdelegate triage_reply(assigns), to: Components.TriageReply
   defdelegate triage_send_bar(assigns), to: Components.TriageSendBar
   defdelegate triage_thread(assigns), to: Components.TriageThread
