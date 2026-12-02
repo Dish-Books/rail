@@ -122,7 +122,7 @@ defmodule RailWeb.Settings.ProjectLiveTest do
     refute has_element?(view, "[id^=index-][id$=-unsaved]")
   end
 
-  test "a change marks its section and names it at the top, and Platforms stays unmarked", %{
+  test "a change marks its section, and Platforms stays unmarked", %{
     admin_conn: conn,
     admin: admin,
     app: app
@@ -148,7 +148,8 @@ defmodule RailWeb.Settings.ProjectLiveTest do
       assert has_element?(view, "#index-ci-unsaved", "Unsaved")
       refute has_element?(view, "#index-platforms-unsaved")
       refute has_element?(view, "#index-general-unsaved")
-      assert has_element?(view, "#project-status-unsaved", "Unsaved changes in CI and review")
+      assert has_element?(view, "#project-status-unsaved", "Unsaved changes")
+      refute has_element?(view, "#project-status-unsaved", "Unsaved changes in")
       refute has_element?(view, "#save-project-button[disabled]")
       refute has_element?(view, "#discard-project-button[disabled]")
     end
@@ -183,8 +184,9 @@ defmodule RailWeb.Settings.ProjectLiveTest do
     })
     |> render_change()
 
-    assert has_element?(view, "#project-status-unsaved", "Unsaved changes in .env, CI and review and Triage")
+    assert has_element?(view, "#project-status-unsaved", "Unsaved changes")
     assert has_element?(view, "#index-env-unsaved")
+    assert has_element?(view, "#index-ci-unsaved")
     assert has_element?(view, "#index-triage-unsaved")
 
     view |> element("#save-project-button") |> render_click()
@@ -260,13 +262,17 @@ defmodule RailWeb.Settings.ProjectLiveTest do
     view |> form("#project-form", %{"project" => %{"name" => "Fixed"}}) |> render_change()
     refute has_element?(view, "#project-status-error")
     assert has_element?(view, "#index-general-unsaved")
+    assert has_element?(view, "#index-env-error")
+    assert has_element?(view, "#project-status-unsaved", "Unsaved changes")
   end
 
   test "clearing a required field is an unsaved change that Save refuses beside it", %{admin_conn: conn, app: app} do
     assert {:ok, view, _html} = live(conn, ~p"/settings/projects/#{app.id}")
     view |> form("#project-form", %{"project" => %{"name" => "", "ci_reserved_cpus" => ""}}) |> render_change()
 
-    assert has_element?(view, "#project-status-unsaved", "Unsaved changes in General and CI and review")
+    assert has_element?(view, "#project-status-unsaved", "Unsaved changes")
+    assert has_element?(view, "#index-general-unsaved")
+    assert has_element?(view, "#index-ci-unsaved")
     refute has_element?(view, "#project-ci-cpus-input[value='3']")
     refute has_element?(view, "#save-project-button[disabled]")
 
@@ -299,6 +305,41 @@ defmodule RailWeb.Settings.ProjectLiveTest do
 
     refute_received {:project_changed, _id}
     refute has_element?(view, "#project-saved")
+  end
+
+  test "a Key another project uses stays refused when the project is saved elsewhere, until it no longer is", %{
+    admin_conn: conn,
+    admin: admin,
+    app: app
+  } do
+    {:ok, other} =
+      Projects.create_project(Scope.for_user(admin), %{
+        name: "Other",
+        github_repo: "example/other-#{System.unique_integer([:positive])}",
+        github_installation_id: 9,
+        key: "OTHKEY#{System.unique_integer([:positive])}",
+        default_branch: "main"
+      })
+
+    assert {:ok, view, _html} = live(conn, ~p"/settings/projects/#{app.id}")
+    view |> form("#project-form", %{"project" => %{"key" => other.key}}) |> render_change()
+    view |> element("#save-project-button") |> render_click()
+    assert has_element?(view, "#project-key-error", "has already been taken")
+
+    {:ok, app} = Projects.update_project(system_scope(), app, %{"ci_command" => "mise run ci"})
+
+    assert has_element?(view, "#project-key-error", "has already been taken")
+    assert has_element?(view, "#index-general-error")
+    assert has_element?(view, "#project-status-error", "Nothing was saved. Fix the field marked in General.")
+
+    {:ok, _other} =
+      Projects.update_project(system_scope(), other, %{"key" => "FREED#{System.unique_integer([:positive])}"})
+
+    {:ok, _app} = Projects.update_project(system_scope(), app, %{"key" => other.key})
+
+    refute has_element?(view, "#project-key-error")
+    refute has_element?(view, "#index-general-error")
+    refute has_element?(view, "#project-status-error")
   end
 
   test "a project with issues keeps its key, and says so", %{admin_conn: conn, github_project: project} do
@@ -490,7 +531,8 @@ defmodule RailWeb.Settings.ProjectLiveTest do
     })
     |> render_change()
 
-    assert has_element?(view, "#project-status-unsaved", "Unsaved changes in General")
+    assert has_element?(view, "#project-status-unsaved", "Unsaved changes")
+    assert has_element?(view, "#index-general-unsaved")
     view |> element("#save-project-button") |> render_click()
 
     assert %Project{name: "Renamed App", default_branch: "develop", active: false} = Repo.get!(Project, app.id)
@@ -541,6 +583,10 @@ defmodule RailWeb.Settings.ProjectLiveTest do
       assert has_element?(view, "#project-default-branch-input[value=main]")
       assert has_element?(view, "#project-active-input[checked]")
       assert has_element?(view, "#project-key-input[placeholder='e.g. RAIL']")
+      refute has_element?(view, "#project-name-error")
+      refute has_element?(view, "#project-github-repo-error")
+      refute has_element?(view, "#project-installation-id-error")
+      refute has_element?(view, "#project-key-error")
     end
 
     test "Create project with an error shows it beside the field and on its section", %{admin_conn: conn} do
@@ -817,6 +863,13 @@ defmodule RailWeb.Settings.ProjectLiveTest do
       assert has_element?(view, "#slack-channels-error", "is connected to another project")
       assert has_element?(view, "#index-triage-error")
       assert %Project{ci_command: "mix test"} = Repo.reload!(app)
+
+      {:ok, _app} = Projects.update_project(Scope.for_user(admin), app, %{"name" => "Renamed elsewhere"})
+
+      assert has_element?(view, "#project-title", "Renamed elsewhere")
+      assert has_element?(view, "#slack-channels-error", "is connected to another project")
+      assert has_element?(view, "#index-triage-error")
+      assert has_element?(view, "#project-status-error", "Fix the field marked in Triage.")
     end
 
     test "a Slack that cannot list its channels offers only what the project already has", %{
@@ -1052,7 +1105,8 @@ defmodule RailWeb.Settings.ProjectLiveTest do
       assert has_element?(view, "input[aria-label=Name][value=LATER]")
       refute has_element?(view, "input[aria-label=Name][value=FOO]")
       assert has_element?(view, "#project-ci-command-input[value='mise run ci']")
-      assert has_element?(view, "#project-status-unsaved", "Unsaved changes in CI and review")
+      assert has_element?(view, "#project-status-unsaved", "Unsaved changes")
+      assert has_element?(view, "#index-ci-unsaved")
       refute has_element?(view, "#index-triage-unsaved")
 
       send(view.pid, {:project_changed, "prj_000000000000000000000000"})

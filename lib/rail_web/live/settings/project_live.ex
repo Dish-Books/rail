@@ -104,7 +104,7 @@ defmodule RailWeb.Settings.ProjectLive do
       lost_backends={@lost_backends}
     >
       <div
-        class="max-w-[90rem] mx-auto pt-10 pb-10 px-4 sm:px-6 lg:px-8 space-y-8"
+        class="relative max-w-[90rem] mx-auto pt-10 pb-10 px-4 sm:px-6 lg:px-8 space-y-8"
         id="project-settings"
       >
         <div>
@@ -192,7 +192,7 @@ defmodule RailWeb.Settings.ProjectLive do
                 class="inline-flex items-center gap-2 text-sm text-slate-700 dark:text-slate-200"
               >
                 <span class="size-2 rounded-full bg-indigo-400"></span>
-                <span>Unsaved changes in {@unsaved_titles}</span>
+                <span>Unsaved changes</span>
               </span>
               <span
                 :if={@status == :error}
@@ -402,7 +402,7 @@ defmodule RailWeb.Settings.ProjectLive do
                   A task spans the platforms its plan and its diff touch, and gets CI, QA and a demo on each. The other cards' settings and CI are web's.
                 </p>
                 <p
-                  :if={@changeset.errors[:platform_paths] || platform_paths_invalid?(@changeset)}
+                  :if={@field_errors[:platform_paths] || platform_paths_invalid?(@changeset)}
                   class="mt-1 text-xs text-red-600 dark:text-red-400"
                   id="project-platform-paths-error"
                 >
@@ -443,9 +443,9 @@ defmodule RailWeb.Settings.ProjectLive do
                   </label>
                   <div class={[
                     "mt-1 flex items-center pr-3 rounded-md border bg-white dark:bg-slate-900 shadow-sm focus-within:ring-1",
-                    @changeset.errors[:ci_timeout_minutes] &&
+                    @field_errors[:ci_timeout_minutes] &&
                       "border-red-500 dark:border-red-500/80 focus-within:ring-red-500",
-                    !@changeset.errors[:ci_timeout_minutes] &&
+                    !@field_errors[:ci_timeout_minutes] &&
                       "border-slate-200 dark:border-slate-700/80 focus-within:border-indigo-500 focus-within:ring-indigo-500"
                   ]}>
                     <input
@@ -455,9 +455,9 @@ defmodule RailWeb.Settings.ProjectLive do
                       id="project-ci-timeout-input"
                       form="project-form"
                       value={field_value(@changeset, :ci_timeout_minutes)}
-                      aria-invalid={@changeset.errors[:ci_timeout_minutes] && "true"}
+                      aria-invalid={@field_errors[:ci_timeout_minutes] && "true"}
                       aria-describedby={
-                        @changeset.errors[:ci_timeout_minutes] && "project-ci-timeout-error"
+                        @field_errors[:ci_timeout_minutes] && "project-ci-timeout-error"
                       }
                       class="block w-full min-w-0 !border-0 !bg-transparent px-3 py-2 text-sm text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-0"
                     />
@@ -473,9 +473,9 @@ defmodule RailWeb.Settings.ProjectLive do
                   </label>
                   <div class={[
                     "mt-1 flex items-center pr-3 rounded-md border bg-white dark:bg-slate-900 shadow-sm focus-within:ring-1",
-                    @changeset.errors[:ci_reserved_cpus] &&
+                    @field_errors[:ci_reserved_cpus] &&
                       "border-red-500 dark:border-red-500/80 focus-within:ring-red-500",
-                    !@changeset.errors[:ci_reserved_cpus] &&
+                    !@field_errors[:ci_reserved_cpus] &&
                       "border-slate-200 dark:border-slate-700/80 focus-within:border-indigo-500 focus-within:ring-indigo-500"
                   ]}>
                     <input
@@ -485,10 +485,8 @@ defmodule RailWeb.Settings.ProjectLive do
                       id="project-ci-cpus-input"
                       form="project-form"
                       value={field_value(@changeset, :ci_reserved_cpus)}
-                      aria-invalid={@changeset.errors[:ci_reserved_cpus] && "true"}
-                      aria-describedby={
-                        @changeset.errors[:ci_reserved_cpus] && "project-ci-cpus-error"
-                      }
+                      aria-invalid={@field_errors[:ci_reserved_cpus] && "true"}
+                      aria-describedby={@field_errors[:ci_reserved_cpus] && "project-ci-cpus-error"}
                       class="block w-full min-w-0 !border-0 !bg-transparent px-3 py-2 text-sm text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-0"
                     />
                     <span class="shrink-0 text-sm text-slate-500 dark:text-slate-400">CPUs</span>
@@ -503,9 +501,9 @@ defmodule RailWeb.Settings.ProjectLive do
                   </label>
                   <div class={[
                     "mt-1 flex items-center pr-3 rounded-md border bg-white dark:bg-slate-900 shadow-sm focus-within:ring-1",
-                    @changeset.errors[:ci_reserved_memory_gb] &&
+                    @field_errors[:ci_reserved_memory_gb] &&
                       "border-red-500 dark:border-red-500/80 focus-within:ring-red-500",
-                    !@changeset.errors[:ci_reserved_memory_gb] &&
+                    !@field_errors[:ci_reserved_memory_gb] &&
                       "border-slate-200 dark:border-slate-700/80 focus-within:border-indigo-500 focus-within:ring-indigo-500"
                   ]}>
                     <input
@@ -516,9 +514,9 @@ defmodule RailWeb.Settings.ProjectLive do
                       form="project-form"
                       value={field_value(@changeset, :ci_reserved_memory_gb)}
                       placeholder="none reserved"
-                      aria-invalid={@changeset.errors[:ci_reserved_memory_gb] && "true"}
+                      aria-invalid={@field_errors[:ci_reserved_memory_gb] && "true"}
                       aria-describedby={
-                        @changeset.errors[:ci_reserved_memory_gb] && "project-ci-memory-error"
+                        @field_errors[:ci_reserved_memory_gb] && "project-ci-memory-error"
                       }
                       class="block w-full min-w-0 !border-0 !bg-transparent px-3 py-2 text-sm text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-0"
                     />
@@ -530,25 +528,25 @@ defmodule RailWeb.Settings.ProjectLive do
                 Each CI run's pod asks Kubernetes for this many and runs its suite on them. A change applies from the next CI run.
               </p>
               <p
-                :if={@changeset.errors[:ci_timeout_minutes]}
+                :if={@field_errors[:ci_timeout_minutes]}
                 class="text-xs text-red-600 dark:text-red-400"
                 id="project-ci-timeout-error"
               >
-                {elem(@changeset.errors[:ci_timeout_minutes], 0)}
+                {elem(@field_errors[:ci_timeout_minutes], 0)}
               </p>
               <p
-                :if={@changeset.errors[:ci_reserved_cpus]}
+                :if={@field_errors[:ci_reserved_cpus]}
                 class="text-xs text-red-600 dark:text-red-400"
                 id="project-ci-cpus-error"
               >
-                {elem(@changeset.errors[:ci_reserved_cpus], 0)}
+                {elem(@field_errors[:ci_reserved_cpus], 0)}
               </p>
               <p
-                :if={@changeset.errors[:ci_reserved_memory_gb]}
+                :if={@field_errors[:ci_reserved_memory_gb]}
                 class="text-xs text-red-600 dark:text-red-400"
                 id="project-ci-memory-error"
               >
-                {elem(@changeset.errors[:ci_reserved_memory_gb], 0)}
+                {elem(@field_errors[:ci_reserved_memory_gb], 0)}
               </p>
               <div>
                 <label
@@ -746,6 +744,7 @@ defmodule RailWeb.Settings.ProjectLive do
     {:ok, project} = Projects.get_project(id)
     kept = Map.take(socket.assigns.params, Enum.map(socket.assigns.unsaved_fields, &Atom.to_string/1))
     name = LearningsChannelPicker.channel_name(project, previous, socket.assigns.learnings_channel_name)
+    %{changeset: refused, channels_error: channels_error} = socket.assigns
 
     socket =
       socket
@@ -755,7 +754,8 @@ defmodule RailWeb.Settings.ProjectLive do
       |> assign(:learnings_channel_name, name)
       |> merge_channels(Projects.list_slack_channels(project))
       |> reread_env(project)
-      |> assign_form(project, kept, socket.assigns.changeset.action)
+      |> assign_form(project, kept, refused.action)
+      |> keep_refusals(refused, channels_error)
 
     {:noreply, socket}
   end
@@ -904,8 +904,32 @@ defmodule RailWeb.Settings.ProjectLive do
     assign_changeset(socket, changeset, params)
   end
 
+  defp keep_refusals(%{assigns: %{outcome: :error}} = socket, refused, channels_error) do
+    %{changeset: changeset, params: params, unsaved_fields: fields, channels_unsaved: channels_unsaved} = socket.assigns
+
+    fields_carried =
+      for {field, _error} = error <- refused.errors,
+          field in fields,
+          not Keyword.has_key?(changeset.errors, field),
+          do: error
+
+    carried =
+      if channels_unsaved and is_binary(channels_error),
+        do: [{:slack_channels, {channels_error, []}} | fields_carried],
+        else: fields_carried
+
+    changeset = %{changeset | errors: changeset.errors ++ carried, valid?: changeset.valid? and carried == []}
+    assign_changeset(socket, changeset, params)
+  end
+
+  defp keep_refusals(socket, _refused, _channels_error), do: socket
+
   defp assign_changeset(socket, changeset, params) do
-    socket |> assign(:changeset, changeset) |> assign(:params, params) |> assign_marks()
+    socket
+    |> assign(:changeset, changeset)
+    |> assign(:params, params)
+    |> assign(:field_errors, if(changeset.action, do: changeset.errors, else: []))
+    |> assign_marks()
   end
 
   defp assign_marks(socket) do
@@ -925,7 +949,8 @@ defmodule RailWeb.Settings.ProjectLive do
 
     status =
       cond do
-        socket.assigns.outcome in [:error, :saved] -> socket.assigns.outcome
+        socket.assigns.outcome == :saved -> :saved
+        socket.assigns.outcome == :error and :error in Map.values(marks) -> :error
         unsaved -> :unsaved
         true -> nil
       end
@@ -937,7 +962,6 @@ defmodule RailWeb.Settings.ProjectLive do
     |> assign(:marks, marks)
     |> assign(:status, status)
     |> assign(:show_save, unsaved)
-    |> assign(:unsaved_titles, join_titles(for {key, title} <- @index, marks[key] == :unsaved, do: title))
     |> assign(:error_titles, join_titles(for {key, title} <- @index, marks[key] == :error, do: title))
     |> assign(:error_noun, error_noun(errored, env_errored))
   end
@@ -1156,7 +1180,7 @@ defmodule RailWeb.Settings.ProjectLive do
   attr :hint_id, :string, default: nil
 
   defp text_field(assigns) do
-    assigns = assign(assigns, :error, assigns.changeset.errors[assigns.field])
+    assigns = assign(assigns, :error, assigns.changeset.action && assigns.changeset.errors[assigns.field])
 
     ~H"""
     <div class="min-w-0">
