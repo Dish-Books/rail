@@ -159,7 +159,7 @@ defmodule Rail.Workflows.Actions.SyncWorkflowsTest do
              Workflows.list_workflows(system_scope(), [])
   end
 
-  test "a sync that changes nothing writes and broadcasts nothing", %{project: seeded, merge: merge} do
+  test "a sync that changes nothing writes and broadcasts nothing", %{merge: merge} do
     {:ok, %{id: project_id} = project} =
       Projects.create_project(system_scope(), %{
         name: "Quiet workflows",
