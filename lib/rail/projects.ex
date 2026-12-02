@@ -18,6 +18,9 @@ defmodule Rail.Projects do
   defdelegate update_project(scope, project, attrs), to: Actions.UpdateProject
 
   @decorate can?(resource: :projects, action: :update)
+  defdelegate save_project_settings(scope, project, attrs), to: Actions.SaveProjectSettings
+
+  @decorate can?(resource: :projects, action: :update)
   defdelegate read_env_file(scope, project), to: Actions.ReadEnvFile
 
   @decorate can?(resource: :projects, action: :update)

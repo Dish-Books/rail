@@ -173,6 +173,8 @@ defmodule RailWeb.Router do
         NavHook
       ] do
       live "/settings/projects", Settings.ProjectsLive
+      live "/settings/projects/new", Settings.ProjectLive, :new
+      live "/settings/projects/:id", Settings.ProjectLive, :edit
       live "/settings/slack-workspaces", Settings.SlackWorkspacesLive
       live "/settings/intercom-workspaces", Settings.IntercomWorkspacesLive
       live "/settings/users", Settings.UsersLive

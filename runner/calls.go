@@ -467,12 +467,12 @@ func (d *daemon) snapshot(path string) (head, wip string, err error) {
 	if err != nil {
 		return "", "", err
 	}
-	var ident map[string]string
+	ident := map[string]string{}
+	if name, _ := d.git(path, nil, "config", "user.name"); name == "" {
+		ident["GIT_AUTHOR_NAME"], ident["GIT_COMMITTER_NAME"] = "Rail", "Rail"
+	}
 	if email, _ := d.git(path, nil, "config", "user.email"); email == "" {
-		ident = map[string]string{
-			"GIT_AUTHOR_NAME": "Rail", "GIT_AUTHOR_EMAIL": "rail@localhost",
-			"GIT_COMMITTER_NAME": "Rail", "GIT_COMMITTER_EMAIL": "rail@localhost",
-		}
+		ident["GIT_AUTHOR_EMAIL"], ident["GIT_COMMITTER_EMAIL"] = "rail@localhost", "rail@localhost"
 	}
 	wip, err = d.git(path, ident, "commit-tree", "--no-gpg-sign", "-p", "HEAD", "-m", "Rail: uncommitted work", tree)
 	if err != nil {

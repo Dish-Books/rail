@@ -36,7 +36,20 @@ defmodule Rail.Projects.Actions.SaveEnvFileTest do
     refute stored =~ "ZED"
   end
 
+  test "a save is announced on projects for the pages showing the project", %{project: %{id: project_id} = project} do
+    Phoenix.PubSub.subscribe(Rail.PubSub, "projects")
+
+    assert {:ok, %{written: 0}} =
+             Projects.save_env_file(temp_user_scope(admin: true), project, %{
+               "variables" => %{"0" => %{"name" => "FOO", "value" => "1"}}
+             })
+
+    assert_received {:project_changed, ^project_id}
+  end
+
   test "rows with a repeated name are refused and nothing is saved", %{project: project} do
+    Phoenix.PubSub.subscribe(Rail.PubSub, "projects")
+
     assert {:error, %Ecto.Changeset{} = changeset} =
              Projects.save_env_file(temp_user_scope(admin: true), project, %{
                "variables" => %{"0" => %{"name" => "FOO", "value" => "1"}, "1" => %{"name" => "FOO", "value" => "2"}}
@@ -44,6 +57,7 @@ defmodule Rail.Projects.Actions.SaveEnvFileTest do
 
     assert %{variables: [%{}, %{name: ["FOO is already set above"]}]} = errors_on(changeset)
     assert %Project{env_file: "OLD=1\n"} = Repo.reload!(project)
+    refute_received {:project_changed, _project_id}
   end
 
   test "someone who is not an admin cannot save it", %{project: project} do

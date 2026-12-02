@@ -3,6 +3,11 @@ export const formSubmitButton = (target) =>
 
 export const modalOpen = (doc) => doc.querySelector("div.fixed[id$='-modal'], [role='dialog']") !== null;
 
+export const pageSaveButton = (target, doc) => {
+  const page = doc.getElementById("project-settings");
+  return page?.contains(target) ? doc.getElementById("save-project-button") : null;
+};
+
 export const Shortcuts = {
   mounted() {
     this.handleKeyDown = (e) => {
@@ -17,7 +22,14 @@ export const Shortcuts = {
       }
 
       if ((e.metaKey || e.ctrlKey) && e.key === "Enter") {
-        const modal = document.querySelector("[data-qa='capture_dialog'], #new-issue-modal, #project-modal");
+        const pageSave = pageSaveButton(e.target, document);
+        if (pageSave) {
+          e.preventDefault();
+          pageSave.click();
+          return;
+        }
+
+        const modal = document.querySelector("[data-qa='capture_dialog'], #new-issue-modal");
         if (modal?.contains(e.target)) {
           e.preventDefault();
           formSubmitButton(e.target)?.click();

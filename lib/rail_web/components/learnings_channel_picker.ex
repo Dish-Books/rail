@@ -1,7 +1,7 @@
 defmodule RailWeb.Components.LearningsChannelPicker do
   @moduledoc """
   Picks the Slack channel where Rail tells a project's team that a backend lost its sign-in, saving the moment one
-  is picked. Shown in the Edit Project section.
+  is picked. Shown in the Slack alerts card of the project's page.
   """
   use RailWeb, :live_component
 
@@ -56,7 +56,7 @@ defmodule RailWeb.Components.LearningsChannelPicker do
 
   def render(assigns) do
     ~H"""
-    <div id={@id} class="pt-4 border-t border-slate-200 dark:border-slate-700 space-y-1">
+    <div id={@id} class="space-y-1">
       <div class="flex items-center justify-between">
         <p class="text-sm font-medium text-slate-900 dark:text-slate-100">Slack alerts</p>
         <span :if={@saved} id={"#{@id}-saved"} class="text-xs text-emerald-600 dark:text-emerald-400">

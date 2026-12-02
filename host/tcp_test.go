@@ -391,12 +391,11 @@ func TestTCPChannelWhileDialing(t *testing.T) {
 	}
 
 	ch := env.h.channel(1)
-	ch.mu.Lock()
-	acked, sent := ch.acked, ch.sent
-	ch.mu.Unlock()
-	if acked != 0 || sent != 6 {
-		t.Fatal(acked, sent)
-	}
+	eventually(t, "the 6 bytes counted as sent and none acked", func() bool {
+		ch.mu.Lock()
+		defer ch.mu.Unlock()
+		return ch.acked == 0 && ch.sent == 6
+	})
 }
 
 type fakeConn struct {

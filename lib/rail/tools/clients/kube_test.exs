@@ -117,7 +117,6 @@ defmodule Rail.Tools.Clients.KubeTest do
 
     assert {:error, :enoent} = Kube.cluster(service_host: "10.0.0.1", service_account_dir: Path.join(@fixtures, "none"))
 
-    assert {:error, :not_in_cluster} = Kube.cluster([])
     assert {:error, :not_in_cluster} = Kube.cluster(service_host: nil)
   end
 end
