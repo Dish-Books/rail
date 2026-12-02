@@ -6,7 +6,6 @@ defmodule Rail.Pipeline.Actions.ApprovePlanTest do
 
   alias Rail.Git
   alias Rail.Issues
-  alias Rail.Issues.Clients.ObjectStorage
   alias Rail.Issues.Schemas.Issue
   alias Rail.Issues.Schemas.IssueStage
   alias Rail.Pipeline
@@ -17,6 +16,7 @@ defmodule Rail.Pipeline.Actions.ApprovePlanTest do
   alias Rail.Pipeline.Workers.StartEngineer
   alias Rail.Roles
   alias Rail.Roles.Schemas.Role
+  alias Rail.Storage.Clients.ObjectStorage
   alias Rail.Tools
   alias Rail.Tools.Schemas.OsProcess
   alias Rail.Users

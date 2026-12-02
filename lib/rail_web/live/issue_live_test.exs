@@ -7,7 +7,6 @@ defmodule RailWeb.IssueLiveTest do
 
   alias Rail.Git
   alias Rail.Issues
-  alias Rail.Issues.Clients.ObjectStorage
   alias Rail.Issues.Schemas.ChatMessage
   alias Rail.Issues.Schemas.Comment
   alias Rail.Issues.Schemas.Issue
@@ -21,6 +20,7 @@ defmodule RailWeb.IssueLiveTest do
   alias Rail.Repo
   alias Rail.Roles
   alias Rail.Scope
+  alias Rail.Storage.Clients.ObjectStorage
   alias Rail.Tools
   alias Rail.Tools.Schemas.OsProcess
   alias Rail.Users

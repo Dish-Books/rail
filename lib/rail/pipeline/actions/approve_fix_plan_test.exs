@@ -262,7 +262,7 @@ defmodule Rail.Pipeline.Actions.ApproveFixPlanTest do
     {:ok, _saved} = Pipeline.save_fix_plan(task, %{"plan" => amended, "design_changed" => true})
     reject(Tools, :start_os_process, 2)
 
-    Req.Test.expect(Rail.Issues.Clients.ObjectStorage, fn conn ->
+    Req.Test.expect(Rail.Storage.Clients.ObjectStorage, fn conn ->
       assert %Plug.Conn{method: "PUT", request_path: "/rail_bucket/" <> key} = conn
       assert {:ok, "new png bytes", conn} = Plug.Conn.read_body(conn)
       send(self(), {:stored, key})

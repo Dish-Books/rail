@@ -1,4 +1,4 @@
-defmodule Rail.Issues.Clients.ObjectStorage do
+defmodule Rail.Storage.Clients.ObjectStorage do
   @moduledoc """
   Puts and gets one object in Rail's private bucket over the S3 API: Cloudflare R2, Google Cloud Storage (its XML API)
   or Amazon S3, whichever the configured endpoint names. With an access key set, Req signs each request with SigV4.
@@ -28,6 +28,44 @@ defmodule Rail.Issues.Clients.ObjectStorage do
       {:ok, %{status: status, body: body}} -> {:error, {:storage_error, status, body}}
       {:error, reason} -> {:error, reason}
     end
+  end
+
+  @doc "Deletes the object under `key`; one already gone is deleted too."
+  def delete_object(key) when is_binary(key) do
+    case request(method: :delete, url: key) do
+      {:ok, %{status: status}} when status in [200, 204, 404] -> :ok
+      {:ok, %{status: status, body: body}} -> {:error, {:storage_error, status, body}}
+      {:error, reason} -> {:error, reason}
+    end
+  end
+
+  @doc "The keys of every object under `prefix`, as `{:ok, keys}`, following the listing's pages."
+  def list_keys(prefix, token \\ nil) when is_binary(prefix) do
+    params = Enum.reject([{"list-type", "2"}, {"prefix", prefix}, {"continuation-token", token}], &is_nil(elem(&1, 1)))
+
+    case request(method: :get, url: "", params: params) do
+      {:ok, %{status: 200, body: body}} -> page(prefix, body)
+      {:ok, %{status: status, body: body}} -> {:error, {:storage_error, status, body}}
+      {:error, reason} -> {:error, reason}
+    end
+  end
+
+  defp page(prefix, body) do
+    keys = for [_tag, key] <- Regex.scan(~r{<Key>([^<]*)</Key>}, body), do: unescape(key)
+
+    case Regex.run(~r{<NextContinuationToken>([^<]*)</NextContinuationToken>}, body) do
+      [_tag, token] -> with {:ok, more} <- list_keys(prefix, unescape(token)), do: {:ok, keys ++ more}
+      nil -> {:ok, keys}
+    end
+  end
+
+  defp unescape(text) do
+    text
+    |> String.replace("&lt;", "<")
+    |> String.replace("&gt;", ">")
+    |> String.replace("&quot;", "\"")
+    |> String.replace("&apos;", "'")
+    |> String.replace("&amp;", "&")
   end
 
   defp request(options) do

@@ -1,7 +1,7 @@
-defmodule Rail.Issues.Clients.ObjectStorageTest do
+defmodule Rail.Storage.Clients.ObjectStorageTest do
   use Rail.DataCase, async: false
 
-  alias Rail.Issues.Clients.ObjectStorage
+  alias Rail.Storage.Clients.ObjectStorage
 
   test "with an access key it signs with SigV4, at the bucket's own path" do
     Req.Test.expect(ObjectStorage, fn conn ->

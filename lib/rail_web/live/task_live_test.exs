@@ -13,7 +13,6 @@ defmodule RailWeb.TaskLiveTest do
   alias Rail.Git
   alias Rail.GitHub.Client
   alias Rail.Issues
-  alias Rail.Issues.Clients.ObjectStorage
   alias Rail.Issues.Schemas.Comment
   alias Rail.Issues.Schemas.Issue
   alias Rail.Issues.Schemas.IssueStage
@@ -32,6 +31,7 @@ defmodule RailWeb.TaskLiveTest do
   alias Rail.Repo
   alias Rail.Roles
   alias Rail.Scope
+  alias Rail.Storage.Clients.ObjectStorage
   alias Rail.Tools
   alias Rail.Tools.Schemas.Backend
   alias Rail.Tools.Schemas.BrowserSession

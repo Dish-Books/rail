@@ -3,10 +3,10 @@ defmodule RailWeb.Components.CaptureIssueModalTest do
 
   import Phoenix.LiveViewTest
 
-  alias Rail.Issues.Clients.ObjectStorage
   alias Rail.Issues.Schemas.Issue
   alias Rail.Projects
   alias Rail.Repo
+  alias Rail.Storage.Clients.ObjectStorage
   alias Rail.Users
   alias RailWeb.Components.CaptureIssueModal
 

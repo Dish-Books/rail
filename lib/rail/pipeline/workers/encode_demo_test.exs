@@ -7,12 +7,12 @@ defmodule Rail.Pipeline.Workers.EncodeDemoTest do
   alias Rail.Git
   alias Rail.GitHub.Client
   alias Rail.Issues
-  alias Rail.Issues.Clients.ObjectStorage
   alias Rail.Issues.Schemas.Comment
   alias Rail.Pipeline
   alias Rail.Pipeline.Schemas.DemoBeat
   alias Rail.Pipeline.Workers.EncodeDemo
   alias Rail.Roles
+  alias Rail.Storage.Clients.ObjectStorage
   alias Rail.Tools
 
   setup %{project: project} do

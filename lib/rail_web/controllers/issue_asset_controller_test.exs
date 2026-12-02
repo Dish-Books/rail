@@ -2,9 +2,9 @@ defmodule RailWeb.IssueAssetControllerTest do
   use RailWeb.ConnCase, async: true
 
   alias Rail.Issues
-  alias Rail.Issues.Clients.ObjectStorage
   alias Rail.Issues.Schemas.Issue
   alias Rail.Projects
+  alias Rail.Storage.Clients.ObjectStorage
   alias Rail.Users
 
   setup %{conn: conn, project: project} do

@@ -2,9 +2,9 @@ defmodule Rail.Issues.Actions.UploadFileTest do
   use Rail.DataCase, async: true
 
   alias Rail.Issues
-  alias Rail.Issues.Clients.ObjectStorage
   alias Rail.Issues.Schemas.Issue
   alias Rail.Projects
+  alias Rail.Storage.Clients.ObjectStorage
 
   setup {Req.Test, :verify_on_exit!}
 

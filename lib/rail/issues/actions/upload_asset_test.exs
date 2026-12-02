@@ -2,8 +2,8 @@ defmodule Rail.Issues.Actions.UploadAssetTest do
   use Rail.DataCase, async: true
 
   alias Rail.Issues
-  alias Rail.Issues.Clients.ObjectStorage
   alias Rail.Issues.Schemas.Issue
+  alias Rail.Storage.Clients.ObjectStorage
 
   test "upload_asset/4 puts an issue's file in the bucket under its id and returns its address on Rail", %{
     project: project

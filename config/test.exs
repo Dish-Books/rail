@@ -40,7 +40,7 @@ config :rail, :kube,
   req_options: [plug: {Req.Test, Rail.Tools.Clients.Kube}]
 
 config :rail, :mcp, req_options: [plug: {Req.Test, Rail.Mcp}, retry: false]
-config :rail, :object_storage, req_options: [plug: {Req.Test, Rail.Issues.Clients.ObjectStorage}, retry: false]
+config :rail, :object_storage, req_options: [plug: {Req.Test, Rail.Storage.Clients.ObjectStorage}, retry: false]
 config :rail, :pubsub_dispatcher, RailTest.OwnBroadcasts
 config :rail, :slack, req_options: [plug: {Req.Test, Rail.Slack}, retry: false]
 config :rail, :slack_oauth, req_options: [plug: {Req.Test, Rail.Slack}, retry: false]

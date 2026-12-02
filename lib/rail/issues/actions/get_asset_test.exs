@@ -2,8 +2,8 @@ defmodule Rail.Issues.Actions.GetAssetTest do
   use Rail.DataCase, async: true
 
   alias Rail.Issues
-  alias Rail.Issues.Clients.ObjectStorage
   alias Rail.Issues.Schemas.Issue
+  alias Rail.Storage.Clients.ObjectStorage
 
   test "get_asset/2 reads an issue's file from the bucket under that issue's id", %{project: project} do
     issue = %Issue{id: "iss_get_local", project: project}
