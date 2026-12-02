@@ -337,7 +337,7 @@ defmodule Rail.Tools.BootTest do
     } do
       long_ago = DateTime.shift(DateTime.utc_now(), hour: -1)
       idle = sandbox.("idle", %{started_at: long_ago, ready_at: long_ago})
-      busy = sandbox.("busy", %{started_at: long_ago})
+      busy = sandbox.("busy", %{started_at: long_ago, reserved_cpus: 1, reserved_memory_gb: 4})
       fresh = sandbox.("fresh", %{})
       process.(busy, :setup, :running)
 

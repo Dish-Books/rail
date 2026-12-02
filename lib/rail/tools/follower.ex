@@ -42,6 +42,7 @@ defmodule Rail.Tools.Follower do
   alias Rail.Tools.Schemas.Backend
   alias Rail.Tools.Schemas.OsProcess
   alias Rail.Tools.Schemas.Sandbox
+  alias Rail.Tools.Workers.SettleSandbox
 
   @default_tail_interval 120
   @default_batch_interval 250
@@ -439,6 +440,7 @@ defmodule Rail.Tools.Follower do
 
         Pipeline.run_finished(updated_os_process, outcome)
         :ok = Tools.release_mac(updated_os_process)
+        :ok = SettleSandbox.enqueue(updated_os_process.sandbox_id)
         Phoenix.PubSub.broadcast(Rail.PubSub, "sandboxes", :sandboxes_changed)
 
         Phoenix.PubSub.broadcast(

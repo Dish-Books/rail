@@ -29,6 +29,8 @@ defmodule Rail.Tools.Schemas.Sandbox do
     field :token_hash, :binary, redact: true
     field :runner_version, :string
     field :note, :string
+    field :reserved_cpus, Rail.Types.Cpus
+    field :reserved_memory_gb, :integer
     field :started_at, :utc_datetime_usec
     field :connected_at, :utc_datetime_usec
     field :ready_at, :utc_datetime_usec
@@ -50,6 +52,8 @@ defmodule Rail.Tools.Schemas.Sandbox do
     :token_hash,
     :runner_version,
     :note,
+    :reserved_cpus,
+    :reserved_memory_gb,
     :started_at,
     :connected_at,
     :ready_at,

@@ -2,6 +2,7 @@ defmodule Rail.Tools.Utils.LaunchSandbox do
   @moduledoc false
 
   import Rail.Tools.Utils.PodEnv
+  import Rail.Tools.Utils.ResizeSandbox
   import Rail.Tools.Utils.ScratchFiles
   import Rail.Tools.Utils.StartSandbox
 
@@ -16,8 +17,8 @@ defmodule Rail.Tools.Utils.LaunchSandbox do
 
   @doc """
   Starts a waiting process from its launch spec in its task's pod, with `files` (`%{path: path, data: data, mode:
-  mode}`) put there before it starts, making the pod if the task has none, marks it
-  running and hands it to a Follower, which waits for the pod's runner and asks it to start the process. `os_process`
+  mode}`) put there before it starts, making the pod if the task has none and resizing it to what runs in it if the
+  task had one, marks it running and hands it to a Follower, which waits for the pod's runner and asks it to start the process. `os_process`
   must carry its run, preloaded down to its `role`, its `backend`, and its task down to its `project`.
 
   Its clock starts now, so time spent waiting never counts against a command's timeout. Returns `{:ok, os_process}`,
@@ -27,16 +28,22 @@ defmodule Rail.Tools.Utils.LaunchSandbox do
     spec = OsProcess.launch_spec(os_process)
 
     case start(os_process, spec, files) do
-      {:ok, attrs} ->
+      {:ok, %{sandbox: sandbox} = attrs} ->
         now = DateTime.utc_now()
         deadline_at = if is_integer(spec["timeout_ms"]), do: DateTime.add(now, spec["timeout_ms"], :millisecond)
 
-        os_process
-        |> OsProcess.changeset(
-          Map.merge(%{status: :running, started_at: now, deadline_at: deadline_at, launch: nil}, attrs)
-        )
-        |> Repo.update!()
-        |> follow()
+        running =
+          os_process
+          |> OsProcess.changeset(
+            Map.merge(
+              %{status: :running, started_at: now, deadline_at: deadline_at, launch: nil},
+              Map.delete(attrs, :sandbox)
+            )
+          )
+          |> Repo.update!()
+
+        :ok = resize_sandbox(sandbox)
+        follow(running)
 
       {:error, reason} ->
         os_process
@@ -70,7 +77,7 @@ defmodule Rail.Tools.Utils.LaunchSandbox do
         "stderr" => if(spec["stdout_path"] == spec["stderr_path"], do: "merge", else: "separate")
       }
 
-      {:ok, %{sandbox_id: sandbox.id, launch: Jason.encode!(exec)}}
+      {:ok, %{sandbox: sandbox, sandbox_id: sandbox.id, launch: Jason.encode!(exec)}}
     end
   end
 
