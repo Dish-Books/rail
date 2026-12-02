@@ -2837,6 +2837,8 @@ defmodule RailWeb.TaskLiveTest do
       view |> element("#task-approve-plan") |> render_click()
 
       assert %Task{stage: :engineer} = Repo.reload!(task)
+      assert has_element?(view, "#review-pane[data-item=plan] #plan-chat #conversation-tab-root")
+      refute has_element?(view, "#conversation-tray")
       assert %Issue{title: "Sandboxes show usage", description: description} = Repo.get!(Issue, task.issue_id)
       assert description =~ "## Design: Table"
 
