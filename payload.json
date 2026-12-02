@@ -1,0 +1,30 @@
+{
+  "spec": 5,
+  "tree": "a28f10148ab4927e5f807adaa78271a8609ca5ad",
+  "commit": "8831d42c09f73ad4605fe454b754bf74cb53672c",
+  "ran_at": "2026-12-02T21:49:08Z",
+  "ran_by": "michaelst57@gmail.com",
+  "tools": {
+    "elixir": "1.20.5",
+    "otp": "29",
+    "node": "26.13.1",
+    "pnpm": "12.23.0"
+  },
+  "gates": [
+    "assets",
+    "chart",
+    "compile",
+    "credo",
+    "deps.audit",
+    "format",
+    "sobelow",
+    "tests"
+  ],
+  "base": "48b52f0a30a7a9f30d20fd5f2ed0361387fd4d86",
+  "unchanged": [
+    "biome",
+    "credo_subproject",
+    "host",
+    "runner"
+  ]
+}
