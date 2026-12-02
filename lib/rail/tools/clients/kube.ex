@@ -33,6 +33,16 @@ defmodule Rail.Tools.Clients.Kube do
 
   def get_pod(namespace, name), do: request(method: :get, url: "/api/v1/namespaces/#{namespace}/pods/#{name}")
 
+  @doc "Changes the requests of running pod `name` in place, with `body` merged into it as the pod's resize."
+  def resize_pod(namespace, name, body) do
+    request(
+      method: :patch,
+      url: "/api/v1/namespaces/#{namespace}/pods/#{name}/resize",
+      headers: [{"content-type", "application/merge-patch+json"}],
+      body: Jason.encode!(body)
+    )
+  end
+
   @doc "The pods in `namespace` carrying label `selector`."
   def list_pods(namespace, selector),
     do: request(method: :get, url: "/api/v1/namespaces/#{namespace}/pods", params: [labelSelector: selector])

@@ -9,7 +9,9 @@ defmodule Rail.Tools.KubeEngine do
   - **A task's pod** runs `rail-runner` in the project's image (`Project.sandbox_image`), pulled again for every pod
     since its tag moves with the default branch. The pod as a whole asks for the CPUs and memory of the command that
     started it and sets no limits, so it uses whatever its node leaves idle. No container asks for its own, so the
-    containers in a pod share what it has evenly when they all want more.
+    containers in a pod share what it has evenly when they all want more. While it runs, the pod is resized in place
+    to what the commands running in it ask for together, so a command that joins a pod another started still gets
+    its own CPUs and memory.
     Beside it, as native sidecars that are up before it starts: the task's Chrome, and the containers the project's
     `.rail/sandbox.yml` declares (`Rail.Tools.Schemas.SandboxContainer`).
   - **A pass's pod** has no claim: it works on the checkout of the default branch its image carries, and the folders
@@ -74,6 +76,16 @@ defmodule Rail.Tools.KubeEngine do
   def start_pass(%Sandbox{} = sandbox, token, folders, requests) do
     k8s = Rail.k8s()
     k8s.namespace |> Kube.create_pod(pass_pod(sandbox, token, folders, requests, k8s)) |> named()
+  end
+
+  @doc """
+  Resizes `sandbox`'s running pod in place to `requests` (`%{cpus: cpus, memory_gb: gb}`), without restarting it.
+  Returns `:ok`, or `{:error, reason}` when the cluster refuses.
+  """
+  def resize(%Sandbox{container_id: name}, requests) when is_binary(name) do
+    body = %{"spec" => %{"resources" => %{"requests" => requests_body(requests)}}}
+
+    with {:ok, _resized} <- Kube.resize_pod(Rail.k8s().namespace, name, body), do: :ok
   end
 
   @doc "Deletes `sandbox`'s pod, giving its runner time to stop its commands, and keeps its claim."
@@ -257,7 +269,7 @@ defmodule Rail.Tools.KubeEngine do
         "automountServiceAccountToken" => false,
         "enableServiceLinks" => false,
         "terminationGracePeriodSeconds" => @stop_grace_seconds,
-        "resources" => %{"requests" => %{"cpu" => cpu(requests.cpus), "memory" => "#{requests.memory_gb}Gi"}},
+        "resources" => %{"requests" => requests_body(requests)},
         "nodeSelector" => k8s.node_selector,
         "tolerations" => k8s.tolerations,
         "securityContext" => %{
@@ -345,7 +357,7 @@ defmodule Rail.Tools.KubeEngine do
   defp put_if(map, _key, nil), do: map
   defp put_if(map, key, value), do: Map.put(map, key, value)
 
-  defp cpu(cpus), do: "#{round(cpus * 1000)}m"
+  defp requests_body(%{cpus: cpus, memory_gb: gb}), do: %{"cpu" => "#{round(cpus * 1000)}m", "memory" => "#{gb}Gi"}
 
   defp restricted, do: %{"allowPrivilegeEscalation" => false, "capabilities" => %{"drop" => ["ALL"]}}
 

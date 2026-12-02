@@ -78,6 +78,8 @@ defmodule Rail.Tools.Utils.StartSandbox do
         container_id: pod,
         token_hash: :crypto.hash(:sha256, token),
         note: nil,
+        reserved_cpus: requests.cpus,
+        reserved_memory_gb: requests.memory_gb,
         started_at: DateTime.utc_now(),
         connected_at: nil,
         ready_at: nil,

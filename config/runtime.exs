@@ -124,6 +124,6 @@ if config_env() != :test do
       |> System.get_env(if(config_env() == :prod, do: "0.0.0.0", else: "127.0.0.1"))
       |> String.split([",", " "], trim: true),
     k8s_ready_ms: String.to_integer(System.get_env("RAIL_K8S_READY_MS", "180000")),
-    idle_minutes: String.to_integer(System.get_env("RAIL_SANDBOX_IDLE_MINUTES", "2")),
+    idle_seconds: String.to_integer(System.get_env("RAIL_SANDBOX_IDLE_SECONDS", "30")),
     private_networks: "RAIL_PRIVATE_NETWORKS" |> System.get_env("") |> String.split([",", " "], trim: true)
 end

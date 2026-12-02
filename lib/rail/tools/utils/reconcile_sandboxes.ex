@@ -2,6 +2,8 @@ defmodule Rail.Tools.Utils.ReconcileSandboxes do
   @moduledoc false
 
   import Ecto.Query
+  import Rail.Tools.Utils.IdleSandbox
+  import Rail.Tools.Utils.ResizeSandbox
   import Rail.Tools.Utils.StopSandbox
 
   alias Rail.Pipeline
@@ -14,8 +16,8 @@ defmodule Rail.Tools.Utils.ReconcileSandboxes do
   Brings tasks' sandboxes in line with their pods: a sandbox whose pod is gone or failed is stopped, keeping its
   claim, and its processes hear why; one whose pod waits for room says so in its runs' logs, once each time why
   changes; a pod no live sandbox owns is deleted, unless it is young enough to be one a sandbox starting now has yet to
-  record; and a pod that has run nothing for `Rail.sandbox_idle_minutes/0` is stopped. A cluster that cannot be listed
-  changes nothing. Returns `:ok`.
+  record; a pod that has run nothing for `Rail.sandbox_idle_seconds/0` is stopped, and a running one is resized to
+  what still runs in it. A cluster that cannot be listed changes nothing. Returns `:ok`.
   """
   def reconcile_sandboxes(now \\ DateTime.utc_now()) do
     live = Repo.all(from s in Sandbox, where: s.status in [:starting, :running])
@@ -45,8 +47,11 @@ defmodule Rail.Tools.Utils.ReconcileSandboxes do
       {:waiting, why} when why != sandbox.note ->
         say_waiting(sandbox, why)
 
-      _running_or_still_waiting ->
-        if idle?(sandbox, now), do: stop_sandbox(sandbox), else: :ok
+      :running ->
+        if idle_sandbox?(sandbox, now), do: stop_sandbox(sandbox), else: resize_sandbox(sandbox)
+
+      _still_waiting ->
+        if idle_sandbox?(sandbox, now), do: stop_sandbox(sandbox), else: :ok
     end
   end
 
@@ -70,18 +75,4 @@ defmodule Rail.Tools.Utils.ReconcileSandboxes do
   end
 
   defp young?(_metadata, _now), do: false
-
-  defp idle?(%Sandbox{id: id} = sandbox, now) do
-    {live, last_ended} =
-      Repo.one(
-        from p in OsProcess,
-          where: p.sandbox_id == ^id,
-          select: {p.id |> count() |> filter(p.status in [:waiting_for_resources, :starting, :running]), max(p.ended_at)}
-      )
-
-    since =
-      [last_ended, sandbox.ready_at, sandbox.started_at] |> Enum.reject(&is_nil/1) |> Enum.max(DateTime, fn -> now end)
-
-    live == 0 and DateTime.diff(now, since, :second) >= Rail.sandbox_idle_minutes() * 60
-  end
 end
