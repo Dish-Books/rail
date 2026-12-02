@@ -13,7 +13,7 @@ defmodule RailWeb.SandboxListenerTest do
 
   test "listens on each address its pods dial, or on none until every one can, trying again" do
     stub(Rail, :sandbox_listen_port, fn -> 0 end)
-    {:ok, addresses} = Agent.start_link(fn -> [["127.0.0.1", "192.0.2.1"], ["127.0.0.1", "::1"]] end)
+    {:ok, addresses} = Agent.start_link(fn -> [["127.0.0.1", "192.0.2.1"], ["127.0.0.1", "0.0.0.0"]] end)
 
     stub(Rail, :sandbox_listen_addresses, fn ->
       Agent.get_and_update(addresses, fn
@@ -26,11 +26,11 @@ defmodule RailWeb.SandboxListenerTest do
     assert :sys.get_state(listener) == nil
 
     send(listener, :listen)
-    [ipv4, ipv6] = servers = :sys.get_state(listener)
-    {:ok, {{127, 0, 0, 1}, _port}} = ThousandIsland.listener_info(ipv4)
-    {:ok, {{0, 0, 0, 0, 0, 0, 0, 1}, port}} = ThousandIsland.listener_info(ipv6)
+    [loopback, every] = servers = :sys.get_state(listener)
+    {:ok, {{127, 0, 0, 1}, _port}} = ThousandIsland.listener_info(loopback)
+    {:ok, {{0, 0, 0, 0}, port}} = ThousandIsland.listener_info(every)
 
-    assert {:ok, %{status: 404}} = Req.get("http://[::1]:#{port}/issues", adapter: Req.Finch, retry: false)
+    assert {:ok, %{status: 404}} = Req.get("http://127.0.0.1:#{port}/issues", adapter: Req.Finch, retry: false)
 
     send(listener, :listen)
     assert :sys.get_state(listener) == servers
@@ -38,7 +38,7 @@ defmodule RailWeb.SandboxListenerTest do
     send(listener, {:EXIT, self(), :normal})
     assert :sys.get_state(listener) == servers
     ref = Process.monitor(listener)
-    Process.exit(ipv4, :kill)
+    Process.exit(loopback, :kill)
     assert_receive {:DOWN, ^ref, :process, ^listener, :killed}
   end
 end

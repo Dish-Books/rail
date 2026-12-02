@@ -27,35 +27,46 @@ defmodule Rail.Tools.BrowserSessionTest do
           "/usr/bin/chromium-browser"
         ],
         &File.exists?/1
-      ) || flunk("These tests need Google Chrome or Chromium")
+      )
 
-    profile = Path.join(System.tmp_dir!(), "browser-session-#{System.unique_integer([:positive])}")
-    File.mkdir_p!(profile)
+    if chrome do
+      profile = Path.join(System.tmp_dir!(), "browser-session-#{System.unique_integer([:positive])}")
+      File.mkdir_p!(profile)
 
-    args = [
-      "--headless=new",
-      "--remote-debugging-port=0",
-      "--remote-allow-origins=*",
-      "--user-data-dir=#{profile}",
-      "--no-first-run",
-      "--no-default-browser-check",
-      "--disable-background-timer-throttling",
-      "--disable-renderer-backgrounding",
-      "--disable-backgrounding-occluded-windows",
-      "--disable-gpu",
-      "--no-sandbox",
-      "about:blank"
-    ]
+      args = [
+        "--headless=new",
+        "--remote-debugging-port=0",
+        "--remote-allow-origins=*",
+        "--user-data-dir=#{profile}",
+        "--no-first-run",
+        "--no-default-browser-check",
+        "--disable-background-timer-throttling",
+        "--disable-renderer-backgrounding",
+        "--disable-backgrounding-occluded-windows",
+        "--disable-gpu",
+        "--no-sandbox",
+        "about:blank"
+      ]
 
-    port = Port.open({:spawn_executable, chrome}, [:binary, :stderr_to_stdout, args: args])
-    {:os_pid, os_pid} = Port.info(port, :os_pid)
-    on_exit(fn -> System.cmd("kill", ["#{os_pid}"], stderr_to_stdout: true, env: []) end)
+      port = Port.open({:spawn_executable, chrome}, [:binary, :stderr_to_stdout, args: args])
+      {:os_pid, os_pid} = Port.info(port, :os_pid)
+      on_exit(fn -> System.cmd("kill", ["#{os_pid}"], stderr_to_stdout: true, env: []) end)
 
-    active = Path.join(profile, "DevToolsActivePort")
-    eventually(fn -> assert [_port, _path] = active |> File.read!() |> String.split("\n", trim: true) end, 60_000)
-    [chrome_port, path] = active |> File.read!() |> String.split("\n", trim: true)
+      active = Path.join(profile, "DevToolsActivePort")
+      eventually(fn -> assert [_port, _path] = active |> File.read!() |> String.split("\n", trim: true) end, 60_000)
+      [chrome_port, path] = active |> File.read!() |> String.split("\n", trim: true)
 
-    %{chrome_port: String.to_integer(chrome_port), chrome_path: path}
+      %{chrome_port: String.to_integer(chrome_port), chrome_path: path}
+    else
+      case Req.get("http://127.0.0.1:9222/json/version", adapter: Req.Finch, retry: false) do
+        {:ok, %{status: 200, body: %{"webSocketDebuggerUrl" => url}}} ->
+          %URI{port: chrome_port, path: path} = URI.parse(url)
+          %{chrome_port: chrome_port, chrome_path: path}
+
+        _unreachable ->
+          flunk("These tests need Google Chrome or Chromium, or a task pod's Chrome on port 9222")
+      end
+    end
   end
 
   setup %{project: project, chrome_port: chrome_port, chrome_path: chrome_path} = context do
@@ -64,17 +75,16 @@ defmodule Rail.Tools.BrowserSessionTest do
     {:ok, issue} = Issues.create_issue(scope, project, %{title: "Issue", description: "Browser Session"})
     {:ok, task} = Pipeline.create_task(issue, :review)
 
-    page = Path.join(task.scratch_path, "page.html")
     File.mkdir_p!(task.scratch_path)
 
-    File.write!(page, """
+    page = """
     <!doctype html><title>Bill</title>
     <form>
       <label for="amount">Amount</label><input id="amount" type="text">
       <select id="currency"><option value="usd">USD</option><option value="eur">EUR</option></select>
       <button type="button" id="save">Save</button>
     </form>
-    """)
+    """
 
     Req.Test.set_req_test_to_shared(context)
     Req.Test.stub(DevtoolsBridge, &Req.Test.json(&1, %{"webSocketDebuggerUrl" => "ws://127.0.0.1:9222#{chrome_path}"}))
@@ -141,7 +151,13 @@ defmodule Rail.Tools.BrowserSessionTest do
       File.rm_rf(task.scratch_path)
     end)
 
-    %{task: task, page: "file://#{page}", project: project, runner: runner, sandbox: sandbox}
+    %{
+      task: task,
+      page: "data:text/html;base64,#{Base.encode64(page)}",
+      project: project,
+      runner: runner,
+      sandbox: sandbox
+    }
   end
 
   test "drives a tab in the task's Chrome and records where it is", %{task: task, page: page} do
@@ -588,9 +604,7 @@ defmodule Rail.Tools.BrowserSessionTest do
   end
 
   test "the last frame is the page as it settled, however quickly it got there", %{task: task} do
-    page = Path.join(task.scratch_path, "settles.html")
-
-    File.write!(page, """
+    page = """
     <!doctype html><body style="margin:0;background:rgb(255,0,0)"><script>
       setTimeout(() => {
         let shade = 0
@@ -602,11 +616,13 @@ defmodule Rail.Tools.BrowserSessionTest do
         }, 55)
       }, 1000)
     </script>
-    """)
+    """
 
     Phoenix.PubSub.subscribe(Rail.PubSub, "browser:#{task.id}:qa")
     {:ok, session} = Tools.start_browser_session(task, "qa")
-    {:ok, _navigated} = BrowserSession.call(session, "Page.navigate", %{url: "file://#{page}"})
+
+    {:ok, _navigated} =
+      BrowserSession.call(session, "Page.navigate", %{url: "data:text/html;base64,#{Base.encode64(page)}"})
 
     eventually(
       fn ->
