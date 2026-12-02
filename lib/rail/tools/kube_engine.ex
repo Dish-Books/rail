@@ -6,8 +6,9 @@ defmodule Rail.Tools.KubeEngine do
   - **A task's disk** is one PersistentVolumeClaim in `Rail.k8s/0`'s namespace, kept between pods. The checkout, the
     scratch folder, Claude Code's config with the task's conversations, and each declared container's data are folders
     on it, mounted by `subPath`.
-  - **A task's pod** runs `rail-runner` in the project's image (`Project.sandbox_image`), asking for the CPUs and
-    memory of the command that started it and setting no limits, so a pod uses whatever its node leaves idle.
+  - **A task's pod** runs `rail-runner` in the project's image (`Project.sandbox_image`), pulled again for every pod
+    since its tag moves with the default branch, asking for the CPUs and memory of the command that started it and
+    setting no limits, so a pod uses whatever its node leaves idle.
     Beside it, as native sidecars that are up before it starts: the task's Chrome, and the containers the project's
     `.rail/sandbox.yml` declares (`Rail.Tools.Schemas.SandboxContainer`).
   - **A pass's pod** has no claim: it works on the checkout of the default branch its image carries, and the folders
@@ -197,6 +198,7 @@ defmodule Rail.Tools.KubeEngine do
     prepare = %{
       "name" => "prepare",
       "image" => sandbox.image,
+      "imagePullPolicy" => "Always",
       "command" => ["mkdir", "-p" | Enum.map(["checkout", "scratch", "claude" | data], &"/disk/#{&1}")],
       "securityContext" => restricted(),
       "terminationMessagePolicy" => "FallbackToLogsOnError",
@@ -283,6 +285,7 @@ defmodule Rail.Tools.KubeEngine do
     %{
       "name" => "runner",
       "image" => sandbox.image,
+      "imagePullPolicy" => "Always",
       "command" => ["rail-runner"],
       "env" => [
         %{"name" => "RAIL_SANDBOX_URL", "value" => Rail.sandbox_url()},
