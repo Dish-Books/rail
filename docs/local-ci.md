@@ -14,7 +14,7 @@ mise run ci
 | `credo/` | the subproject's own gates, coverage held at 100% |
 | runner (no mix) | `rail-runner`'s Go module: `gofmt`, `go vet`, `go test -race` |
 | host (no mix) | `rail-host`'s Go module: `gofmt`, `go vet`, `go test -race` with coverage held at 100% (all but `main`) |
-| chart (no mix) | the Helm chart in `charts/rail`: `helm lint --strict` and `helm template` with `ci/gke-values.yaml` |
+| chart (no mix) | the Helm chart in `charts/rail`: `helm lint --strict`, then its helm-unittest suites in `charts/rail/tests` |
 
 The lanes run in parallel after a serial prelude that waits for Postgres at `DB_HOST`/`DB_PORT`, runs `deps.get` and installs the assets' packages. A failing gate doesn't stop the others, so one pass shows everything that is broken.
 

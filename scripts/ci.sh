@@ -122,8 +122,9 @@ lane_host() {
 lane_chart() {
   sub_gate "chart" bash -c '
     set -e
-    helm lint charts/rail --strict -f charts/rail/ci/gke-values.yaml
-    helm template rail charts/rail -f charts/rail/ci/gke-values.yaml >/dev/null'
+    helm lint charts/rail --strict --set host=rail.example.com,existingSecret=rail-env
+    scripts/ci-helm-unittest.sh
+    helm unittest charts/rail'
 }
 
 LANES="dev tests tooling credo runner host chart"

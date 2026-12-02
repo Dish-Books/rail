@@ -144,8 +144,9 @@ lane_host() {
 
 lane_chart() {
   staged_gate chart \
-    "lint" "helm lint charts/rail --strict -f charts/rail/ci/gke-values.yaml" \
-    "template" "helm template rail charts/rail -f charts/rail/ci/gke-values.yaml >/dev/null"
+    "lint" "helm lint charts/rail --strict --set host=rail.example.com,existingSecret=rail-env" \
+    "unittest.install" "scripts/ci-helm-unittest.sh" \
+    "unittest" "helm unittest charts/rail"
 }
 
 usage() {

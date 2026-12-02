@@ -39,7 +39,7 @@ Create a Secret in the release's namespace whose keys become Rail's environment:
 helm install rail charts/rail -n rail --create-namespace -f values.yaml
 ```
 
-The values used for GKE are in `ci/gke-values.yaml`. Each value is described in `values.schema.json`. The required ones are:
+Each value is described in `values.schema.json`. The required ones are:
 - `host`
 - `existingSecret`
 - `sandboxes.privateNetworks`: the cluster's pod range. Rail refuses the sandbox socket from anywhere else.
