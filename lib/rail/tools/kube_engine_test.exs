@@ -83,6 +83,7 @@ defmodule Rail.Tools.KubeEngineTest do
                %{
                  "name" => "runner",
                  "image" => "registry.test/app:1",
+                 "imagePullPolicy" => "Always",
                  "command" => ["rail-runner"],
                  "env" => [
                    %{"name" => "RAIL_SANDBOX_URL", "value" => "ws://localhost:4001/sandbox/socket"},
@@ -130,6 +131,7 @@ defmodule Rail.Tools.KubeEngineTest do
     assert %{
              "name" => "prepare",
              "image" => "registry.test/app:1",
+             "imagePullPolicy" => "Always",
              "command" => ["mkdir", "-p", "/disk/checkout", "/disk/scratch", "/disk/claude"],
              "securityContext" => ^restricted,
              "volumeMounts" => [%{"name" => "disk", "mountPath" => "/disk"}]
@@ -309,6 +311,7 @@ defmodule Rail.Tools.KubeEngineTest do
                          "containers" => [
                            %{
                              "name" => "runner",
+                             "imagePullPolicy" => "Always",
                              "resources" => %{"requests" => %{"cpu" => "1000m", "memory" => "4Gi"}},
                              "volumeMounts" => [
                                %{"name" => "folder-0", "mountPath" => "/home/rail/.claude"},

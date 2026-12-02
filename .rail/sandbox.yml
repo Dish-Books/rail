@@ -1,6 +1,6 @@
 containers:
   - name: postgres
-    image: pgvector/pgvector:pg17-trixie
+    image: pgvector/pgvector:pg17-trixie@sha256:89947206f52eac3a9df9b663df7e76987cbdc623be6576b3a524953d568700d7
     env:
       POSTGRES_PASSWORD: postgres
       PGDATA: /var/lib/postgresql/data/pgdata
