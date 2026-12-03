@@ -24,6 +24,7 @@ defmodule Rail.Support do
   defdelegate count_support_conversations(opts), to: Actions.CountSupportConversations
   defdelegate get_support_conversation(scope, id), to: Actions.GetSupportConversation
   defdelegate run_support_agent(conversation), to: Actions.RunSupportAgent
+  defdelegate recover_support_drafts(), to: Actions.RecoverSupportDrafts
   defdelegate draft_support_reply(scope, conversation), to: Actions.DraftSupportReply
   defdelegate send_support_chat(scope, conversation, attrs, images \\ []), to: Actions.SendSupportChat
   defdelegate decide_support_rule(scope, conversation, proposal_id, choice), to: Actions.DecideSupportRule
