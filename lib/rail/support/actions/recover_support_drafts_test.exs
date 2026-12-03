@@ -79,6 +79,48 @@ defmodule Rail.Support.Actions.RecoverSupportDraftsTest do
     end
   end
 
+  test "queues a pass again when this node shut one down before it claimed the conversation", %{
+    id: id,
+    started: started
+  } do
+    %{"conversation_id" => id}
+    |> RunSupportAgent.new()
+    |> Ecto.Changeset.change(
+      state: "cancelled",
+      inserted_at: started,
+      errors: [
+        %{
+          "attempt" => 1,
+          "at" => "2026-12-03T18:01:30Z",
+          "error" => "** (Oban.PerformError) Rail.Support.Workers.RunSupportAgent failed with {:cancel, :shutdown}"
+        }
+      ]
+    )
+    |> Repo.insert!()
+
+    assert %{queued: 1, ended: 0} = Support.recover_support_drafts()
+    assert_enqueued(worker: RunSupportAgent, args: %{"conversation_id" => id})
+  end
+
+  test "ends drafting when someone cancelled the pass by hand", %{id: id, started: started} do
+    %{"conversation_id" => id}
+    |> RunSupportAgent.new()
+    |> Ecto.Changeset.change(state: "cancelled", inserted_at: started)
+    |> Repo.insert!()
+
+    assert %{queued: 0, ended: 1} = Support.recover_support_drafts()
+    assert %Conversation{drafting_since: nil} = Repo.get!(Conversation, id)
+  end
+
+  test "leaves a pass that is waiting its turn", %{id: id, started: started} do
+    %{"conversation_id" => id}
+    |> RunSupportAgent.new(schedule_in: 30)
+    |> Ecto.Changeset.change(inserted_at: started)
+    |> Repo.insert!()
+
+    assert %{queued: 0, ended: 0} = Support.recover_support_drafts()
+  end
+
   test "queues a pass when the conversation is drafting with no job at all", %{id: id} do
     assert %{queued: 1, ended: 0} = Support.recover_support_drafts()
     assert_enqueued(worker: RunSupportAgent, args: %{"conversation_id" => id})
