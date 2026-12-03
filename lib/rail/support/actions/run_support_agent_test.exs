@@ -115,6 +115,7 @@ defmodule Rail.Support.Actions.RunSupportAgentTest do
       project: project,
       role: role,
       workspace: workspace,
+      payload: payload,
       conversation: conversation,
       scope: Scope.for_user(user),
       item: item,
@@ -181,6 +182,55 @@ defmodule Rail.Support.Actions.RunSupportAgentTest do
   test "attachments are downloaded for the agent, and one Intercom will not hand over is noted", %{
     conversation: conversation
   } do
+    expect(Tools, :run_agent, fn _role, _argv, _opts -> {:ok, ""} end)
+
+    assert :ok = Support.run_support_agent(conversation)
+
+    dir = Conversation.scratch_path(conversation)
+    assert File.read!(Path.join([dir, "files", "src1-1-report.pdf"])) == "%PDF-1.4 recipe"
+    assert File.read!(Path.join(dir, "conversation.md")) =~ "Rail could not download it: gone.png"
+  end
+
+  test "an attachment's link is read fresh from Intercom before the pass, so one that expired still downloads", %{
+    payload: payload,
+    conversation: conversation
+  } do
+    fresh = "https://downloads.intercomcdn.com/files/gone.png?signature=fresh"
+
+    Req.Test.stub(Rail.Intercom, fn
+      %{request_path: "/conversations/123"} = conn ->
+        Req.Test.json(
+          conn,
+          update_in(payload, ["source", "attachments"], fn [report, gone] -> [report, Map.put(gone, "url", fresh)] end)
+        )
+
+      %{request_path: "/files/report.pdf"} = conn ->
+        Plug.Conn.send_resp(conn, 200, "%PDF-1.4 recipe")
+
+      %{request_path: "/files/gone.png", query_string: "signature=fresh"} = conn ->
+        Plug.Conn.send_resp(conn, 200, "PNG bytes")
+
+      %{request_path: "/files/gone.png"} = conn ->
+        Plug.Conn.send_resp(conn, 404, "expired")
+    end)
+
+    expect(Tools, :run_agent, fn _role, _argv, _opts -> {:ok, ""} end)
+
+    assert :ok = Support.run_support_agent(conversation)
+
+    assert File.read!(Path.join([Conversation.scratch_path(conversation), "files", "src1-2-gone.png"])) == "PNG bytes"
+
+    assert {:ok, %Conversation{messages: [%{attachments: [_report, %{url: ^fresh}]} | _rest]}} =
+             Support.get_support_conversation(system_scope(), conversation.id)
+  end
+
+  test "a pass goes ahead on the stored conversation when Intercom does not answer", %{conversation: conversation} do
+    Req.Test.stub(Rail.Intercom, fn
+      %{request_path: "/conversations/123"} = conn -> Plug.Conn.send_resp(conn, 503, "down")
+      %{request_path: "/files/report.pdf"} = conn -> Plug.Conn.send_resp(conn, 200, "%PDF-1.4 recipe")
+      %{request_path: "/files/gone.png"} = conn -> Plug.Conn.send_resp(conn, 404, "gone")
+    end)
+
     expect(Tools, :run_agent, fn _role, _argv, _opts -> {:ok, ""} end)
 
     assert :ok = Support.run_support_agent(conversation)

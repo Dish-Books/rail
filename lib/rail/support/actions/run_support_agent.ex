@@ -5,6 +5,7 @@ defmodule Rail.Support.Actions.RunSupportAgent do
   """
 
   import Ecto.Query
+  import Rail.Support.Utils.MirrorIntercomConversation
   import Rail.Support.Utils.RequestSupportDraft
 
   alias Rail.ChatImages
@@ -61,7 +62,7 @@ defmodule Rail.Support.Actions.RunSupportAgent do
 
     outcome =
       try do
-        pass(conversation, token)
+        conversation |> refresh() |> pass(token)
       rescue
         exception ->
           finish(conversation, {:error, "The agent's pass crashed: #{Exception.message(exception)}"}, started_at)
@@ -85,6 +86,17 @@ defmodule Rail.Support.Actions.RunSupportAgent do
          {:ok, _output} <- agent(conversation, role, checkout, token),
          {:ok, result} <- read_result(conversation) do
       apply_result(conversation, result)
+    end
+  end
+
+  defp refresh(%Conversation{id: id, intercom_workspace: workspace, external_id: external_id} = conversation) do
+    with true <- Enum.any?(conversation.messages, &(&1.attachments != [])),
+         {:ok, %{"updated_at" => updated_at} = payload} when is_integer(updated_at) <-
+           Intercom.get_conversation(workspace, external_id) do
+      {:ok, _mirrored} = mirror_intercom_conversation(workspace, Map.put(payload, "id", external_id), [])
+      load(Repo.get!(Conversation, id))
+    else
+      _nothing_to_download_or_unreachable -> conversation
     end
   end
 

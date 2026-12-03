@@ -107,11 +107,33 @@ defmodule Rail.Intercom.ClientTest do
     assert {:ok, "{\"not\":1}"} = Intercom.download_file(workspace, "https://downloads.intercomcdn.com/f.json")
   end
 
+  test "downloads a signed file from Intercom's attachment host by its own signature, without the token", %{
+    workspace: workspace
+  } do
+    Req.Test.expect(Intercom, fn conn ->
+      assert conn.host == "acme.intercom-attachments-3.com"
+      assert conn.query_string == "expires=1796318100&signature=abc"
+      assert Plug.Conn.get_req_header(conn, "authorization") == []
+      Plug.Conn.send_resp(conn, 200, "PNG bytes")
+    end)
+
+    assert {:ok, "PNG bytes"} =
+             Intercom.download_file(
+               workspace,
+               "https://acme.intercom-attachments-3.com/i/o/ws/1/abc/Ticket+Cafe.png?expires=1796318100&signature=abc"
+             )
+  end
+
   test "refuses a file outside Intercom's hosts, without a request", %{workspace: workspace} do
     for url <- [
           "https://attacker.example/x.png",
           "https://intercomcdn.com.attacker.example/x.png",
           "http://downloads.intercomcdn.com/f.png",
+          "https://intercom-attachments-3.com.attacker.example/x.png",
+          "https://acme.intercom-attachments-3.com.attacker.example/x.png",
+          "https://acme.intercom-attachments.com/x.png",
+          "http://acme.intercom-attachments-3.com/x.png",
+          "https://cdn.prod.website-files.com/x.gif",
           "javascript:alert(1)"
         ] do
       assert {:error, :not_an_intercom_file} = Intercom.download_file(workspace, url)

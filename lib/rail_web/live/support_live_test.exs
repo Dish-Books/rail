@@ -101,6 +101,15 @@ defmodule RailWeb.SupportLiveTest do
     Req.Test.expect(Rail.Intercom, &Req.Test.json(&1, payload))
     {:ok, conversation} = Support.sync_intercom_conversation(workspace, payload["id"], imported: true)
 
+    Req.Test.stub(Rail.Intercom, fn
+      %{method: "GET", host: "api.intercom.io", request_path: "/conversations/" <> _id} = conn ->
+        Req.Test.json(conn, payload)
+
+      conn ->
+        assert %{method: "GET", host: "downloads.intercomcdn.com"} = conn
+        Plug.Conn.send_resp(conn, 200, "file-bytes")
+    end)
+
     {:ok, user} =
       Users.register_oauth_user(%{
         github_id: "sup_#{unique}",

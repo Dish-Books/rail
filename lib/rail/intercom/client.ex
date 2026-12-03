@@ -43,18 +43,25 @@ defmodule Rail.Intercom.Client do
   end
 
   @doc """
-  Downloads an attached file from Intercom's own hosts, with the workspace's token. Any other address is refused.
+  Downloads an attached file from Intercom's own hosts: with the workspace's token from its API and CDN, and by
+  its own signature from its attachment hosts. Any other address is refused.
   """
   def download_file(%IntercomWorkspace{access_token: token}, url) when is_binary(url) do
-    uri = URI.parse(url)
+    case URI.parse(url) do
+      %URI{scheme: "https", host: host} when is_binary(host) ->
+        cond do
+          host == "api.intercom.io" or String.ends_with?(host, ".intercomcdn.com") ->
+            req() |> Req.get(url: url, auth: {:bearer, token}, decode_body: false) |> answer()
 
-    if uri.scheme == "https" and is_binary(uri.host) and
-         (uri.host == "api.intercom.io" or String.ends_with?(uri.host, ".intercomcdn.com")) do
-      req()
-      |> Req.get(url: url, auth: {:bearer, token}, decode_body: false)
-      |> answer()
-    else
-      {:error, :not_an_intercom_file}
+          Regex.match?(~r/\A(?:[a-z0-9-]+\.)+intercom-attachments-\d+\.com\z/, host) ->
+            req() |> Req.get(url: url, decode_body: false) |> answer()
+
+          true ->
+            {:error, :not_an_intercom_file}
+        end
+
+      _other ->
+        {:error, :not_an_intercom_file}
     end
   end
 
