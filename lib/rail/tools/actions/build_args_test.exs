@@ -9,7 +9,7 @@ defmodule Rail.Tools.Actions.BuildArgsTest do
         "mcpServers" => %{
           "rail" => %{
             "type" => "http",
-            "url" => "http://localhost:#{RailWeb.Endpoint.config(:http)[:port]}/mcp/internal",
+            "url" => "${RAIL_MCP_URL}",
             "headers" => %{"Authorization" => "Bearer ${RAIL_MCP_TOKEN}"}
           }
         }
@@ -78,9 +78,6 @@ defmodule Rail.Tools.Actions.BuildArgsTest do
     refute "--dangerously-skip-permissions" in args
   end
 
-  # Every run is pointed at Rail and given a token for it; what it may call is
-  # decided on Rail's side. So there is no flag to get wrong, and no way for a
-  # run to be told to connect without the token to do it.
   test "points every Claude run at Rail's MCP proxy, with the token left to its environment", %{
     rail_mcp_config: rail_mcp_config
   } do

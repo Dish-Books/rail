@@ -1,13 +1,12 @@
 defmodule RailWeb.Components.ReviewQueue do
   @moduledoc """
-  Overview's review queue: every task a teammate marked ready at Finalize and nobody has merged, oldest mark
-  first, whoever owns it. A row opens the task, whose header merges it.
+  Overview's review queue: every task a teammate marked ready at Finalize and nobody has merged, left out while
+  an agent works on it, oldest mark first, whoever owns it. A row opens the task, whose header merges it.
   """
   use RailWeb, :html
 
   alias Rail.Pipeline.Schemas.Task
 
-  # Tasks from `Rail.Pipeline.list_tasks(ready: true)`, each with its project, issue and who marked it.
   attr :tasks, :list, required: true
   attr :now, DateTime, required: true
 
@@ -78,7 +77,6 @@ defmodule RailWeb.Components.ReviewQueue do
     """
   end
 
-  # A user deleted since leaves the mark with nobody's name on it.
   defp marked_by(%Task{marked_ready_by: %{name: name, login: login}}), do: if(name in [nil, ""], do: login, else: name)
   defp marked_by(%Task{}), do: "someone"
 end

@@ -85,14 +85,12 @@ defmodule RailWeb.Components.FindingDetailTest do
                |> Floki.find("[data-qa=finding_place] [data-qa=finding_comment_add]")
                |> Enum.map(&(&1 |> Floki.attribute("phx-value-index") |> List.first()))
 
-      # app.css shows a + whose parent is hovered or holds the focus, so each is a direct child of its piece.
       assert doc
              |> Floki.find("[data-qa=finding_comment_add]")
              |> Enum.all?(&(&1 |> Floki.attribute("class") |> hd() =~ "line-comment-add"))
 
       assert length(Floki.find(doc, "[class*='group/line'] > [data-qa=finding_comment_add]")) == 9
 
-      # A piece with no text to quote takes no comment.
       assert [] =
                (&FindingDetail.finding_detail/1)
                |> render_component([finding: %{finding | problem: ""}, offered: true] ++ @attrs)
@@ -108,9 +106,9 @@ defmodule RailWeb.Components.FindingDetailTest do
 
     test "the reader's unsent comments show under their pieces with the tray's numbers, and the box under its piece",
          %{finding: finding} do
-      on_title = %{id: "fcm_0", label: "Title", body: "Say who."}
-      on_fix = %{id: "fcm_1", label: "Fix", body: "Guard it higher up."}
-      on_place = %{id: "fcm_2", label: "Place 1", body: "And its caller."}
+      on_title = %{id: "fcm_0", task_id: "tsk_1", label: "Title", body: "Say who."}
+      on_fix = %{id: "fcm_1", task_id: "tsk_1", label: "Fix", body: "Guard it higher up."}
+      on_place = %{id: "fcm_2", task_id: "tsk_1", label: "Place 1", body: "And its caller."}
 
       doc =
         (&FindingDetail.finding_detail/1)
@@ -124,7 +122,6 @@ defmodule RailWeb.Components.FindingDetailTest do
         )
         |> Floki.parse_fragment!()
 
-      # The header does not scroll, so the title's comments are drawn in the body under a caption, not under it.
       assert [] = Floki.find(doc, "[data-qa=finding_title] [data-qa=document_comment]")
       [title] = Floki.find(doc, "[data-qa=finding_title_comments]")
       assert Floki.text(title) =~ ~r/Title\s+1\s+You\s+Not sent\s+Edit\s+Remove\s+Say who./
@@ -269,7 +266,6 @@ defmodule RailWeb.Components.FindingDetailTest do
     assert taken =~ "Open"
   end
 
-  # Only a commit the branch still has has a view to open.
   test "Raised in, Fixed in and Open in Diff open their commit in the Diff item at the finding's file" do
     raised = String.duplicate("a", 40)
     fixed = String.duplicate("b", 40)
@@ -380,7 +376,6 @@ defmodule RailWeb.Components.FindingDetailTest do
       assert Floki.text(open) =~ "Open aaaaaaa in Diff"
       assert Floki.attribute(open, "phx-value-commit") == [raised]
 
-      # Every other card opens the whole branch at its file.
       assert [other] = Floki.find(doc, "#finding-place-2-open-in-diff")
       assert String.trim(Floki.text(other)) == "Open in Diff"
       assert Floki.attribute(other, "phx-value-commit") == []
@@ -513,7 +508,9 @@ defmodule RailWeb.Components.FindingDetailTest do
         |> render_component(
           Keyword.merge(attrs,
             offered: true,
-            comments: %{{:place, 2} => [{%{id: "fcm_1", label: "Place 3", body: "Use it here too."}, 1}]},
+            comments: %{
+              {:place, 2} => [{%{id: "fcm_1", task_id: "tsk_1", label: "Place 3", body: "Use it here too."}, 1}]
+            },
             draft: %{piece: :place, index: 1, body: "And here"}
           )
         )
@@ -585,7 +582,6 @@ defmodule RailWeb.Components.FindingDetailTest do
     shot = %FindingEvidence{kind: :screenshot, name: "Send twice", path: "evidence/send-twice/1-a.png"}
     log = %FindingEvidence{kind: :log, name: "server log", path: "evidence/send-twice/2-a.log", text: "boom"}
 
-    # Index 0 is the code range, which gets no evidence tab of its own.
     filed = [
       %{index: 1, evidence: shot, kind: :screenshot, url: "/evidence/1"},
       %{index: 2, evidence: log, kind: :inline, url: "/evidence/2"}
@@ -730,7 +726,6 @@ defmodule RailWeb.Components.FindingDetailTest do
     assert doc |> Floki.find("[data-qa=finding_history]") |> Floki.text() |> String.split() |> Enum.join(" ") =~
              "Fixed in 2222222; test"
 
-    # A pass that found it fixed, with no fix round behind it, names the commit alone.
     passed = %{
       finding
       | notes: [%FindingNote{round: 2, kind: :pass, at: @at, status: :fixed, commit: "2222222bbbb"}]
@@ -745,7 +740,6 @@ defmodule RailWeb.Components.FindingDetailTest do
              |> String.split()
              |> Enum.join(" ")
 
-    # Only the note that it was once still failing is red.
     assert [_failing_note] = Floki.find(doc, "[class*=text-red-], [class*=bg-red-], [class*=-amber-]")
     assert doc |> Floki.find("[class*=text-red-]") |> Floki.text() =~ "Still failing on 1111111"
   end
@@ -782,6 +776,8 @@ defmodule RailWeb.Components.FindingDetailTest do
        "text-blue-600", "bg-red-100", "bg-red-500", "Review lead"},
       {%{@finding | severity: :major}, false, "Needs your call", "text-blue-600", "bg-amber-100", "bg-amber-500",
        "Code reviewer"},
+      {%{@finding | severity: :major, raised_by: :coderabbit}, false, "Needs your call", "text-blue-600", "bg-amber-100",
+       "bg-amber-500", "CodeRabbit"},
       {%{@finding | severity: :minor, decision: :fix}, false, "Fix", "text-slate-700", "bg-amber-50", "bg-amber-400",
        "Code reviewer"},
       {%{@finding | severity: :nit, decision: :fix, status: :not_fixed, recommendation: :skip, notes: [failing]}, false,

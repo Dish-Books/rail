@@ -3,46 +3,35 @@ defmodule Rail.Tools.Utils.LaunchSandboxTest do
 
   alias Rail.Issues.Schemas.Issue
   alias Rail.Pipeline
-  alias Rail.Pipeline.Schemas.Run
   alias Rail.Pipeline.Schemas.Task
+  alias Rail.Pipeline.Schemas.TaskAttachment
+  alias Rail.Projects
   alias Rail.Roles
   alias Rail.Tools
-  alias Rail.Tools.Clients.Docker
   alias Rail.Tools.Schemas.Backend
   alias Rail.Tools.Schemas.OsProcess
 
-  @gib 1024 ** 3
-
-  setup %{project: project} do
-    # A role's prompt is read from the project's clone, which another test may have made, so reading it here
-    # would spawn git: these see no prompt file on the default branch, as when there is no clone.
+  setup do
     stub(Rail.Git, :read_default_branch_file, fn _project, path -> {:error, "fatal: path '#{path}' does not exist"} end)
-    # An engineer turn that ends asks git whether it left uncommitted work; the worktree here is a plain directory.
-    stub(Rail.Git, :worktree_dirty?, fn _worktree_path -> false end)
-
-    test_pid = self()
-
-    Req.Test.stub(Docker, fn conn ->
-      case {conn.method, conn.request_path} do
-        {"GET", "/info"} ->
-          Req.Test.json(conn, %{"NCPU" => 16, "MemTotal" => 64 * @gib})
-
-        {"POST", "/containers/create"} ->
-          {:ok, body, conn} = Plug.Conn.read_body(conn)
-          send(test_pid, {:created, Jason.decode!(body)})
-          conn |> Plug.Conn.put_status(201) |> Req.Test.json(%{"Id" => "c0ffee"})
-
-        {"POST", "/containers/c0ffee/start"} ->
-          Plug.Conn.send_resp(conn, 204, "")
-      end
-    end)
-
-    stub(Rail, :sandbox_runtime, fn -> :docker end)
+    stub(Rail.Git, :checkout_dirty?, fn _checkout_path -> false end)
 
     tmp_dir = Path.join(System.tmp_dir!(), "launch_sandbox_#{System.unique_integer([:positive])}")
-    worktree_path = Path.join(tmp_dir, "worktree")
-    File.mkdir_p!(worktree_path)
+    clone_path = Path.join(tmp_dir, "clone")
+    checkout_path = Path.join(tmp_dir, "launch-1/repo")
+    scratch_path = Path.join(tmp_dir, "scratch")
+    Enum.each([clone_path, scratch_path], &File.mkdir_p!/1)
     on_exit(fn -> File.rm_rf(tmp_dir) end)
+
+    key = "LCH#{System.unique_integer([:positive])}"
+
+    {:ok, project} =
+      Projects.create_project(system_scope(), %{
+        name: "Launch",
+        github_repo: "example/#{key}",
+        github_installation_id: 1,
+        key: key,
+        default_branch: "main"
+      })
 
     model = "claude-launch-#{System.unique_integer([:positive])}"
 
@@ -50,19 +39,22 @@ defmodule Rail.Tools.Utils.LaunchSandboxTest do
       Tools.create_backend(system_scope(), %{name: :claude, executable_path: "/usr/bin/true", models: [%{id: model}]})
 
     backend = Repo.update!(Backend.usage_changeset(backend, %{name: :claude, status: :ready}))
-    {:ok, seeded} = Roles.get_role(project_id: project.id, stage: :engineer)
+    config_dir = Backend.config_dir(backend)
+    on_exit(fn -> File.rm_rf(config_dir) end)
 
     {:ok, role} =
-      Roles.update_role(system_scope(), seeded, %{model: model, reserved_cpus: 2})
+      Roles.create_role(system_scope(), project, %{
+        stage: :engineer,
+        cli: :claude,
+        name: "Engineer",
+        model: model,
+        reserved_cpus: 2,
+        system_prompt: "Build it."
+      })
 
     issue =
       %Issue{}
-      |> Issue.changeset(%{
-        project_id: project.id,
-        identifier: "LCH-1",
-        title: "Launch Issue",
-        state: :todo
-      })
+      |> Issue.changeset(%{project_id: project.id, identifier: "#{key}-1", title: "Launch Issue", state: :todo})
       |> Repo.insert!()
 
     task =
@@ -71,10 +63,9 @@ defmodule Rail.Tools.Utils.LaunchSandboxTest do
         %{
           issue_id: issue.id,
           stage: :engineer,
-          worktree_name: "launch-1",
-          worktree_path: worktree_path,
-          scratch_path: Path.join(tmp_dir, "scratch"),
-          worktree_slot: 3
+          branch_name: "launch-1",
+          checkout_path: checkout_path,
+          scratch_path: scratch_path
         },
         project.id
       )
@@ -83,124 +74,157 @@ defmodule Rail.Tools.Utils.LaunchSandboxTest do
     {:ok, run} =
       Pipeline.create_run(%{task_id: task.id, role_id: role.id, status: :starting, started_at: DateTime.utc_now()})
 
-    %{backend: backend, run: run, worktree_path: worktree_path}
+    %{backend: backend, checkout_path: checkout_path, project: project, role: role, run: run, scratch_path: scratch_path}
   end
 
-  test "runs the turn where it would run beside Rail, with what it needs and none of Rail's own", %{
-    backend: backend,
+  test "runs the turn in its task's sandbox, from the launch its row keeps until the runner starts it", %{
     run: run,
-    worktree_path: worktree_path
+    checkout_path: checkout_path
   } do
-    reject(Tools, :spawn_os_process, 3)
-
-    assert {:ok, %OsProcess{status: :running, runtime: :docker, container_id: "c0ffee", launch: nil}} =
+    assert {:ok, %OsProcess{status: :running, sandbox_id: "sbx_" <> _id, deadline_at: nil} = os_process} =
              Tools.start_os_process(run, ["-p", "Build it."])
 
-    assert_received {:created, %{"WorkingDir" => ^worktree_path, "Env" => env, "HostConfig" => host_config}}
-    env = Map.new(env, &(&1 |> String.split("=", parts: 2) |> List.to_tuple()))
-    config_dir = Backend.config_dir(backend)
-
-    assert %{"NetworkMode" => "host", "Binds" => ["/srv/rail:/srv/rail"], "Init" => true} = host_config
-
     assert %{
-             "CLAUDE_CONFIG_DIR" => ^config_dir,
-             "RAIL_PORT_BASE" => "20300",
-             "RAIL_WORKTREE_SLOT" => "3",
-             "RAIL_MCP_TOKEN" => "" <> _token,
-             "PATH" => "" <> _path
-           } = env
+             "argv" => ["claude" | _args],
+             "env" => env,
+             "cwd" => ^checkout_path,
+             "stderr" => "separate",
+             "stdin" => stdin
+           } = Jason.decode!(Repo.reload!(os_process).launch)
 
-    # The tool environment Rail runs agents with beside itself, which keeps mise's
-    # data and leaves Rail's own settings out (see Rail.Tools.Utils.EnvTest).
-    assert env["MISE_DATA_DIR"] == System.get_env("MISE_DATA_DIR")
-    refute Enum.any?(["MIX_ENV", "DATABASE_URL", "SECRET_KEY_BASE"], &Map.has_key?(env, &1))
-
-    # A turn's compiles may use every CPU the machine leaves idle, so Rail pins no
-    # schedulers; only what its own environment carries, as under CI, passes through.
-    assert env["ERL_FLAGS"] == System.get_env("ERL_FLAGS")
+    assert Base.decode64!(stdin) =~ "Build it."
+    assert %{"RAIL_MCP_TOKEN" => "" <> _token, "MISE_AUTO_INSTALL" => "false"} = env
+    refute Enum.any?(["MIX_ENV", "DATABASE_URL", "SECRET_KEY_BASE", "HOME", "PATH", "TMPDIR"], &Map.has_key?(env, &1))
   end
 
-  # ExUnit runs twice as many cases as the BEAM has schedulers, so CI's are held
-  # to its reservation; a flag the project passes comes after, where it wins.
-  test "a CI sandbox's BEAM runs as many schedulers as it reserves, not its role", %{run: run} do
-    assert {:ok, %OsProcess{kind: :ci, reserved_cpus: 4}} =
+  test "setup and CI run in the sandbox the task already has, their clocks started as each starts", %{run: run} do
+    assert {:ok, %OsProcess{kind: :setup, sandbox_id: sandbox_id, deadline_at: %DateTime{}}} =
+             Tools.start_command_process(run, :setup, "./setup.sh")
+
+    assert {:ok, %OsProcess{kind: :ci, sandbox_id: ^sandbox_id} = ci} =
+             Tools.start_command_process(run, :ci, "mix test", reserved_cpus: 1, timeout_ms: 60_000)
+
+    assert %OsProcess{started_at: started_at, deadline_at: deadline_at} = Repo.reload!(ci)
+    assert DateTime.diff(deadline_at, started_at, :millisecond) == 60_000
+    assert %{"stderr" => "merge", "argv" => ["/bin/sh", "-c", _script]} = Jason.decode!(Repo.reload!(ci).launch)
+  end
+
+  test "an agent's Claude keeps no login: it reaches its account through the runner, with the checkout trusted", %{
+    run: run,
+    checkout_path: checkout_path
+  } do
+    assert {:ok, %OsProcess{kind: :agent} = os_process} = Tools.start_os_process(run, ["-p", "Build it."])
+
+    assert %{"claude" => true, "env" => env, "files" => [config]} = Jason.decode!(Repo.reload!(os_process).launch)
+    assert env["CLAUDE_CONFIG_DIR"] == "/tmp/rail-claude"
+    assert env["CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC"] == "1"
+    refute Map.has_key?(env, "RAIL_MCP_URL")
+    assert %{"path" => "/tmp/rail-claude/.claude.json", "mode" => 0o600, "data" => data} = config
+
+    assert %{"projects" => %{^checkout_path => %{"hasTrustDialogAccepted" => true}}} =
+             data |> Base.decode64!() |> Jason.decode!()
+  end
+
+  test "an agent turn finds what Rail wrote for it in its scratch folder, and none of what is Rail's alone", %{
+    run: run,
+    scratch_path: scratch_path
+  } do
+    for {path, data} <- [
+          {"design/plan-a.html", "the designer's own"},
+          {"demo/frames/1.jpg", "Rail's alone"}
+        ] do
+      File.mkdir_p!(Path.dirname(Path.join(scratch_path, path)))
+      File.write!(Path.join(scratch_path, path), data)
+    end
+
+    task = Repo.get!(Task, run.task_id)
+    bucket = stub_bucket()
+    put_design(task, [%{key: "plan-a", title: "Plan A"}])
+    put_bucket_object(bucket, "tasks/#{task.id}/attachments/a.png", "image/png", "png")
+    Repo.insert!(%TaskAttachment{task_id: task.id, project_id: task.project_id, name: "a.png"})
+
+    put_report(task, :qa, "report")
+
+    assert {:ok, %OsProcess{} = os_process} =
+             Tools.start_os_process(run, ["-p", "Build it.", "--append-system-prompt", "Be brief."])
+
+    %{"argv" => argv, "files" => files} = Jason.decode!(Repo.reload!(os_process).launch)
+    [system_prompt] = for {"--append-system-prompt-file", path} <- Enum.zip(argv, tl(argv)), do: path
+    sent = Map.new(files, &{&1["path"], Base.decode64!(&1["data"])})
+
+    assert sent[system_prompt] == "Be brief."
+    assert %{"options" => [%{"key" => "plan-a"}]} = Jason.decode!(sent[Path.join(scratch_path, "design/manifest.json")])
+    assert sent[Path.join(scratch_path, "reports/qa.md")] == "report\n"
+    assert sent[Path.join(scratch_path, "attachments/a.png")] == "png"
+    refute Map.has_key?(sent, Path.join(scratch_path, "design/plan-a.html"))
+    refute Map.has_key?(sent, Path.join(scratch_path, "demo/frames/1.jpg"))
+  end
+
+  test "a design turn gets a copy of Rail's design kit in its scratch folder, and no other turn does", %{
+    project: project,
+    role: role,
+    run: run,
+    scratch_path: scratch_path
+  } do
+    kit = Path.join(scratch_path, "../kit-source")
+    File.mkdir_p!(kit)
+    File.write!(Path.join(kit, "tailwind.js"), "tw")
+    assert Rail.design_kit_dir() =~ ~r{priv/static/design-kit$}
+    stub(Rail, :design_kit_dir, fn -> kit end)
+
+    {:ok, plan} =
+      Roles.create_role(system_scope(), project, %{
+        stage: :plan,
+        cli: :claude,
+        name: "Plan",
+        model: role.model,
+        system_prompt: "Plan it."
+      })
+
+    {:ok, plan_run} =
+      Pipeline.create_run(%{task_id: run.task_id, role_id: plan.id, status: :starting, started_at: DateTime.utc_now()})
+
+    assert {:ok, %OsProcess{} = designing} =
+             Tools.start_os_process(Repo.preload(plan_run, [:role, task: :project]), ["-p", "Design it."])
+
+    sent = Map.new(Jason.decode!(Repo.reload!(designing).launch)["files"], &{&1["path"], &1["data"]})
+    assert Base.decode64!(sent[Path.join([scratch_path, "design-kit", "tailwind.js"])]) == "tw"
+
+    assert {:ok, %OsProcess{} = building} = Tools.start_os_process(run, ["-p", "Build it."])
+    refute Enum.any?(Jason.decode!(Repo.reload!(building).launch)["files"], &(&1["path"] =~ "design-kit"))
+  end
+
+  test "a turn that resumes a conversation is sent no copy of it: the conversation is on its task's disk", %{
+    run: run
+  } do
+    {:ok, run} = Pipeline.update_run(run, %{conversation_id: "conv-1"})
+
+    assert {:ok, %OsProcess{} = os_process} =
+             Tools.start_os_process(run, ["-p", "Go on.", "--resume", "conv-1"])
+
+    assert %{"argv" => ["claude", "-p", "--resume", "conv-1"], "files" => [%{"path" => "/tmp/rail-claude/.claude.json"}]} =
+             Jason.decode!(Repo.reload!(os_process).launch)
+  end
+
+  test "a command gets no way to Claude", %{run: run} do
+    assert {:ok, %OsProcess{kind: :setup} = setup} = Tools.start_command_process(run, :setup, "./setup.sh")
+
+    assert %{"claude" => false, "files" => [], "env" => env} = Jason.decode!(Repo.reload!(setup).launch)
+    refute Map.has_key?(env, "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC")
+  end
+
+  test "a CI command's BEAM runs as many schedulers as it reserves, not its role", %{run: run} do
+    assert {:ok, %OsProcess{kind: :ci, reserved_cpus: 4} = ci} =
              Tools.start_command_process(run, :ci, "mix test", env: %{"ERL_FLAGS" => "+sbwt none"}, reserved_cpus: 4)
 
-    assert_received {:created, %{"Env" => env}}
-    assert "ERL_FLAGS=+S 4:4 +sbwt none" in env
+    assert %{"env" => %{"ERL_FLAGS" => "+S 4:4 +sbwt none"}} = Jason.decode!(Repo.reload!(ci).launch)
   end
 
-  # The machine has 16 CPUs, keeps 3 back and gives the shared browser 2, so the
-  # other 11 are the sandbox's to use while idle; its reservation is its weight
-  # when others want them too.
-  test "weighs the sandbox's CPUs by its reservation up to what the machine can spare, and leaves its memory unlimited",
-       %{
-         run: run
-       } do
-    stub(Rail, :sandbox_headroom_cpus, fn -> 3 end)
-    stub(Rail, :browser_cpus, fn -> 2 end)
+  test "an agent turn joins its task's busy sandbox whatever account it is on", %{run: run} do
+    assert {:ok, %OsProcess{kind: :setup, status: :running, sandbox_id: sandbox_id}} =
+             Tools.start_command_process(run, :setup, "./setup.sh")
 
-    assert {:ok, %OsProcess{reserved_cpus: 2}} = Tools.start_os_process(run, ["-p", "Build it."])
-
-    assert_received {:created, %{"HostConfig" => host_config}}
-
-    # With nothing to hold it to, a sandbox is what the kernel stops first if the machine runs out.
-    assert %{"CpuShares" => 2048, "NanoCpus" => 11_000_000_000, "OomScoreAdj" => 500} = host_config
-    refute Map.has_key?(host_config, "Memory")
-    refute Map.has_key?(host_config, "MemorySwap")
-  end
-
-  test "weighs a sandbox that reserves part of a CPU by that part", %{run: run} do
-    {:ok, _role} = Roles.update_role(system_scope(), Repo.preload(run, :role).role, %{reserved_cpus: 0.5})
-
-    assert {:ok, %OsProcess{reserved_cpus: 0.5}} = Tools.start_os_process(run, ["-p", "Build it."])
-
-    assert_received {:created, %{"HostConfig" => %{"CpuShares" => 512}}}
-  end
-
-  test "a sandbox Docker will not start fails the run with why, and leaves nothing behind", %{run: run} do
-    test_pid = self()
-
-    Req.Test.stub(Docker, fn conn ->
-      case {conn.method, conn.request_path} do
-        {"GET", "/info"} ->
-          Req.Test.json(conn, %{"NCPU" => 16, "MemTotal" => 64 * @gib})
-
-        {"POST", "/containers/create"} ->
-          conn |> Plug.Conn.put_status(201) |> Req.Test.json(%{"Id" => "c0ffee"})
-
-        {"POST", "/containers/c0ffee/start"} ->
-          conn |> Plug.Conn.put_status(500) |> Req.Test.json(%{"message" => "no such image"})
-
-        {"DELETE", "/containers/c0ffee"} ->
-          send(test_pid, :removed)
-          Plug.Conn.send_resp(conn, 204, "")
-      end
-    end)
-
-    assert {:error, {:spawn_failed, {:docker_api_error, 500, _body}, %Run{status: :finished, error: error}}} =
-             Tools.start_os_process(run, ["-p", "x"])
-
-    assert error =~ "Could not start its sandbox: {:docker_api_error, 500"
-    assert_received :removed
-    assert [%OsProcess{status: :finished, ended_reason: :failed_to_start}] = Tools.list_os_processes(run_id: run.id)
-  end
-
-  test "a worktree that is not there fails before Docker is asked to make one", %{run: run, worktree_path: worktree_path} do
-    File.rm_rf!(worktree_path)
-    Req.Test.stub(Docker, fn conn -> Req.Test.json(conn, %{"NCPU" => 16, "MemTotal" => 64 * @gib}) end)
-
-    assert {:error, {:spawn_failed, {:bad_cwd, ^worktree_path}, _run}} = Tools.start_os_process(run, ["-p", "x"])
-  end
-
-  test "waits in line when Docker cannot say what the machine has free", %{run: run} do
-    Req.Test.stub(Docker, &Req.Test.transport_error(&1, :econnrefused))
-
-    assert {:ok, %OsProcess{status: :waiting_for_resources}} = Tools.start_os_process(run, ["-p", "Build it."])
-
-    assert [
-             "[rail] Turn 1 needs 2 CPUs, and Rail could not read what this machine has free. " <>
-               "It is 1st in line and starts on its own as soon as enough is free."
-           ] = run |> Pipeline.list_run_events() |> Enum.map(& &1.line)
+    assert {:ok, %OsProcess{kind: :agent, status: :running, sandbox_id: ^sandbox_id}} =
+             Tools.start_os_process(run, ["-p", "Build it."])
   end
 end

@@ -1,32 +1,30 @@
 defmodule Rail.Tools.Utils.EnqueueSandbox do
   @moduledoc false
 
-  import Ecto.Query
   import Rail.Tools.Utils.AdmitSandboxes
 
   alias Rail.Pipeline
   alias Rail.Pipeline.Schemas.Run
   alias Rail.Repo
-  alias Rail.Tools
   alias Rail.Tools.Schemas.Backend
   alias Rail.Tools.Schemas.OsProcess
 
   @doc """
-  Puts `os_process` in line for the sandbox `spec` describes, holding
-  `reserved_cpus`, and starts it at once if it fits.
+  Starts `os_process` from the launch `spec` in its task's pod, which asks the cluster for `requests`
+  (`%{cpus: cpus, memory_gb: gb}`) when this process is the one that starts it.
 
-  Returns `{:ok, os_process}` once it runs, `{:waiting, os_process}` with its run
-  marked waiting and a line in its log saying what it waits for, or
-  `{:error, reason}` when it could not be started.
+  Returns `{:ok, os_process}` once it is handed to its pod, `{:waiting, os_process}` with its run marked waiting and a
+  line in its log saying why (an agent turn on a signed-out account), or `{:error, reason}` when it could not be
+  started.
   """
-  def enqueue_sandbox(%OsProcess{} = os_process, %Run{} = run, spec, reserved_cpus)
-      when is_map(spec) and is_number(reserved_cpus) do
+  def enqueue_sandbox(%OsProcess{} = os_process, %Run{} = run, spec, %{cpus: cpus, memory_gb: memory_gb})
+      when is_map(spec) do
     queued =
       os_process
       |> OsProcess.changeset(%{
         status: :waiting_for_resources,
-        runtime: Rail.sandbox_runtime(),
-        reserved_cpus: reserved_cpus,
+        reserved_cpus: cpus,
+        reserved_memory_gb: memory_gb,
         queued_at: DateTime.utc_now(),
         launch: Jason.encode!(spec)
       })
@@ -43,68 +41,24 @@ defmodule Rail.Tools.Utils.EnqueueSandbox do
     end
   end
 
-  defp announce(%OsProcess{kind: :agent, backend: %Backend{status: :signed_out} = backend} = os_process, %Run{} = run) do
+  defp announce(%OsProcess{kind: kind, platform: platform} = os_process, %Run{} = run)
+       when kind != :agent and platform in [:ios, :android] do
     line =
-      "[rail] #{label(os_process)} is held, because the #{backend.label || backend.name} backend is signed out. " <>
+      "[rail] It waits for a Mac with the #{if platform == :ios, do: "iOS Simulator", else: "Android emulator"}, " <>
+        "which another task is using. It starts on its own once one is free."
+
+    Pipeline.append_run_events(run.id, os_process.id, [line])
+    Phoenix.PubSub.broadcast(Rail.PubSub, "run:#{run.id}", {:run_changed, run.id})
+    os_process
+  end
+
+  defp announce(%OsProcess{kind: :agent, backend: %Backend{} = backend} = os_process, %Run{} = run) do
+    line =
+      "[rail] This turn is held, because the #{backend.label || backend.name} backend is signed out. " <>
         "It starts on its own once someone signs it in under Settings → Backends."
 
     Pipeline.append_run_events(run.id, os_process.id, [line])
     Phoenix.PubSub.broadcast(Rail.PubSub, "run:#{run.id}", {:run_changed, run.id})
     os_process
-  end
-
-  defp announce(%OsProcess{} = os_process, %Run{} = run) do
-    {:ok, %{position: position}} = Tools.get_queue_position(run)
-
-    line =
-      "[rail] #{label(os_process)} needs #{cpus(os_process.reserved_cpus)}, " <>
-        "and #{reason(os_process, Tools.get_sandbox_capacity())}. " <>
-        "It is #{ordinal(position)} in line and starts on its own as soon as enough is free."
-
-    Pipeline.append_run_events(run.id, os_process.id, [line])
-    Phoenix.PubSub.broadcast(Rail.PubSub, "run:#{run.id}", {:run_changed, run.id})
-    os_process
-  end
-
-  defp label(%OsProcess{kind: :setup}), do: "Worktree setup"
-  defp label(%OsProcess{kind: :ci}), do: "CI"
-
-  # A turn is numbered among its run's agent turns, as the conversation numbers it.
-  defp label(%OsProcess{kind: :agent} = os_process) do
-    turn =
-      Repo.aggregate(
-        from(p in OsProcess,
-          where: p.run_id == ^os_process.run_id and p.kind == :agent and p.inserted_at <= ^os_process.inserted_at
-        ),
-        :count
-      )
-
-    "Turn #{turn}"
-  end
-
-  defp reason(%OsProcess{} = os_process, {:ok, capacity}) do
-    free = max(capacity.cpus - capacity.reserved_cpus, 0)
-
-    case OsProcess.short_of(os_process, %{cpus: free}) do
-      0 -> "the runs ahead of it in line get what is free first"
-      _short -> cpus_free(free)
-    end
-  end
-
-  defp reason(%OsProcess{}, {:error, _reason}), do: "Rail could not read what this machine has free"
-
-  defp cpus_free(0), do: "every CPU on this machine is reserved"
-  defp cpus_free(free), do: "only #{cpus(free)} on this machine #{if free == 1, do: "is", else: "are"} free"
-
-  defp cpus(count), do: if(count == 1, do: "1 CPU", else: "#{count} CPUs")
-
-  # 11th, 12th and 13th, whatever their last digit says.
-  defp ordinal(position) do
-    suffix =
-      if rem(position, 100) in 11..13,
-        do: "th",
-        else: Map.get(%{1 => "st", 2 => "nd", 3 => "rd"}, rem(position, 10), "th")
-
-    "#{position}#{suffix}"
   end
 end

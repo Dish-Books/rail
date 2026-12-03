@@ -1,7 +1,6 @@
 defmodule Rail.Pipeline.Schemas.QaChecklist do
   @moduledoc """
-  What a QA pass said it would check, as it stands on disk. There is no table
-  behind this.
+  What a QA pass said it would check, one per task and platform.
 
   It is written once, before the browser is opened, and each row is marked as the
   pass reaches it. That gives the human watching something better than a spinner:
@@ -10,16 +9,25 @@ defmodule Rail.Pipeline.Schemas.QaChecklist do
   at.
 
   Like the verdict, it belongs to one pass. The next pass replaces all of it, and
-  it goes with the scratch directory when the task is cleaned up. The findings are
-  what survives, and they name the check they came out of.
+  it goes when the task is cleaned up. The findings are what survives, and they
+  name the check they came out of.
   """
   use Rail.Schema
 
   alias Rail.Pipeline.Schemas.QaCheck
+  alias Rail.Pipeline.Schemas.Task
+  alias Rail.Projects.Schemas.Project
 
-  @primary_key false
-  embedded_schema do
-    embeds_many :checks, QaCheck
+  @primary_key {:id, UXID, autogenerate: true, prefix: "qcl"}
+  schema "qa_checklists" do
+    field :platform, Ecto.Enum, values: [:web, :ios, :android], default: :web
+
+    embeds_many :checks, QaCheck, on_replace: :delete
+
+    belongs_to :project, Project
+    belongs_to :task, Task
+
+    timestamps()
   end
 
   @doc """
@@ -38,8 +46,6 @@ defmodule Rail.Pipeline.Schemas.QaChecklist do
   """
   def progress(%__MODULE__{checks: checks}), do: {Enum.count(checks, &QaCheck.run?/1), length(checks)}
 
-  # A checklist with no rows is a pass that planned nothing, and the panel would
-  # show an empty box nobody could explain.
   defp validate_listed(changeset) do
     case get_field(changeset, :checks) do
       [] -> add_error(changeset, :checks, "a checklist needs at least one check")
@@ -47,8 +53,6 @@ defmodule Rail.Pipeline.Schemas.QaChecklist do
     end
   end
 
-  # The key is how a row is marked off later, so two rows sharing one would make
-  # the second unreachable.
   defp validate_distinct(changeset) do
     keys = changeset |> get_field(:checks) |> Enum.map(& &1.key)
 

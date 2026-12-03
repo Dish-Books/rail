@@ -22,8 +22,9 @@ defmodule Rail.Pipeline.Actions.SaveFinding do
   alias Rail.Pipeline.Schemas.FindingPlace
   alias Rail.Pipeline.Schemas.Task
   alias Rail.Repo
+  alias Rail.Storage
+  alias Rail.Tools
 
-  # Enough of a log to read the failure in; the whole file is a click away.
   @text_limit 16_384
 
   @doc """
@@ -62,7 +63,6 @@ defmodule Rail.Pipeline.Actions.SaveFinding do
     end
   end
 
-  # Nobody can rule a finding raised at Finalize or after the merge.
   defp raise_finding(%Task{stage: stage}, _attrs, _said) when stage in [:finalize, :merged],
     do: {:error, {:review_finished, stage}}
 
@@ -90,8 +90,6 @@ defmodule Rail.Pipeline.Actions.SaveFinding do
           note: Map.merge(said, %{kind: :pass, status: status, text: attrs["note"]})
         })
 
-      # Only a move to fixed names HEAD: one already fixed keeps its commit, or none if fixed before Rail
-      # noted one, and one no longer fixed names none.
       fixed_in =
         cond do
           finding.status == :fixed and get_field(changeset, :status) == :fixed -> finding.fixed_in
@@ -101,7 +99,6 @@ defmodule Rail.Pipeline.Actions.SaveFinding do
 
       changeset = put_change(changeset, :fixed_in, fixed_in)
 
-      # Not fixed is a fix that stopped holding, carried with its ruling; open is a question for the human again.
       changeset =
         if finding.status == :fixed and get_field(changeset, :status) == :open,
           do: change(changeset, decision: nil, decided_by_id: nil),
@@ -120,8 +117,6 @@ defmodule Rail.Pipeline.Actions.SaveFinding do
     end
   end
 
-  # Every place the rule applies is covered by the fix or left with a reason, and the test that failed first
-  # is named, as the round reports it.
   defp fix(%Task{} = task, %Finding{places: places} = finding, attrs, said) do
     numbers = 1..max(length(places), 1)//1
     covered = for n <- entries(attrs["covered"]), is_integer(n), n in numbers, uniq: true, do: n
@@ -158,7 +153,6 @@ defmodule Rail.Pipeline.Actions.SaveFinding do
     end
   end
 
-  # Every place is covered or left by now, so a reason an earlier fix gave goes once this one covers the place.
   defp save_fix(%Task{} = task, %Finding{} = finding, fix, attrs, said) do
     places =
       finding.places
@@ -170,7 +164,6 @@ defmodule Rail.Pipeline.Actions.SaveFinding do
         end
       end)
 
-    # A finding from before places has none to name, so its note names none.
     note = %{
       round: max(length(Pipeline.read_review(task)), 1),
       kind: :fix,
@@ -214,7 +207,6 @@ defmodule Rail.Pipeline.Actions.SaveFinding do
 
   defp refuse(%Finding{} = finding, field, message), do: {:error, finding |> change() |> add_error(field, message)}
 
-  # Checked as cited before anything is copied, so a refused save leaves no file behind in the finding's folder.
   defp attach_then(build, %Task{} = task, key, cited, said) do
     entries = if is_list(cited), do: cited, else: []
 
@@ -238,16 +230,14 @@ defmodule Rail.Pipeline.Actions.SaveFinding do
   defp link(%Task{}, _no_rule), do: %{rule_id: nil, suppressed_by_id: nil}
 
   defp head(%Task{} = task) do
-    if Task.worktree_present?(task), do: Git.branch_fingerprint(task.worktree_path)[:head_sha]
+    if Task.checkout_present?(task), do: Git.branch_fingerprint(task)[:head_sha]
   end
 
-  # Tool calls arrive with string keys and tests write atoms; one shape is read either way.
   defp stringify(%{} = map), do: Map.new(map, fn {key, value} -> {to_string(key), stringify(value)} end)
 
   defp stringify(list) when is_list(list), do: Enum.map(list, &stringify/1)
   defp stringify(value), do: value
 
-  # A round is a read of a new HEAD, so a save at the HEAD the open pass read belongs to that pass.
   defp round(passes, head) do
     case List.last(passes) do
       %{head: ^head, finished_at: nil} when is_binary(head) -> length(passes)
@@ -255,55 +245,64 @@ defmodule Rail.Pipeline.Actions.SaveFinding do
     end
   end
 
-  # Every cited file is checked before any is copied, so a refusal leaves nothing behind.
-  defp attach_evidence(%Task{scratch_path: scratch_path}, key, entries, %{commit: _commit, at: _at} = said)
+  defp attach_evidence(%Task{scratch_path: scratch_path} = task, key, entries, %{commit: _commit, at: _at} = said)
        when is_list(entries) do
     qa = Path.join(scratch_path, "qa")
-    found = Enum.map(entries, &find(qa, &1))
+    found = Enum.map(entries, &find(task, qa, &1))
 
     case Enum.find(found, &match?({:error, _text}, &1)) do
       {:error, text} -> {:error, text}
-      nil -> {:ok, Enum.map(found, &attach(qa, key, &1, said))}
+      nil -> {:ok, Enum.map(found, &attach(task, key, &1, said))}
     end
   end
 
-  # What an agent says about when and on which commit is not taken: Rail knows both.
-  defp find(qa, %{"path" => path} = entry) when is_binary(path) do
+  defp find(%Task{} = task, qa, %{"path" => path} = entry) when is_binary(path) do
     with true <- FindingEvidence.confined?(path),
-         {:ok, %File.Stat{type: :regular, mtime: taken_at}} <- File.lstat(Path.join(qa, path), time: :posix) do
-      {:file, Map.drop(entry, ["commit", "taken_at"]), DateTime.from_unix!(taken_at)}
+         {:ok, data} <- read(task, qa, path) do
+      {:file, Map.drop(entry, ["commit", "taken_at"]), data}
     else
       _not_a_file -> {:error, "#{path} is not a file in #{qa}"}
     end
   end
 
-  defp find(_qa, %{} = entry), do: {:said, Map.drop(entry, ["commit", "taken_at"])}
+  defp find(%Task{}, _qa, %{} = entry), do: {:said, Map.drop(entry, ["commit", "taken_at"])}
 
-  defp attach(qa, key, {:file, entry, taken_at}, said),
-    do: Map.merge(copy(qa, key, entry), %{"commit" => said.commit, "taken_at" => taken_at})
+  defp read(%Task{} = task, _qa, "evidence/" <> _rest = path), do: object(FindingEvidence.object_key(task.id, path))
 
-  defp attach(_qa, _key, {:said, entry}, said), do: Map.merge(entry, %{"commit" => said.commit, "taken_at" => said.at})
+  defp read(%Task{} = task, qa, path) do
+    case Tools.get_sandbox_file(task, Path.join(qa, path)) do
+      {:ok, data} -> {:ok, data}
+      {:error, _not_in_pod} -> object(Task.qa_picture_key(task, path))
+    end
+  end
 
-  # A file already in the finding's folder is one an earlier save attached, cited again.
-  defp copy(qa, key, %{"path" => path} = entry) do
+  defp object(key) do
+    with {:ok, _content_type, data} <- Storage.get_object(key), do: {:ok, data}
+  end
+
+  defp attach(%Task{} = task, key, {:file, entry, data}, said),
+    do: Map.merge(copy(task, key, entry, data), %{"commit" => said.commit, "taken_at" => said.at})
+
+  defp attach(%Task{}, _key, {:said, entry}, said),
+    do: Map.merge(entry, %{"commit" => said.commit, "taken_at" => said.at})
+
+  defp copy(%Task{id: task_id}, key, %{"path" => path} = entry, data) do
     folder = "evidence/#{key}/"
 
     if String.starts_with?(path, folder) do
       entry
     else
       attached = "#{folder}#{System.unique_integer([:positive])}-#{Path.basename(path)}"
-      File.mkdir_p!(Path.join(qa, folder))
-      File.cp!(Path.join(qa, path), Path.join(qa, attached))
-      read_in(%{entry | "path" => attached}, Path.join(qa, attached))
+      :ok = Storage.put_object(FindingEvidence.object_key(task_id, attached), MIME.from_path(attached), data)
+      read_in(%{entry | "path" => attached}, data)
     end
   end
 
-  defp read_in(%{"text" => text} = entry, _file) when is_binary(text), do: entry
+  defp read_in(%{"text" => text} = entry, _data) when is_binary(text), do: entry
 
-  # A log holding tool-call markup, as Rail's own do, stays a file to open: read in, the markup check refuses it.
-  defp read_in(entry, file) do
-    with :text <- qa_evidence_kind(file),
-         {:text, text, truncated} <- read_text_head(file, @text_limit),
+  defp read_in(%{"path" => path} = entry, data) do
+    with :text <- qa_evidence_kind(path, data),
+         {:text, text, truncated} <- read_text_head(data, @text_limit),
          false <- Finding.markup?(text) do
       Map.put(entry, "text", if(truncated, do: text <> "\n[cut short here; open the file for the rest]", else: text))
     else

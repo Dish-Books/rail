@@ -15,14 +15,12 @@ defmodule Rail.Issues.Actions.SaveTestingScenarioTest do
         github_repo: "example/#{key}",
         github_installation_id: 1,
         key: key,
-        default_branch: "main",
-        clone_path: "/tmp/#{key}"
+        default_branch: "main"
       })
 
     {:ok, issue} = Issues.create_issue(system_scope(), project, %{title: "Export keeps icons"})
     {:ok, waiting} = Issues.set_issue_status(system_scope(), issue, %{id: "done", name: "Done", state: :done})
 
-    # The agent's scenarios, which leave the ticket Waiting.
     first = TestingScenario.agent("Open the export")
     second = TestingScenario.agent("Six icons fit")
 
@@ -75,7 +73,7 @@ defmodule Rail.Issues.Actions.SaveTestingScenarioTest do
     scope: scope
   } do
     assert {:error, %Ecto.Changeset{}} = Issues.save_testing_scenario(scope, issue, first_id, %{result: "skipped"})
-    assert {:error, :not_found} = Issues.save_testing_scenario(scope, issue, "tsc_gone", %{result: "passed"})
+    assert {:error, :scenario_gone} = Issues.save_testing_scenario(scope, issue, "tsc_gone", %{result: "passed"})
 
     {:ok, _requested} = Issues.request_test_scenarios(issue, "abc123")
     assert {:error, :writing_scenarios} = Issues.save_testing_scenario(scope, issue, first_id, %{result: "passed"})

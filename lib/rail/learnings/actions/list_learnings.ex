@@ -66,8 +66,6 @@ defmodule Rail.Learnings.Actions.ListLearnings do
 
   defp put_figures([]), do: []
 
-  # One query for every card, each figure a correlated count rather than a join,
-  # since joining four one-to-manys multiplies their rows into each other.
   defp put_figures(learnings) do
     ids = Enum.map(learnings, & &1.id)
 

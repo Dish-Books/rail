@@ -1,13 +1,12 @@
 defmodule Rail.Projects.Schemas.EnvFile do
   @moduledoc """
-  A project's `.env` as the variables it sets, in order. There is no table behind this: the file in the
-  clone is the copy, read when the editor opens and written back whole on save.
+  A project's `.env` as the variables it sets, in order, kept encrypted on the project's row as the file's text, read
+  when the editor opens and written back whole on save.
   """
   use Rail.Schema
 
   @primary_key false
   embedded_schema do
-    # The id keys each row's inputs, so a shown value stays with its variable when a row above goes.
     embeds_many :variables, Variable, on_replace: :delete do
       field :name, :string
       field :value, :string, default: ""
@@ -46,7 +45,6 @@ defmodule Rail.Projects.Schemas.EnvFile do
   """
   def to_text(%__MODULE__{variables: variables}), do: Enum.map_join(variables, &"#{&1.name}=#{&1.value}\n")
 
-  # A row added in the form has no id until it is cast, and keeps the one it is given from then on.
   defp variable_changeset(variable, attrs) do
     variable
     |> cast(attrs, [:id, :name])
@@ -58,7 +56,6 @@ defmodule Rail.Projects.Schemas.EnvFile do
     )
   end
 
-  # put_embed recomputes the parent's valid?, so a repeated name refuses the save.
   defp validate_distinct_names(changeset) do
     {rows, _seen} =
       changeset

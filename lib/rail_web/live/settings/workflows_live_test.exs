@@ -225,7 +225,6 @@ defmodule RailWeb.Settings.WorkflowsLiveTest do
     first |> element("#workflow-switch-#{id}") |> render_click()
     assert has_element?(second, "#workflow-state-#{id}", "Paused")
 
-    # A click sent from the second tab before it heard asks for the pause it already has.
     render_click(second, "set_paused", %{"id" => id, "paused" => "true"})
     assert %Workflow{paused: true} = Repo.get!(Workflow, id)
   end
@@ -259,7 +258,6 @@ defmodule RailWeb.Settings.WorkflowsLiveTest do
     assert html =~ "Dependency updates opened #{identifier}."
     assert has_element?(view, "#workflow-next-#{id}", "None while paused")
 
-    # Jobs do not run here, so the issue still has no task.
     assert view |> element("#run-now-#{id}") |> render_click() =~
              "Dependency updates opened nothing: #{identifier} is still unfinished and has no task yet. " <>
                "You can start it from its page."
@@ -311,7 +309,6 @@ defmodule RailWeb.Settings.WorkflowsLiveTest do
         github_installation_id: 1,
         default_branch: "main",
         key: "LEDWFL",
-        clone_path: "/tmp/repos/ledger",
         active: false
       })
 
@@ -351,8 +348,6 @@ defmodule RailWeb.Settings.WorkflowsLiveTest do
 
     {:ok, view, _html} = live(conn, ~p"/settings/workflows")
 
-    # Written behind the page's back, so it still offers Run now. Sent as that page sends it: any project's workflow
-    # change, from another test, reloads the page onto the invalid file before a click on the button could land.
     Repo.update_all(from(w in Workflow, where: w.id == ^id), set: [definition: nil, next_run_at: nil])
 
     assert render_click(view, "run_now", %{"id" => id}) =~ "Dependency updates opened nothing: its file is invalid."
@@ -475,7 +470,6 @@ defmodule RailWeb.Settings.WorkflowsLiveTest do
     assert html =~ "Dependency updates opened #{identifier}."
     assert has_element?(view, "#workflow-next-#{id}", "None while paused")
 
-    # A workflow the page does not list fails at its lookup, and the page restarts.
     Process.flag(:trap_exit, true)
     catch_exit(render_click(view, "set_paused", %{"id" => other, "paused" => "true"}))
     assert %Workflow{paused: false} = Repo.get!(Workflow, other)

@@ -9,11 +9,10 @@ defmodule Rail.Pipeline.Actions.CheckBaseTest do
 
   setup %{project: project} do
     task = learnings_task(project, "CKB-1", :review)
-    # Git is stubbed, so the worktree is only looked for: a plain directory stands in for it.
-    worktree_path = Path.join(System.tmp_dir!(), "rail_ckb_wt_#{System.unique_integer([:positive])}")
-    File.mkdir_p!(worktree_path)
-    on_exit(fn -> File.rm_rf(worktree_path) end)
-    {:ok, task} = Pipeline.update_task(task, %{worktree_path: worktree_path})
+    checkout_path = Path.join(System.tmp_dir!(), "rail_ckb_wt_#{System.unique_integer([:positive])}")
+    Enum.each([checkout_path, checkout_path <> ".git"], &File.mkdir_p!/1)
+    on_exit(fn -> File.rm_rf(checkout_path) end)
+    {:ok, task} = Pipeline.update_task(task, %{checkout_path: checkout_path})
     on_exit(fn -> File.rm_rf(task.scratch_path) end)
     %{task: task}
   end
@@ -63,11 +62,8 @@ defmodule Rail.Pipeline.Actions.CheckBaseTest do
     assert {:ok, %Task{merge_error: "Required status check is failing"}} = Pipeline.check_base(task)
   end
 
-  test "a task in its own clone reads as behind once its project's clone has fetched a newer default" do
+  test "a task's repository reads as behind once its project's clone has fetched a newer default" do
     remote = create_temp_git_repo(prefix: "rail_ckb_remote")
-    clone = Path.join(System.tmp_dir!(), "rail_ckb_clone_#{System.unique_integer([:positive])}")
-    git!(remote, ["clone", "--quiet", remote, clone])
-    on_exit(fn -> File.rm_rf(clone) end)
     Req.Test.stub(Client, &Req.Test.json(&1, %{"token" => "ghs_token"}))
 
     {:ok, project} =
@@ -76,16 +72,17 @@ defmodule Rail.Pipeline.Actions.CheckBaseTest do
         github_repo: "org/check-base",
         github_installation_id: 7004,
         key: "CKB",
-        default_branch: "main",
-        clone_path: clone
+        default_branch: "main"
       })
 
+    clone = Rail.Projects.Schemas.Project.clone_path(project)
+    git!(remote, ["clone", "--quiet", remote, clone])
+    on_exit(fn -> File.rm_rf(clone) end)
     on_exit(fn -> File.rm_rf(Path.join(Rail.tasks_root(), project.id)) end)
     task = learnings_task(project, "CKB-2", :review)
     on_exit(fn -> File.rm_rf(task.scratch_path) end)
-    assert {:ok, path} = Git.get_or_create_worktree(project, task)
-    # Only the project's clone can bring the task a newer default.
-    git!(path, ["remote", "set-url", "origin", "/tmp/nowhere_#{System.unique_integer([:positive])}"])
+    assert {:ok, _path} = Git.get_or_create_checkout(project, task)
+    git!(Task.repo_path(task), ["remote", "set-url", "origin", "/tmp/nowhere_#{System.unique_integer([:positive])}"])
 
     assert {:ok, %Task{base_behind: false}} = Pipeline.check_base(task)
 
@@ -97,9 +94,9 @@ defmodule Rail.Pipeline.Actions.CheckBaseTest do
     assert {:ok, %Task{base_behind: true, base_conflicts: []}} = Pipeline.check_base(task)
   end
 
-  test "a task with no worktree is left as it is", %{task: task} do
+  test "a task with no checkout is left as it is", %{task: task} do
     reject(&Git.base_status/2)
 
-    assert {:ok, %Task{base_checked_at: nil}} = Pipeline.check_base(%{task | worktree_path: "/nonexistent/ckb"})
+    assert {:ok, %Task{base_checked_at: nil}} = Pipeline.check_base(%{task | checkout_path: nil})
   end
 end

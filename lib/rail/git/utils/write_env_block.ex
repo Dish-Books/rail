@@ -1,100 +1,56 @@
 defmodule Rail.Git.Utils.WriteEnvBlock do
   @moduledoc false
 
-  alias Rail.Projects.Schemas.Project
+  import Rail.Git.Utils.MergeEnvBlock
 
-  @open "# >>> Rail: the project's .env, rewritten on every save >>>"
-  @close "# <<< Rail: the project's .env <<<"
+  alias Rail.Pipeline.Schemas.Task
+  alias Rail.Projects.Schemas.Project
+  alias Rail.Tools
 
   @doc """
-  Writes the clone's `.env` into the top of `worktree_path`'s, between Rail's markers, keeping each of the
-  worktree's own lines that sets no variable the clone's does. Returns `:ok` or `{:error, "<path>: <reason>"}`.
+  Writes the project's `.env` into the top of `task`'s checkout's, in its sandbox, between Rail's markers, keeping each
+  of the checkout's own lines that sets no variable the project's does, and has git ignore it. Returns `:ok`,
+  `{:error, :not_running}` when the sandbox is not there to write in, or `{:error, "<path>: <reason>"}`.
   """
-  # Takes no lock: callers hold the clone's.
-  def write_env_block(%Project{clone_path: clone}, worktree_path) when is_binary(worktree_path) do
-    source = Path.join(clone, ".env")
+  def write_env_block(%Project{env_file: project_env}, %Task{} = task) when is_binary(project_env),
+    do: write(project_env, task)
 
-    case File.read(source) do
-      {:ok, project_env} ->
-        ours = project_env |> String.split(~r/\r?\n/) |> Enum.reject(&(String.trim(&1) == ""))
-        # Comments and blank lines name no variable, so they never knock out a worktree's own.
-        names = ours |> Enum.map(&variable/1) |> Enum.reject(&is_nil/1) |> MapSet.new()
-        target = Path.join(worktree_path, ".env")
+  def write_env_block(%Project{env_file: nil}, %Task{}), do: :ok
 
-        kept =
-          case File.read(target) do
-            {:ok, text} ->
-              lines =
-                text
-                |> String.trim_trailing()
-                |> String.split("\n")
-                |> drop_block()
-                |> Enum.reject(&MapSet.member?(names, variable(&1)))
+  defp write(project_env, %Task{checkout_path: checkout_path} = task) do
+    target = Path.join(checkout_path, ".env")
+    exclude = Path.join(checkout_path, ".git/info/exclude")
 
-              {:ok, lines}
-
-            {:error, :enoent} ->
-              {:ok, []}
-
-            {:error, reason} ->
-              said({:error, reason}, target)
-          end
-
-        with {:ok, kept} <- kept,
-             :ok <- exclude_env(clone, worktree_path) do
-          target |> File.write(Enum.join([@open | ours] ++ [@close | kept], "\n") <> "\n") |> said(target)
-        end
-
-      {:error, :enoent} ->
-        :ok
-
-      {:error, reason} ->
-        said({:error, reason}, source)
+    with {:ok, current} <- read(task, target),
+         {:ok, excluded} <- read(task, exclude),
+         files = [file(target, merge_env_block(project_env, current)) | exclude_file(exclude, excluded)],
+         :ok <- Tools.put_sandbox_files(task, files) do
+      :ok
+    else
+      {:error, :not_running} -> {:error, :not_running}
+      {:error, reason} -> {:error, "#{target}: #{inspect(reason)}"}
     end
   end
 
-  # A setup script rerun keeps the block below its own, so it is looked for anywhere in the file.
-  defp drop_block(lines) do
-    {kept, _in_block} =
-      Enum.flat_map_reduce(lines, false, fn
-        @open, _in_block -> {[], true}
-        @close, _in_block -> {[], false}
-        _line, true -> {[], true}
-        line, false -> {[line], false}
-      end)
-
-    Enum.drop_while(kept, &(&1 == ""))
-  end
-
-  defp variable(line) do
-    case Regex.run(~r/^\s*(?:export\s+)?([A-Za-z_]\w*)\s*=/, line) do
-      [_line, name] -> name
-      nil -> nil
+  defp read(%Task{} = task, path) do
+    case Tools.get_sandbox_file(task, path) do
+      {:ok, data} -> {:ok, data}
+      {:error, :missing} -> {:ok, nil}
+      {:error, reason} -> {:error, reason}
     end
   end
 
-  # A worktree reads its clone's exclude file; a clone of its own reads only its own.
-  defp exclude_env(clone, worktree_path) do
-    own = Path.join(worktree_path, ".git")
-    info = Path.join(if(File.dir?(own), do: own, else: Path.join(clone, ".git")), "info")
-    exclude = Path.join(info, "exclude")
+  defp file(path, text), do: %{path: path, data: text, mode: 0o644}
 
-    with :ok <- info |> File.mkdir_p() |> said(info) do
-      case File.read(exclude) do
-        {:ok, text} ->
-          if "/.env" in String.split(text, ~r/\r?\n/),
-            do: :ok,
-            else: exclude |> File.write(String.trim_trailing(text) <> "\n/.env\n") |> said(exclude)
-
-        {:error, :enoent} ->
-          exclude |> File.write("/.env\n") |> said(exclude)
-
-        {:error, reason} ->
-          said({:error, reason}, exclude)
+  defp exclude_file(path, text) do
+    lines =
+      case String.trim_trailing(text || "") do
+        "" -> "/.env\n"
+        kept -> kept <> "\n/.env\n"
       end
-    end
+
+    if excludes_env?(text), do: [], else: [file(path, lines)]
   end
 
-  defp said(:ok, _path), do: :ok
-  defp said({:error, reason}, path), do: {:error, "#{path}: #{:file.format_error(reason)}"}
+  defp excludes_env?(text), do: is_binary(text) and "/.env" in String.split(text, ~r/\r?\n/)
 end

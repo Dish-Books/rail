@@ -5,6 +5,8 @@ defmodule Rail.Pipeline.Schemas.ScreenComment do
   """
   use Rail.Schema
 
+  import Rail.Pipeline.Utils.CommentImages
+
   alias Rail.Pipeline.Schemas.Task
   alias Rail.Users.Schemas.User
 
@@ -13,11 +15,10 @@ defmodule Rail.Pipeline.Schemas.ScreenComment do
   @primary_key {:id, UXID, autogenerate: true, prefix: "scm"}
   schema "screen_comments" do
     field :key, :string
-    # The state's label and the commit of its shot when the comment was written, set from the shot, never the client.
     field :label, :string
     field :commit, :string
     field :body, :string
-    # Left out of the changeset, so only sending moves it.
+    field :images, {:array, :string}, default: []
     field :status, Ecto.Enum, values: [:unsent, :sent], default: :unsent
 
     belongs_to :task, Task
@@ -34,7 +35,7 @@ defmodule Rail.Pipeline.Schemas.ScreenComment do
     screen_comment
     |> cast(attrs, [:key, :body])
     |> update_change(:body, &String.trim/1)
-    |> validate_required([:key, :body])
+    |> validate_comment_body([:key])
     |> validate_format(:key, @key)
     |> foreign_key_constraint(:task_id)
     |> foreign_key_constraint(:user_id)
@@ -46,9 +47,8 @@ defmodule Rail.Pipeline.Schemas.ScreenComment do
   def edit_changeset(%__MODULE__{} = comment, attrs) do
     comment
     |> cast(attrs, [:body])
-    # A blank text casts to nil, which is refused below.
     |> update_change(:body, &(&1 && String.trim(&1)))
-    |> validate_required([:body])
+    |> validate_comment_body()
   end
 
   @doc """
@@ -71,7 +71,6 @@ defmodule Rail.Pipeline.Schemas.ScreenComment do
 
   defp picture(%__MODULE__{}, nil, _scratch_path), do: nil
 
-  # A retake since the comment was written moved the picture on, so the lead is told which commit it shows now.
   defp picture(%__MODULE__{commit: commit}, %{file: file, commit: now}, scratch_path) do
     retaken = if is_binary(now) and now != commit, do: ", retaken on #{short(now)}", else: ""
     "Picture: #{Path.join([scratch_path, "qa", file])}#{retaken}"

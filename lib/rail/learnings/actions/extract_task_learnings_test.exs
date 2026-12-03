@@ -17,8 +17,6 @@ defmodule Rail.Learnings.Actions.ExtractTaskLearningsTest do
   alias Rail.Users
 
   setup %{project: project} do
-    # A role's prompt is read from the project's clone, which another test may have made, so reading it here
-    # would spawn git: these see no prompt file on the default branch, as when there is no clone.
     stub(Rail.Git, :read_default_branch_file, fn _project, path -> {:error, "fatal: path '#{path}' does not exist"} end)
 
     id = System.unique_integer([:positive])
@@ -33,7 +31,9 @@ defmodule Rail.Learnings.Actions.ExtractTaskLearningsTest do
 
     {:ok, lead} = Roles.get_role(project_id: project.id, stage: :review_lead)
     task = learnings_task(project, "EXT-1", :review)
-    {:ok, task} = Pipeline.update_task(task, %{pr_number: 7, worktree_path: System.tmp_dir!()})
+    worktree = Path.join(task.scratch_path, "worktree")
+    Enum.each([worktree, worktree <> ".git"], &File.mkdir_p!/1)
+    {:ok, task} = Pipeline.update_task(task, %{pr_number: 7, checkout_path: worktree})
     on_exit(fn -> File.rm_rf(Path.join([Rail.scratch_root(), project.id, "learnings", "tasks", task.id])) end)
     on_exit(fn -> File.rm_rf(task.scratch_path) end)
     stub(Rail.Git, :branch_fingerprint, fn _worktree -> %{head_sha: "basesha"} end)
@@ -134,6 +134,7 @@ defmodule Rail.Learnings.Actions.ExtractTaskLearningsTest do
 
     expect(Tools, :run_agent, fn _role, argv, opts ->
       dir = opts[:cd]
+      refute Keyword.has_key?(opts, :read_only_mounts)
 
       send(
         test,
@@ -196,7 +197,6 @@ defmodule Rail.Learnings.Actions.ExtractTaskLearningsTest do
              )
   end
 
-  # Cleanup takes the review file with the scratch folder, so the commit Review last read comes off its run.
   test "with the scratch folder gone, what changed after Review is still compared", %{task: task} do
     File.rm_rf!(task.scratch_path)
     test = self()

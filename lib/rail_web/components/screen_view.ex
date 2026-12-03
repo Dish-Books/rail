@@ -15,6 +15,8 @@ defmodule RailWeb.Components.ScreenView do
   attr :labels, :map, default: %{}, doc: "each commit on the branch to what made it"
   attr :comments, :list, default: [], doc: "the reader's unsent comments on the state, oldest first"
   attr :draft, :string, default: nil, doc: "what the open comment box holds, or nil while it is closed"
+  attr :upload, :any, default: nil, doc: "the host's picture upload for the box"
+  attr :image_error, :string, default: nil, doc: "why a picture was not added to the box"
   attr :target, :any, required: true
 
   def screen_view(assigns) do
@@ -24,7 +26,6 @@ defmodule RailWeb.Components.ScreenView do
     assigns =
       assigns
       |> assign(:src, src)
-      # Closing goes back to the state's card in the grid, the one on screen after any steps.
       |> assign(:close, JS.push(JS.focus(to: "#screen-#{screen.key}"), "close_screen", target: assigns.target))
       |> assign(:show_steps, assigns.count > 1)
       |> assign(:at_first, assigns.position == 1)
@@ -52,7 +53,6 @@ defmodule RailWeb.Components.ScreenView do
       >
         <div class="flex h-[49px] shrink-0 items-center gap-2.5 px-2 border-b border-slate-200 dark:border-slate-700">
           <div :if={@show_steps} class="flex shrink-0 items-center gap-0.5">
-            <%!-- aria-disabled rather than disabled, so a press that reaches the end keeps focus in the view. --%>
             <button
               type="button"
               id="screen-view-previous"
@@ -132,7 +132,6 @@ defmodule RailWeb.Components.ScreenView do
           >
             <.icon name="pi-chat-text" class="size-3.5" />Comment
           </button>
-          <%!-- Only the browser knows the picture failed, so it hides the link that would open the same failure. --%>
           <a
             id="screen-view-original"
             href={@src}
@@ -174,7 +173,6 @@ defmodule RailWeb.Components.ScreenView do
         </div>
 
         <div class="flex min-h-0 flex-1">
-          <%!-- Keyed by the file, so a step or a retake mounts a fresh element in the loading state. --%>
           <div
             id={"screen-view-picture-#{@screen.key}-#{Path.basename(@screen.file, ".jpg")}"}
             phx-hook="ImageFallback"
@@ -220,6 +218,9 @@ defmodule RailWeb.Components.ScreenView do
               change="screen_comment_change"
               cancel="cancel_screen_comment"
               target={@target}
+              upload={@upload}
+              image_error={@image_error}
+              remove_image={@upload && "remove_comment_image"}
               class=""
               narrow
             />

@@ -16,6 +16,7 @@ defmodule Rail.Issues do
   defdelegate get_cycle_progress(project, cycle), to: Actions.GetCycleProgress
   defdelegate update_cycle(scope, project, cycle_id, attrs), to: Actions.UpdateCycle
   defdelegate set_issue_cycle(scope, issue, cycle_id), to: Actions.SetIssueCycle
+  defdelegate set_issue_initiative(scope, issue, initiative_id), to: Actions.SetIssueInitiative
   defdelegate find_cycle(project, wanted), to: Actions.FindCycle
   defdelegate close_cycle_day(today), to: Actions.CloseCycleDay
   defdelegate get_issue(id, opts \\ []), to: Actions.GetIssue
@@ -39,6 +40,8 @@ defmodule Rail.Issues do
   defdelegate request_test_scenarios(issue, merge_sha), to: Actions.RequestTestScenarios
   defdelegate write_test_scenarios(issue, merge_sha), to: Actions.WriteTestScenarios
   defdelegate edit_issue(scope, issue, attrs), to: Actions.EditIssue
+  defdelegate send_issue_chat(scope, issue, attrs, images \\ []), to: Actions.SendIssueChat
+  defdelegate run_issue_chat(issue), to: Actions.RunIssueChat
   defdelegate upload_file(scope, issue, filename, data), to: Actions.UploadFile
   defdelegate block_issue(scope, blocker, blocked), to: Actions.BlockIssue
   defdelegate unblock_issue(scope, blocker, blocked), to: Actions.UnblockIssue

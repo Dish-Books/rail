@@ -23,7 +23,6 @@ defmodule Rail.Pipeline.Actions.SetDiffCommentResolved do
       ) do
     status = if resolved?, do: :resolved, else: :sent
 
-    # Matched on what the row holds now, since another tab may have just changed it.
     query =
       from comment in DiffComment,
         where: comment.id == ^id and comment.user_id == ^user_id and comment.status in [:sent, :resolved],

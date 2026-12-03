@@ -1,0 +1,217 @@
+defmodule RailWeb.Settings.HostsLiveTest do
+  use RailWeb.ConnCase, async: true
+
+  import Phoenix.LiveViewTest
+
+  alias Rail.Repo
+  alias Rail.Tools
+  alias Rail.Tools.Schemas.SandboxHost
+  alias Rail.Users
+
+  setup %{conn: conn} do
+    id = System.unique_integer([:positive])
+
+    {:ok, admin} =
+      Users.register_oauth_user(%{
+        github_id: "hosts_admin_gh_#{id}",
+        login: "hosts_admin_#{id}",
+        email: "hosts_admin_#{id}@example.com",
+        admin: true
+      })
+
+    {:ok, regular} =
+      Users.register_oauth_user(%{github_id: "hosts_gh_#{id}", login: "hosts_#{id}", email: "hosts_#{id}@example.com"})
+
+    %{admin_conn: log_in_user(conn, admin), regular_conn: log_in_user(conn, regular)}
+  end
+
+  test "is admin only", %{regular_conn: conn} do
+    assert {:error, {:redirect, %{to: "/"}}} = live(conn, ~p"/settings/hosts")
+  end
+
+  test "lists every Mac with its platforms and how it stands", %{admin_conn: conn} do
+    {connected, _token} = mac_host(%{"name" => "b-connected", "platforms" => ["ios"]})
+
+    connected
+    |> SandboxHost.connection_changeset(%{
+      reported: %{"version" => "0.2.0"},
+      connected_at: DateTime.utc_now(),
+      address: "203.0.113.7"
+    })
+    |> Repo.update!()
+
+    connect_host(connected.id, self())
+    {never, _token} = mac_host(%{"name" => "a-never"})
+    {dropped, _token} = mac_host(%{"name" => "c-dropped"})
+
+    dropped
+    |> SandboxHost.connection_changeset(%{connected_at: DateTime.utc_now(), seen_at: DateTime.utc_now()})
+    |> Repo.update!()
+
+    {:ok, view, _html} = live(conn, ~p"/settings/hosts")
+    render_async(view)
+
+    assert has_element?(view, "#tab-hosts")
+    assert has_element?(view, "#hosts-count", "3")
+    refute has_element?(view, "#host-row-rail")
+    assert has_element?(view, "#host-row-#{connected.id}", "Mac, run by rail-host")
+    assert has_element?(view, "#host-status-#{connected.id}", "Connected")
+    assert has_element?(view, "#host-status-#{connected.id}", "since")
+    assert has_element?(view, "#host-platforms-#{connected.id}", "iOS")
+    refute has_element?(view, "#host-platforms-#{connected.id}", "Android")
+    assert has_element?(view, "#host-platforms-#{never.id}", "Android")
+    assert has_element?(view, "#host-status-#{never.id}", "Never connected")
+    assert has_element?(view, "#host-status-#{dropped.id}", "Disconnected")
+    assert has_element?(view, "#host-status-#{dropped.id}", "last seen")
+
+    view |> element("#host-row-#{connected.id}") |> render_click()
+    assert has_element?(view, "#host-sheet-version", "0.2.0")
+    assert has_element?(view, "#host-sheet-address", "203.0.113.7")
+    assert has_element?(view, "#host-sheet-status", "Connected")
+    refute has_element?(view, "#host-sheet-token")
+  end
+
+  test "adds a Mac, which shows its control token once", %{admin_conn: conn} do
+    {mac_with_name, _token} = mac_host(%{"name" => "taken"})
+    {:ok, view, _html} = live(conn, ~p"/settings/hosts")
+    render_async(view)
+
+    view |> element("#add-host-button") |> render_click()
+    assert has_element?(view, "#add-host-sheet")
+    assert has_element?(view, "#host-platform-ios[checked]")
+    assert has_element?(view, "#host-platform-android[checked]")
+    assert has_element?(view, "#host-access-client-id-input")
+    assert has_element?(view, "#add-host-setup-link[href$='sandbox-hosts.md']")
+
+    view
+    |> element("#add-host-form")
+    |> render_change(%{"sandbox_host" => %{"name" => "", "connection" => "private", "platforms" => [""]}})
+
+    assert has_element?(view, "#host-platforms-error", "pick at least one")
+    refute has_element?(view, "#host-access-client-id-input")
+
+    view
+    |> element("#add-host-form")
+    |> render_submit(%{"sandbox_host" => %{"name" => mac_with_name.name, "platforms" => ["", "ios"]}})
+
+    assert has_element?(view, "#add-host-form", "has already been taken")
+
+    view
+    |> element("#add-host-form")
+    |> render_submit(%{
+      "sandbox_host" => %{
+        "name" => "dishbooks-mac-mini",
+        "platforms" => ["", "ios", "android"],
+        "connection" => "access",
+        "access_client_id" => "dishbooks-mac-mini.access"
+      }
+    })
+
+    assert %SandboxHost{id: id, platforms: [:ios, :android], access_client_id: "dishbooks-mac-mini.access"} =
+             Repo.get_by!(SandboxHost, name: "dishbooks-mac-mini")
+
+    assert has_element?(view, "#host-sheet")
+    assert has_element?(view, "#host-row-#{id}[aria-selected=true]")
+
+    token =
+      view |> element("#host-sheet-token-value") |> render() |> Floki.parse_fragment!() |> Floki.text() |> String.trim()
+
+    assert Repo.get!(SandboxHost, id).token_hash == :crypto.hash(:sha256, token)
+
+    view |> element("#host-sheet-close") |> render_click()
+    view |> element("#host-row-#{id}") |> render_click()
+    refute has_element?(view, "#host-sheet-token")
+  end
+
+  test "edits a host, makes it a new token and removes it, each after asking", %{admin_conn: conn} do
+    {host, old} = mac_host(%{"name" => "dishbooks-mac-mini"})
+    {:ok, view, _html} = live(conn, ~p"/settings/hosts")
+    render_async(view)
+
+    view |> element("#host-row-#{host.id}") |> render_click()
+    view |> element("#edit-host-form") |> render_change(%{"sandbox_host" => %{"name" => ""}})
+    assert has_element?(view, "#edit-host-form", "can't be blank")
+    view |> element("#edit-host-form") |> render_submit(%{"sandbox_host" => %{"name" => ""}})
+    assert has_element?(view, "#edit-host-form", "can't be blank")
+
+    view
+    |> element("#edit-host-form")
+    |> render_submit(%{"sandbox_host" => %{"name" => "dishbooks-mac-mini", "platforms" => ["", "android"]}})
+
+    assert %SandboxHost{platforms: [:android]} = Repo.reload!(host)
+    assert has_element?(view, "#host-platforms-#{host.id}", "Android")
+
+    view |> element("#new-token-button") |> render_click()
+    assert has_element?(view, "#host-modal-title", "New token for dishbooks-mac-mini")
+    render_keydown(view, "close_sheet", %{"key" => "Escape"})
+    refute has_element?(view, "#host-modal")
+    assert has_element?(view, "#host-sheet")
+
+    view |> element("#new-token-button") |> render_click()
+    view |> element("#cancel-host-modal-button") |> render_click()
+    refute has_element?(view, "#host-modal")
+    assert Repo.reload!(host).token_hash == :crypto.hash(:sha256, old)
+
+    view |> element("#new-token-button") |> render_click()
+    view |> element("#confirm-host-modal-button") |> render_click()
+    assert has_element?(view, "#host-sheet-token")
+    refute Repo.reload!(host).token_hash == :crypto.hash(:sha256, old)
+
+    view |> element("#remove-host-button") |> render_click()
+    assert has_element?(view, "#host-modal-body", "lends nothing more of it to tasks")
+    view |> element("#confirm-host-modal-button") |> render_click()
+    refute has_element?(view, "#host-sheet")
+    refute has_element?(view, "#host-row-#{host.id}")
+    assert %SandboxHost{removed_at: %DateTime{}} = Repo.reload!(host)
+
+    assert render_click(view, "remove", %{}) =~ "Hosts"
+    assert render_click(view, "open_host", %{"host_id" => "hst_gone"}) =~ "Hosts"
+  end
+
+  test "follows hosts as they connect and as sandboxes change, without a reload", %{admin_conn: conn} do
+    {host, _token} = mac_host(%{"name" => "dishbooks-mac-mini"})
+    {:ok, view, _html} = live(conn, ~p"/settings/hosts")
+    render_async(view)
+    assert has_element?(view, "#host-status-#{host.id}", "Never connected")
+
+    host |> SandboxHost.connection_changeset(%{connected_at: DateTime.utc_now()}) |> Repo.update!()
+    connect_host(host.id, self())
+    send(view.pid, {:sandbox_host_changed, host.id})
+    render_async(view)
+    assert has_element?(view, "#host-status-#{host.id}", "Connected")
+
+    Repo.update!(SandboxHost.connection_changeset(Repo.reload!(host), %{reported: %{"version" => "0.3.0"}}))
+    send(view.pid, :sandboxes_changed)
+    render_async(view)
+    view |> element("#host-row-#{host.id}") |> render_click()
+    assert has_element?(view, "#host-sheet-version", "0.3.0")
+  end
+
+  test "says so when a change is refused, until it is put away", %{admin_conn: conn} do
+    {host, _token} = mac_host(%{"name" => "dishbooks-mac-mini"})
+    stub(Tools, :reset_sandbox_host_token, fn _scope, _host -> {:error, :not_authorized} end)
+    stub(Tools, :remove_sandbox_host, fn _scope, _host -> {:error, :not_authorized} end)
+    stub(Tools, :update_sandbox_host, fn _scope, _host, _attrs -> {:error, :not_authorized} end)
+    stub(Tools, :create_sandbox_host, fn _scope, _attrs -> {:error, :not_authorized} end)
+
+    {:ok, view, _html} = live(conn, ~p"/settings/hosts")
+    render_async(view)
+    view |> element("#host-row-#{host.id}") |> render_click()
+
+    view |> element("#new-token-button") |> render_click()
+    view |> element("#confirm-host-modal-button") |> render_click()
+    assert has_element?(view, "#hosts-error-text", "Only admins can change hosts.")
+    view |> element("#clear-hosts-error-button") |> render_click()
+    refute has_element?(view, "#hosts-error-banner")
+
+    view |> element("#remove-host-button") |> render_click()
+    view |> element("#confirm-host-modal-button") |> render_click()
+    assert has_element?(view, "#hosts-error-banner")
+
+    view |> element("#edit-host-form") |> render_submit(%{"sandbox_host" => %{"name" => "x"}})
+    view |> element("#add-host-button") |> render_click()
+    view |> element("#add-host-form") |> render_change(%{"sandbox_host" => %{"name" => "y"}})
+    view |> element("#add-host-form") |> render_submit(%{"sandbox_host" => %{"name" => "y"}})
+    assert has_element?(view, "#hosts-error-banner")
+  end
+end

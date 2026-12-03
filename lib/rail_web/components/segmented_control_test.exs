@@ -43,7 +43,6 @@ defmodule RailWeb.Components.SegmentedControlTest do
     assert Floki.find(html, "#picker-one") == []
   end
 
-  # A narrow toolbar draws the icon alone, so the label is still what names it.
   test "an option with an icon draws it and keeps its label as its name, one without draws as before" do
     html =
       (&SegmentedControl.segmented_control/1)

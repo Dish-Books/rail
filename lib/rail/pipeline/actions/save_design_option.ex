@@ -1,30 +1,23 @@
 defmodule Rail.Pipeline.Actions.SaveDesignOption do
   @moduledoc """
-  Checks one option the designer saved and puts it in the manifest `read_design/1`
-  reads: only once its page and screenshot exist, any number before a pick, only the picked one after.
+  Checks one option the designer saved and keeps it as a row, with its page and screenshot from the pod as objects:
+  only once both exist, any number before a pick, only the picked one after.
   """
 
   import Ecto.Changeset
   import Ecto.Query
   import Rail.Pipeline.Utils.BroadcastPipelineChanged
-  import Rail.Pipeline.Utils.WriteScratchFile
 
   alias Rail.Issues.Schemas.Issue
   alias Rail.Pipeline
+  alias Rail.Pipeline.Schemas.DesignOption
   alias Rail.Pipeline.Schemas.Round
   alias Rail.Pipeline.Schemas.Task
   alias Rail.Repo
+  alias Rail.Storage
+  alias Rail.Tools
 
   @key ~r/\A[a-z0-9-]+\z/
-
-  @types %{
-    key: :string,
-    title: :string,
-    summary: :string,
-    good_at: {:array, :string},
-    costs: {:array, :string},
-    assumptions: :string
-  }
 
   @doc """
   Saves the option in `attrs` on `task`, replacing one under the same key, and takes back a sent plan.
@@ -41,31 +34,41 @@ defmodule Rail.Pipeline.Actions.SaveDesignOption do
 
   defp save(%Task{} = task, attrs) do
     dir = Path.join(task.scratch_path, "design")
+    key = attrs["key"] || attrs[:key]
 
-    # Parallel saves each rewrite the whole manifest, so they take turns on the task's row.
+    {html, screenshot} =
+      if is_binary(key) and Regex.match?(@key, key),
+        do: {fetch(task, Path.join(dir, "#{key}.html")), fetch(task, Path.join(dir, "#{key}.png"))},
+        else: {nil, nil}
+
     result =
       Repo.transaction(fn ->
         Repo.one!(from t in Task, where: t.id == ^task.id, lock: "FOR UPDATE")
-        entries = entries(dir)
+
+        options =
+          Repo.all(from o in DesignOption, where: o.task_id == ^task.id and o.project_id == ^task.project_id)
+
+        position = Enum.max(Enum.map(options, & &1.position), fn -> 0 end) + 1
 
         changeset =
-          {%{good_at: [], costs: [], assumptions: ""}, @types}
-          |> cast(attrs, Map.keys(@types))
-          |> update_change(:title, &String.trim/1)
-          |> update_change(:summary, &String.trim/1)
-          |> validate_required([:key, :title, :summary])
-          |> validate_format(:key, @key, message: "must be lowercase letters, digits and dashes")
-          |> validate_built(dir)
-          |> validate_room(Pipeline.read_design(task))
+          options
+          |> Enum.find(%DesignOption{task_id: task.id, project_id: task.project_id, position: position}, &(&1.key == key))
+          |> DesignOption.changeset(attrs)
+          |> validate_built(dir, html, screenshot)
+          |> validate_room(options)
 
-        case apply_action(changeset, :insert) do
+        if changeset.valid? do
+          :ok = Storage.put_object(DesignOption.object_key(task.id, key, :page), "text/html", html)
+          :ok = Storage.put_object(DesignOption.object_key(task.id, key, :screenshot), "image/png", screenshot)
+        end
+
+        case Repo.insert_or_update(changeset) do
           {:ok, option} ->
-            # What was sent is no longer what the plan says, and a new option needs a pick only the owner is asked for.
             with %Round{ready_at: %DateTime{}, approved_at: nil} = round <- Pipeline.read_plan(task) do
               round |> Round.unsent_changeset() |> Repo.update!()
             end
 
-            write(dir, entries, option)
+            option.key
 
           {:error, changeset} ->
             Repo.rollback(changeset)
@@ -79,55 +82,39 @@ defmodule Rail.Pipeline.Actions.SaveDesignOption do
     end
   end
 
-  defp validate_built(%Ecto.Changeset{valid?: false} = changeset, _dir), do: changeset
+  defp fetch(%Task{} = task, path) do
+    case Tools.get_sandbox_file(task, path) do
+      {:ok, data} -> data
+      {:error, _unwritten} -> nil
+    end
+  end
 
-  defp validate_built(changeset, dir) do
+  defp validate_built(%Ecto.Changeset{valid?: false} = changeset, _dir, _html, _screenshot), do: changeset
+
+  defp validate_built(changeset, _dir, html, screenshot) when is_binary(html) and is_binary(screenshot),
+    do: DesignOption.built_changeset(changeset, html, screenshot)
+
+  defp validate_built(changeset, dir, html, screenshot) do
     key = get_field(changeset, :key)
 
-    [page: "#{key}.html", screenshot: "#{key}.png"]
-    |> Enum.reject(fn {_field, file} -> File.regular?(Path.join(dir, file)) end)
-    |> Enum.reduce(changeset, fn {field, file}, changeset ->
+    [page: {"#{key}.html", html}, screenshot: {"#{key}.png", screenshot}]
+    |> Enum.reject(fn {_field, {_file, data}} -> is_binary(data) end)
+    |> Enum.reduce(changeset, fn {field, {file, nil}}, changeset ->
       add_error(changeset, field, "#{Path.join(dir, file)} does not exist yet; write it, then save the option")
     end)
   end
 
-  defp validate_room(%Ecto.Changeset{valid?: false} = changeset, _design), do: changeset
+  defp validate_room(%Ecto.Changeset{valid?: false} = changeset, _options), do: changeset
 
-  defp validate_room(changeset, design) do
+  defp validate_room(changeset, options) do
     key = get_field(changeset, :key)
 
-    if match?(%{picked: picked} when is_binary(picked) and picked != key, design),
-      do: add_error(changeset, :key, "is not the picked option #{design.picked}, the only one that can be saved now"),
-      else: changeset
-  end
+    case Enum.find(options, &is_struct(&1.picked_at, DateTime)) do
+      %DesignOption{key: picked} when picked != key ->
+        add_error(changeset, :key, "is not the picked option #{picked}, the only one that can be saved now")
 
-  # What is on disk already, whoever wrote it. An entry that is not an object
-  # names nothing and is left out of the rewrite.
-  defp entries(dir) do
-    with {:ok, content} <- File.read(Path.join(dir, "manifest.json")),
-         {:ok, %{"options" => options}} when is_list(options) <- Jason.decode(content) do
-      Enum.filter(options, &is_map/1)
-    else
-      _unreadable -> []
+      _open_or_picked ->
+        changeset
     end
-  end
-
-  defp write(dir, entries, option) do
-    entry = %{
-      "key" => option.key,
-      "title" => option.title,
-      "summary" => option.summary,
-      "good_at" => option.good_at || [],
-      "costs" => option.costs || [],
-      "assumptions" => option.assumptions || ""
-    }
-
-    saved =
-      if Enum.any?(entries, &(&1["key"] == option.key)),
-        do: Enum.map(entries, &if(&1["key"] == option.key, do: entry, else: &1)),
-        else: List.insert_at(entries, -1, entry)
-
-    write_scratch_file(Path.join(dir, "manifest.json"), Jason.encode!(%{"options" => saved}, pretty: true))
-    option.key
   end
 end

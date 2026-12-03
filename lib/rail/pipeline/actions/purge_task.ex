@@ -1,6 +1,6 @@
 defmodule Rail.Pipeline.Actions.PurgeTask do
   @moduledoc """
-  Stops a task's runs, closes its browsers and removes its worktree, branch and scratch folder, for a task whose
+  Stops a task's runs, closes its browsers and removes its checkout, branch and scratch folder, for a task whose
   row is about to be deleted, by Discard or with its issue.
   """
 
@@ -25,11 +25,9 @@ defmodule Rail.Pipeline.Actions.PurgeTask do
       {:ok, _stopped, _queued} = Pipeline.stop_run(Scope.for_system(), run)
     end
 
-    # The task's delete takes the session rows with it, and nothing closes a Chrome context without its row.
     :ok = Tools.stop_browser_session(task)
     remove_task_files(task)
 
-    # Runs have no foreign key to tasks; a run's processes, events and questions cascade from it.
     Repo.delete_all(from(r in Run, where: r.task_id == ^task_id))
 
     :ok

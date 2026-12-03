@@ -8,7 +8,6 @@ defmodule Rail.Issues.Schemas.TestingScenario do
 
   @results [:passed, :failed]
 
-  # A plain id: with an embedded primary key, Ecto drops a `put_embed` whose entries only changed.
   @primary_key false
   embedded_schema do
     field :id, :string
@@ -38,6 +37,10 @@ defmodule Rail.Issues.Schemas.TestingScenario do
     |> cast(attrs, [:result, :note], empty_values: [])
     |> validate_length(:note, max: 10_000)
   end
+
+  @doc "Whether the scenario has a note or pictures, kept even while it reads Passed, that removing it would lose."
+  def holds_details?(%__MODULE__{note: note, images: images}),
+    do: images != [] or (is_binary(note) and String.trim(note) != "")
 
   def results, do: @results
 

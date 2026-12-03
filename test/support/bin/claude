@@ -28,8 +28,6 @@ if [[ -z "$STAGE" ]]; then
   fi
 fi
 
-# Rail no longer exports RAIL_SCRATCH: the brief names the scratch directory by
-# absolute path, so recover it from the prompt the way the stage is recovered.
 RAIL_SCRATCH="${RAIL_SCRATCH:-}"
 if [[ -z "$RAIL_SCRATCH" ]]; then
   RAIL_SCRATCH=$(printf '%s\n' "$*" | grep -oE '/[^[:space:]"]*/scratch/tsk_[A-Za-z0-9]+' | head -n 1 || true)
@@ -103,8 +101,6 @@ PLAN_EOF
       ;;
 
     engineer)
-      # The engineer never runs git: it leaves the worktree dirty and says it is
-      # finished by writing the commit message Rail commits with.
       echo "implementation update $(date +%s)" >> feature_work.txt
       mkdir -p "$RAIL_SCRATCH/commits"
       cat <<MSG_EOF > "$RAIL_SCRATCH/commits/${IDENTIFIER}.md"
@@ -182,8 +178,6 @@ DEMO_EOF
       ;;
 
     review)
-      # A second pass lands on the report the first one left, so it says the
-      # findings are fixed rather than raising them again.
       mkdir -p "$RAIL_SCRATCH/reviews"
       REPORT="$RAIL_SCRATCH/reviews/${IDENTIFIER}.json"
       FINDING_STATUS="open"

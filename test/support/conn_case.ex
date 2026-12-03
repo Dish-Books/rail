@@ -18,6 +18,7 @@ defmodule RailWeb.ConnCase do
       import Rail.DataCase, only: [errors_on: 1]
       import Rail.Scope, only: [user_scope: 0, user_scope: 1, temp_user_scope: 0, temp_user_scope: 1, system_scope: 0]
       import RailTest.Helpers
+      import RailTest.HostHelpers
       import RailTest.McpHelpers
       import RailWeb.ConnCase
 
@@ -26,10 +27,9 @@ defmodule RailWeb.ConnCase do
       setup :verify_on_exit!
       setup {RailTest.OwnBroadcasts, :own}
       setup {Rail.DataCase, :stub_agent_spawn}
-      setup {Rail.DataCase, :stub_git_repo_check}
-      setup {Rail.DataCase, :stub_worktree_slot}
-      setup {Rail.DataCase, :stub_worktree_databases}
+      setup {Rail.DataCase, :stub_ensure_clone}
       setup {Rail.DataCase, :stub_prepare_turn}
+      setup {Rail.DataCase, :stub_update_plan_branch}
     end
   end
 

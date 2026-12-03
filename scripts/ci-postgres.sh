@@ -1,5 +1,4 @@
 #!/usr/bin/env bash
-# Checks that PostgreSQL is accepting connections.
 set -euo pipefail
 
 postgres_host() { printf '%s' "${DB_HOST:-localhost}"; }

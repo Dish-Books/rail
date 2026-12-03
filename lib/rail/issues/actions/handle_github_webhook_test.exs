@@ -23,8 +23,7 @@ defmodule Rail.Issues.Actions.HandleGithubWebhookTest do
         github_repo: "example/#{key}",
         github_installation_id: 1,
         key: key,
-        default_branch: "main",
-        clone_path: "/tmp/#{key}"
+        default_branch: "main"
       })
 
     {:ok, issue} = Issues.create_issue(system_scope(), project, %{title: "Merged outside Rail"})
@@ -74,7 +73,7 @@ defmodule Rail.Issues.Actions.HandleGithubWebhookTest do
     assert :ok = Issues.handle_github_webhook(project, "pull_request", closed.(true, 42, "elsewhere", "main"))
     assert %Issue{state: :done} = Repo.get!(Issue, issue_id)
 
-    first_write = ~U[2026-11-01 09:00:00Z]
+    first_write = ~U[2026-11-01 09:00:00.000000Z]
     Repo.update_all(from(i in Issue, where: i.id == ^issue_id), set: [completed_at: first_write])
 
     assert :ok = Issues.handle_github_webhook(project, "pull_request", closed.(true, 42, "elsewhere", "main"))
@@ -124,7 +123,7 @@ defmodule Rail.Issues.Actions.HandleGithubWebhookTest do
   test "the issue's own branch or pull request, or its task's branch, matches only that issue", %{
     project: project,
     issue: %{id: tasked_id},
-    task: %Task{worktree_name: worktree_name},
+    task: %Task{branch_name: branch_name},
     closed: closed
   } do
     {:ok, %Issue{id: branched_id} = branched} = Issues.create_issue(system_scope(), project, %{title: "Branched"})
@@ -143,7 +142,7 @@ defmodule Rail.Issues.Actions.HandleGithubWebhookTest do
     assert %Issue{state: :done} = Repo.get!(Issue, branched_id)
     refute match?(%Issue{state: :done}, Repo.get!(Issue, tasked_id))
 
-    assert :ok = Issues.handle_github_webhook(project, "pull_request", closed.(true, 79, worktree_name, "main"))
+    assert :ok = Issues.handle_github_webhook(project, "pull_request", closed.(true, 79, branch_name, "main"))
     assert %Issue{state: :done} = Repo.get!(Issue, tasked_id)
   end
 

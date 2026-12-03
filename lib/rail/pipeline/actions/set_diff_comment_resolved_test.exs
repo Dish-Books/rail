@@ -58,7 +58,6 @@ defmodule Rail.Pipeline.Actions.SetDiffCommentResolvedTest do
 
   describe "a sent comment" do
     setup %{task: task, ada: ada} do
-      # As the Review tray's Send leaves them.
       Repo.update_all(from(c in DiffComment, where: c.task_id == ^task.id and c.status == :unsent), set: [status: :sent])
       [sent] = Pipeline.list_diff_comments(ada, task)
 
@@ -87,7 +86,6 @@ defmodule Rail.Pipeline.Actions.SetDiffCommentResolvedTest do
       assert Pipeline.list_run_events(run) == events
     end
 
-    # Two tabs clicking at once agree on where it ends up.
     test "resolving one already resolved is a harmless repeat", %{ada: ada, sent: sent} do
       {:ok, _resolved} = Pipeline.set_diff_comment_resolved(ada, sent, true)
 

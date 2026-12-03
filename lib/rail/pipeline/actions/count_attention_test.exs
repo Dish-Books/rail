@@ -7,6 +7,7 @@ defmodule Rail.Pipeline.Actions.CountAttentionTest do
   alias Rail.Issues
   alias Rail.Issues.Schemas.Issue
   alias Rail.Pipeline
+  alias Rail.Pipeline.Schemas.CoderabbitReview
   alias Rail.Pipeline.Schemas.Round
   alias Rail.Roles
   alias Rail.Roles.Schemas.Role
@@ -91,7 +92,6 @@ defmodule Rail.Pipeline.Actions.CountAttentionTest do
     assert Pipeline.count_attention(owner_user_id: owner.id) == 1
   end
 
-  # Review is worked by the Review lead, so it is the lead's runs that count there.
   test "only the latest run at a task's stage counts, not one it has retried", %{roles: roles, task_for: task_for} do
     now = DateTime.utc_now()
     task = task_for.(:review)
@@ -124,6 +124,40 @@ defmodule Rail.Pipeline.Actions.CountAttentionTest do
         started_at: DateTime.utc_now(),
         completed_at: DateTime.utc_now()
       })
+
+    assert Pipeline.count_attention() == 1
+  end
+
+  test "a task at Review waits on nobody while CodeRabbit reviews it, and on its owner once it answers", %{
+    roles: roles,
+    task_for: task_for
+  } do
+    task = task_for.(:review)
+
+    {:ok, _finished} =
+      Pipeline.create_run(%{
+        task_id: task.id,
+        role_id: roles[:review_lead].id,
+        status: :finished,
+        stage_outcome: :done,
+        started_at: DateTime.utc_now(),
+        completed_at: DateTime.utc_now()
+      })
+
+    review =
+      Repo.insert!(%CoderabbitReview{
+        project_id: task.project_id,
+        task_id: task.id,
+        pr_number: 151,
+        round: 1,
+        head_sha: String.duplicate("a", 40),
+        command: :full,
+        status: :reviewing
+      })
+
+    assert Pipeline.count_attention() == 0
+
+    review |> CoderabbitReview.status_changeset(:done, %{comment_count: 0}) |> Repo.update!()
 
     assert Pipeline.count_attention() == 1
   end
@@ -264,7 +298,6 @@ defmodule Rail.Pipeline.Actions.CountAttentionTest do
         Repo.preload(child, [:issue, :project])
       end
 
-    # The parent's own Plan run, latched done at approval.
     {:ok, _plan} =
       Pipeline.create_run(%{
         task_id: parent.id,
@@ -293,7 +326,6 @@ defmodule Rail.Pipeline.Actions.CountAttentionTest do
 
     assert Pipeline.count_attention(project_id: [project.id]) == 2
 
-    # Canceling the first takes it off its owner's list, and blocks the third, which builds on it.
     blocked.issue |> Issue.tracker_changeset(%{state: :canceled}) |> Repo.update!()
     assert Pipeline.count_attention(project_id: [project.id]) == 2
 

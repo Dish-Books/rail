@@ -65,7 +65,6 @@ defmodule Rail.Triage.Actions.CreateForwardedThread do
     })
   end
 
-  # Triage messages have no kinds, and their images load from Slack, so a note says so and files are named.
   defp forwarded_text(%SupportMessage{kind: kind, text: text, attachments: attachments}) do
     prefix = if kind == :note, do: "Internal note: ", else: ""
     files = Enum.map(attachments, &"Attached: #{&1.name}")

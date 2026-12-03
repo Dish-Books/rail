@@ -13,10 +13,10 @@ defmodule Rail.Pipeline.Actions.CreateScreenCommentTest do
 
     task = learnings_task(project, "CSC-1", :review)
     on_exit(fn -> File.rm_rf(task.scratch_path) end)
-    folder = Path.join([task.scratch_path, "qa", "screens", "file-list"])
-    File.mkdir_p!(folder)
-    File.write!(Path.join(folder, "1.jpg"), "jpeg")
-    {:ok, _shot} = Pipeline.save_screen(task, %{key: "file-list", label: "File list", file: "screens/file-list/1.jpg"})
+    Req.Test.stub(Rail.Storage.Clients.ObjectStorage, &Plug.Conn.send_resp(&1, 200, ""))
+
+    {:ok, _shot} =
+      Pipeline.save_screen(task, %{key: "file-list", label: "File list", file: "screens/file-list/1.jpg", picture: "jpeg"})
 
     {:ok, %{id: user_id} = ada} =
       Users.register_oauth_user(%{
@@ -28,7 +28,6 @@ defmodule Rail.Pipeline.Actions.CreateScreenCommentTest do
     %{task: task, ada: user_scope(user: ada), user_id: user_id}
   end
 
-  # The label and the commit are the shot's, never the client's.
   test "saves the comment on a listed state against its shot, for its author", %{
     task: %{id: task_id} = task,
     ada: ada,
@@ -96,5 +95,17 @@ defmodule Rail.Pipeline.Actions.CreateScreenCommentTest do
 
     assert_received {:screen_comments_changed, ^task_id}
     refute_received {:screen_comments_changed, _task_id}
+  end
+
+  test "a comment can be pictures alone, kept in the bucket for the task's agents", %{task: task, ada: ada} do
+    bucket = stub_bucket()
+
+    assert {:ok, %ScreenComment{body: "", images: [file]}} =
+             Pipeline.create_screen_comment(ada, task, %{"key" => "file-list", "body" => ""}, [
+               %{name: "fix.png", data: "PNG"}
+             ])
+
+    assert file =~ ~r/\A[0-9a-f-]{36}\.png\z/
+    assert bucket_objects(bucket) == %{"tasks/#{task.id}/attachments/#{file}" => {"image/png", "PNG"}}
   end
 end

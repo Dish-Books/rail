@@ -26,7 +26,6 @@ defmodule Rail.Repo.Migrations.CreateTriage do
       timestamps()
     end
 
-    # One channel routes to one project.
     create unique_index(:slack_channels, [:external_id])
     create index(:slack_channels, [:project_id])
     create index(:slack_channels, [:slack_workspace_id])
@@ -40,7 +39,6 @@ defmodule Rail.Repo.Migrations.CreateTriage do
       add :status, :text, default: "triaging", null: false
       add :no_response_reason, :text
       add :error, :text
-      # Held while a pass runs; a stale one is taken over.
       add :triage_started_at, :utc_datetime_usec
       add :mcp_token_hash, :binary
       add :forced, :boolean, default: false, null: false
@@ -122,7 +120,6 @@ defmodule Rail.Repo.Migrations.CreateTriage do
       add :slack_access_token, :binary
     end
 
-    # A deleted user leaves triage running without their MCP accounts rather than blocking the delete.
     alter table(:projects) do
       add :triage_user_id, references(:users, on_delete: :nilify_all)
     end

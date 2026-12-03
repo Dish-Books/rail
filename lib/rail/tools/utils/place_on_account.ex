@@ -6,13 +6,10 @@ defmodule Rail.Tools.Utils.PlaceOnAccount do
   import Rail.Tools.Utils.EnqueueSandbox
   import Rail.Tools.Utils.EnsureExecutable
   import Rail.Tools.Utils.PickBackend
-  import Rail.Tools.Utils.TrustWorkspace
-  import Rail.Tools.Utils.WorktreeEnv
 
   alias Rail.Pipeline
   alias Rail.Pipeline.Schemas.Run
   alias Rail.Pipeline.Schemas.Task
-  alias Rail.Projects.Schemas.Project
   alias Rail.Repo
   alias Rail.Roles.Schemas.Role
   alias Rail.Tools.Schemas.Backend
@@ -52,7 +49,7 @@ defmodule Rail.Tools.Utils.PlaceOnAccount do
       {:ok, backend, stamped} ->
         with :ok <- ensure_executable(backend.executable_path, stamped, run) do
           spec = launch_spec(backend, argv, stamped.stream_path, task, token)
-          enqueue_sandbox(stamped, run, spec, role.reserved_cpus)
+          enqueue_sandbox(stamped, run, spec, %{cpus: role.reserved_cpus, memory_gb: role.reserved_memory_gb})
         end
 
       {:wait, resets_at} ->
@@ -70,7 +67,6 @@ defmodule Rail.Tools.Utils.PlaceOnAccount do
     end
   end
 
-  # A conversation lives on the account its latest placed turn ran on.
   defp pinned(%Run{id: run_id} = run) do
     if Run.resumable?(run) do
       Repo.one(
@@ -84,8 +80,6 @@ defmodule Rail.Tools.Utils.PlaceOnAccount do
     end
   end
 
-  # A turn pinned to its account keeps that account on the row while it waits; one
-  # that could go anywhere has no account yet.
   defp park(%OsProcess{} = os_process, %Run{} = run, pinned, kept, resets_at) do
     parked =
       os_process
@@ -133,53 +127,31 @@ defmodule Rail.Tools.Utils.PlaceOnAccount do
     {:error, error}
   end
 
-  # The clone is trusted along with the worktree: Claude Code keys a worktree's
-  # trust to the repository it belongs to.
-  defp launch_spec(backend, argv, stream_path, %Task{project: %Project{} = project} = task, token) do
-    trust_workspace(backend, [project.clone_path, task.worktree_path])
-    {args, stdin_path} = prompt_on_stdin(argv, stream_path)
-    args = system_prompt_in_file(args, stream_path)
+  defp launch_spec(backend, argv, stream_path, %Task{} = task, token) do
+    {args, stdin} =
+      case argv do
+        ["-p", prompt | rest] when is_binary(prompt) -> {["-p" | rest], prompt}
+        _no_prompt -> {argv, nil}
+      end
+
+    {args, system_prompt} =
+      case Enum.split_while(args, &(&1 != "--append-system-prompt")) do
+        {before, ["--append-system-prompt", system_prompt | rest]} ->
+          {before ++ ["--append-system-prompt-file", "#{stream_path}.system-prompt" | rest], system_prompt}
+
+        {_all, []} ->
+          {args, nil}
+      end
 
     %{
-      "executable" => backend.executable_path,
+      "executable" => Backend.command(backend),
       "args" => args,
-      "env" => task |> worktree_env() |> Map.merge(backend_env(backend)) |> Map.put("RAIL_MCP_TOKEN", token),
-      "cwd" => task.worktree_path,
+      "env" => backend |> backend_env() |> Map.put("RAIL_MCP_TOKEN", token),
+      "cwd" => task.checkout_path,
       "stdout_path" => stream_path,
       "stderr_path" => "#{stream_path}.err",
-      "stdin_path" => stdin_path
+      "stdin" => stdin,
+      "system_prompt" => system_prompt
     }
-  end
-
-  # Claude's prompt goes in on stdin rather than in argv. Linux refuses to exec
-  # with any one argument over 128KB (E2BIG), and a brief carrying an approved
-  # design's whole page runs past that, so the CLI never started and the run
-  # ended "Exited with code 7" with nothing in either stream. `-p` is Claude's
-  # --print flag, and with no prompt argument it reads the prompt from stdin.
-  # The file sits beside the run's stream, so what the agent was sent can be read
-  # back later.
-  defp prompt_on_stdin(["-p", prompt | rest], stream_path) when is_binary(prompt) do
-    prompt_path = "#{stream_path}.prompt"
-    File.write!(prompt_path, prompt)
-    {["-p" | rest], prompt_path}
-  end
-
-  defp prompt_on_stdin(argv, _stream_path), do: {argv, nil}
-
-  # The role's prompt goes in a file for the same reason, and for one more: in
-  # argv it is in the agent's command line, where `pgrep -f` reads it. A demo
-  # prompt that says `mix phx.server` made the agent's own process match the
-  # `pgrep -f "mix phx.server"` it ran to stop its server in the worktree, so it
-  # killed itself and the run ended "Exited with code 143".
-  defp system_prompt_in_file(args, stream_path) do
-    case Enum.split_while(args, &(&1 != "--append-system-prompt")) do
-      {before, ["--append-system-prompt", system_prompt | rest]} ->
-        system_prompt_path = "#{stream_path}.system-prompt"
-        File.write!(system_prompt_path, system_prompt)
-        before ++ ["--append-system-prompt-file", system_prompt_path | rest]
-
-      {_all, []} ->
-        args
-    end
   end
 end

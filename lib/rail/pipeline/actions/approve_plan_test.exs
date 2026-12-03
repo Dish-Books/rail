@@ -6,7 +6,6 @@ defmodule Rail.Pipeline.Actions.ApprovePlanTest do
 
   alias Rail.Git
   alias Rail.Issues
-  alias Rail.Issues.Clients.R2
   alias Rail.Issues.Schemas.Issue
   alias Rail.Issues.Schemas.IssueStage
   alias Rail.Pipeline
@@ -17,11 +16,11 @@ defmodule Rail.Pipeline.Actions.ApprovePlanTest do
   alias Rail.Pipeline.Workers.StartEngineer
   alias Rail.Roles
   alias Rail.Roles.Schemas.Role
+  alias Rail.Storage.Clients.ObjectStorage
   alias Rail.Tools
   alias Rail.Tools.Schemas.OsProcess
   alias Rail.Users
 
-  # The smallest plan the structure allows: one decision, one card and one criterion, and no data changes.
   @plan """
   ## Implementation plan
 
@@ -56,8 +55,8 @@ defmodule Rail.Pipeline.Actions.ApprovePlanTest do
 
   setup %{project: project} do
     stub(Git, :read_default_branch_file, fn _project, path -> {:error, "fatal: path '#{path}' does not exist"} end)
-    stub(Git, :get_or_create_worktree, fn _project, task -> {:ok, task.worktree_path} end)
-    stub(Git, :branch_fingerprint, fn _worktree_path -> %{head_sha: String.duplicate("a", 40), dirty_digest: "clean"} end)
+    stub(Git, :get_or_create_checkout, fn _project, task -> {:ok, task.checkout_path} end)
+    stub(Git, :branch_fingerprint, fn _checkout_path -> %{head_sha: String.duplicate("a", 40), dirty_digest: "clean"} end)
 
     roles =
       Map.new([:plan, :engineer], fn stage ->
@@ -67,11 +66,10 @@ defmodule Rail.Pipeline.Actions.ApprovePlanTest do
 
     {:ok, issue} = Issues.create_issue(system_scope(), project, %{title: "Issue", description: "The raw ask."})
     {:ok, task} = Pipeline.create_task(issue, :plan)
-    # Git is stubbed, so the worktree is only ever looked for: a plain directory stands in for it.
-    worktree_path = Path.join(System.tmp_dir!(), "rail_ap_wt_#{System.unique_integer([:positive])}")
-    File.mkdir_p!(worktree_path)
-    on_exit(fn -> File.rm_rf(worktree_path) end)
-    {:ok, task} = Pipeline.update_task(task, %{worktree_path: worktree_path})
+    checkout_path = Path.join(System.tmp_dir!(), "rail_ap_wt_#{System.unique_integer([:positive])}")
+    Enum.each([checkout_path, checkout_path <> ".git"], &File.mkdir_p!/1)
+    on_exit(fn -> File.rm_rf(checkout_path) end)
+    {:ok, task} = Pipeline.update_task(task, %{checkout_path: checkout_path})
     on_exit(fn -> File.rm_rf(task.scratch_path) end)
 
     {:ok, _ticket} = Pipeline.save_plan(task, %{title: "Approved title", description: "The approved ticket body."})
@@ -87,43 +85,22 @@ defmodule Rail.Pipeline.Actions.ApprovePlanTest do
         started_at: DateTime.utc_now()
       })
 
-    design_dir = Path.join(task.scratch_path, "design")
+    bucket = stub_bucket()
 
-    # Three options saved, the second picked, and the plan saved again for it.
     picked = fn ->
-      File.mkdir_p!(design_dir)
-
-      for key <- ["cards", "table", "timeline"] do
-        File.write!(Path.join(design_dir, "#{key}.html"), "<h1>#{key}</h1>")
-        File.write!(Path.join(design_dir, "#{key}.png"), "png bytes")
-        title = String.capitalize(key)
-        {:ok, _option} = Pipeline.save_design_option(task, %{key: key, title: title, summary: "#{title} summary."})
-      end
-
-      File.write!(
-        Path.join(design_dir, "manifest.json"),
-        ~s({"options": [{"key": "table", "title": "Table", "summary": "Dense rows."}]})
+      put_design(task, [%{key: "table", title: "Table", summary: "Dense rows.", png: "png bytes"}],
+        picked: "table",
+        bucket: bucket
       )
-
-      File.rm!(Path.join(design_dir, "cards.html"))
-      File.write!(Path.join(design_dir, "picked"), "table")
     end
 
-    # The picked screenshot is stored on Rail, under the issue, and the test hears the key it went to.
-    test_pid = self()
-
-    uploaded = fn ->
-      Req.Test.expect(R2, fn conn ->
-        assert %Plug.Conn{method: "PUT", request_path: "/r2_bucket/" <> key} = conn
-        assert {:ok, "png bytes", conn} = Plug.Conn.read_body(conn)
-        send(test_pid, {:stored, key})
-        Plug.Conn.send_resp(conn, 200, "")
-      end)
+    stored = fn ->
+      for {key, {"image/png", "png bytes"}} <- bucket_objects(bucket), not String.starts_with?(key, "tasks/"), do: key
     end
 
     stub(Tools, :start_os_process, fn spawned, _argv -> {:ok, %OsProcess{run: spawned, task: task}} end)
 
-    %{task: task, roles: roles, run: run, design_dir: design_dir, picked: picked, uploaded: uploaded}
+    %{task: task, roles: roles, run: run, bucket: bucket, picked: picked, stored: stored}
   end
 
   test "with no options it publishes the ticket alone, records the plan and moves the task to Engineer", %{
@@ -133,7 +110,6 @@ defmodule Rail.Pipeline.Actions.ApprovePlanTest do
   } do
     assert {:ok, %Run{stage_outcome: :done}} = Pipeline.approve_plan(system_scope(), run)
 
-    # The engineer is started by the job committed with the move, not by whoever approved.
     assert %Task{stage: :engineer} = Repo.reload!(task)
     refute Repo.get_by(Run, task_id: task.id, role_id: roles[:engineer].id)
     assert_enqueued(worker: StartEngineer, args: %{task_id: task_id})
@@ -178,15 +154,14 @@ defmodule Rail.Pipeline.Actions.ApprovePlanTest do
          task: %{issue_id: issue_id} = task,
          run: run,
          picked: picked,
-         uploaded: uploaded
+         stored: stored
        } do
     picked.()
     {:ok, _plan} = Pipeline.save_plan(task, %{plan: @plan, design: "table"})
-    uploaded.()
     %Issue{identifier: identifier} = Repo.get!(Issue, issue_id)
 
     assert {:ok, %Run{stage_outcome: :done}} = Pipeline.approve_plan(system_scope(), run)
-    assert_received {:stored, key}
+    assert [key] = stored.()
     assert [^issue_id, name] = String.split(key, "/")
     assert name =~ ~r/\A[0-9a-f-]{36}-#{identifier}-table\.png\z/
 
@@ -225,7 +200,7 @@ defmodule Rail.Pipeline.Actions.ApprovePlanTest do
     task: %{issue_id: issue_id} = task,
     run: run,
     picked: picked,
-    uploaded: uploaded
+    stored: stored
   } do
     Issue
     |> Repo.get!(task.issue_id)
@@ -234,10 +209,9 @@ defmodule Rail.Pipeline.Actions.ApprovePlanTest do
 
     Repo.update_all(from(r in Round, where: r.task_id == ^task.id), set: [plan: nil])
     picked.()
-    uploaded.()
 
     assert {:ok, %Run{stage_outcome: :done}} = Pipeline.approve_plan(system_scope(), run)
-    assert_received {:stored, key}
+    assert [key] = stored.()
     assert [^issue_id, name] = String.split(key, "/")
 
     description =
@@ -264,9 +238,8 @@ defmodule Rail.Pipeline.Actions.ApprovePlanTest do
     assert %Task{stage: :plan} = Repo.reload!(task)
   end
 
-  test "with options and no pick it is refused", %{task: task, run: run, picked: picked, design_dir: dir} do
-    picked.()
-    File.rm!(Path.join(dir, "picked"))
+  test "with options and no pick it is refused", %{task: task, run: run} do
+    put_design(task, [%{key: "cards", title: "Cards"}, %{key: "table", title: "Table"}])
 
     assert {:error, :nothing_picked} = Pipeline.approve_plan(system_scope(), run)
     assert %Task{stage: :plan} = Repo.reload!(task)
@@ -283,14 +256,16 @@ defmodule Rail.Pipeline.Actions.ApprovePlanTest do
     assert {:error, :plan_not_for_pick} = Pipeline.approve_plan(system_scope(), run)
   end
 
-  test "a stale or missing screenshot is not published", %{task: task, run: run, picked: picked, design_dir: dir} do
+  test "a screenshot the bucket lost is not published", %{
+    task: task,
+    run: run,
+    picked: picked,
+    bucket: bucket
+  } do
     picked.()
     {:ok, _plan} = Pipeline.save_plan(task, %{plan: @plan, design: "table"})
+    delete_bucket_object(bucket, "tasks/#{task.id}/design/table.png")
 
-    File.touch!(Path.join(dir, "table.html"), System.os_time(:second) + 60)
-    assert {:error, :stale_screenshot} = Pipeline.approve_plan(system_scope(), run)
-
-    File.rm!(Path.join(dir, "table.png"))
     assert {:error, :screenshot_missing} = Pipeline.approve_plan(system_scope(), run)
 
     assert %Issue{title: "Issue"} = Repo.get!(Issue, task.issue_id)
@@ -299,7 +274,8 @@ defmodule Rail.Pipeline.Actions.ApprovePlanTest do
   test "an upload that fails leaves the task at Plan with nothing recorded", %{task: task, run: run, picked: picked} do
     picked.()
     {:ok, _plan} = Pipeline.save_plan(task, %{plan: @plan, design: "table"})
-    Req.Test.expect(R2, &Plug.Conn.send_resp(&1, 500, "down"))
+    Req.Test.expect(ObjectStorage, &Plug.Conn.send_resp(&1, 200, "png bytes"))
+    Req.Test.expect(ObjectStorage, &Plug.Conn.send_resp(&1, 500, "down"))
 
     assert {:error, _reason} = Pipeline.approve_plan(system_scope(), run)
     assert %Task{stage: :plan} = Repo.reload!(task)
@@ -307,13 +283,7 @@ defmodule Rail.Pipeline.Actions.ApprovePlanTest do
     assert %Run{stage_outcome: :done} = Repo.reload!(run)
   end
 
-  test "an empty manifest is no screen, and an issue write that fails leaves the task at Plan", %{
-    task: task,
-    run: run,
-    design_dir: dir
-  } do
-    File.mkdir_p!(dir)
-    File.write!(Path.join(dir, "manifest.json"), ~s({"options": []}))
+  test "no options is no screen, and an issue write that fails leaves the task at Plan", %{task: task, run: run} do
     expect(Issues, :update_issue, fn _issue, %{title: "Approved title"} -> {:error, :write_failed} end)
 
     assert {:error, :write_failed} = Pipeline.approve_plan(system_scope(), run)
@@ -430,7 +400,6 @@ defmodule Rail.Pipeline.Actions.ApprovePlanTest do
       {:ok, _later} = Pipeline.create_round(task)
       Phoenix.PubSub.subscribe(Rail.PubSub, "pipeline")
 
-      # The ticket went out at the start, so it is not published again.
       reject(Issues, :update_issue, 2)
       assert {:ok, %Run{}} = Pipeline.approve_plan(lead, run)
       assert %Task{stage: :engineer} = Repo.reload!(task)

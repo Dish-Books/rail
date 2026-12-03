@@ -21,17 +21,14 @@ defmodule Rail.Pipeline.Actions.HandOverWorkTest do
     {:ok, task} = Pipeline.create_task(issue, :engineer)
     on_exit(fn -> File.rm_rf(task.scratch_path) end)
 
-    # Git is only ever asked through Rail.Git, so the worktree is a plain directory the stubs answer from: it holds
-    # an `unpushed` file while the branch has a commit the remote does not, and a push removes it. It starts with the
-    # engineer's one commit not yet pushed, on the commit whose sha is all a's, up to date with main.
     repo = Path.join(task.scratch_path, "worktree")
-    File.mkdir_p!(repo)
+    Enum.each([repo, repo <> ".git"], &File.mkdir_p!/1)
     File.write!(Path.join(repo, "unpushed"), "")
-    {:ok, task} = Pipeline.update_task(task, %{worktree_path: repo})
+    {:ok, task} = Pipeline.update_task(task, %{checkout_path: repo})
 
-    stub(Git, :branch_unpushed?, fn path -> File.exists?(Path.join(path, "unpushed")) end)
+    stub(Git, :branch_unpushed?, fn %{checkout_path: path} -> File.exists?(Path.join(path, "unpushed")) end)
 
-    stub(Git, :push_branch, fn _scope, %Task{worktree_path: path} ->
+    stub(Git, :push_branch, fn _scope, %Task{checkout_path: path}, _commit ->
       File.rm!(Path.join(path, "unpushed"))
       :ok
     end)
@@ -42,10 +39,8 @@ defmodule Rail.Pipeline.Actions.HandOverWorkTest do
 
     stub(Git, :base_status, fn _path, "main" -> %{behind: false, conflicts: []} end)
 
-    # The check fetches with a token of its own, which the pull request tests would count.
     stub(Git, :check_push, fn _task -> :ok end)
 
-    # Every push opens the task's pull request if it has none.
     Req.Test.stub(Client, fn conn ->
       case {conn.method, conn.request_path} do
         {"POST", "/app/installations/" <> _id} ->
@@ -61,7 +56,6 @@ defmodule Rail.Pipeline.Actions.HandOverWorkTest do
       end
     end)
 
-    # Going on to Review starts QA and the code reviewer.
     stub(Tools, :start_os_process, fn spawned, _argv -> {:ok, %OsProcess{run: spawned}} end)
 
     {:ok, role} = Roles.get_role(project_id: project.id, stage: :engineer)
@@ -82,7 +76,9 @@ defmodule Rail.Pipeline.Actions.HandOverWorkTest do
     test "with no CI, the pushed commit goes on to review", %{scope: scope, run: run, task: %Task{id: task_id} = task} do
       {:ok, run} = Pipeline.update_run(run, %{error: "CI passed, but the branch could not be pushed: rejected"})
 
-      expect(Git, :push_branch, fn ^scope, %Task{id: ^task_id, worktree_path: path} ->
+      head = String.duplicate("a", 40)
+
+      expect(Git, :push_branch, fn ^scope, %Task{id: ^task_id, checkout_path: path}, ^head ->
         File.rm!(Path.join(path, "unpushed"))
         :ok
       end)
@@ -92,7 +88,6 @@ defmodule Rail.Pipeline.Actions.HandOverWorkTest do
       assert %Run{stage_outcome: :done, review_on_ci_pass: false, error: nil} = Repo.reload!(run)
     end
 
-    # Work left uncommitted is not handed over: the agent commits what is finished, so only commits are asked about.
     test "a branch with nothing unpushed is refused with nothing sent", %{
       scope: scope,
       run: run,
@@ -100,38 +95,36 @@ defmodule Rail.Pipeline.Actions.HandOverWorkTest do
       repo: repo
     } do
       File.rm!(Path.join(repo, "unpushed"))
-      reject(&Git.push_branch/2)
+      reject(&Git.push_branch/3)
 
       assert {:error, :nothing_to_send} = Pipeline.hand_over_work(scope, run)
       assert %Task{stage: :engineer} = Repo.reload!(task)
     end
 
-    # Rail never force-pushes, so a branch that rewrote what it pushed is refused before CI or a push.
     test "a branch that rewrote commits already pushed is refused, with nothing pushed", %{
       scope: scope,
       run: run,
       task: %Task{id: task_id} = task
     } do
       expect(Git, :check_push, fn %Task{id: ^task_id} -> {:error, :history_rewritten} end)
-      reject(&Git.push_branch/2)
+      reject(&Git.push_branch/3)
 
       assert {:error, :history_rewritten} = Pipeline.hand_over_work(scope, run)
       assert %Task{stage: :engineer} = Repo.reload!(task)
     end
 
-    # A push that failed left a commit never sent, which is what the button offers again.
     test "a push that failed sends nothing on and drops the go-ahead, and running again pushes", %{
       scope: scope,
       run: run,
       task: task
     } do
-      expect(Git, :push_branch, fn _scope, _task -> {:error, "remote rejected"} end)
+      expect(Git, :push_branch, fn _scope, _task, _commit -> {:error, "remote rejected"} end)
 
       assert {:error, "remote rejected"} = Pipeline.hand_over_work(scope, run)
       assert %Run{review_on_ci_pass: false} = Repo.reload!(run)
       assert %Task{stage: :engineer} = Repo.reload!(task)
 
-      expect(Git, :push_branch, fn _scope, %Task{worktree_path: path} ->
+      expect(Git, :push_branch, fn _scope, %Task{checkout_path: path}, _commit ->
         File.rm!(Path.join(path, "unpushed"))
         :ok
       end)
@@ -157,19 +150,17 @@ defmodule Rail.Pipeline.Actions.HandOverWorkTest do
         })
 
       {:ok, run} = Pipeline.update_run(run, %{error: "CI passed, but the branch could not be pushed: rejected"})
-      expect(Git, :push_branch, fn ^scope, %Task{id: ^task_id} -> :ok end)
+      expect(Git, :push_branch, fn ^scope, %Task{id: ^task_id}, _commit -> :ok end)
 
       assert {:error, :stage_running} = Pipeline.hand_over_work(scope, run)
       assert %Run{error: nil} = Repo.reload!(run)
       assert %Task{stage: :engineer} = Repo.reload!(task)
     end
 
-    # Once Engineer hands the branch on it is Review's, and the next round's engineer hands its fixes on. The diff
-    # pane can hold a run whose task it loaded before someone else sent it on.
     test "the engineer's hand-over on a task at Review is refused, with nothing pushed and no go-ahead left, even from a page that still thinks the task is at engineer",
          %{scope: scope, run: run, task: task} do
       {:ok, _moved} = Pipeline.update_task(task, %{stage: :review})
-      reject(&Git.push_branch/2)
+      reject(&Git.push_branch/3)
 
       assert {:error, {:invalid_stage, :review}} = Pipeline.hand_over_work(scope, run)
       assert %Run{review_on_ci_pass: false} = Repo.reload!(run)
@@ -186,7 +177,7 @@ defmodule Rail.Pipeline.Actions.HandOverWorkTest do
     } do
       {:ok, _project} = Projects.update_project(scope, project, %{ci_command: "mise run ci"})
 
-      reject(&Git.push_branch/2)
+      reject(&Git.push_branch/3)
       stub(Git, :credential_env, fn _project -> {:ok, %{}} end)
 
       expect(Tools, :start_command_process, fn spawned, :ci, "mise run ci", _opts ->
@@ -206,10 +197,10 @@ defmodule Rail.Pipeline.Actions.HandOverWorkTest do
       task: task
     } do
       {:ok, _project} = Projects.update_project(scope, project, %{ci_command: "mise run ci"})
-      stub(Git, :credential_env, fn _project -> {:error, {:github_api_error, 401, %{}}} end)
-      reject(&Git.push_branch/2)
+      stub(Tools, :start_command_process, fn _run, :ci, _command, _opts -> {:error, {:bad_cwd, "/gone"}} end)
+      reject(&Git.push_branch/3)
 
-      assert {:error, "Could not start CI: {:github_api_error, 401, %{}}"} = Pipeline.hand_over_work(scope, run)
+      assert {:error, ~s(Could not start CI: {:bad_cwd, "/gone"})} = Pipeline.hand_over_work(scope, run)
       assert %Run{status: :finished, review_on_ci_pass: false} = Repo.reload!(run)
       assert %Task{stage: :engineer} = Repo.reload!(task)
     end
@@ -222,22 +213,23 @@ defmodule Rail.Pipeline.Actions.HandOverWorkTest do
     } do
       {:ok, _project} = Projects.update_project(scope, project, %{ci_command: "mise run ci"})
 
-      %OsProcess{}
-      |> OsProcess.changeset(%{
-        run_id: run.id,
-        task_id: task.id,
-        kind: :ci,
-        exit_code: 0,
-        head_sha: String.duplicate("a", 40),
-        stream_path: "/tmp/cmw-ci.log",
-        status: :finished,
-        started_at: DateTime.utc_now()
-      })
-      |> Repo.insert!()
+      %OsProcess{id: passed_id} =
+        %OsProcess{}
+        |> OsProcess.changeset(%{
+          run_id: run.id,
+          task_id: task.id,
+          kind: :ci,
+          exit_code: 0,
+          head_sha: String.duplicate("a", 40),
+          stream_path: "/tmp/cmw-ci.log",
+          status: :finished,
+          started_at: DateTime.utc_now()
+        })
+        |> Repo.insert!()
 
       reject(Tools, :start_command_process, 4)
 
-      expect(Git, :push_branch, fn ^scope, %Task{id: ^task_id, worktree_path: path} ->
+      expect(Git, :push_branch, fn ^scope, %Task{id: ^task_id, checkout_path: path}, %OsProcess{id: ^passed_id} ->
         File.rm!(Path.join(path, "unpushed"))
         :ok
       end)
@@ -403,7 +395,6 @@ defmodule Rail.Pipeline.Actions.HandOverWorkTest do
     end
   end
 
-  # Only the engineer commits, so nothing the review agent's run holds is sent on, whatever the stage.
   test "the review agent's hand-over is refused at Review and at Engineer, with nothing pushed", %{
     scope: scope,
     project: project,
@@ -414,7 +405,7 @@ defmodule Rail.Pipeline.Actions.HandOverWorkTest do
     {:ok, review_run} =
       Pipeline.create_run(%{task_id: task.id, role_id: role.id, status: :finished, started_at: DateTime.utc_now()})
 
-    reject(&Git.push_branch/2)
+    reject(&Git.push_branch/3)
 
     assert {:error, {:invalid_stage, :engineer}} = Pipeline.hand_over_work(scope, review_run)
 

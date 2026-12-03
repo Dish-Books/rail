@@ -2,6 +2,8 @@ defmodule Rail.Issues.Schemas.Issue do
   @moduledoc false
   use Rail.Schema
 
+  alias Rail.Initiatives.Schemas.Initiative
+  alias Rail.Issues.Schemas.ChatMessage
   alias Rail.Issues.Schemas.Comment
   alias Rail.Issues.Schemas.Cycle
   alias Rail.Issues.Schemas.IssueLink
@@ -11,6 +13,7 @@ defmodule Rail.Issues.Schemas.Issue do
   alias Rail.Issues.Workers.SyncIssue
   alias Rail.Pipeline.Schemas.Task
   alias Rail.Projects.Schemas.Project
+  alias Rail.Support.Schemas.Conversation
   alias Rail.Users.Schemas.User
   alias Rail.Workflows.Schemas.Workflow
 
@@ -24,9 +27,9 @@ defmodule Rail.Issues.Schemas.Issue do
   @queued_testing_states [:waiting, :testing]
   @testing_environments [:production, :staging]
   @testing_platforms [:web, :android, :ios]
-  # A pass is claimed within 60 minutes and a live claim is honored for 45, so the wait never needs to outlast two hours.
   @writing_minutes 120
   @claim_minutes 60
+  @estimates [1, 2, 3, 5, 8, 13]
 
   @primary_key {:id, UXID, autogenerate: true, prefix: "iss"}
   schema "issues" do
@@ -38,58 +41,48 @@ defmodule Rail.Issues.Schemas.Issue do
     field :state, Ecto.Enum, values: @states
     field :branch_name, :string
     field :url, :string
-    field :completed_at, :utc_datetime
+    field :completed_at, :utc_datetime_usec
 
-    # Set while the tracker has it archived. It still counts as shipped, but leaves the Issues list unless a task holds it.
     field :archived_at, :utc_datetime
-    # The number Postgres assigns the issue as it inserts it, which its identifier is named by.
     field :number, :integer
-    # The open pull request its work was opened as outside Rail, kept once found so it is not looked up again.
     field :pr_number, :integer
     field :pr_url, :string
     field :pr_title, :string
-    # Copied from the workflow's file when it opened the issue, so a later change to the file leaves its task alone.
     field :skipped_steps, {:array, Ecto.Enum}, values: @optional_steps, default: []
-    # The stages its workflow's file named, custom ones with their prompts, copied the same way; empty runs the built-ins.
     embeds_many :stages, IssueStage, on_replace: :delete
-    # Every ticket starts Waiting, is queued only while in Done, and keeps its testing when it leaves.
     field :testing_state, Ecto.Enum, values: @testing_states, default: :waiting
-    # Written before scenarios; shown read-only and sent with the failed scenarios, never written again.
     field :testing_notes, :string
     embeds_many :testing_images, TestingImage, on_replace: :delete
     embeds_many :testing_scenarios, TestingScenario, on_replace: :delete
     field :testing_environment, Ecto.Enum, values: @testing_environments
     field :testing_platform, Ecto.Enum, values: @testing_platforms
     field :testing_device, :string
-    # Why a ticket with no scenarios was marked tested.
     field :no_scenarios_reason, :string
-    # Set by the merge while the agent's pass is due or running; it counts for two hours at most.
     field :scenarios_requested_at, :utc_datetime
-    # When the running pass claimed the ticket; a claim older than the pass can run is a dead one.
     field :scenarios_started_at, :utc_datetime
-    # The state a cycle's listing reads the issue in; set only by `list_issues/1` with `:cycle_id`.
     field :cycle_state, Ecto.Enum, values: @states, virtual: true
-    # Written only by `Workers.EmbedIssues`, and left out of every query, so lists and broadcasts carry no vector.
     field :embedding, Pgvector.Ecto.Vector, load_in_query: false
-    # The md5 of the title and description the embedding was made from, so an edit since shows as stale.
     field :embedding_digest, :string
+    field :chat_requested_at, :utc_datetime_usec
+    field :chat_started_at, :utc_datetime_usec
+    field :chat_token_hash, :binary, redact: true
+    field :chat_error, :string
 
-    # Its cycle, which Rail sets itself.
     belongs_to :cycle, Cycle
     belongs_to :parent, __MODULE__
+    belongs_to :initiative, Initiative
     has_many :children, __MODULE__, foreign_key: :parent_id, preload_order: [asc: :inserted_at, asc: :id]
 
     belongs_to :project, Project
     belongs_to :owner_user, User
-    # The workflow that opened it, or nil for one somebody filed.
     belongs_to :workflow, Workflow
+    belongs_to :support_conversation, Conversation
 
-    # The live task. Cleaned-up tasks stay in the table as history.
     has_one :task, Task, where: [cleaned_up_at: nil]
-    # The task it merged with, which `task` drops once it is cleaned up, right after the merge.
     has_one :merged_task, Task, where: [stage: :merged]
     has_many :comments, Comment
     has_many :links, IssueLink, preload_order: [asc: :inserted_at, asc: :id]
+    has_many :chat_messages, ChatMessage, preload_order: [asc: :inserted_at, asc: :id]
 
     timestamps()
   end
@@ -125,11 +118,12 @@ defmodule Rail.Issues.Schemas.Issue do
   end
 
   @doc """
-  `changeset/2` with no change announced, plus the cycle and the parent, which Rail sets through it.
+  `changeset/2` with no change announced, plus the cycle, the parent and the initiative, which Rail sets through it.
   """
   def tracker_changeset(issue, attrs) do
     issue
-    |> cast(attrs, [:cycle_id, :parent_id])
+    |> cast(attrs, [:cycle_id, :parent_id, :initiative_id])
+    |> foreign_key_constraint(:initiative_id)
     |> base_changeset(attrs)
   end
 
@@ -152,7 +146,6 @@ defmodule Rail.Issues.Schemas.Issue do
 
   @doc "Puts the scenarios, and moves a Waiting ticket to In testing when a tester made the change."
   def testing_scenarios_changeset(%__MODULE__{} = issue, scenarios, by) when by in [:tester, :agent] do
-    # Ecto counts an equal list as a change of embeds with no primary key, so one is left as it is.
     changeset =
       if scenarios == issue.testing_scenarios,
         do: change(issue),
@@ -249,6 +242,17 @@ defmodule Rail.Issues.Schemas.Issue do
   end
 
   def priorities, do: @priorities
+
+  @doc "The points the issue page offers for an estimate."
+  def estimates, do: @estimates
+
+  @doc "Whether someone has asked the issue's chat agent something it has not answered yet."
+  def chatting?(%__MODULE__{chat_requested_at: requested_at}), do: is_struct(requested_at, DateTime)
+
+  @doc "Where the chat's pass writes the ticket, the chat and its result, and the chat's pictures are kept."
+  def chat_scratch_path(%__MODULE__{id: id, project_id: project_id}),
+    do: Path.join([Rail.scratch_root(), project_id, "issue-chat", id])
+
   def states, do: @states
   def finished_states, do: @finished_states
 
@@ -341,7 +345,7 @@ defmodule Rail.Issues.Schemas.Issue do
   def calculate_status_groups(issues, statuses, default_estimates) when is_list(issues) do
     names = MapSet.new(statuses, & &1.name)
     held = Enum.map(issues, &{as_cycle_holds(&1), &1})
-    # By the shown name, since Discard and a closed cycle leave an issue with none of its own.
+
     {named, unnamed} =
       Enum.split_with(held, fn {as_held, _live} -> MapSet.member?(names, calculate_status_name(as_held)) end)
 
@@ -399,7 +403,6 @@ defmodule Rail.Issues.Schemas.Issue do
     |> foreign_key_constraint(:workflow_id)
   end
 
-  # Postgres names an issue as it inserts it, from the number it assigns.
   defp validate_required_fields(%Ecto.Changeset{data: %__MODULE__{id: nil}} = changeset),
     do: validate_required(changeset, List.delete(@required_fields, :identifier))
 
@@ -410,8 +413,6 @@ defmodule Rail.Issues.Schemas.Issue do
 
   defp start_testing(changeset), do: changeset
 
-  # Every write tells the pages showing the issue, so no caller can forget to. The job is queued inside the write's own
-  # transaction, so it runs only once the change is there to read. An insert announces itself where it is made.
   defp announce_change(%Ecto.Changeset{data: %__MODULE__{id: id}, changes: changes} = changeset)
        when is_binary(id) and changes != %{} do
     prepare_changes(changeset, fn prepared ->
@@ -439,7 +440,6 @@ defmodule Rail.Issues.Schemas.Issue do
     |> Enum.map(fn {kind, head} -> tree_row(kind, head, Enum.reverse(members[head.id]), prefix) end)
   end
 
-  # Only an issue with no parent of its own is a head, so nesting stays one level deep.
   defp tree_root(issue, by_id) do
     parent = calculate_parent(issue)
     listed = parent && by_id[parent.id]
@@ -456,7 +456,6 @@ defmodule Rail.Issues.Schemas.Issue do
     %{issue: head, key: head.id, dimmed: false, sub_issues: sub_issues}
   end
 
-  # A parent can be copied above several groups' sub-issues, so its key names the group and the first of them.
   defp tree_row(:copy, head, [first | _rest] = members, prefix) do
     key = Enum.join(Enum.reject([prefix, head.id, "above", first.id], &is_nil/1), "-")
     %{issue: head, key: key, dimmed: true, sub_issues: Enum.map(members, &%{issue: &1, key: &1.id})}
@@ -475,7 +474,6 @@ defmodule Rail.Issues.Schemas.Issue do
   defp type_rank("completed"), do: 4
   defp type_rank(_canceled_or_other), do: 5
 
-  # Rail's own statuses say which state they are. A Triage, Backlog or Todo kind is Todo, a Duplicate one Canceled.
   defp status_state(%{state: state}) when is_atom(state), do: state
 
   defp status_state(%{type: "started", name: name}),

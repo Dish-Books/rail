@@ -41,7 +41,7 @@ defmodule RailWeb.Components.DiffComment do
         {@author}
       </span>
       <span class="min-w-0 flex-1 truncate text-[12px] text-slate-500 dark:text-slate-400">
-        {@comment.body}
+        {folded_text(@comment)}
       </span>
       <span
         :if={@changed?}
@@ -93,7 +93,6 @@ defmodule RailWeb.Components.DiffComment do
         >
           Not sent
         </span>
-        <%!-- Shown from the click on Send until its reply redraws the comment as Sent. --%>
         <span
           :if={@comment.status == :unsent}
           data-qa="diff_comment_sending"
@@ -181,10 +180,27 @@ defmodule RailWeb.Components.DiffComment do
         label={quote_label(@comment)}
         class={body_class(@lifted?)}
       />
-      <p :if={@comment.status != :unsent} phx-no-format class={body_class(@lifted?)}>{@comment.body}</p>
+      <p
+        :if={@comment.status != :unsent and @comment.body not in [nil, ""]}
+        phx-no-format
+        class={body_class(@lifted?)}
+      >{@comment.body}</p>
+      <.comment_images
+        :if={@comment.status != :unsent}
+        id={"diff-comment-#{@comment.id}-images"}
+        task_id={@comment.task_id}
+        images={Map.get(@comment, :images) || []}
+      />
     </div>
     """
   end
+
+  defp folded_text(%{body: body, images: [_one]}) when body in [nil, ""], do: "1 picture"
+
+  defp folded_text(%{body: body, images: [_first | _rest] = images}) when body in [nil, ""],
+    do: "#{length(images)} pictures"
+
+  defp folded_text(%{body: body}), do: body
 
   defp body_class(lifted?) do
     [

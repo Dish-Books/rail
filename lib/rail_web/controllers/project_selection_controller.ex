@@ -11,8 +11,6 @@ defmodule RailWeb.ProjectSelectionController do
 
     return_to = params["return_to"]
 
-    # Only a path on this site, so the redirect cannot send the browser elsewhere.
-    # The characters Phoenix refuses in a local redirect fall back too, rather than raise.
     local_path? =
       is_binary(return_to) and String.starts_with?(return_to, "/") and
         not String.starts_with?(return_to, "//") and

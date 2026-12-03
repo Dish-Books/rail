@@ -170,7 +170,6 @@ defmodule RailWeb.Components.ReviewCommentTrayTest do
     assert doc |> Floki.find("#review-send-tray-hint") |> Floki.text() =~ "The Review lead is working."
   end
 
-  # The longest hints and a refused Send's reasons run past the tray's width.
   test "the hint wraps rather than cutting off", %{diff: diff, gate: gate} do
     doc =
       (&ReviewCommentTray.review_comment_tray/1)
@@ -276,7 +275,6 @@ defmodule RailWeb.Components.ReviewCommentTrayTest do
                "The fix plan is out of date. Send asks the lead to revise it."
     end
 
-    # Send would finish such a review anyway, so the tray says so rather than promising a revised plan.
     test "with the rulings leaving the plan nothing to fix it offers Finish review, which drops the plan", %{gate: gate} do
       rulings = [%{key: "tray-count", title: "Tray count leaves out finding comments", was: :fix, now: :skip}]
       emptied = %{gate | plan: true, emptied: true}
@@ -308,7 +306,6 @@ defmodule RailWeb.Components.ReviewCommentTrayTest do
       assert [_finish] = Floki.find(doc, "#finish-review[disabled]")
       assert doc |> Floki.find("#review-send-tray-hint") |> Floki.text() =~ "1 still needs a ruling."
 
-      # A comment still asks for a revised plan.
       doc =
         (&ReviewCommentTray.review_comment_tray/1)
         |> render_component(%{attrs | diff_comments: [%DiffComment{id: "dcm_1", path: "lib/a.ex", line: 3, body: "Hm."}]})

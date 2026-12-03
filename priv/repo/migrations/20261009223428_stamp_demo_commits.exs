@@ -1,8 +1,6 @@
 defmodule Rail.Repo.Migrations.StampDemoCommits do
   use Ecto.Migration
 
-  # A demo saved before demos carried their commit is stamped with the commit its branch was on when its
-  # video was written, so the Demo item can say how far behind it is. A task with no worktree left stays unstamped.
   def up do
     %{rows: rows} =
       repo().query!("""

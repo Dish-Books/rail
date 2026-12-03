@@ -1,42 +1,49 @@
 defmodule Rail.Tools.Utils.LaunchSandbox do
   @moduledoc false
 
-  import Rail.Tools.Utils.Env
-  import Rail.Tools.Utils.RedirectedCommand
+  import Rail.Tools.Utils.PodEnv
+  import Rail.Tools.Utils.ResizeSandbox
+  import Rail.Tools.Utils.ScratchFiles
+  import Rail.Tools.Utils.StartSandbox
 
+  alias Rail.Pipeline.Schemas.Run
+  alias Rail.Pipeline.Schemas.Task
+  alias Rail.Projects.Schemas.Project
   alias Rail.Repo
-  alias Rail.Tools
-  alias Rail.Tools.Clients.Docker
+  alias Rail.Roles.Schemas.Role
   alias Rail.Tools.FollowerSupervisor
+  alias Rail.Tools.Schemas.Backend
   alias Rail.Tools.Schemas.OsProcess
 
-  @gib 1024 ** 3
-
   @doc """
-  Starts a waiting process from its launch spec, marks it running and hands it to
-  a Follower. `os_process` must carry its run, preloaded down to its `role`.
+  Starts a waiting process from its launch spec in its task's pod, with `files` (`%{path: path, data: data, mode:
+  mode}`) put there before it starts, making the pod if the task has none and resizing it to what runs in it if the
+  task had one, marks it running and hands it to a Follower, which waits for the pod's runner and asks it to start the process. `os_process`
+  must carry its run, preloaded down to its `role`, its `backend`, and its task down to its `project`.
 
-  `:local` spawns beside Rail. `:docker` runs it in a container of its own, which
-  outlives Rail. Its CPUs are the row's share rather than a cap: `capacity` is what `Rail.Tools.get_sandbox_capacity/0`
-  said the machine has, and a sandbox may use all of it while it is idle. Its
-  clock starts now, so time spent in line never counts against a command's
-  timeout. Returns `{:ok, os_process}`, or `{:error, reason}` with the row failed
-  when nothing started.
+  Its clock starts now, so time spent waiting never counts against a command's timeout. Returns `{:ok, os_process}`,
+  or `{:error, reason}` with the row failed when nothing started.
   """
-  def launch_sandbox(%OsProcess{runtime: runtime} = os_process, %{cpus: _cpus} = capacity) do
+  def launch_sandbox(%OsProcess{} = os_process, files \\ []) do
     spec = OsProcess.launch_spec(os_process)
 
-    case start(runtime, os_process, spec, capacity) do
-      {:ok, attrs, port} ->
+    case start(os_process, spec, files) do
+      {:ok, %{sandbox: sandbox} = attrs} ->
         now = DateTime.utc_now()
         deadline_at = if is_integer(spec["timeout_ms"]), do: DateTime.add(now, spec["timeout_ms"], :millisecond)
 
-        os_process
-        |> OsProcess.changeset(
-          Map.merge(%{status: :running, started_at: now, deadline_at: deadline_at, launch: nil}, attrs)
-        )
-        |> Repo.update!()
-        |> follow(port)
+        running =
+          os_process
+          |> OsProcess.changeset(
+            Map.merge(
+              %{status: :running, started_at: now, deadline_at: deadline_at, launch: nil},
+              Map.delete(attrs, :sandbox)
+            )
+          )
+          |> Repo.update!()
+
+        :ok = resize_sandbox(sandbox)
+        follow(running)
 
       {:error, reason} ->
         os_process
@@ -53,91 +60,71 @@ defmodule Rail.Tools.Utils.LaunchSandbox do
     end
   end
 
-  defp start(:local, %OsProcess{} = os_process, spec, _capacity) do
-    opts =
-      [
-        cd: spec["cwd"],
-        env: spec["env"],
-        stdout_path: spec["stdout_path"],
-        stderr_path: spec["stderr_path"]
-      ] ++ if(spec["stdin_path"], do: [stdin_path: spec["stdin_path"]], else: [])
-
-    case Tools.spawn_os_process(spec["executable"], spec["args"], opts) do
-      {:ok, port, os_pid} ->
-        {:ok, %{os_pid: os_pid}, port}
-
-      # A command quick enough to be gone before its pid could be read has already
-      # written how it exited, which is all its Follower needs to settle it.
-      {:error, :no_os_pid} when os_process.kind != :agent ->
-        {:ok, %{}, nil}
-
-      {:error, reason} ->
-        {:error, reason}
-    end
-  end
-
-  # The sandbox sees /srv/rail at the same path Rail does, so the worktree is
-  # checked here: Docker would otherwise create a missing one, owned by root.
-  #
-  # CPU time is weighed rather than capped: a sandbox takes whatever the others
-  # leave idle, and when they all want more, each gets its reservation's share.
-  # The ceiling is the machine less its headroom, so Rail, Postgres and project
-  # services keep theirs. Memory is not limited at all: a sandbox takes what it
-  # needs, and if the machine runs out the kernel is told to stop a sandbox
-  # before it stops Rail or Postgres.
-  defp start(:docker, %OsProcess{} = os_process, spec, capacity) do
-    {shell, args, env} =
-      redirected_command(spec["executable"], spec["args"],
-        env: spec["env"],
-        stdout_path: spec["stdout_path"],
-        stderr_path: spec["stderr_path"],
-        stdin_path: spec["stdin_path"]
-      )
-
-    body = %{
-      "Image" => Rail.sandbox_image(),
-      "Cmd" => [shell | args],
-      "Env" => env |> env() |> schedulers(os_process) |> Enum.map(fn {key, value} -> "#{key}=#{value}" end),
-      "WorkingDir" => spec["cwd"],
-      "User" => "1000:1000",
-      "HostConfig" => %{
-        "NetworkMode" => "host",
-        "Binds" => Rail.sandbox_binds(),
-        "CpuShares" => round(os_process.reserved_cpus * 1024),
-        "NanoCpus" => capacity.cpus * 1_000_000_000,
-        "OomScoreAdj" => 500,
-        "Init" => true,
-        "ShmSize" => Rail.sandbox_shm_size_gb() * @gib
+  defp start(%OsProcess{task: %Task{project: %Project{} = project}} = os_process, spec, files) do
+    with {:ok, sandbox} <- start_sandbox(os_process) do
+      exec = %{
+        "argv" => [spec["executable"] | spec["args"]],
+        "env" =>
+          spec["env"]
+          |> Map.merge(Project.platform_settings(project, os_process.platform).env)
+          |> claude_env(os_process)
+          |> pod_env()
+          |> schedulers(os_process),
+        "cwd" => spec["cwd"],
+        "files" => claude_files(os_process, spec) ++ turn_files(os_process, spec) ++ Enum.map(files, &encode_file/1),
+        "claude" => os_process.kind == :agent,
+        "stdin" => spec["stdin"] && Base.encode64(spec["stdin"]),
+        "stderr" => if(spec["stdout_path"] == spec["stderr_path"], do: "merge", else: "separate")
       }
-    }
 
-    with true <- File.dir?(spec["cwd"]) || {:error, {:bad_cwd, spec["cwd"]}},
-         {:ok, %{"Id" => id}} <- Docker.create_container(os_process.id, body),
-         {:ok, _started} <- start_container(id) do
-      {:ok, %{container_id: id}, nil}
+      {:ok, %{sandbox: sandbox, sandbox_id: sandbox.id, launch: Jason.encode!(exec)}}
     end
   end
 
-  # The BEAM sizes itself to the ceiling, and ExUnit runs twice as many cases as
-  # it has schedulers, so a CI suite on a busy machine would pile far more work on
-  # its share than its reservation. Pinning CI's schedulers to the reservation
-  # keeps its tests in proportion; a flag the project set itself comes after, and
-  # wins. An agent's turn keeps the whole ceiling for its compiles.
+  defp claude_env(env, %OsProcess{kind: :agent}) do
+    Map.merge(env, %{
+      "CLAUDE_CONFIG_DIR" => Backend.sandbox_config_dir(),
+      "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC" => "1"
+    })
+  end
+
+  defp claude_env(env, %OsProcess{}), do: env
+
+  defp claude_files(%OsProcess{kind: :agent}, %{"cwd" => cwd}) do
+    trust = %{"projects" => %{cwd => %{"hasTrustDialogAccepted" => true}}}
+    [%{"path" => Path.join(Backend.sandbox_config_dir(), ".claude.json"), "data" => encode(trust), "mode" => 0o600}]
+  end
+
+  defp claude_files(%OsProcess{}, _spec), do: []
+
+  defp turn_files(%OsProcess{kind: :agent, task: task} = os_process, spec),
+    do: scratch_files(task, spec) ++ kit_files(os_process)
+
+  defp turn_files(%OsProcess{}, _spec), do: []
+
+  defp kit_files(%OsProcess{run: %Run{role: %Role{stage: stage}}, task: %Task{scratch_path: scratch}})
+       when stage in [:plan, :review_lead] do
+    for path <- Path.wildcard(Path.join(Rail.design_kit_dir(), "*")), File.regular?(path) do
+      target = Path.join([scratch, "design-kit", Path.basename(path)])
+      %{"path" => target, "data" => Base.encode64(File.read!(path)), "mode" => 0o644}
+    end
+  end
+
+  defp kit_files(%OsProcess{}), do: []
+
+  defp encode(map), do: map |> Jason.encode!() |> Base.encode64()
+
+  defp encode_file(%{path: path, data: data, mode: mode}),
+    do: %{"path" => path, "data" => Base.encode64(data), "mode" => mode}
+
   defp schedulers(env, %OsProcess{kind: :ci, reserved_cpus: cpus}) do
     Map.put(env, "ERL_FLAGS", String.trim("+S #{cpus}:#{cpus} #{env["ERL_FLAGS"]}"))
   end
 
   defp schedulers(env, %OsProcess{}), do: env
 
-  defp start_container(id) do
-    with {:error, reason} <- Docker.start_container(id) do
-      _removed = Docker.remove_container(id)
-      {:error, reason}
-    end
-  end
-
-  defp follow(%OsProcess{} = os_process, port) do
-    with {:ok, _follower_pid} <- FollowerSupervisor.start_follower(os_process, port: port) do
+  defp follow(%OsProcess{} = os_process) do
+    with {:ok, _follower_pid} <- FollowerSupervisor.start_follower(os_process) do
       {:ok, os_process}
     end
   end

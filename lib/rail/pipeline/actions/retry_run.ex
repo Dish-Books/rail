@@ -28,7 +28,6 @@ defmodule Rail.Pipeline.Actions.RetryRun do
   """
   def retry_run(%Scope{} = scope, %Run{id: run_id} = run) do
     case task_id(run) do
-      # Under the task's lock, so a run Discard or Back to Plan deletes cannot be started again around it.
       task_id when is_binary(task_id) ->
         with_task_lock(task_id, fn ->
           case Run |> Repo.get(run_id) |> Repo.preload([:role, :questions, task: [runs: :role]]) do
@@ -42,7 +41,6 @@ defmodule Rail.Pipeline.Actions.RetryRun do
     end
   end
 
-  # The task page's Retry has only the run's id. A run never moves to another task, so reading it before the lock is safe.
   defp task_id(%Run{task_id: task_id}) when is_binary(task_id), do: task_id
   defp task_id(%Run{id: run_id}), do: Repo.one(from(r in Run, where: r.id == ^run_id, select: r.task_id))
 

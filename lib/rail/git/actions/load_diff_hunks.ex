@@ -4,17 +4,17 @@ defmodule Rail.Git.Actions.LoadDiffHunks do
 
   A finding points at ranges, and what a reader wants beside each is those lines with a little either
   side, changed or not. Lines the branch changed come from its diff, read once for every range; lines
-  it did not are read from the worktree, so a range never shows some other change in their place.
+  it did not are read from the checkout as last synced, so a range never shows some other change in their place.
   """
 
   import Rail.Git.Utils.FileLines
   import Rail.Git.Utils.HighlightLines
+  import Rail.Git.Utils.WorkTree
 
   alias Rail.Git
   alias Rail.Pipeline.Schemas.Task
   alias Rail.Scope
 
-  # Enough either side to see what the lines sit in, and short enough that eight places stay readable.
   @context 3
   @hunk_header ~r/^@@ -\d+(?:,\d+)? \+(\d+)(?:,(\d+))? @@/
 
@@ -30,28 +30,25 @@ defmodule Rail.Git.Actions.LoadDiffHunks do
   def load_diff_hunks(%Scope{} = scope, %Task{} = task, ranges) when is_list(ranges) do
     case Git.load_diff(scope, task, :branch) do
       {:ok, files} ->
-        {excerpts, _read} = Enum.map_reduce(ranges, %{}, &excerpt(&1, files, task.worktree_path, &2))
+        {excerpts, _read} = Enum.map_reduce(ranges, %{}, &excerpt(&1, files, work_tree(task), &2))
         excerpts
 
-      {:error, :no_worktree} ->
+      {:error, :no_checkout} ->
         Enum.map(ranges, fn _range -> nil end)
     end
   end
 
-  # Each file is read and highlighted at most once, however many ranges name it.
-  defp excerpt({path, line, end_line}, files, worktree_path, read) when is_binary(path) do
+  defp excerpt({path, line, end_line}, files, work_tree, read) when is_binary(path) do
     file = find_file(files, path)
 
     cond do
       file != nil and not is_integer(line) -> {first_change(file), read}
       file != nil and file.binary? -> {binary(file, true), read}
       not is_integer(line) -> {nil, read}
-      true -> lines(file, path, line, end_line, worktree_path, read)
+      true -> lines(file, path, line, end_line, work_tree, read)
     end
   end
 
-  # A finding names the path it read, which may be the repository-relative one or a suffix of it,
-  # so the longest match wins rather than the first.
   defp find_file(files, path) do
     trimmed = String.trim_leading(path, "./")
 
@@ -92,20 +89,18 @@ defmodule Rail.Git.Actions.LoadDiffHunks do
     }
   end
 
-  # No rows from elsewhere in the file stand in for lines the branch does not have.
   defp missing(file, why),
     do: Map.merge(stat(file, true), %{rows: [], changed?: false, hidden_lines: 0, other_changes: 0, missing: why})
 
-  defp lines(file, path, line, end_line, worktree_path, read) do
+  defp lines(file, path, line, end_line, work_tree, read) do
     path = if file, do: file.path, else: String.trim_leading(path, "./")
-    {source, read} = source(read, worktree_path, path)
+    {source, read} = source(read, work_tree, path)
     last = if is_integer(end_line) and end_line > line, do: end_line, else: line
 
     case {file, source} do
       {nil, nil} ->
         {nil, read}
 
-      # A deleted file's rows are numbered as main read them, which a range named in an earlier round need not be.
       {%{status: :deleted}, nil} ->
         {missing(file, :deleted), read}
 
@@ -120,20 +115,19 @@ defmodule Rail.Git.Actions.LoadDiffHunks do
     end
   end
 
-  defp source(read, worktree_path, path) do
+  defp source(read, work_tree, path) do
     case Map.fetch(read, path) do
       {:ok, source} ->
         {source, read}
 
       :error ->
-        source = read_source(worktree_path, path)
+        source = read_source(work_tree, path)
         {source, Map.put(read, path, source)}
     end
   end
 
-  # A file that is not text is named rather than drawn, as the diff names one.
-  defp read_source(worktree_path, path) do
-    case file_lines(worktree_path, path) do
+  defp read_source(work_tree, path) do
+    case work_tree && file_lines(work_tree.repo, path, work_tree.work) do
       lines when is_list(lines) ->
         cond do
           Enum.any?(lines, &String.contains?(&1, <<0>>)) -> :binary
@@ -157,11 +151,9 @@ defmodule Rail.Git.Actions.LoadDiffHunks do
       Enum.flat_map(from..to//1, fn n ->
         deleted = if n > from or n == 1, do: Map.get(deleted_at, n, []), else: []
         kept = Map.get(by_new, n) || unchanged(source, n, count, by_new)
-        # What was deleted just before the range is what it replaced, which the range does not name.
         Enum.map(deleted, &name(&1, n > line and n <= last)) ++ if(kept, do: [name(kept, n in line..last)], else: [])
       end)
 
-    # What was deleted after the file's last line follows it.
     rows = if to == count, do: rows ++ Map.get(deleted_at, count + 1, []), else: rows
 
     cond do
@@ -171,7 +163,6 @@ defmodule Rail.Git.Actions.LoadDiffHunks do
     end
   end
 
-  # Highlighted whole, so a line inside a heredoc reads as the file does, and only once a range needs it.
   defp highlighted(%{html: :unread} = source, true, read) do
     source = %{source | html: source.lines |> Tuple.to_list() |> highlight_lines(source.path) |> List.to_tuple()}
     {source, Map.put(read, source.path, source)}
@@ -192,7 +183,6 @@ defmodule Rail.Git.Actions.LoadDiffHunks do
     }
   end
 
-  # An unchanged line sits as far from its old number as the nearest unchanged row of the diff above it.
   defp old_line(by_new, n) do
     by_new
     |> Enum.filter(fn {new, row} -> new < n and row.line_kind == :context end)
@@ -229,8 +219,6 @@ defmodule Rail.Git.Actions.LoadDiffHunks do
     })
   end
 
-  # The diff's rows by the new line each stands on, its deleted rows by the new line they sit before,
-  # and each hunk's changed rows, by the index the parse gave them.
   defp index(rows) do
     {by_new, deleted_at, _next} =
       Enum.reduce(rows, {%{}, %{}, 1}, fn
@@ -257,7 +245,6 @@ defmodule Rail.Git.Actions.LoadDiffHunks do
     {by_new, deleted_at, hunks}
   end
 
-  # A hunk that only deletes names the line it follows, so what it deletes sits before the next one.
   defp start(text) do
     case Regex.run(@hunk_header, text) do
       [_header, first, "0"] -> String.to_integer(first) + 1
@@ -265,7 +252,6 @@ defmodule Rail.Git.Actions.LoadDiffHunks do
     end
   end
 
-  # Rows arrive flat: a header, its lines, then the next header, with gaps between that belong to neither.
   defp hunks(rows) do
     rows
     |> Enum.reject(&(&1.kind == :gap))

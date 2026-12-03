@@ -1,17 +1,17 @@
 defmodule RailWeb.Mcp.IssueJSON do
   @moduledoc false
 
+  alias Rail.Initiatives.Schemas.Initiative
   alias Rail.Issues.Schemas.Comment
   alias Rail.Issues.Schemas.Issue
   alias Rail.Users.Schemas.User
 
-  # A list line leaves out the description, comments and relations; get_issue reads them.
   def index(%{issues: issues} = assigns) do
     Map.merge(%{issues: Enum.map(issues, &line/1)}, Map.take(assigns, [:total]))
   end
 
   @doc """
-  The ticket in full: its project, owner, parent, sub-issues and comments with their authors must be loaded. A
+  The ticket in full: its project, owner, parent, sub-issues, initiative and comments with their authors must be loaded. A
   ticket carries the `cycle` and `blockers` it was read with.
   """
   def show(%{issue: %Issue{} = issue} = assigns) do
@@ -34,9 +34,10 @@ defmodule RailWeb.Mcp.IssueJSON do
     %{issue: Map.merge(full, Map.take(assigns, [:note]))}
   end
 
-  defp kept(%Issue{}, assigns) do
+  defp kept(%Issue{} = issue, assigns) do
     %{
       cycle: cycle(assigns[:cycle]),
+      initiative: initiative(issue.initiative),
       blocked_by: Enum.map(assigns[:blockers][:blocked_by] || [], &related(&1.issue)),
       blocks: Enum.map(assigns[:blockers][:blocks] || [], &related(&1.issue))
     }
@@ -55,7 +56,6 @@ defmodule RailWeb.Mcp.IssueJSON do
     )
   end
 
-  # A search reads tickets without their owners, so its lines name none.
   defp put_assignee(data, %User{} = user), do: Map.put(data, :assignee, user.login)
   defp put_assignee(data, nil), do: Map.put(data, :assignee, nil)
   defp put_assignee(data, %Ecto.Association.NotLoaded{}), do: data
@@ -69,6 +69,9 @@ defmodule RailWeb.Mcp.IssueJSON do
 
   defp cycle(cycle),
     do: %{number: cycle.number, starts_on: cycle.starts_on, ends_on: cycle.ends_on, current: cycle.current}
+
+  defp initiative(%Initiative{name: name}), do: name
+  defp initiative(nil), do: nil
 
   defp comment(%Comment{} = comment), do: %{author: author(comment), body: comment.body, created_at: comment.inserted_at}
 

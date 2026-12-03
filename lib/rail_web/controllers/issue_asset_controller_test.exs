@@ -2,9 +2,9 @@ defmodule RailWeb.IssueAssetControllerTest do
   use RailWeb.ConnCase, async: true
 
   alias Rail.Issues
-  alias Rail.Issues.Clients.R2
   alias Rail.Issues.Schemas.Issue
   alias Rail.Projects
+  alias Rail.Storage.Clients.ObjectStorage
   alias Rail.Users
 
   setup %{conn: conn, project: project} do
@@ -62,14 +62,14 @@ defmodule RailWeb.IssueAssetControllerTest do
         admin: true
       })
 
-    Req.Test.expect(R2, fn r2 ->
+    Req.Test.expect(ObjectStorage, fn r2 ->
       r2 |> Plug.Conn.put_resp_content_type("image/png", nil) |> Plug.Conn.send_resp(200, "PNG_BYTES")
     end)
 
     assert conn |> log_in_user(admin) |> get("/issues/#{issue.id}/assets/#{name}") |> response(200) == "PNG_BYTES"
   end
 
-  test "serves an issue's file from R2, and none through another issue's address", %{conn: conn} do
+  test "serves an issue's file from the bucket, and none through another issue's address", %{conn: conn} do
     n = System.unique_integer([:positive])
 
     {:ok, local} =
@@ -78,8 +78,7 @@ defmodule RailWeb.IssueAssetControllerTest do
         github_repo: "example/asset-#{n}",
         github_installation_id: 1,
         key: "AST#{n}",
-        default_branch: "main",
-        clone_path: "/tmp/asset-#{n}"
+        default_branch: "main"
       })
 
     {:ok, user} =
@@ -91,9 +90,9 @@ defmodule RailWeb.IssueAssetControllerTest do
     name = "#{Ecto.UUID.generate()}-AST-1-chips.png"
     conn = log_in_user(conn, user)
 
-    path = "/r2_bucket/#{issue_id}/#{name}"
+    path = "/rail_bucket/#{issue_id}/#{name}"
 
-    Req.Test.expect(R2, fn r2 ->
+    Req.Test.expect(ObjectStorage, fn r2 ->
       assert %Plug.Conn{method: "GET", request_path: ^path} = r2
 
       r2
@@ -104,14 +103,13 @@ defmodule RailWeb.IssueAssetControllerTest do
     served = get(conn, "/issues/#{issue_id}/assets/#{name}")
     assert response(served, 200) == "PNG_BYTES"
     assert response_content_type(served, :png) =~ "image/png"
-    # A person uploads these, so none may run script as Rail when opened on its own.
     assert ["nosniff"] = get_resp_header(served, "x-content-type-options")
     assert ["sandbox"] = get_resp_header(served, "content-security-policy")
     assert [] = get_resp_header(served, "content-disposition")
 
-    other_path = "/r2_bucket/#{other_id}/#{name}"
+    other_path = "/rail_bucket/#{other_id}/#{name}"
 
-    Req.Test.expect(R2, fn r2 ->
+    Req.Test.expect(ObjectStorage, fn r2 ->
       assert %Plug.Conn{request_path: ^other_path} = r2
       Plug.Conn.send_resp(r2, 404, "NoSuchKey")
     end)
@@ -120,8 +118,7 @@ defmodule RailWeb.IssueAssetControllerTest do
     assert conn |> get("/issues/#{other_id}/assets/#{issue_id}/#{name}") |> response(404) == "Not found"
     assert conn |> get("/issues/#{other_id}/assets/../#{issue_id}/#{name}") |> response(404) == "Not found"
 
-    # A query never reaches R2, so it cannot turn the fetch into a listing of the bucket.
-    Req.Test.expect(R2, fn r2 ->
+    Req.Test.expect(ObjectStorage, fn r2 ->
       assert %Plug.Conn{request_path: ^path, query_string: ""} = r2
       Plug.Conn.send_resp(r2, 200, "PNG_BYTES")
     end)
@@ -144,8 +141,7 @@ defmodule RailWeb.IssueAssetControllerTest do
         github_repo: "example/pdf-#{n}",
         github_installation_id: 1,
         key: "PDF#{n}",
-        default_branch: "main",
-        clone_path: "/tmp/pdf-#{n}"
+        default_branch: "main"
       })
 
     {:ok, user} =
@@ -155,7 +151,7 @@ defmodule RailWeb.IssueAssetControllerTest do
     {:ok, %Issue{id: issue_id}} = Issues.create_issue(system_scope(), local, %{title: "Has a spec"})
     name = "#{Ecto.UUID.generate()}-spec.pdf"
 
-    Req.Test.expect(R2, fn r2 ->
+    Req.Test.expect(ObjectStorage, fn r2 ->
       r2 |> Plug.Conn.put_resp_content_type("application/pdf", nil) |> Plug.Conn.send_resp(200, "%PDF-1.7")
     end)
 

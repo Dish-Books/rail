@@ -25,7 +25,6 @@ defmodule RailWeb.Mcp.Tools.SearchIssues do
       {:reply, Response.json(Response.tool(), IssueJSON.index(%{issues: issues})), frame}
     else
       {:error, {:not_found, _keys} = reason} -> {:reply, mcp_error_response(reason), frame}
-      # Never "nothing matched" when the search could not run: Claude told that would file a duplicate.
       {:error, _unembeddable} -> {:reply, mcp_error_response(:search_unavailable), frame}
     end
   end

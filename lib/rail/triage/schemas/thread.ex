@@ -19,33 +19,27 @@ defmodule Rail.Triage.Schemas.Thread do
 
   @primary_key {:id, UXID, autogenerate: true, prefix: "tth"}
   schema "triage_threads" do
-    # The thread's parent message ts, which is how Slack names a thread.
     field :external_id, :string
     field :title, :string
     field :permalink, :string
     field :status, Ecto.Enum, values: @statuses, default: :triaging
     field :no_response_reason, :string
     field :error, :string
-    # The lock a pass holds, and the MCP token it was given while it holds it.
     field :triage_started_at, :utc_datetime_usec
     field :mcp_token_hash, :binary, redact: true
     field :dismissed_at, :utc_datetime_usec
     field :last_message_at, :utc_datetime_usec
     field :reply_text, :string
     field :reply_posted_at, :utc_datetime_usec
-    # The lock a Send holds while it comments, creates and posts, and what the last one could not do.
     field :send_started_at, :utc_datetime_usec
     field :send_error, :string
-    # When the last finished pass began, so a chat line sent during it still asks for another.
     field :chat_read_at, :utc_datetime_usec
 
     belongs_to :project, Project
     belongs_to :slack_channel, SlackChannel
-    # Set on a thread a support person forwarded from Intercom, which has no channel.
     belongs_to :support_conversation, Conversation
     belongs_to :forwarded_by, User
     belongs_to :dismissed_by, User
-    # Also the claim a Send takes before it posts, so the reply goes out once.
     belongs_to :reply_posted_by, User
 
     has_many :messages, Message
@@ -173,12 +167,7 @@ defmodule Rail.Triage.Schemas.Thread do
   Where a pass writes the thread, the issues list and its result, outside any repository.
   """
   def scratch_path(%__MODULE__{id: id, project_id: project_id}) do
-    root = Application.get_env(:rail, :scratch_root) || Path.join(File.cwd!(), "output")
-    Path.join([root, project_id, "triage", id])
-  end
-
-  def worktree_path(%__MODULE__{id: id, project: %Project{clone_path: clone_path}}) do
-    Path.join(clone_path, ".worktrees/triage-#{id}")
+    Path.join([Rail.scratch_root(), project_id, "triage", id])
   end
 
   @doc """

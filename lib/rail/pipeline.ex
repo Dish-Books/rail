@@ -45,7 +45,8 @@ defmodule Rail.Pipeline do
 
   defdelegate send_plan_to_lead(scope, run), to: Actions.SendPlanToLead
   defdelegate start_plan(scope, run), to: Actions.StartPlan
-  defdelegate read_design(task, opts \\ []), to: Actions.ReadDesign
+  defdelegate read_design(task), to: Actions.ReadDesign
+  defdelegate get_design_file(task, key, kind), to: Actions.GetDesignFile
   defdelegate save_design_option(task, attrs), to: Actions.SaveDesignOption
   defdelegate pick_design_option(scope, run, key), to: Actions.PickDesignOption
   defdelegate read_plan(task), to: Actions.ReadPlan
@@ -54,6 +55,9 @@ defmodule Rail.Pipeline do
   defdelegate share_owner_with_children(issue), to: Actions.ShareOwnerWithChildren
 
   defdelegate start_engineer_run(run), to: Actions.StartEngineerRun
+  defdelegate add_task_platform(scope, task, platform), to: Actions.AddTaskPlatform
+  defdelegate run_platform_check(task, os_process, platform, command), to: Actions.RunPlatformCheck
+  defdelegate ensure_platform_setup(task, os_process), to: Actions.EnsurePlatformSetup
   defdelegate hand_over_work(scope, run), to: Actions.HandOverWork
   defdelegate send_to_next_stage(run), to: Actions.SendToNextStage
   defdelegate run_ci(scope, run), to: Actions.RunCi
@@ -66,11 +70,11 @@ defmodule Rail.Pipeline do
 
   defdelegate start_review_run(run), to: Actions.StartReviewRun
   defdelegate start_check_run(run), to: Actions.StartCheckRun
-  defdelegate save_report(task, role, report), to: Actions.SaveReport
+  defdelegate save_report(task, role, report, platform \\ nil), to: Actions.SaveReport
   defdelegate read_reports(task), to: Actions.ReadReports
   defdelegate save_finding(task, attrs), to: Actions.SaveFinding
   defdelegate list_findings(task), to: Actions.ListFindings
-  defdelegate decide_finding(scope, finding, decision), to: Actions.DecideFinding
+  defdelegate decide_finding(scope, finding, decision, opts \\ []), to: Actions.DecideFinding
   defdelegate file_finding_issues(scope, task, findings), to: Actions.FileFindingIssues
   defdelegate save_review(task), to: Actions.SaveReview
   defdelegate read_review(task), to: Actions.ReadReview
@@ -96,22 +100,33 @@ defmodule Rail.Pipeline do
 
   defdelegate list_approvals(task), to: Actions.ListApprovals
 
-  defdelegate write_qa_checklist(task, checks), to: Actions.WriteQaChecklist
-  defdelegate read_qa_checklist(task), to: Actions.ReadQaChecklist
-  defdelegate record_qa_check(task, key, outcome, note \\ nil), to: Actions.RecordQaCheck
+  defdelegate request_coderabbit_review(scope, task), to: Actions.RequestCoderabbitReview
+  defdelegate handle_coderabbit_check(project, payload), to: Actions.HandleCoderabbitCheck
+  defdelegate time_out_coderabbit_review(review_id), to: Actions.TimeOutCoderabbitReview
+  defdelegate list_coderabbit_reviews(task), to: Actions.ListCoderabbitReviews
+
+  defdelegate write_qa_checklist(task, checks, platform \\ nil), to: Actions.WriteQaChecklist
+  defdelegate read_qa_checklist(task, platform \\ nil), to: Actions.ReadQaChecklist
+  defdelegate record_qa_check(task, key, outcome, note \\ nil, platform \\ nil), to: Actions.RecordQaCheck
   defdelegate get_finding_evidence(task, key, index), to: Actions.GetFindingEvidence
+  defdelegate get_attachment(task, name), to: Actions.GetAttachment
 
-  defdelegate read_demo(task), to: Actions.ReadDemo
+  defdelegate read_demo(task, platform \\ nil), to: Actions.ReadDemo
+  defdelegate get_demo(task, platform \\ nil), to: Actions.GetDemo
+  defdelegate start_demo_take(task, platform, started_at \\ nil), to: Actions.StartDemoTake
+  defdelegate save_demo_beat(task, platform, attrs), to: Actions.SaveDemoBeat
+  defdelegate save_demo_cut(task, platform, at_ms), to: Actions.SaveDemoCut
 
-  defdelegate save_demo(task, attrs), to: Actions.SaveDemo
-  defdelegate list_demo_beats(task), to: Actions.ListDemoBeats
-  defdelegate record_demo(scope, task), to: Actions.RecordDemo
+  defdelegate save_demo(task, attrs, os_process \\ nil), to: Actions.SaveDemo
+  defdelegate list_demo_beats(task, platform \\ nil), to: Actions.ListDemoBeats
+  defdelegate record_demo(scope, task, platform \\ nil), to: Actions.RecordDemo
   defdelegate check_base(task), to: Actions.CheckBase
   defdelegate update_branch(scope, task), to: Actions.UpdateBranch
   defdelegate retry_run(scope, run), to: Actions.RetryRun
   defdelegate save_screen(task, attrs), to: Actions.SaveScreen
-  defdelegate carry_screen(task, key), to: Actions.CarryScreen
+  defdelegate carry_screen(task, key, platform \\ nil), to: Actions.CarryScreen
   defdelegate list_screens(task, opts \\ []), to: Actions.ListScreens
+  defdelegate save_qa_shot(task, file, picture), to: Actions.SaveQaShot
 
   defdelegate start_task(scope, issue), to: Actions.StartTask
   defdelegate adopt_pull_request(scope, issue), to: Actions.AdoptPullRequest
@@ -125,7 +140,7 @@ defmodule Rail.Pipeline do
   defdelegate return_to_plan(scope, task), to: Actions.ReturnToPlan
 
   defdelegate ask_questions(run, questions), to: Actions.AskQuestions
-  defdelegate answer_question(scope, question, answer), to: Actions.AnswerQuestion
+  defdelegate answer_question(scope, question, answer, opts \\ []), to: Actions.AnswerQuestion
   defdelegate send_answers(scope, run), to: Actions.SendAnswers
   defdelegate dismiss_round(run), to: Actions.DismissRound
   defdelegate dismiss_question(question), to: Actions.DismissQuestion
@@ -134,20 +149,20 @@ defmodule Rail.Pipeline do
 
   defdelegate send_message(scope, run, text, opts \\ []), to: Actions.SendMessage
   defdelegate split_message_images(text), to: Actions.SplitMessageImages
-  defdelegate create_diff_comment(scope, task, attrs), to: Actions.CreateDiffComment
+  defdelegate create_diff_comment(scope, task, attrs, images \\ []), to: Actions.CreateDiffComment
   defdelegate list_diff_comments(scope, task, opts \\ []), to: Actions.ListDiffComments
   defdelegate delete_diff_comment(scope, comment), to: Actions.DeleteDiffComment
   defdelegate update_diff_comment(scope, comment, attrs), to: Actions.UpdateDiffComment
   defdelegate set_diff_comment_resolved(scope, comment, resolved?), to: Actions.SetDiffCommentResolved
-  defdelegate create_screen_comment(scope, task, attrs), to: Actions.CreateScreenComment
+  defdelegate create_screen_comment(scope, task, attrs, images \\ []), to: Actions.CreateScreenComment
   defdelegate list_screen_comments(scope, task, opts \\ []), to: Actions.ListScreenComments
   defdelegate delete_screen_comment(scope, comment), to: Actions.DeleteScreenComment
   defdelegate update_screen_comment(scope, comment, attrs), to: Actions.UpdateScreenComment
-  defdelegate create_finding_comment(scope, task, attrs), to: Actions.CreateFindingComment
+  defdelegate create_finding_comment(scope, task, attrs, images \\ []), to: Actions.CreateFindingComment
   defdelegate list_finding_comments(scope, task, opts \\ []), to: Actions.ListFindingComments
   defdelegate delete_finding_comment(scope, comment), to: Actions.DeleteFindingComment
   defdelegate update_finding_comment(scope, comment, attrs), to: Actions.UpdateFindingComment
-  defdelegate create_plan_comment(scope, run, attrs), to: Actions.CreatePlanComment
+  defdelegate create_plan_comment(scope, run, attrs, images \\ []), to: Actions.CreatePlanComment
   defdelegate list_plan_comments(scope, task, opts \\ []), to: Actions.ListPlanComments
   defdelegate delete_plan_comment(scope, comment), to: Actions.DeletePlanComment
   defdelegate update_plan_comment(scope, comment, attrs), to: Actions.UpdatePlanComment
@@ -156,11 +171,12 @@ defmodule Rail.Pipeline do
   defdelegate stop_and_send_message(scope, run, opts \\ []), to: Actions.StopAndSendMessage
   defdelegate stop_run(scope, run, opts \\ []), to: Actions.StopRun
 
-  defdelegate start_or_resume_run(task, role, worktree_path, opts \\ []), to: Actions.StartOrResumeRun
+  defdelegate start_or_resume_run(task, role, checkout_path, opts \\ []), to: Actions.StartOrResumeRun
   defdelegate create_run(attrs), to: Actions.CreateRun
   defdelegate get_run(id), to: Actions.GetRun
   defdelegate list_runs(opts \\ []), to: Actions.ListRuns
   defdelegate count_attention(opts \\ []), to: Actions.CountAttention
+  defdelegate list_waits(opts \\ []), to: Actions.ListWaits
   defdelegate update_run(run, attrs), to: Actions.UpdateRun
 
   defdelegate append_run_events(run_id, os_process_id, lines), to: Actions.AppendRunEvents
@@ -169,4 +185,5 @@ defmodule Rail.Pipeline do
   defdelegate parse_transcript(lines), to: Actions.ParseTranscript
 
   defdelegate build_prompt(opts), to: Actions.BuildPrompt
+  defdelegate list_turn_files(task), to: Actions.ListTurnFiles
 end

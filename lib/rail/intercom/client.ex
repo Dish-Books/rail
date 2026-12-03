@@ -10,7 +10,6 @@ defmodule Rail.Intercom.Client do
   @authorize_url "https://app.intercom.com/oauth"
   @version "2.11"
   @page_size 150
-  # Intercom answers 406 to an API call that doesn't ask for JSON, before it reads the token.
   @api_headers [{"accept", "application/json"}, {"intercom-version", @version}]
 
   def me(token) when is_binary(token), do: get(token, "/me", [])

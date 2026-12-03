@@ -10,26 +10,26 @@ defmodule RailWeb.Live.TaskDetailTest do
   alias Rail.Learnings
   alias Rail.Learnings.Schemas.Learning
   alias Rail.Pipeline
+  alias Rail.Pipeline.Schemas.Demo
   alias Rail.Pipeline.Schemas.DemoBeat
   alias Rail.Pipeline.Schemas.Finding
   alias Rail.Pipeline.Schemas.Question
   alias Rail.Pipeline.Schemas.Round
+  alias Rail.Pipeline.Schemas.Screen
   alias Rail.Pipeline.Schemas.Task
   alias Rail.Pipeline.Workers.StartEngineer
   alias Rail.Projects
   alias Rail.Repo
   alias Rail.Roles
+  alias Rail.Storage.Clients.ObjectStorage
   alias Rail.Tools
   alias Rail.Tools.Schemas.BrowserSession
   alias Rail.Tools.Schemas.OsProcess
   alias Rail.Users
 
-  # Stubbed, never called, so it is named rather than imported.
   @clock RailWeb.Utils.MonotonicMs
 
   setup %{conn: conn, project: project} do
-    # What is merged is read from the project's clone, which another test may have made, so reading it here
-    # would spawn git: these pages see nothing on the default branch, as when there is no clone.
     stub(Git, :read_default_branch_file, fn _project, path -> {:error, "fatal: path '#{path}' does not exist"} end)
     stub(Git, :list_default_branch_paths, fn _project, paths -> if paths == [], do: MapSet.new() end)
 
@@ -48,17 +48,14 @@ defmodule RailWeb.Live.TaskDetailTest do
     {:ok, lead} = Roles.get_role(project_id: project.id, stage: :review_lead)
     task = learnings_task(project, "RST-1", :review)
 
-    # Git is only ever asked through Rail.Git, so the worktree is a directory the stubs answer from: HEAD names the
-    # commit it is on, which a test moves on by writing another, and branch.diff is what the branch changed, as
-    # <sha>.diff is what one commit did. With no origin/main fetched to fork from, git cannot read the branch's commits.
-    worktree = Path.join(task.scratch_path, "worktree")
-    File.mkdir_p!(worktree)
+    checkout = Path.join(task.scratch_path, "checkout")
+    Enum.each([checkout, checkout <> ".git"], &File.mkdir_p!/1)
     head = Base.encode16(:crypto.strong_rand_bytes(20), case: :lower)
-    File.write!(Path.join(worktree, "HEAD"), head)
-    {:ok, task} = Pipeline.update_task(task, %{worktree_path: worktree})
+    File.write!(Path.join(checkout, "HEAD"), head)
+    {:ok, task} = Pipeline.update_task(task, %{checkout_path: checkout})
 
-    stub(Git, :branch_fingerprint, fn worktree_path ->
-      case File.read(Path.join(worktree_path, "HEAD")) do
+    stub(Git, :branch_fingerprint, fn %{checkout_path: checkout_path} ->
+      case File.read(Path.join(checkout_path, "HEAD")) do
         {:ok, head} -> %{head_sha: head, dirty_digest: "clean"}
         {:error, _gone} -> nil
       end
@@ -68,9 +65,8 @@ defmodule RailWeb.Live.TaskDetailTest do
       %{base: "main", head: nil, commits: [], files: 0, additions: 0, deletions: 0}
     end)
 
-    # Rows come back unhighlighted, which the pane draws as their text.
     load_diff = fn scope, task, filter, _previous ->
-      if Task.worktree_present?(task) do
+      if Task.checkout_present?(task) do
         viewed = Git.list_viewed_files(scope, task, :diff)
 
         name =
@@ -79,9 +75,8 @@ defmodule RailWeb.Live.TaskDetailTest do
             _branch -> "branch.diff"
           end
 
-        # A commit the branch never made, or a branch that changed nothing, has no patch.
         patch =
-          case File.read(Path.join(task.worktree_path, name)) do
+          case File.read(Path.join(task.checkout_path, name)) do
             {:ok, patch} -> patch
             {:error, :enoent} -> ""
           end
@@ -92,13 +87,13 @@ defmodule RailWeb.Live.TaskDetailTest do
            Map.merge(file, %{rows: rows, viewed?: viewed[file.path] == file.digest})
          end}
       else
-        {:error, :no_worktree}
+        {:error, :no_checkout}
       end
     end
 
     stub(Git, :load_diff, load_diff)
     stub(Git, :load_diff, fn scope, task, filter -> load_diff.(scope, task, filter, []) end)
-    stub(Git, :worktree_dirty?, fn _worktree_path -> false end)
+    stub(Git, :checkout_dirty?, fn _checkout_path -> false end)
 
     {:ok, engineer_run} =
       Pipeline.create_run(%{
@@ -200,15 +195,14 @@ defmodule RailWeb.Live.TaskDetailTest do
 
   test "the list groups findings by round, newest first, with a Fix finding still failing carried into the round", %{
     conn: conn,
-    task: %{worktree_path: worktree} = task,
+    task: %{checkout_path: checkout} = task,
     code: code,
     screen: screen
   } do
     {:ok, carried} = Pipeline.save_finding(task, Map.put(screen, :key, "send-twice"))
     {:ok, _pass} = Pipeline.save_review(task)
     {:ok, _ruled} = Pipeline.decide_finding(system_scope(), carried, :fix)
-    # A round is a read of a new HEAD, so each fix round commits before its pass.
-    File.write!(Path.join(worktree, "HEAD"), Base.encode16(:crypto.strong_rand_bytes(20), case: :lower))
+    File.write!(Path.join(checkout, "HEAD"), Base.encode16(:crypto.strong_rand_bytes(20), case: :lower))
 
     {:ok, _fixed} =
       Pipeline.save_finding(task, %{
@@ -219,7 +213,7 @@ defmodule RailWeb.Live.TaskDetailTest do
       })
 
     {:ok, _pass} = Pipeline.save_review(task)
-    File.write!(Path.join(worktree, "HEAD"), Base.encode16(:crypto.strong_rand_bytes(20), case: :lower))
+    File.write!(Path.join(checkout, "HEAD"), Base.encode16(:crypto.strong_rand_bytes(20), case: :lower))
     {:ok, _new} = Pipeline.save_finding(task, Map.put(code, :key, "view-only-send"))
     {:ok, %Finding{carried_round: 3}} = Pipeline.save_finding(task, %{key: "send-twice", status: "not_fixed"})
     {:ok, _pass} = Pipeline.save_review(task)
@@ -237,7 +231,6 @@ defmodule RailWeb.Live.TaskDetailTest do
     assert has_element?(view, "#finding-view-only-send [data-qa=review_finding_state]", "Needs your call")
   end
 
-  # An unruled finding recommended Fix goes to the round, so Send does not wait on a ruling.
   test "Send carries the findings to fix, unruled ones on their recommendation; ruling moves on to the next", %{
     conn: conn,
     task: task,
@@ -261,8 +254,6 @@ defmodule RailWeb.Live.TaskDetailTest do
     assert has_element?(view, "#finding-send-twice[aria-current=true]")
     assert %Finding{decision: :fix} = Repo.get_by!(Finding, task_id: task.id, key: "view-only-send")
 
-    # The second click of a double click is held for a moment, so ruling the next one waits it out.
-    # The clock has moved past the double-click window.
     stub(@clock, :monotonic_ms, fn -> 1_000 end)
     view |> element("#decide-skip-send-twice") |> render_click()
     assert has_element?(view, "#review-finding-footer", "1 to fix · 1 not fixing")
@@ -276,7 +267,6 @@ defmodule RailWeb.Live.TaskDetailTest do
     assert %{stage_outcome: :in_progress} = Repo.reload!(run)
   end
 
-  # Comments stay open until cleanup: past Review they resume the lead on them alone, with no ruling or Finish review.
   test "at Finalize and after the merge a comment waits in the tray with Send, which resumes the lead, never Finish review",
        %{conn: conn, user: user, task: task, run: %{id: run_id} = run, code: code} do
     {:ok, _finding} = Pipeline.save_finding(task, Map.put(code, :key, "view-only-send"))
@@ -286,7 +276,6 @@ defmodule RailWeb.Live.TaskDetailTest do
     {:ok, _comment} = Pipeline.create_diff_comment(user_scope(user: user), task, Map.put(diff, :body, "Name it."))
 
     {:ok, view, _html} = live(conn, ~p"/tasks/#{task.id}")
-    # The stage hands the conversation its tray through the page, which queues behind the first render.
     _settled = render(view)
     assert has_element?(view, "#send-review-tray", "Send 1")
     refute has_element?(view, "#send-review-tray[disabled]")
@@ -301,7 +290,6 @@ defmodule RailWeb.Live.TaskDetailTest do
     view |> element("#send-review-tray", "Send 1") |> render_click()
     assert %{stage: :finalize} = Repo.reload!(task)
 
-    # Once the lead's turn is over, nothing is left to send, and the tray draws nothing rather than Finish review.
     {:ok, _idle} = Pipeline.update_run(Repo.reload!(run), %{status: :finished})
     {:ok, merged} = Pipeline.update_task(finalizing, %{stage: :merged, merged_at: DateTime.utc_now()})
     {:ok, view, _html} = live(conn, ~p"/tasks/#{task.id}")
@@ -332,10 +320,8 @@ defmodule RailWeb.Live.TaskDetailTest do
     assert has_element?(view, "#decide-fix-view-only-send")
 
     view |> element("#finish-review") |> render_click()
-    # The stage hands the tray its gate through the page, which queues behind a render already asked for.
     _settled = render(view)
 
-    # The task moved on to Finalize and the page stays on Findings, which reads finished, with no Finish review.
     assert %{stage: :finalize} = Repo.reload!(task)
     refute has_element?(view, "#finish-review")
 
@@ -347,7 +333,6 @@ defmodule RailWeb.Live.TaskDetailTest do
     assert has_element?(view, "#task-status-chip", "Ready to finalize")
   end
 
-  # A chat turn that stopped or failed leaves the lead in progress, which Finish review settles.
   test "Finish review after a failed chat turn reads finished on the header", %{
     conn: conn,
     task: task,
@@ -472,7 +457,6 @@ defmodule RailWeb.Live.TaskDetailTest do
     view |> element("#finding-comment-form [data-qa=finding_comment_cancel]") |> render_click()
     refute has_element?(view, "#finding-comment-form")
 
-    # A piece this finding does not have, or a stale page's, opens nothing.
     for params <- [%{"piece" => "place", "index" => "7"}, %{"piece" => "verdict"}] do
       view |> with_target("#task-detail") |> render_click("open_finding_comment", params)
       refute has_element?(view, "#finding-comment-form")
@@ -487,7 +471,6 @@ defmodule RailWeb.Live.TaskDetailTest do
     title = "[data-qa=finding_title_comments] [data-qa=document_comment]"
     view |> element("#{title} [data-qa=comment_edit]") |> render_click()
     view |> form("#{title} [data-qa=comment_edit_form]", %{"body" => "Say who wrote it."}) |> render_submit()
-    # The box hears how its save went once the page has saved it.
     _settled = render(view)
     assert has_element?(view, title, "Say who wrote it.")
     view |> element("[data-qa=finding_title_comments] [data-qa=document_comment_remove]") |> render_click()
@@ -500,7 +483,31 @@ defmodule RailWeb.Live.TaskDetailTest do
     assert Pipeline.list_finding_comments(user_scope(user: user), task) == []
   end
 
-  # The page hides Fix and Don't fix once the review finishes, so only a ruling made as it finishes is refused.
+  test "a finding comment takes pictures and is saved with pictures alone, shown under its piece", %{
+    conn: conn,
+    task: task,
+    code: code
+  } do
+    bucket = stub_bucket()
+    {:ok, _finding} = Pipeline.save_finding(task, Map.put(code, :key, "view-only-send"))
+    {:ok, _pass} = Pipeline.save_review(task)
+
+    {:ok, view, _html} = live(conn, ~p"/tasks/#{task.id}")
+    view |> element("#finding-place-2 > [data-qa=finding_comment_add]") |> render_click()
+
+    view
+    |> file_input("#finding-comment-form", :comment_images, [%{name: "place.png", content: "PNG", type: "image/png"}])
+    |> render_upload("place.png")
+
+    assert has_element?(view, "[data-qa=finding_comment_attachments] [title='place.png']")
+    view |> form("#finding-comment-form", %{"body" => " "}) |> render_submit()
+
+    refute has_element?(view, "#finding-comment-form")
+    assert [%{body: "", images: [file]}] = Repo.all(Rail.Pipeline.Schemas.FindingComment)
+    assert bucket_objects(bucket)["tasks/#{task.id}/attachments/#{file}"] == {"image/png", "PNG"}
+    assert has_element?(view, "#finding-place-2 img[src='/tasks/#{task.id}/attachments/#{file}']")
+  end
+
   test "a finding comment a task that moved on refuses says why, and closes the box, as a refused ruling says why", %{
     conn: conn,
     task: task,
@@ -516,7 +523,7 @@ defmodule RailWeb.Live.TaskDetailTest do
           not_found: "That finding has no such piece to comment on."
         ] do
       view |> element("[data-qa=finding_fix] [data-qa=finding_comment_add]") |> render_click()
-      expect(Pipeline, :create_finding_comment, fn _scope, _task, _attrs -> {:error, reason} end)
+      expect(Pipeline, :create_finding_comment, fn _scope, _task, _attrs, _images -> {:error, reason} end)
       view |> form("#finding-comment-form", %{"body" => "Fold it."}) |> render_submit()
 
       assert has_element?(view, "#review-error", said)
@@ -536,6 +543,16 @@ defmodule RailWeb.Live.TaskDetailTest do
              "#review-error",
              "That finding is filed as a new issue, so its ruling can no longer change."
            )
+
+    for {reason, said} <- [
+          finding_fixed: "That finding is fixed, so its ruling can no longer change.",
+          suppressed: "A rule already leaves that finding alone, so the only ruling it takes is Fix."
+        ] do
+      expect(Pipeline, :decide_finding, fn _scope, _finding, :skip -> {:error, reason} end)
+      view |> element("#decide-skip-view-only-send") |> render_click()
+
+      assert has_element?(view, "#review-error", said)
+    end
   end
 
   test "ruling New issue shows the issue Send files, in the list and the tray, and a Send elsewhere shows it filed", %{
@@ -571,7 +588,6 @@ defmodule RailWeb.Live.TaskDetailTest do
     assert has_element?(view, "#review-send-tray-hint", "and files 1 new issue.")
 
     expect(Tools, :start_os_process, fn spawned, _argv -> {:ok, %OsProcess{run: %{spawned | status: :running}}} end)
-    # Sent from this process, as another tab would, so the page hears of it only from the broadcast.
     {:ok, _started} = Pipeline.start_fix_round(system_scope(), run)
     _settled = render(view)
 
@@ -663,7 +679,6 @@ defmodule RailWeb.Live.TaskDetailTest do
     refute has_element?(view, "[data-qa=finding_comment_add]")
   end
 
-  # The cleanup takes the passes with the scratch folder, and the task refuses comments.
   test "a cleaned-up task at Review draws no tray", %{conn: conn, task: task} do
     {:ok, _pass} = Pipeline.save_review(task)
     File.rm_rf!(task.scratch_path)
@@ -746,7 +761,6 @@ defmodule RailWeb.Live.TaskDetailTest do
         test: %{file: "test/a_test.exs", name: "refuses a view-only member"}
       })
 
-    # The broadcast reloads the finding through send_update, which lands after the first render's call.
     _settled = render(view)
     assert has_element?(view, "#finding-outcome", "Fixed in #{short}")
     assert has_element?(view, "#finding-severity.bg-slate-100", "blocker")
@@ -756,7 +770,6 @@ defmodule RailWeb.Live.TaskDetailTest do
     assert has_element?(view, "[data-qa=finding_note]", "Fixed in #{short}; covers")
   end
 
-  # The agents at work are the task's running runs, each with the work its role does.
   test "while a round runs nothing asks for a call, and the status names the agents at work", %{
     conn: conn,
     project: project,
@@ -795,7 +808,6 @@ defmodule RailWeb.Live.TaskDetailTest do
     refute has_element?(view, "[data-qa=review_finding_state]", "Needs your call")
   end
 
-  # A fix round is the engineer's, so CI on its commit runs on the engineer's run with the task at Engineer.
   test "CI on the fix commit and CI failed three times show their headline and line, with no log", %{
     conn: conn,
     project: project,
@@ -844,7 +856,6 @@ defmodule RailWeb.Live.TaskDetailTest do
     assert has_element?(view, "#review-item-findings [data-qa=review_item_failed]")
   end
 
-  # CI fails on the engineer's run, at Engineer, where nothing is ruled or sent, so there is no Finish review.
   test "with every finding fixed, a fix commit CI failed three times reads failed and offers no Finish review", %{
     conn: conn,
     project: project,
@@ -909,7 +920,6 @@ defmodule RailWeb.Live.TaskDetailTest do
     assert has_element?(view, "#finish-review")
   end
 
-  # An approved fix plan moves the task to Engineer, whose run is the fix round.
   test "a fix round in progress counts what is being fixed in the footer, and sends nothing until it ends", %{
     conn: conn,
     task: task,
@@ -927,7 +937,6 @@ defmodule RailWeb.Live.TaskDetailTest do
     assert has_element?(view, "#review-status[data-phase=fixing]")
     assert has_element?(view, "#review-finding-footer", "1 fixing")
 
-    # The Fix finding went out with the Send, and mid-round, CI on the fix commit included, nothing is sent or finished.
     for ci <- [nil, %{state: :running, os_process: %OsProcess{head_sha: nil}, failures: 0, tail: []}] do
       stub(Pipeline, :get_ci_status, fn _run -> ci end)
       {:ok, view, _html} = live(conn, ~p"/tasks/#{task.id}?item=findings")
@@ -938,7 +947,6 @@ defmodule RailWeb.Live.TaskDetailTest do
       refute has_element?(view, "#finish-review")
     end
 
-    # A round that ends with the finding still not fixed puts it back in the tray.
     stub(Pipeline, :get_ci_status, fn _run -> nil end)
     {:ok, _stopped} = engineer_run |> Repo.reload!() |> Pipeline.update_run(%{status: :finished})
     {:ok, _reviewing} = Pipeline.update_task(fixing, %{stage: :review})
@@ -951,7 +959,6 @@ defmodule RailWeb.Live.TaskDetailTest do
     assert has_element?(view, "#send-review-tray:not([disabled])", "Send 1")
   end
 
-  # A reconnect mounts the page again from its URL, so the finding open in Findings is named there.
   test "the URL names the open finding, and a page opened on it shows that finding", %{
     conn: conn,
     task: task,
@@ -974,7 +981,6 @@ defmodule RailWeb.Live.TaskDetailTest do
     assert has_element?(view, "#finding-second-finding[aria-current=true]")
     assert has_element?(view, "#finding-first-finding[aria-current=false]")
 
-    # A comment box open on a piece is named too, so a reconnect draws it for form recovery to fill.
     view |> element("#finding-place-2 > [data-qa=finding_comment_add]") |> render_click()
 
     assert_patch(view, ~p"/tasks/#{task.id}?item=findings&finding=second-finding&comment=place-1")
@@ -991,19 +997,16 @@ defmodule RailWeb.Live.TaskDetailTest do
 
     assert has_element?(view, "#finding-comment-body", "Typed before the reconnect.")
 
-    # A piece the finding no longer has opens no box, and the URL drops it.
     {:ok, view, _html} = live(conn, ~p"/tasks/#{task.id}?item=findings&finding=second-finding&comment=place-9")
 
     refute has_element?(view, "#finding-comment-form")
     assert_patch(view, ~p"/tasks/#{task.id}?item=findings&finding=second-finding")
 
-    # Leaving Findings drops the finding from the URL.
     view |> element("#review-item-diff") |> render_click()
 
     assert_patch(view, ~p"/tasks/#{task.id}?item=diff")
   end
 
-  # Update is a round of its own at Engineer, with nothing ruled Fix: the engineer merges, it is not the lead at work.
   test "an Update round at Engineer says the engineer merges the default branch, and a failed or stopped one says so",
        %{conn: conn, project: project, task: task, engineer_run: engineer_run} do
     {:ok, _pass} = Pipeline.save_review(task)
@@ -1066,7 +1069,7 @@ defmodule RailWeb.Live.TaskDetailTest do
   test "the next round's status names the commit it re-reviews", %{conn: conn, task: task, run: run} do
     {:ok, _pass} = Pipeline.save_review(task)
     head = Base.encode16(:crypto.strong_rand_bytes(20), case: :lower)
-    File.write!(Path.join(task.worktree_path, "HEAD"), head)
+    File.write!(Path.join(task.checkout_path, "HEAD"), head)
     {:ok, _working} = Pipeline.update_run(run, %{status: :running})
 
     stub(Pipeline, :get_ci_status, fn _run ->
@@ -1082,19 +1085,15 @@ defmodule RailWeb.Live.TaskDetailTest do
     conn: conn,
     task: task
   } do
-    demo_dir = Path.join(task.scratch_path, "demo")
-    File.mkdir_p!(demo_dir)
-    File.write!(Path.join(demo_dir, "demo.webm"), "webm")
+    Repo.insert!(%Demo{
+      task_id: task.id,
+      title: "Filters",
+      summary: "It filters.",
+      commit: "7b19e4cabc",
+      video: "tasks/#{task.id}/demo/web/demo.webm"
+    })
 
-    File.write!(
-      Path.join(demo_dir, "RST-1.json"),
-      ~s({"title": "Filters", "summary": "It filters.", "commit": "7b19e4cabc"})
-    )
-
-    File.write!(
-      Path.join(demo_dir, "captions.jsonl"),
-      ~s({"at_ms": 0, "video_ms": 0, "text": "The Engineer tab", "criterion": "AC 1"}\n)
-    )
+    {:ok, _beat} = Pipeline.save_demo_beat(task, :web, %{recorded_ms: 0, text: "The Engineer tab", criterion: "AC 1"})
 
     {:ok, view, _html} = live(conn, ~p"/tasks/#{task.id}")
     assert has_element?(view, "#review-item-demo[title='Demo: Recorded on 7b19e4c']")
@@ -1116,7 +1115,12 @@ defmodule RailWeb.Live.TaskDetailTest do
     view |> element("#review-item-demo") |> render_click()
 
     assert has_element?(view, "#review-demo [data-qa=review_demo_header]", "None recorded")
-    assert has_element?(view, "[data-qa=review_demo_none]", "No demo was recorded.")
+
+    assert has_element?(
+             view,
+             "[data-qa=review_demo_none]",
+             "No demo was recorded: this round's plan did not ask for one."
+           )
 
     view |> element("#review-item-browser") |> render_click()
 
@@ -1137,7 +1141,6 @@ defmodule RailWeb.Live.TaskDetailTest do
     assert_patch(view, ~p"/tasks/#{task.id}?item=findings")
     assert has_element?(view, "#review-pane[data-item=findings]")
 
-    # The item already open is where the URL already is.
     view |> element("#review-item-findings") |> render_click()
     _settled = render(view)
     refute_patched(view)
@@ -1157,6 +1160,57 @@ defmodule RailWeb.Live.TaskDetailTest do
 
     {:ok, view, _html} = live(conn, ~p"/tasks/#{task.id}")
     assert has_element?(view, "#review-pane[data-item=findings]")
+  end
+
+  test "the task's platforms show with where each one's CI stands, and a person adds one the task lacks", %{
+    conn: conn,
+    task: task
+  } do
+    {:ok, task} = Pipeline.update_task(task, %{platforms: [:web, :ios]})
+
+    stub(Pipeline, :get_ci_status, fn _run ->
+      %{
+        state: :failed,
+        os_process: nil,
+        failures: 1,
+        platforms: [%{platform: :web, state: :passed}, %{platform: :ios, state: :failed}]
+      }
+    end)
+
+    {:ok, view, _html} = live(conn, ~p"/tasks/#{task.id}?item=diff")
+    assert has_element?(view, "#task-platform-web", "CI passed")
+    assert has_element?(view, "#task-platform-ios", "CI failed")
+    refute has_element?(view, "#add-platform-ios")
+
+    view |> element("#add-platform-android") |> render_click()
+    assert %Task{added_platforms: [:android], platforms: [:android]} = Repo.reload!(task)
+  end
+
+  test "Screens shows each platform's QA verdict, and Demo plays the platform picked", %{conn: conn, task: task} do
+    {:ok, task} = Pipeline.update_task(task, %{platforms: [:web, :ios]})
+
+    {:ok, _checklist} =
+      Pipeline.write_qa_checklist(
+        task,
+        [%{"key" => "saves", "title" => "The bill saves"}, %{"key" => "total", "title" => "The total adds up"}],
+        :ios
+      )
+
+    {:ok, _passed} = Pipeline.record_qa_check(task, "saves", "pass", nil, :ios)
+    {:ok, _failed} = Pipeline.record_qa_check(task, "total", "fail", "off by a cent", :ios)
+
+    {:ok, view, _html} = live(conn, ~p"/tasks/#{task.id}?item=screens")
+    assert has_element?(view, "#qa-verdict-ios", "QA on iOS:")
+    assert has_element?(view, "#qa-verdict-ios", "1 passed, 1 failed, 0 left")
+    assert has_element?(view, "#qa-verdict-ios", "The total adds up")
+    refute has_element?(view, "#qa-verdict-web")
+
+    {:ok, view, _html} = live(conn, ~p"/tasks/#{task.id}?item=demo")
+    assert has_element?(view, "#demo-platform-web[aria-pressed=true]")
+    view |> element("#demo-platform-ios") |> render_click()
+    assert has_element?(view, "#demo-platform-ios[aria-pressed=true]")
+    view |> element("#demo-platform-web") |> render_click()
+    assert has_element?(view, "#demo-platform-web[aria-pressed=true]")
   end
 
   test "the Browser item offers each tab by QA explorer N or Demo recorder with its account, and the demo's beats", %{
@@ -1179,7 +1233,10 @@ defmodule RailWeb.Live.TaskDetailTest do
     stub(Tools, :get_browser_recording, fn _task -> recorder end)
     stub(Tools, :get_browser_session, fn _task, "explorer-1" -> self() end)
     stub(Tools, :get_browser_url, fn _task, _name -> "localhost:4012/tasks" end)
-    stub(Pipeline, :list_demo_beats, fn _task -> [%DemoBeat{at_ms: 0, text: "One"}, %DemoBeat{at_ms: 1, text: "Two"}] end)
+
+    stub(Pipeline, :list_demo_beats, fn _task, _platform ->
+      [%DemoBeat{at_ms: 0, text: "One"}, %DemoBeat{at_ms: 1, text: "Two"}]
+    end)
 
     {:ok, view, _html} = live(conn, ~p"/tasks/#{task.id}")
 
@@ -1213,17 +1270,24 @@ defmodule RailWeb.Live.TaskDetailTest do
 
   test "a code finding brackets its whole range, and no line outside it or replaced", %{
     conn: conn,
-    task: %{worktree_path: worktree} = task,
+    task: %{checkout_path: checkout} = task,
     head: head,
     code: code
   } do
-    # The branch changed lines 3 to 5 of a twelve-line file.
+    File.rm_rf!(Task.repo_path(task))
+    git!(System.tmp_dir!(), ["init", "--quiet", "--bare", Task.repo_path(task)])
+    git!(checkout, ["init", "--quiet", "-b", task.branch_name])
+    identity = ["-c", "user.name=Rail Test", "-c", "user.email=test@rail.local", "-c", "commit.gpgsign=false"]
+    git!(checkout, identity ++ ["commit", "--quiet", "--allow-empty", "-m", "base"])
+
+    stub_runner_sync()
+
     File.write!(
-      Path.join(worktree, "example.ex"),
+      Path.join(checkout, "example.ex"),
       Enum.map_join(1..12, "", &if(&1 in 3..5, do: "changed #{&1}\n", else: "line #{&1}\n"))
     )
 
-    File.write!(Path.join(worktree, "branch.diff"), """
+    File.write!(Path.join(checkout, "branch.diff"), """
     diff --git a/example.ex b/example.ex
     index 1111111..2222222 100644
     --- a/example.ex
@@ -1251,7 +1315,6 @@ defmodule RailWeb.Live.TaskDetailTest do
     {:ok, view, _html} = live(conn, ~p"/tasks/#{task.id}")
     view |> element("#finding-range") |> render_click()
 
-    # The rows come back unhighlighted, so each reads as its marker and its line's text.
     assert [{"start", "+ changed 3"}, {"middle", "+ changed 4"}, {"end", "+ changed 5"}] =
              view
              |> render()
@@ -1264,7 +1327,6 @@ defmodule RailWeb.Live.TaskDetailTest do
 
     refute has_element?(view, "[data-qa=finding_diff] [data-qa=finding_code_unchanged_chip]")
 
-    # Lines the branch did not change are those lines, never the file's change in their place.
     view |> element("#finding-unchanged") |> render_click()
 
     assert has_element?(view, "[data-qa=finding_diff] [data-qa=finding_code_unchanged_chip]")
@@ -1276,10 +1338,10 @@ defmodule RailWeb.Live.TaskDetailTest do
 
   test "a Where in a file the branch deletes keeps its box, saying so, with Open in Diff", %{
     conn: conn,
-    task: %{worktree_path: worktree} = task,
+    task: %{checkout_path: checkout} = task,
     code: code
   } do
-    File.write!(Path.join(worktree, "branch.diff"), """
+    File.write!(Path.join(checkout, "branch.diff"), """
     diff --git a/gone.ex b/gone.ex
     deleted file mode 100644
     index 1111111..0000000
@@ -1325,7 +1387,6 @@ defmodule RailWeb.Live.TaskDetailTest do
       })
 
     send(view.pid, {:output_saved, task.id})
-    # The page hands the reload to the stage as an update of its own, which lands after this render.
     _settled = render(view)
 
     assert has_element?(view, "#finding-place-1 [data-qa=finding_place_fix]", "Covered by fix round 1")
@@ -1336,7 +1397,7 @@ defmodule RailWeb.Live.TaskDetailTest do
 
   test "switching findings reads each one's code once, until a commit moves the branch", %{
     conn: conn,
-    task: %{worktree_path: worktree} = task,
+    task: %{checkout_path: checkout} = task,
     code: code
   } do
     {:ok, _first} = Pipeline.save_finding(task, Map.put(code, :key, "first"))
@@ -1344,7 +1405,6 @@ defmodule RailWeb.Live.TaskDetailTest do
 
     {:ok, view, _html} = live(conn, ~p"/tasks/#{task.id}")
 
-    # The page opened on one of the two, so only the other is read.
     expect(Git, :load_diff_hunks, fn scope, task, ranges ->
       call_original(Git, :load_diff_hunks, [scope, task, ranges])
     end)
@@ -1354,7 +1414,7 @@ defmodule RailWeb.Live.TaskDetailTest do
     view |> element("#finding-second") |> render_click()
     verify!()
 
-    File.write!(Path.join(worktree, "HEAD"), Base.encode16(:crypto.strong_rand_bytes(20), case: :lower))
+    File.write!(Path.join(checkout, "HEAD"), Base.encode16(:crypto.strong_rand_bytes(20), case: :lower))
 
     expect(Git, :load_diff_hunks, fn scope, task, ranges ->
       call_original(Git, :load_diff_hunks, [scope, task, ranges])
@@ -1363,12 +1423,13 @@ defmodule RailWeb.Live.TaskDetailTest do
     view |> element("#finding-first") |> render_click()
   end
 
-  # The log's opening was read into the finding when attached, so the tab shows it with no file opened.
   test "each evidence tab shows its piece: a log's text from the finding, a screenshot as the picture", %{
     conn: conn,
     task: task,
     screen: screen
   } do
+    stub_bucket()
+    stub(Tools, :get_sandbox_file, fn _task, path -> File.read(path) end)
     qa = Path.join(task.scratch_path, "qa")
     File.mkdir_p!(Path.join(qa, "shots"))
     File.write!(Path.join(qa, "shots/send-twice-1.jpg"), "jpeg bytes")
@@ -1407,15 +1468,12 @@ defmodule RailWeb.Live.TaskDetailTest do
   } do
     recorder = spawn(fn -> Process.sleep(:infinity) end)
     stub(Tools, :get_browser_recording, fn _task -> recorder end)
-    stub(Pipeline, :list_demo_beats, fn _task -> [%DemoBeat{at_ms: 0, text: "One"}] end)
+    stub(Pipeline, :list_demo_beats, fn _task, _platform -> [%DemoBeat{at_ms: 0, text: "One"}] end)
 
     {:ok, view, _html} = live(conn, ~p"/tasks/#{task.id}")
     assert has_element?(view, "#review-item-demo[title='Demo: Recording · 1 beat said so far']")
 
-    demo_dir = Path.join(task.scratch_path, "demo")
-    File.mkdir_p!(demo_dir)
-    File.write!(Path.join(demo_dir, "demo.webm"), "webm")
-    File.write!(Path.join(demo_dir, "RST-1.json"), ~s({"title": "Filters", "summary": "It filters."}))
+    Repo.insert!(%Demo{task_id: task.id, title: "Filters", summary: "It filters.", video: "tasks/#{task.id}/demo.webm"})
     stub(Tools, :get_browser_recording, fn _task -> nil end)
 
     {:ok, view, _html} = live(conn, ~p"/tasks/#{task.id}")
@@ -1580,7 +1638,6 @@ defmodule RailWeb.Live.TaskDetailTest do
       assert %Learning{status: :proposed} = Repo.get!(Learning, add.learning_id)
       assert has_element?(view, "#review-item-learnings [data-qa=review_item_badge]", "1")
 
-      # Changed before the merge, the choice is the one filled in and still no rule moves.
       view |> element("#reject-proposal-#{add.id}") |> render_click()
       assert has_element?(view, "#reject-proposal-#{add.id}[aria-pressed=true]")
       assert has_element?(view, "#proposal-#{add.id} [data-qa=proposal-choice]", "Rejected by Dana · final on merge")
@@ -1602,7 +1659,6 @@ defmodule RailWeb.Live.TaskDetailTest do
       {:ok, theirs} = Learnings.save_task_proposal(other, %{action: "add", rule: "Theirs.", kind: "qa"})
       {:ok, view, _html} = live(conn, ~p"/tasks/#{task.id}?item=learnings")
 
-      # The other tab's broadcast redraws this card; a click sent before it landed still names the proposal.
       {:ok, _elsewhere} = Learnings.reject_learning_proposal(system_scope(), add)
       view |> with_target("#task-detail") |> render_click("approve_proposal", %{"id" => add.id})
 
@@ -1660,7 +1716,6 @@ defmodule RailWeb.Live.TaskDetailTest do
       assert has_element?(view, "#review-item-learnings[title='Learnings: Curator failed']")
     end
 
-    # The amber count takes the failed mark's place, so the label says both.
     test "a failed curator with a proposal still to decide says both on its item", %{
       conn: conn,
       task: task,
@@ -1772,10 +1827,11 @@ defmodule RailWeb.Live.TaskDetailTest do
       task: task,
       user: user
     } do
-      folder = Path.join([task.scratch_path, "qa", "screens", "toolbar"])
-      File.mkdir_p!(folder)
-      File.write!(Path.join(folder, "1.jpg"), "jpeg")
-      {:ok, _shot} = Pipeline.save_screen(task, %{key: "toolbar", label: "Toolbar", file: "screens/toolbar/1.jpg"})
+      Req.Test.stub(ObjectStorage, &Plug.Conn.send_resp(&1, 200, ""))
+
+      {:ok, _shot} =
+        Pipeline.save_screen(task, %{key: "toolbar", label: "Toolbar", file: "screens/toolbar/1.jpg", picture: "jpeg"})
+
       scope = user_scope(user: user)
       {:ok, %{id: id}} = Pipeline.create_screen_comment(scope, task, %{"key" => "toolbar", "body" => "Fold it."})
       {:ok, view, _html} = live(conn, ~p"/tasks/#{task.id}?item=comments")
@@ -1786,7 +1842,7 @@ defmodule RailWeb.Live.TaskDetailTest do
       assert has_element?(view, "#review-pane[data-item=screens]")
       assert has_element?(view, "#screen-view", "Toolbar")
 
-      File.rm_rf!(folder)
+      Repo.delete_all(Screen)
       {:ok, view, _html} = live(conn, ~p"/tasks/#{task.id}?item=comments")
 
       assert has_element?(view, "#comment-#{id} [data-qa=comment_shot_gone]", "No shot of this screen now")
@@ -1799,10 +1855,15 @@ defmodule RailWeb.Live.TaskDetailTest do
   end
 
   describe "with the branch's commits" do
-    # The branch forked from origin/main, then the engineer committed, round 1 read it, and the fix round it led to
-    # committed. The log lists the branch's commits oldest first, each with the label the rounds give it, and a test
-    # commits by adding one and moving HEAD to it.
-    setup %{task: %{worktree_path: worktree} = task} do
+    setup %{task: %{checkout_path: checkout} = task} do
+      File.rm_rf!(Task.repo_path(task))
+      git!(System.tmp_dir!(), ["init", "--quiet", "--bare", Task.repo_path(task)])
+      git!(checkout, ["init", "--quiet", "-b", task.branch_name])
+      identity = ["-c", "user.name=Rail Test", "-c", "user.email=test@rail.local", "-c", "commit.gpgsign=false"]
+      git!(checkout, identity ++ ["commit", "--quiet", "--allow-empty", "-m", "base"])
+
+      stub_runner_sync()
+
       engineer = Base.encode16(:crypto.strong_rand_bytes(20), case: :lower)
       fix = Base.encode16(:crypto.strong_rand_bytes(20), case: :lower)
 
@@ -1828,22 +1889,21 @@ defmodule RailWeb.Live.TaskDetailTest do
       +end
       """
 
-      File.write!(Path.join(worktree, "a.ex"), "defmodule A do\nend\n")
-      File.write!(Path.join(worktree, "#{engineer}.diff"), a)
-      File.write!(Path.join(worktree, "log"), "#{engineer} Implement\n")
-      File.write!(Path.join(worktree, "HEAD"), engineer)
+      File.write!(Path.join(checkout, "a.ex"), "defmodule A do\nend\n")
+      File.write!(Path.join(checkout, "#{engineer}.diff"), a)
+      File.write!(Path.join(checkout, "log"), "#{engineer} Implement\n")
+      File.write!(Path.join(checkout, "HEAD"), engineer)
       {:ok, %{round: 1}} = Pipeline.save_review(task)
-      File.write!(Path.join(worktree, "b.ex"), "defmodule B do\nend\n")
-      File.write!(Path.join(worktree, "#{fix}.diff"), b)
-      File.write!(Path.join(worktree, "log"), "#{fix} Fix round 1\n", [:append])
-      File.write!(Path.join(worktree, "HEAD"), fix)
-      File.write!(Path.join(worktree, "branch.diff"), a <> b)
+      File.write!(Path.join(checkout, "b.ex"), "defmodule B do\nend\n")
+      File.write!(Path.join(checkout, "#{fix}.diff"), b)
+      File.write!(Path.join(checkout, "log"), "#{fix} Fix round 1\n", [:append])
+      File.write!(Path.join(checkout, "HEAD"), fix)
+      File.write!(Path.join(checkout, "branch.diff"), a <> b)
 
-      # Each commit carries its own patch's stat, and the branch the whole diff's.
       stub(Git, :load_branch_history, fn task, _rounds ->
         stat = fn name ->
           files =
-            case File.read(Path.join(task.worktree_path, name)) do
+            case File.read(Path.join(task.checkout_path, name)) do
               {:ok, patch} -> parse_diff(patch)
               {:error, :enoent} -> []
             end
@@ -1855,7 +1915,7 @@ defmodule RailWeb.Live.TaskDetailTest do
           }
         end
 
-        case File.read(Path.join(task.worktree_path, "log")) do
+        case File.read(Path.join(task.checkout_path, "log")) do
           {:ok, log} ->
             commits =
               for line <- log |> String.split("\n", trim: true) |> Enum.reverse(),
@@ -1931,7 +1991,6 @@ defmodule RailWeb.Live.TaskDetailTest do
       assert has_element?(view, "[data-qa=review_screens_none]")
     end
 
-    # Round 1 read the fix commit, which never touched a.ex, so Raised in lands on the branch that has it.
     test "Raised in, Fixed in and Open in Diff open their commit at the finding's file, or the branch without it", %{
       conn: conn,
       task: task,
@@ -1958,13 +2017,11 @@ defmodule RailWeb.Live.TaskDetailTest do
       assert has_element?(view, "[data-qa='diff_file_section'][data-path='a.ex']")
       refute has_element?(view, "[data-qa='diff_file_section'][data-path='b.ex']")
 
-      # A commit the branch does not have, after a rebase say, opens the whole branch.
       view |> with_target("#task-detail") |> render_click("open_diff", %{"commit" => String.duplicate("0", 40)})
 
       assert has_element?(view, "#diff-commit-picker", "Whole branch")
     end
 
-    # The fix commit added b.ex, and round 1 read it, so the Where in b.ex opens on that commit.
     test "every place's code shows in its card, and each card's Open in Diff puts its file in front", %{
       conn: conn,
       task: task,
@@ -2006,18 +2063,19 @@ defmodule RailWeb.Live.TaskDetailTest do
 
     test "the Screens item shows each state's one shot, and the screen view steps through them in the grid's order", %{
       conn: conn,
-      task: %{worktree_path: worktree} = task,
+      task: %{checkout_path: checkout} = task,
       screen: screen
     } do
       {:ok, %{round: 2}} = Pipeline.save_review(task)
       latest = Base.encode16(:crypto.strong_rand_bytes(20), case: :lower)
-      File.write!(Path.join(worktree, "log"), "#{latest} Fix round 2\n", [:append])
-      File.write!(Path.join(worktree, "HEAD"), latest)
+      File.write!(Path.join(checkout, "log"), "#{latest} Fix round 2\n", [:append])
+      File.write!(Path.join(checkout, "HEAD"), latest)
 
       for {key, label} <- [{"toolbar", "Toolbar"}, {"file-list-after-send", "File list just after Send"}] do
-        File.mkdir_p!(Path.join([task.scratch_path, "qa", "screens", key]))
-        File.write!(Path.join([task.scratch_path, "qa", "screens", key, "1.jpg"]), "jpeg")
-        {:ok, _shot} = Pipeline.save_screen(task, %{key: key, label: label, file: "screens/#{key}/1.jpg"})
+        Req.Test.stub(ObjectStorage, &Plug.Conn.send_resp(&1, 200, ""))
+
+        {:ok, _shot} =
+          Pipeline.save_screen(task, %{key: key, label: label, file: "screens/#{key}/1.jpg", picture: "jpeg"})
       end
 
       {:ok, _cited} =
@@ -2065,7 +2123,6 @@ defmodule RailWeb.Live.TaskDetailTest do
       assert has_element?(view, "#screen-view-position", "2 of 2")
       view |> element("#screen-view-previous") |> render_click()
 
-      # While the comment box is open the arrow keys are the box's.
       view |> element("#screen-view-comment") |> render_click()
       assert has_element?(view, "#screen-view-comment[aria-pressed=true]")
       refute has_element?(view, "#screen-view-panel[phx-window-keydown]")
@@ -2091,13 +2148,14 @@ defmodule RailWeb.Live.TaskDetailTest do
       task: task,
       run: run
     } do
-      File.mkdir_p!(Path.join([task.scratch_path, "qa", "screens", "toolbar"]))
-      File.write!(Path.join([task.scratch_path, "qa", "screens", "toolbar", "1.jpg"]), "jpeg")
-      {:ok, _shot} = Pipeline.save_screen(task, %{key: "toolbar", label: "Toolbar", file: "screens/toolbar/1.jpg"})
+      Req.Test.stub(ObjectStorage, &Plug.Conn.send_resp(&1, 200, ""))
+
+      {:ok, _shot} =
+        Pipeline.save_screen(task, %{key: "toolbar", label: "Toolbar", file: "screens/toolbar/1.jpg", picture: "jpeg"})
+
       {:ok, %{round: 2}} = Pipeline.save_review(task)
       {:ok, _finished} = Pipeline.start_fix_round(system_scope(), run)
 
-      # The finished review moved the task on to Finalize, which still takes comments.
       {:ok, view, _html} = live(conn, ~p"/tasks/#{task.id}")
       refute has_element?(view, "#review-send-tray")
       view |> element("#review-item-screens") |> render_click()
@@ -2133,14 +2191,53 @@ defmodule RailWeb.Live.TaskDetailTest do
       assert has_element?(view, "#review-item-findings[title='Findings: Fix round 2 · writing the fix plan']")
     end
 
+    test "a screen comment takes pictures, a picture the box cannot take comes back out with why, and pictures alone save",
+         %{conn: conn, task: task} do
+      bucket = stub_bucket()
+
+      {:ok, _shot} =
+        Pipeline.save_screen(task, %{key: "toolbar", label: "Toolbar", file: "screens/toolbar/1.jpg", picture: "jpeg"})
+
+      {:ok, _pass} = Pipeline.save_review(task)
+
+      {:ok, view, _html} = live(conn, ~p"/tasks/#{task.id}")
+      view |> element("#review-item-screens") |> render_click()
+      view |> element("#screen-toolbar") |> render_click()
+      view |> element("#screen-view-comment") |> render_click()
+
+      view
+      |> file_input("#screen-comment-form", :comment_images, [
+        %{name: "notes.pdf", content: "PDF", type: "application/pdf"}
+      ])
+      |> preflight_upload()
+
+      view |> element("#screen-comment-form") |> render_change(%{"_target" => ["comment_images"]})
+
+      assert has_element?(view, "#screen-comment-form-image-error", "notes.pdf is not a PNG, JPEG, GIF or WebP picture.")
+      refute has_element?(view, "[data-qa=screen_comment_attachments]")
+
+      view
+      |> file_input("#screen-comment-form", :comment_images, [%{name: "wrap.png", content: "PNG", type: "image/png"}])
+      |> render_upload("wrap.png")
+
+      assert has_element?(view, "[data-qa=screen_comment_attachments] [title='wrap.png']")
+      view |> form("#screen-comment-form", %{"body" => ""}) |> render_submit()
+
+      refute has_element?(view, "#screen-comment-form")
+      assert [%{body: "", images: [file]}] = Repo.all(Rail.Pipeline.Schemas.ScreenComment)
+      assert bucket_objects(bucket)["tasks/#{task.id}/attachments/#{file}"] == {"image/png", "PNG"}
+      assert has_element?(view, "#screen-view [data-qa=screen_comment] img[src='/tasks/#{task.id}/attachments/#{file}']")
+    end
+
     test "Edit changes a comment in the screen view and Remove takes it out, and a state a retake took away closes it", %{
       conn: conn,
       task: task,
       user: user
     } do
-      File.mkdir_p!(Path.join([task.scratch_path, "qa", "screens", "toolbar"]))
-      File.write!(Path.join([task.scratch_path, "qa", "screens", "toolbar", "1.jpg"]), "jpeg")
-      {:ok, _shot} = Pipeline.save_screen(task, %{key: "toolbar", label: "Toolbar", file: "screens/toolbar/1.jpg"})
+      Req.Test.stub(ObjectStorage, &Plug.Conn.send_resp(&1, 200, ""))
+
+      {:ok, _shot} =
+        Pipeline.save_screen(task, %{key: "toolbar", label: "Toolbar", file: "screens/toolbar/1.jpg", picture: "jpeg"})
 
       {:ok, _comment} =
         Pipeline.create_screen_comment(user_scope(user: user), task, %{"key" => "toolbar", "body" => "Hi."})
@@ -2150,7 +2247,6 @@ defmodule RailWeb.Live.TaskDetailTest do
       view |> element("#screen-toolbar") |> render_click()
       view |> element("#screen-view [data-qa=comment_edit]") |> render_click()
       view |> form("#screen-view [data-qa=comment_edit_form]", %{"body" => "Hi there."}) |> render_submit()
-      # The box hears how its save went once the page has saved it.
       _settled = render(view)
       assert has_element?(view, "#screen-view [data-qa=screen_comment]", "Hi there.")
       view |> element("#screen-view [data-qa=screen_comment_remove]") |> render_click()
@@ -2158,7 +2254,7 @@ defmodule RailWeb.Live.TaskDetailTest do
       refute has_element?(view, "#screen-view [data-qa=screen_comment]")
       view |> with_target("#task-detail") |> render_click("remove_screen_comment", %{"id" => "scm_gone"})
 
-      File.rm_rf!(Path.join([task.scratch_path, "qa", "screens"]))
+      Repo.delete_all(Screen)
       send(view.pid, {:output_saved, task.id})
       _settled = render(view)
 
@@ -2166,9 +2262,10 @@ defmodule RailWeb.Live.TaskDetailTest do
     end
 
     test "a saved comment a task that moved on refuses says why", %{conn: conn, task: task} do
-      File.mkdir_p!(Path.join([task.scratch_path, "qa", "screens", "toolbar"]))
-      File.write!(Path.join([task.scratch_path, "qa", "screens", "toolbar", "1.jpg"]), "jpeg")
-      {:ok, _shot} = Pipeline.save_screen(task, %{key: "toolbar", label: "Toolbar", file: "screens/toolbar/1.jpg"})
+      Req.Test.stub(ObjectStorage, &Plug.Conn.send_resp(&1, 200, ""))
+
+      {:ok, _shot} =
+        Pipeline.save_screen(task, %{key: "toolbar", label: "Toolbar", file: "screens/toolbar/1.jpg", picture: "jpeg"})
 
       {:ok, view, _html} = live(conn, ~p"/tasks/#{task.id}")
       view |> element("#review-item-screens") |> render_click()
@@ -2179,16 +2276,15 @@ defmodule RailWeb.Live.TaskDetailTest do
             cleaned_up: "This task is cleaned up, so it takes no more comments.",
             not_found: "That screen is gone: a retake or a cleanup removed it."
           ] do
-        expect(Pipeline, :create_screen_comment, fn _scope, _task, _attrs -> {:error, reason} end)
+        expect(Pipeline, :create_screen_comment, fn _scope, _task, _attrs, _images -> {:error, reason} end)
         view |> form("#screen-comment-form", %{"body" => "Fold it."}) |> render_submit()
 
         assert has_element?(view, "#review-error", said)
       end
     end
 
-    # Its worktree cleaned up, the branch has nothing on disk left to diff.
-    test "the Diff item of a task whose worktree is gone says nothing has changed", %{conn: conn, task: task} do
-      {:ok, _gone} = Pipeline.update_task(task, %{worktree_path: "/tmp/gone_#{System.unique_integer([:positive])}"})
+    test "the Diff item of a task whose checkout is gone says nothing has changed", %{conn: conn, task: task} do
+      {:ok, _gone} = Pipeline.update_task(task, %{checkout_path: "/tmp/gone_#{System.unique_integer([:positive])}"})
 
       {:ok, view, _html} = live(conn, ~p"/tasks/#{task.id}")
       view |> element("#review-item-diff") |> render_click()
@@ -2197,10 +2293,10 @@ defmodule RailWeb.Live.TaskDetailTest do
     end
 
     test "a retake that lands while a state is open shows its new shot", %{conn: conn, task: task} do
-      folder = Path.join([task.scratch_path, "qa", "screens", "toolbar"])
-      File.mkdir_p!(folder)
-      File.write!(Path.join(folder, "1.jpg"), "only")
-      {:ok, _only} = Pipeline.save_screen(task, %{key: "toolbar", label: "Toolbar", file: "screens/toolbar/1.jpg"})
+      Req.Test.stub(ObjectStorage, &Plug.Conn.send_resp(&1, 200, ""))
+
+      {:ok, _only} =
+        Pipeline.save_screen(task, %{key: "toolbar", label: "Toolbar", file: "screens/toolbar/1.jpg", picture: "jpeg"})
 
       {:ok, view, _html} = live(conn, ~p"/tasks/#{task.id}")
       view |> element("#review-item-screens") |> render_click()
@@ -2209,10 +2305,12 @@ defmodule RailWeb.Live.TaskDetailTest do
       assert has_element?(view, "#screen-view-picture-toolbar-1")
       refute has_element?(view, "#screen-view-position")
 
-      File.write!(Path.join(folder, "2.jpg"), "retaken")
-      {:ok, _retaken} = Pipeline.save_screen(task, %{key: "toolbar", label: "Toolbar", file: "screens/toolbar/2.jpg"})
+      Req.Test.stub(ObjectStorage, &Plug.Conn.send_resp(&1, 200, ""))
+
+      {:ok, _retaken} =
+        Pipeline.save_screen(task, %{key: "toolbar", label: "Toolbar", file: "screens/toolbar/2.jpg", picture: "jpeg"})
+
       send(view.pid, {:output_saved, task.id})
-      # The page redraws the stage through send_update, which queues behind a render already asked for.
       _settled = render(view)
       _settled = render(view)
 
@@ -2226,14 +2324,13 @@ defmodule RailWeb.Live.TaskDetailTest do
       engineer: engineer,
       fix: fix
     } do
-      demo_dir = Path.join(task.scratch_path, "demo")
-      File.mkdir_p!(demo_dir)
-      File.write!(Path.join(demo_dir, "demo.webm"), "webm")
-
-      File.write!(
-        Path.join(demo_dir, "RST-1.json"),
-        Jason.encode!(%{title: "Filters", summary: "It filters.", commit: engineer})
-      )
+      Repo.insert!(%Demo{
+        task_id: task.id,
+        title: "Filters",
+        summary: "It filters.",
+        commit: engineer,
+        video: "tasks/demo.webm"
+      })
 
       short = String.slice(engineer, 0, 7)
 
@@ -2246,26 +2343,22 @@ defmodule RailWeb.Live.TaskDetailTest do
 
       assert has_element?(view, "#demo-stale button", short)
       assert has_element?(view, "#demo-stale", "1 commit ago; may be out of date")
-      expect(Pipeline, :record_demo, fn _scope, _task -> {:ok, run} end)
+      expect(Pipeline, :record_demo, fn _scope, _task, nil -> {:ok, run} end)
       view |> element("#demo-rerecord") |> render_click()
       refute has_element?(view, "#review-error")
 
-      expect(Pipeline, :record_demo, fn _scope, _task -> {:error, :stage_running} end)
+      expect(Pipeline, :record_demo, fn _scope, _task, nil -> {:error, :stage_running} end)
       view |> element("#demo-rerecord") |> render_click()
       assert has_element?(view, "#review-error", "Something is still running on this task.")
 
-      # A page drawn before the task's demo was turned off still offers Re-record, which is refused.
-      expect(Pipeline, :record_demo, fn _scope, _task -> {:error, {:step_off, :demo}} end)
+      expect(Pipeline, :record_demo, fn _scope, _task, nil -> {:error, {:step_off, :demo}} end)
       view |> element("#demo-rerecord") |> render_click()
       assert has_element?(view, "#review-error", "The demo is off for this workflow.")
 
       view |> element("#demo-stale button", short) |> render_click()
       assert has_element?(view, "#review-pane[data-item=diff] #diff-commit-picker", "Implement")
 
-      File.write!(
-        Path.join(demo_dir, "RST-1.json"),
-        Jason.encode!(%{title: "Filters", summary: "It filters.", commit: fix})
-      )
+      Repo.update_all(Demo, set: [commit: fix])
 
       {:ok, latest, _html} = live(conn, ~p"/tasks/#{task.id}")
 
@@ -2289,15 +2382,13 @@ defmodule RailWeb.Live.TaskDetailTest do
       assert has_element?(view, "#review-demo-off", "The demo is off for this workflow")
       refute has_element?(view, "[data-qa=review_demo_none]")
 
-      # A demo recorded before is still played, with nothing offered to record it again.
-      demo_dir = Path.join(task.scratch_path, "demo")
-      File.mkdir_p!(demo_dir)
-      File.write!(Path.join(demo_dir, "demo.webm"), "webm")
-
-      File.write!(
-        Path.join(demo_dir, "RST-1.json"),
-        Jason.encode!(%{title: "Filters", summary: "It filters.", commit: engineer})
-      )
+      Repo.insert!(%Demo{
+        task_id: task.id,
+        title: "Filters",
+        summary: "It filters.",
+        commit: engineer,
+        video: "tasks/demo.webm"
+      })
 
       {:ok, view, _html} = live(conn, ~p"/tasks/#{task.id}?item=demo")
 
@@ -2306,17 +2397,16 @@ defmodule RailWeb.Live.TaskDetailTest do
       refute has_element?(view, "#review-item-demo [data-qa=review_item_stale]")
     end
 
-    # A rebase leaves the branch without the commit the demo was recorded on, which is when it is most out of date.
     test "a demo on a commit the branch no longer has is stale, with nothing to open", %{conn: conn, task: task} do
       gone = Base.encode16(:crypto.strong_rand_bytes(20), case: :lower)
-      demo_dir = Path.join(task.scratch_path, "demo")
-      File.mkdir_p!(demo_dir)
-      File.write!(Path.join(demo_dir, "demo.webm"), "webm")
 
-      File.write!(
-        Path.join(demo_dir, "RST-1.json"),
-        Jason.encode!(%{title: "Filters", summary: "It filters.", commit: gone})
-      )
+      Repo.insert!(%Demo{
+        task_id: task.id,
+        title: "Filters",
+        summary: "It filters.",
+        commit: gone,
+        video: "tasks/demo.webm"
+      })
 
       short = String.slice(gone, 0, 7)
 
@@ -2338,21 +2428,20 @@ defmodule RailWeb.Live.TaskDetailTest do
 
     test "a demo two commits behind counts them, and a Re-record Review cannot take says why", %{
       conn: conn,
-      task: %{worktree_path: worktree} = task,
+      task: %{checkout_path: checkout} = task,
       engineer: engineer
     } do
-      demo_dir = Path.join(task.scratch_path, "demo")
-      File.mkdir_p!(demo_dir)
-      File.write!(Path.join(demo_dir, "demo.webm"), "webm")
-
-      File.write!(
-        Path.join(demo_dir, "RST-1.json"),
-        Jason.encode!(%{title: "Filters", summary: "It filters.", commit: engineer})
-      )
+      Repo.insert!(%Demo{
+        task_id: task.id,
+        title: "Filters",
+        summary: "It filters.",
+        commit: engineer,
+        video: "tasks/demo.webm"
+      })
 
       later = Base.encode16(:crypto.strong_rand_bytes(20), case: :lower)
-      File.write!(Path.join(worktree, "log"), "#{later} Fix round 1\n", [:append])
-      File.write!(Path.join(worktree, "HEAD"), later)
+      File.write!(Path.join(checkout, "log"), "#{later} Fix round 1\n", [:append])
+      File.write!(Path.join(checkout, "HEAD"), later)
 
       {:ok, view, _html} = live(conn, ~p"/tasks/#{task.id}")
       view |> element("#review-item-demo") |> render_click()
@@ -2363,7 +2452,7 @@ defmodule RailWeb.Live.TaskDetailTest do
             no_stage_run: "Review has no run to ask yet.",
             chat_unavailable: "The Review lead has no conversation to ask yet."
           ] do
-        expect(Pipeline, :record_demo, fn _scope, _task -> {:error, reason} end)
+        expect(Pipeline, :record_demo, fn _scope, _task, nil -> {:error, reason} end)
         view |> element("#demo-rerecord") |> render_click()
 
         assert has_element?(view, "#review-error", said)
@@ -2371,14 +2460,13 @@ defmodule RailWeb.Live.TaskDetailTest do
     end
 
     test "Re-record waits while the Review lead works", %{conn: conn, task: task, run: run, engineer: engineer} do
-      demo_dir = Path.join(task.scratch_path, "demo")
-      File.mkdir_p!(demo_dir)
-      File.write!(Path.join(demo_dir, "demo.webm"), "webm")
-
-      File.write!(
-        Path.join(demo_dir, "RST-1.json"),
-        Jason.encode!(%{title: "Filters", summary: "It filters.", commit: engineer})
-      )
+      Repo.insert!(%Demo{
+        task_id: task.id,
+        title: "Filters",
+        summary: "It filters.",
+        commit: engineer,
+        video: "tasks/demo.webm"
+      })
 
       {:ok, _working} = Pipeline.update_run(run, %{status: :running})
 
@@ -2391,9 +2479,8 @@ defmodule RailWeb.Live.TaskDetailTest do
 
   describe "the fix plan" do
     setup %{task: task, run: run, user: user, code: code, screen: screen} do
-      # A file the branch changed is one the worktree has.
       stub(Git, :list_branch_paths, fn task, paths ->
-        MapSet.new(Enum.filter(paths, &File.regular?(Path.join(task.worktree_path, &1))))
+        MapSet.new(Enum.filter(paths, &File.regular?(Path.join(task.checkout_path, &1))))
       end)
 
       {:ok, view_only} = Pipeline.save_finding(task, Map.put(code, :key, "view-only-send"))
@@ -2428,7 +2515,6 @@ defmodule RailWeb.Live.TaskDetailTest do
       assert has_element?(view, "#fix-plan-empty", "On the 2 findings ruled Fix and comment 1.")
     end
 
-    # One Plan item reads every round: the first plan, each later round's as approved, and the next one's waiting.
     test "the round picker opens each round's plan, its changes first, and the URL keeps the round", %{
       conn: conn,
       task: task,
@@ -2474,7 +2560,6 @@ defmodule RailWeb.Live.TaskDetailTest do
       assert has_element?(view, "#fix-plan-sheet")
     end
 
-    # Approving needs the whole task idle, so a check still running holds the button as it holds the approval.
     test "Approve waits while QA still works on the round", %{
       conn: conn,
       project: project,
@@ -2558,8 +2643,8 @@ defmodule RailWeb.Live.TaskDetailTest do
          %{conn: conn, task: task, run: run, plan: plan} do
       {:ok, _saved} = Pipeline.save_fix_plan(task, %{"plan" => plan})
       {:ok, _done} = run |> Repo.reload!() |> Pipeline.update_run(%{status: :finished, stage_outcome: :done})
-      File.mkdir_p!(Path.join(task.worktree_path, "lib/rail"))
-      File.write!(Path.join(task.worktree_path, "lib/rail/send.ex"), "changed\n")
+      File.mkdir_p!(Path.join(task.checkout_path, "lib/rail"))
+      File.write!(Path.join(task.checkout_path, "lib/rail/send.ex"), "changed\n")
       {:ok, view, _html} = live(conn, ~p"/tasks/#{task.id}?item=fix_plan")
 
       assert has_element?(view, "#fix-plan-card-1 [data-qa=plan_card_diff]", "lib/rail/send.ex")
@@ -2569,7 +2654,6 @@ defmodule RailWeb.Live.TaskDetailTest do
       assert has_element?(view, "#review-pane[data-item=diff]")
     end
 
-    # A card's digest starts with its round, so a mark left on an earlier round's card for the same file reads unmarked.
     test "a reader marks a card of the waiting plan reviewed, and a mark from another round does not stand",
          %{conn: conn, task: task, run: run, plan: plan, user: user} do
       {:ok, _saved} = Pipeline.save_fix_plan(task, %{"plan" => plan})
@@ -2655,6 +2739,31 @@ defmodule RailWeb.Live.TaskDetailTest do
       refute has_element?(view, "[data-qa=line_comments]", "Say which role.")
     end
 
+    test "a line of the waiting plan takes a comment of pictures alone, and a picture's remove takes it out of the box",
+         %{conn: conn, task: task, run: run, plan: plan, user: user} do
+      bucket = stub_bucket()
+      {:ok, _saved} = Pipeline.save_fix_plan(task, %{"plan" => plan})
+      {:ok, _done} = run |> Repo.reload!() |> Pipeline.update_run(%{status: :finished, stage_outcome: :done})
+      {:ok, view, _html} = live(conn, ~p"/tasks/#{task.id}?item=fix_plan")
+      key = "paragraph-#{:erlang.phash2({"Check the role.", 1})}"
+      box = "#document-comment-form-#{key}"
+      picture = [%{name: "role.png", content: "PNG", type: "image/png"}]
+
+      view |> element("#line-fix_plan-#{key} [data-qa=line_comment_add]") |> render_click()
+      view |> file_input(box, :comment_images, picture) |> render_upload("role.png")
+      assert has_element?(view, "#{box} [title='role.png']")
+
+      view |> element("#{box} [data-qa='image-chip-remove']") |> render_click()
+      refute has_element?(view, "#{box} [data-qa='image-chip']")
+
+      view |> file_input(box, :comment_images, picture) |> render_upload("role.png")
+      view |> form(box, %{"body" => ""}) |> render_submit()
+      refute has_element?(view, box)
+
+      assert [%{target: :fix_plan, body: "", images: [file]}] = Pipeline.list_plan_comments(user_scope(user: user), task)
+      assert bucket_objects(bucket)["tasks/#{task.id}/attachments/#{file}"] == {"image/png", "PNG"}
+    end
+
     test "a box on the waiting plan keeps what is typed and cancels, and a stale event or a refused save changes nothing",
          %{conn: conn, task: task, run: run, plan: plan, user: user} do
       {:ok, _saved} = Pipeline.save_fix_plan(task, %{"plan" => plan})
@@ -2677,7 +2786,6 @@ defmodule RailWeb.Live.TaskDetailTest do
       refute has_element?(view, "#document-comment-form-#{key}")
 
       view |> element("#line-fix_plan-#{key} [data-qa=line_comment_add]") |> render_click()
-      # The review agent's conversation is gone, which this tab has not heard of yet.
       run |> Repo.reload!() |> Ecto.Changeset.change(conversation_id: nil) |> Repo.update!()
       view |> form("#document-comment-form-#{key}", %{"body" => "Too late."}) |> render_submit()
 
@@ -2725,7 +2833,6 @@ defmodule RailWeb.Live.TaskDetailTest do
       assert has_element?(view, "#fix-plan-item-view-only-send [data-qa=fix_plan_item_changed]", "Now Don't fix")
 
       view |> element("#review-item-findings") |> render_click()
-      # The clock has moved past the double-click window.
       stub(@clock, :monotonic_ms, fn -> 1_000 end)
       view |> element("#decide-fix-view-only-send") |> render_click()
       _settled = render(view)
@@ -2798,7 +2905,6 @@ defmodule RailWeb.Live.TaskDetailTest do
       assert has_element?(view, "#plan-summary", "Both Fix findings and comment 1 covered, before the last Send")
     end
 
-    # The approved plan is the round the engineer works, and a question it parks on is what the round waits for.
     test "the approved round at Engineer says what the engineer fixes, and a question it asks is the way on", %{
       conn: conn,
       task: task,
@@ -2862,7 +2968,6 @@ defmodule RailWeb.Live.TaskDetailTest do
       assert %Task{stage: :engineer} = Repo.reload!(task)
       assert [%Round{number: 1, plan: ^plan, approved_at: %DateTime{}}] = Pipeline.list_rounds(task)
 
-      # The engineer is started by the job committed with the round, which the page hears when it has.
       expect(Tools, :start_os_process, fn spawned, ["-p", prompt | _rest] = argv ->
         assert prompt =~ plan
         refute "--resume" in argv
@@ -2906,7 +3011,6 @@ defmodule RailWeb.Live.TaskDetailTest do
       _settled = render(other)
       assert has_element?(other, "#fix-plan-sheet")
 
-      # The turn's end is what the page hears next.
       {:ok, _done} = run |> Repo.reload!() |> Pipeline.update_run(%{status: :finished, stage_outcome: :done})
       Phoenix.PubSub.broadcast(Rail.PubSub, "pipeline", {:pipeline_changed, task.id})
       _settled = render(other)

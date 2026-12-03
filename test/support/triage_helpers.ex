@@ -124,18 +124,12 @@ defmodule RailTest.TriageHelpers do
   end
 
   @doc """
-  A project with a Triage role. Its `clone_path` is a plain directory, not a
-  git clone: a test that reaches git stubs the `Rail.Git` calls it makes.
+  A project with a Triage role and no clone on disk: a test that reaches git stubs the `Rail.Git` calls it makes.
   Returns `%{project: project, role: role}`.
   """
   def triage_project(_opts \\ []) do
     Req.Test.stub(Rail.GitHub.Client, &Req.Test.json(&1, %{"token" => "ghs_token"}))
     unique = System.unique_integer([:positive])
-    # unique_integer restarts per VM, so the random suffix keeps concurrent runs apart.
-    salt = Base.encode32(:crypto.strong_rand_bytes(5), case: :lower, padding: false)
-    clone = Path.join(System.tmp_dir!(), "rail_triage_clone_#{unique}_#{salt}")
-    File.mkdir_p!(clone)
-    ExUnit.Callbacks.on_exit(fn -> File.rm_rf(clone) end)
 
     {:ok, project} =
       Projects.create_project(Scope.for_system(), %{
@@ -143,8 +137,7 @@ defmodule RailTest.TriageHelpers do
         github_repo: "example/triage-#{unique}",
         github_installation_id: 1,
         default_branch: "main",
-        key: "TRI#{unique}",
-        clone_path: clone
+        key: "TRI#{unique}"
       })
 
     {:ok, role} =

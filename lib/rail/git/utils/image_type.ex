@@ -1,8 +1,6 @@
 defmodule Rail.Git.Utils.ImageType do
   @moduledoc false
 
-  # Pictures a browser draws from their bytes alone. An SVG is text, so its diff is
-  # read as lines, and served as a page it could run script.
   @types %{
     ".png" => "image/png",
     ".jpg" => "image/jpeg",

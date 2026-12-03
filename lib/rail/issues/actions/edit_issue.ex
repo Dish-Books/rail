@@ -16,27 +16,26 @@ defmodule Rail.Issues.Actions.EditIssue do
   the same project, or clears the parent when empty. Returns the row as it now reads.
   """
   def edit_issue(%Scope{} = scope, %Issue{id: id, project_id: project_id}, %{} = attrs) do
-    # Read again: a page's copy can be a pick behind.
-    current = Repo.one(from(i in Issue, where: i.id == ^id and i.project_id == ^project_id))
-
-    if is_nil(current) or not Scope.can_access_project?(scope, project_id) do
-      {:error, :not_found}
-    else
+    if Scope.can_access_project?(scope, project_id) do
       fn ->
-        changeset = Issue.edit_changeset(current, Map.delete(attrs, "parent_id"))
+        query = from(i in Issue, where: i.id == ^id and i.project_id == ^project_id, lock: "FOR UPDATE")
 
-        with {:ok, changeset} <- put_parent(changeset, current, attrs),
+        with %Issue{} = current <- Repo.one(query) || {:error, :not_found},
+             changeset = Issue.edit_changeset(current, Map.delete(attrs, "parent_id")),
+             {:ok, changeset} <- put_parent(changeset, current, attrs),
              {:ok, issue} <- Repo.update(changeset) do
           issue
         else
-          {:error, changeset} -> Repo.rollback(changeset)
+          {:error, changeset_or_not_found} -> Repo.rollback(changeset_or_not_found)
         end
       end
       |> Repo.transaction()
       |> tap(fn
         {:ok, issue} -> Phoenix.PubSub.broadcast(Rail.PubSub, "issues", {:issue_changed, issue.id})
-        {:error, _changeset} -> :ok
+        {:error, _changeset_or_not_found} -> :ok
       end)
+    else
+      {:error, :not_found}
     end
   end
 
@@ -44,7 +43,6 @@ defmodule Rail.Issues.Actions.EditIssue do
     do: {:ok, put_change(changeset, :parent_id, nil)}
 
   defp put_parent(changeset, %Issue{} = current, %{"parent_id" => parent_id}) when is_binary(parent_id) do
-    # Two tabs making two issues each other's parent take turns here, so the second sees the first's parent.
     Repo.one!(from(p in Project, where: p.id == ^current.project_id, lock: "FOR UPDATE", select: p.id))
     parent = Repo.one(from(i in Issue, where: i.id == ^parent_id and i.project_id == ^current.project_id))
 
@@ -58,7 +56,6 @@ defmodule Rail.Issues.Actions.EditIssue do
 
   defp put_parent(changeset, %Issue{}, %{}), do: {:ok, changeset}
 
-  # The chain from the picked parent up to its root; `union` stops on a loop already in the data.
   defp below_issue?(%Issue{id: issue_id}, %Issue{id: parent_id}) do
     initial = from(i in Issue, where: i.id == ^parent_id, select: %{id: i.id, parent: i.parent_id})
     step = from(i in Issue, join: c in "chain", on: i.id == c.parent, select: %{id: i.id, parent: i.parent_id})

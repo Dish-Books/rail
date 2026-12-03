@@ -74,7 +74,6 @@ defmodule Rail.Triage.Actions.HandleSlackEvent do
     end
   end
 
-  # Someone wrote again in a thread a person set aside, so it is back for review.
   defp reopen(%Thread{dismissed_at: %DateTime{}} = thread) do
     thread |> Ecto.Changeset.change(dismissed_at: nil, dismissed_by_id: nil) |> Repo.update!()
   end

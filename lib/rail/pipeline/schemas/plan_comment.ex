@@ -9,11 +9,12 @@ defmodule Rail.Pipeline.Schemas.PlanComment do
   """
   use Rail.Schema
 
+  import Rail.Pipeline.Utils.CommentImages
+
   alias Rail.Pipeline.Schemas.PlanCommentCapture
   alias Rail.Pipeline.Schemas.Task
   alias Rail.Users.Schemas.User
 
-  # The overlay caps what it reports to the same lengths.
   @selector_max 1_000
   @text_max 200
   @tag_max 64
@@ -50,19 +51,15 @@ defmodule Rail.Pipeline.Schemas.PlanComment do
   schema "plan_comments" do
     field :target, Ecto.Enum, values: @targets
     field :body, :string
-    # Left out of the changeset, so only sending moves it. Queued is in a message still waiting on a working Plan.
+    field :images, {:array, :string}, default: []
     field :status, Ecto.Enum, values: [:unsent, :queued, :sent], default: :unsent
     field :option_key, :string
-    # The overlay's own grammar: a plain id, then tags and positions, so it never needs quoting.
     field :selector, :string
     field :element_text, :string, default: ""
     field :element_tag, :string
-    # A ticket or plan comment's line: what kind it is, its label as the page writes it, and which of the lines that
-    # read the same it is, its text being `element_text` uncut.
     field :element_kind, Ecto.Enum, values: @element_kinds
     field :element_label, :string
     field :element_occurrence, :integer
-    # The custom stage whose file an output comment is on, set by the caller.
     field :custom_stage, :string
 
     embeds_one :capture, PlanCommentCapture, on_replace: :update
@@ -80,7 +77,7 @@ defmodule Rail.Pipeline.Schemas.PlanComment do
     plan_comment
     |> cast(attrs, [:target, :body])
     |> update_change(:body, &String.trim/1)
-    |> validate_required([:target, :body])
+    |> validate_comment_body([:target])
     |> cast_target(attrs)
     |> foreign_key_constraint(:task_id)
     |> foreign_key_constraint(:user_id)
@@ -92,9 +89,8 @@ defmodule Rail.Pipeline.Schemas.PlanComment do
   def edit_changeset(%__MODULE__{} = comment, attrs) do
     comment
     |> cast(attrs, [:body])
-    # A blank text casts to nil, which is refused below.
     |> update_change(:body, &(&1 && String.trim(&1)))
-    |> validate_required([:body])
+    |> validate_comment_body()
   end
 
   @doc """
@@ -107,7 +103,8 @@ defmodule Rail.Pipeline.Schemas.PlanComment do
 
   @doc """
   Writes `comments`, one person's round in `calculate_round/1` order, as the one message Plan is sent, numbered as
-  the tray numbers them. `design` is the task's design as `read_design/2` reads it, for the option's title.
+  the tray numbers them. `design` is the task's design as `read_design/1` reads it, for the option's title. A comment
+  with pictures names their files, which go with the message as its attachments in the same order.
   """
   def calculate_message(comments, design) do
     count = length(comments)
@@ -125,7 +122,8 @@ defmodule Rail.Pipeline.Schemas.PlanComment do
 
   @doc """
   Reads a message `calculate_message/2` wrote back into its count, the groups it names and its sections of numbered
-  comments, or `nil` for any other message.
+  comments, each with its words (`""` when it was pictures alone) and its pictures' file names, or `nil` for any
+  other message.
   """
   def parse_message(text) when is_binary(text) do
     with [heading | rest] <- text |> String.trim() |> String.split("\n"),
@@ -148,7 +146,6 @@ defmodule Rail.Pipeline.Schemas.PlanComment do
       :design ->
         changeset
         |> cast(attrs, [:option_key, :selector, :element_tag])
-        # An element with no text is still an element, so its empty text is kept rather than nulled.
         |> cast(attrs, [:element_text], empty_values: [nil])
         |> update_change(:element_text, &(&1 |> String.split() |> Enum.join(" ") |> String.slice(0, @text_max)))
         |> validate_required([:option_key, :selector, :element_tag])
@@ -192,16 +189,26 @@ defmodule Rail.Pipeline.Schemas.PlanComment do
     Enum.join(["On #{@groups[target]}:" | blocks], "\n\n")
   end
 
-  # The comment is quoted line by line, so no line of it can read as the next comment.
   defp block(%__MODULE__{target: :design} = comment, number) do
     element = if comment.element_text == "", do: "<#{comment.element_tag}>", else: ~s("#{comment.element_text}")
 
-    "#{number}. `#{comment.selector}` #{element}\n#{quoted(comment.body, ">")}"
+    Enum.join(["#{number}. `#{comment.selector}` #{element}" | said(comment)], "\n")
   end
 
-  # The line goes as it read when the comment was written, so Plan knows which one even once it has changed.
   defp block(%__MODULE__{} = comment, number) do
-    "#{number}. #{comment.element_label}\n#{quoted(comment.element_text, "|")}\n#{quoted(comment.body, ">")}"
+    Enum.join(["#{number}. #{comment.element_label}", quoted(comment.element_text, "|") | said(comment)], "\n")
+  end
+
+  defp said(%__MODULE__{body: body, images: images}) do
+    words = if body in [nil, ""], do: [], else: [quoted(body, ">")]
+    words ++ pictures_line(images, words == [])
+  end
+
+  defp pictures_line(images, _alone) when images in [nil, []], do: []
+
+  defp pictures_line(images, alone) do
+    pictures = "#{if length(images) == 1, do: "the picture", else: "the pictures"} #{Enum.join(images, ", ")}"
+    ["#{if alone, do: "The comment is in", else: "With"} #{pictures}, attached below."]
   end
 
   defp quoted(text, mark), do: text |> String.split("\n") |> Enum.map_join("\n", &String.trim_trailing("#{mark} " <> &1))
@@ -235,16 +242,18 @@ defmodule Rail.Pipeline.Schemas.PlanComment do
     case Regex.run(~r/\A(\d+)\. `([^`]+)` (?:"(.*)"|<([A-Za-z][A-Za-z0-9-]*)>)\z/, header) do
       [_all, number, selector | element] ->
         {body, rest} = unquote_lines(rest, ">")
+        {images, rest} = parse_pictures(rest)
 
         comment = %{
           number: String.to_integer(number),
           selector: selector,
           text: Enum.at(element, 0, ""),
           tag: Enum.at(element, 1),
-          body: body
+          body: body || "",
+          images: images
         }
 
-        if body == nil, do: :error, else: parse_comments(rest, :design, [comment | comments])
+        if body == nil and images == [], do: :error, else: parse_comments(rest, :design, [comment | comments])
 
       nil ->
         finish_comments(lines, comments)
@@ -254,16 +263,27 @@ defmodule Rail.Pipeline.Schemas.PlanComment do
   defp parse_comments(["", header | rest] = lines, target, comments) do
     with [_all, number, label] <- Regex.run(~r/\A(\d+)\. (.+)\z/, header),
          {text, rest} when is_binary(text) <- unquote_lines(rest, "|"),
-         {body, rest} when is_binary(body) <- unquote_lines(rest, ">") do
-      comment = %{number: String.to_integer(number), label: label, text: text, body: body}
+         {body, rest} = unquote_lines(rest, ">"),
+         {images, rest} = parse_pictures(rest),
+         true <- body != nil or images != [] do
+      comment = %{number: String.to_integer(number), label: label, text: text, body: body || "", images: images}
       parse_comments(rest, target, [comment | comments])
     else
       nil -> finish_comments(lines, comments)
-      {nil, _rest} -> :error
+      _no_text_or_words -> :error
     end
   end
 
   defp parse_comments(lines, _target, comments), do: finish_comments(lines, comments)
+
+  defp parse_pictures([line | rest] = lines) do
+    case Regex.run(~r/\A(?:With|The comment is in) the pictures? (.+), attached below\.\z/, line) do
+      [_all, files] -> {String.split(files, ", "), rest}
+      nil -> {[], lines}
+    end
+  end
+
+  defp parse_pictures([]), do: {[], []}
 
   defp unquote_lines(lines, mark) do
     {quoted, rest} = Enum.split_while(lines, &String.starts_with?(&1, mark))

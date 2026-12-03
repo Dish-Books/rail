@@ -54,6 +54,9 @@ defmodule Rail.Mcp.Utils.McpTools do
   `@issue_tools` are offered to every role too: `search_issues` finds the project's
   tickets by meaning, and `get_issue` opens one, so no agent drafts what is already tracked.
 
+  `@support_tools` are Plan's: `support_read` reads the support conversation the issue was created from, which the
+  issue references rather than copies.
+
   `@demo_tools` are about a recording. `demo_start` is the camera, and it is the
   agent's to switch on: a run filmed from its first call to its last is a film of
   an agent working out how the application behaves, which is not the demo. So the
@@ -142,6 +145,77 @@ defmodule Rail.Mcp.Utils.McpTools do
     }
   ]
 
+  @device_tools [
+    %{
+      "name" => "device_connect",
+      "description" =>
+        "For QA and the demo on iOS or Android, the device version of browser_connect. Boots your sandbox's own " <>
+          "iOS simulator or Android emulator, installs and opens the app you built, and signs it in with the " <>
+          "project's account seed's test sign-in link. Drive it with Maestro (`maestro test <flow>.yaml`); " <>
+          "`qa_shot`, `save_screen` and the demo tools take their pictures and video from it.",
+      "inputSchema" => %{
+        "type" => "object",
+        "properties" => %{
+          "app" => %{
+            "type" => "string",
+            "description" =>
+              "The absolute path of the app you built: an `.app` bundle for the simulator or an `.apk` for the " <>
+                "emulator. Left out, the device boots with nothing installed."
+          }
+        }
+      }
+    }
+  ]
+
+  @mac_tools [
+    %{
+      "name" => "mac_connect",
+      "description" =>
+        "Borrow a Mac for iOS or Android: its iOS Simulator, Android emulator, Xcode and Android SDK, as your task's " <>
+          "own macOS user. Puts an SSH key and config in your sandbox, so `ssh -F /tmp/rail-mac/config mac '<command>'` " <>
+          "runs a command there, `rsync -e 'ssh -F /tmp/rail-mac/config'` copies your checkout over, and `ssh -R` lets " <>
+          "the simulator reach your app's server. A Mac serves one task at a time, so this waits while another holds " <>
+          "it. It is yours until your turn ends or you call mac_release.",
+      "inputSchema" => %{
+        "type" => "object",
+        "properties" => %{
+          "platform" => %{
+            "type" => "string",
+            "enum" => ["ios", "android"],
+            "description" => "Which simulator you need. Left out, the platform you check."
+          }
+        }
+      }
+    },
+    %{
+      "name" => "mac_release",
+      "description" =>
+        "Give the Mac back as soon as you are done with it, so another task can use it. Your files there stay for " <>
+          "your next mac_connect.",
+      "inputSchema" => %{"type" => "object", "properties" => %{}}
+    }
+  ]
+
+  @platform_tools [
+    %{
+      "name" => "run_platform_check",
+      "description" =>
+        "Run a build or test command for a platform this change spans, against your checkout as it is now. For " <>
+          "iOS or Android it runs on a Mac Rail lends the task for it, with that platform's environment, after " <>
+          "your checkout is copied there; for web, in your own pod. Waits for it, and for a free Mac first, and " <>
+          "returns the end of its output and its exit status. Use it for what your pod cannot build, such as " <>
+          "`xcodebuild`.",
+      "inputSchema" => %{
+        "type" => "object",
+        "properties" => %{
+          "platform" => %{"type" => "string", "enum" => ["web", "ios", "android"]},
+          "command" => %{"type" => "string", "description" => "A shell command, run from the checkout's root."}
+        },
+        "required" => ["platform", "command"]
+      }
+    }
+  ]
+
   @qa_tools [
     %{
       "name" => "qa_plan",
@@ -227,7 +301,7 @@ defmodule Rail.Mcp.Utils.McpTools do
       "description" =>
         "Photograph one screen state the change affects and save it as that state's image for HEAD's commit and " <>
           "this round. It replaces the state's earlier picture. Take it of the state as the change leaves it, under the " <>
-          "same `key` every round. Refused while the worktree has uncommitted changes, and for a picture all one color, " <>
+          "same `key` every round. Refused while the checkout has uncommitted changes, and for a picture all one color, " <>
           "which keeps the earlier one. Returns the path, which a finding can cite as evidence, with the picture attached.",
       "inputSchema" => %{
         "type" => "object",
@@ -310,12 +384,11 @@ defmodule Rail.Mcp.Utils.McpTools do
   ]
 
   @range %{
-    "file" => %{"type" => "string", "description" => "Relative to the worktree."},
+    "file" => %{"type" => "string", "description" => "Relative to the checkout's root."},
     "line" => %{"type" => "integer", "description" => "The first line, a positive whole number."},
     "end_line" => %{"type" => "integer", "description" => "The last line, when it spans more than one."}
   }
 
-  # Plan's, and the review agent's once a person asks for the picked design to change.
   @design_tools [
     %{
       "name" => "save_design_option",
@@ -406,7 +479,7 @@ defmodule Rail.Mcp.Utils.McpTools do
           "kind" => %{"type" => "string", "enum" => ["code", "screen"], "description" => "In the diff, or on screen."},
           "raised_by" => %{
             "type" => "string",
-            "enum" => ["code_reviewer", "explorer", "review_lead"],
+            "enum" => ["code_reviewer", "explorer", "review_lead", "coderabbit"],
             "description" => "Who found it."
           },
           "title" => %{
@@ -452,7 +525,7 @@ defmodule Rail.Mcp.Utils.McpTools do
           "evidence" => %{
             "type" => "array",
             "description" =>
-              "At least one piece: a `code` range in the worktree, a file in the QA folder as `path`, such as " <>
+              "At least one piece: a `code` range in the checkout, a file in the QA folder as `path`, such as " <>
                 "a picture qa_shot saved or a log a pass wrote, which Rail attaches to the finding, or a small " <>
                 "value as `text`.",
             "items" => %{
@@ -750,6 +823,17 @@ defmodule Rail.Mcp.Utils.McpTools do
     }
   ]
 
+  @support_tools [
+    %{
+      "name" => "support_read",
+      "description" =>
+        "Read the support conversation this issue was created from, as it stands now: every message between the " <>
+          "customer and the support team, oldest first, with who wrote it, as what and when, internal notes included. " <>
+          "Says so when the issue did not come from support.",
+      "inputSchema" => %{"type" => "object", "properties" => %{}}
+    }
+  ]
+
   @doc """
   The tools Rail serves this run itself: the save tools each agent hands its output over with, the browser for
   the four that drive the app, `ask_questions` for the agents a person talks to, and the knowledge base and the
@@ -757,16 +841,24 @@ defmodule Rail.Mcp.Utils.McpTools do
   task its proposals with `save_learning_proposal`.
   """
   def mcp_tools(%Role{stage: :plan}),
-    do: @browser_tools ++ @design_tools ++ @plan_tools ++ @question_tools ++ @knowledge_tools ++ @issue_tools
+    do:
+      @browser_tools ++
+        @design_tools ++ @plan_tools ++ @support_tools ++ @question_tools ++ @knowledge_tools ++ @issue_tools
 
   def mcp_tools(%Role{stage: :engineer}),
-    do: @browser_tools ++ @report_tools ++ @question_tools ++ @knowledge_tools ++ @issue_tools
+    do:
+      @browser_tools ++
+        @mac_tools ++ @platform_tools ++ @report_tools ++ @question_tools ++ @knowledge_tools ++ @issue_tools
 
-  def mcp_tools(%Role{stage: :qa}), do: @browser_tools ++ @qa_tools ++ @report_tools ++ @knowledge_tools ++ @issue_tools
+  def mcp_tools(%Role{stage: :qa}),
+    do: @browser_tools ++ @device_tools ++ @mac_tools ++ @qa_tools ++ @report_tools ++ @knowledge_tools ++ @issue_tools
+
   def mcp_tools(%Role{stage: :review}), do: @report_tools ++ @knowledge_tools ++ @issue_tools
 
   def mcp_tools(%Role{stage: :demo}),
-    do: @browser_tools ++ @demo_tools ++ @demo_report_tools ++ @knowledge_tools ++ @issue_tools
+    do:
+      @browser_tools ++
+        @device_tools ++ @mac_tools ++ @demo_tools ++ @demo_report_tools ++ @knowledge_tools ++ @issue_tools
 
   def mcp_tools(%Role{stage: :review_lead}),
     do: @review_lead_tools ++ @design_tools ++ @question_tools ++ @knowledge_tools ++ @issue_tools

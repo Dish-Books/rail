@@ -7,7 +7,6 @@ defmodule RailWeb.Components.Nav do
   alias Rail.Scope
   alias Rail.Users
   alias RailWeb.Components.CaptureIssueModal
-  alias RailWeb.Components.TodosPanel
   alias RailWeb.UserAuth
 
   attr :current_section, :atom, required: true
@@ -23,11 +22,8 @@ defmodule RailWeb.Components.Nav do
       data-qa="navigation_rail"
       class="flex flex-col items-center h-full w-12 shrink-0 border-r border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 select-none"
     >
-      <!-- Top Group: Logo and Destinations -->
       <div class="flex flex-col items-center space-y-3 py-2">
-        <!-- Brand / Leading -->
         <div class="flex items-center py-1">
-          <!-- No hover background, so the way home does not read as another destination. -->
           <.link
             navigate={UserAuth.home_path(@current_scope)}
             id="app-brand"
@@ -54,7 +50,6 @@ defmodule RailWeb.Components.Nav do
           </.link>
         </div>
 
-        <!-- Destinations List -->
         <nav class="flex flex-col space-y-1" id="nav-destinations" aria-label="Main Navigation">
           <.nav_item
             :if={Users.can?(@current_scope, :overview, :view)}
@@ -114,6 +109,17 @@ defmodule RailWeb.Components.Nav do
           />
 
           <.nav_item
+            :if={Users.can?(@current_scope, :issues, :view)}
+            section={:initiatives}
+            active={@current_section == :initiatives}
+            label="Initiatives"
+            icon_active="pi-flag-banner-fill"
+            icon_inactive="pi-flag-banner"
+            href={~p"/initiatives"}
+            attention_count={0}
+          />
+
+          <.nav_item
             :if={Users.can?(@current_scope, :learnings, :view)}
             section={:learnings}
             active={@current_section == :learnings}
@@ -148,6 +154,7 @@ defmodule RailWeb.Components.Nav do
                 :roles,
                 :backends,
                 :mcp_servers,
+                :hosts,
                 :slack_workspaces,
                 :intercom_workspaces
               ]
@@ -218,7 +225,6 @@ defmodule RailWeb.Components.Nav do
     selected_project = Enum.find(assigns.projects, &(&1.id == assigns.current_project_id))
     assigns = assign(assigns, :active_projects, active_projects)
     assigns = assign(assigns, :selected_project, selected_project)
-    # A created issue opens on the issue page, which a role without Issues cannot open.
     assigns = assign(assigns, :show_new_issue, Users.can?(assigns.current_scope, :issues, :view))
 
     ~H"""
@@ -228,7 +234,6 @@ defmodule RailWeb.Components.Nav do
       phx-hook="Shortcuts"
       class="h-11 px-4 flex items-center justify-between border-b border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 shrink-0"
     >
-      <!-- Left Group: Section Title & Project Filter -->
       <div class="flex items-center space-x-4">
         <h1
           id="section-title"
@@ -238,8 +243,6 @@ defmodule RailWeb.Components.Nav do
           {section_title(@current_section)}
         </h1>
 
-        <!-- Project Switcher Pill Button -->
-        <!-- On the wrapper, so clicking the button toggles it shut rather than closing and reopening it. -->
         <div
           id="project-switcher"
           class="relative"
@@ -278,7 +281,6 @@ defmodule RailWeb.Components.Nav do
             <.icon name="pi-caret-up-down" class="h-3.5 w-3.5 text-slate-500 dark:text-slate-400" />
           </button>
 
-          <!-- Project Switcher Dropdown Dialog -->
           <div
             :if={@show_project_switcher}
             id="project-switcher-dialog"
@@ -291,7 +293,6 @@ defmodule RailWeb.Components.Nav do
               Projects
             </div>
 
-            <!-- All Projects Option -->
             <button
               type="button"
               id="project-option-all"
@@ -315,7 +316,6 @@ defmodule RailWeb.Components.Nav do
               </span>
             </button>
 
-            <!-- Project Options -->
             <div class="mt-1 max-h-56 overflow-y-auto space-y-0.5" id="project-options-list">
               <button
                 :for={project <- @active_projects}
@@ -351,11 +351,7 @@ defmodule RailWeb.Components.Nav do
         </div>
       </div>
 
-      <!-- Right Group: To-dos, New Issue & Theme Toggle -->
       <div class="flex items-center space-x-2">
-        <.live_component module={TodosPanel} id={TodosPanel.id()} current_scope={@current_scope} />
-
-        <!-- New Issue Button -->
         <button
           :if={@show_new_issue}
           type="button"
@@ -370,7 +366,6 @@ defmodule RailWeb.Components.Nav do
           <span class="hidden sm:inline">New Issue</span>
         </button>
 
-        <!-- Theme Toggle Button -->
         <button
           type="button"
           id="theme-toggle-button"
@@ -384,7 +379,6 @@ defmodule RailWeb.Components.Nav do
           <.icon :if={@theme != "dark"} name="pi-moon" class="h-4 w-4 text-slate-700" />
         </button>
 
-        <!-- User Menu Button -->
         <.link
           navigate={~p"/settings/connected-accounts"}
           id="user-menu-button"
@@ -396,7 +390,6 @@ defmodule RailWeb.Components.Nav do
           <.icon name="pi-user-circle" class="h-4 w-4 text-slate-500 dark:text-slate-400" />
         </.link>
 
-        <!-- Sign Out Button. Ends the Rail session; the GitHub account it was signed in with is untouched. -->
         <.link
           href={~p"/auth/logout"}
           id="sign-out-button"
@@ -428,6 +421,7 @@ defmodule RailWeb.Components.Nav do
 
   defp section_title(:overview), do: "Overview"
   defp section_title(:issues), do: "Issues"
+  defp section_title(:initiatives), do: "Initiatives"
   defp section_title(:sandboxes), do: "Sandboxes"
   defp section_title(:support), do: "Support"
   defp section_title(:triage), do: "Triage"
@@ -444,6 +438,7 @@ defmodule RailWeb.Components.Nav do
               :roles,
               :backends,
               :mcp_servers,
+              :hosts,
               :slack_workspaces,
               :intercom_workspaces
             ], do: "Settings"

@@ -50,7 +50,6 @@ defmodule Rail.Mcp.Actions.CheckRunTools do
     end
   end
 
-  # A refresh the token endpoint turns down is a grant that is gone, not an outage.
   defp reconnect?(reason) when reason in [:not_connected, :token_expired, :unauthorized], do: true
   defp reconnect?({:mcp_oauth_error, status, _body}) when status in [400, 401], do: true
   defp reconnect?(_reason), do: false

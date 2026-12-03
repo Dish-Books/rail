@@ -74,7 +74,6 @@ defmodule RailWeb.OAuthAuthorizationControllerTest do
       |> post(~p"/mcp", Jason.encode!(message))
     end
 
-    # Anubis answers a request on the event stream: the message is the `data:` line.
     read = fn conn ->
       [data] = for "data: " <> data <- conn |> response(200) |> String.split("\n"), do: data
       Jason.decode!(data)
@@ -103,12 +102,21 @@ defmodule RailWeb.OAuthAuthorizationControllerTest do
 
     assert [
              "create_comment",
+             "create_initiative",
              "create_issue",
+             "decide_finding",
+             "delete_initiative",
+             "get_initiative",
              "get_issue",
              "list_cycles",
+             "list_findings",
+             "list_initiatives",
              "list_issues",
              "list_projects",
+             "list_tasks",
+             "post_initiative_update",
              "search_issues",
+             "update_initiative",
              "update_issue"
            ] =
              tools |> Enum.map(& &1["name"]) |> Enum.sort()

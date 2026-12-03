@@ -40,8 +40,6 @@ defmodule Rail.Issues.Actions.CloseCycleDay do
     Enum.each(closing, &close_cycle(project_id, &1, cycles, today))
   end
 
-  # A missed day takes the figures as they stand now, the only ones Rail still has. Returns the cycles it recorded the
-  # last day of.
   defp record_days(project_id, cycles, yesterday) do
     started = Enum.filter(cycles, &(Date.compare(&1.starts_on, yesterday) != :gt))
     ids = Enum.map(started, & &1.id)
@@ -82,7 +80,6 @@ defmodule Rail.Issues.Actions.CloseCycleDay do
     Repo.insert_all(CycleDay, days, on_conflict: :nothing, conflict_target: [:cycle_id, :day])
   end
 
-  # The current cycle is the first that has not ended: the running one, or else the next to start.
   defp schedule_ahead(project_id, cycles, today) do
     current = Enum.find(cycles, &(Cycle.calculate_status(&1, today) != :ended))
     ahead = current && Enum.count(cycles, &Date.after?(&1.starts_on, current.ends_on))
@@ -95,7 +92,6 @@ defmodule Rail.Issues.Actions.CloseCycleDay do
 
   defp insert_next(project_id, nil, today), do: insert_cycle(project_id, today, Date.add(today, @first_length - 1))
 
-  # Each copies the length of the latest, so editing the last cycle sets the length of those after it.
   defp insert_next(project_id, %Cycle{} = latest, today) do
     starts_on = Enum.max([Date.add(latest.ends_on, 1), today], Date)
     insert_cycle(project_id, starts_on, Date.add(starts_on, Date.diff(latest.ends_on, latest.starts_on)))
@@ -107,8 +103,6 @@ defmodule Rail.Issues.Actions.CloseCycleDay do
     |> Repo.insert!()
   end
 
-  # The issues are locked as they are read, so a status change at this moment waits and the closing row agrees with
-  # where the issue goes.
   defp close_cycle(project_id, %Cycle{id: cycle_id}, cycles, today) do
     held =
       Repo.all(

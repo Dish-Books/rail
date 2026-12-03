@@ -9,7 +9,6 @@ defmodule Rail.Tools.Utils.GetFollowerPidTest do
   alias Rail.Tools.FollowerSupervisor
   alias Rail.Tools.Schemas.OsProcess
 
-  # A Follower is only registered if a real one starts.
   @moduletag :real_spawn
 
   test "returns nil when no follower is registered" do
@@ -24,9 +23,6 @@ defmodule Rail.Tools.Utils.GetFollowerPidTest do
     stream_path = Path.join(tmp_dir, "stream.ndjson")
     File.write!(stream_path, "")
 
-    # The Follower reads the stream format off the run's role, so the run needs a
-    # real role behind it.
-
     project =
       %Project{}
       |> Project.changeset(%{
@@ -34,8 +30,7 @@ defmodule Rail.Tools.Utils.GetFollowerPidTest do
         github_repo: "org/follower-pid-#{System.unique_integer([:positive])}",
         github_installation_id: System.unique_integer([:positive]),
         key: "FPD",
-        default_branch: "main",
-        clone_path: Path.join(tmp_dir, "clone")
+        default_branch: "main"
       })
       |> Repo.insert!()
 
@@ -69,8 +64,6 @@ defmodule Rail.Tools.Utils.GetFollowerPidTest do
       })
       |> Repo.insert!()
 
-    # The Follower is only looked up, so its first tick is put past the test: that
-    # tick reads the row, and this Follower has no sandbox to read it from.
     {:ok, follower_pid} =
       FollowerSupervisor.start_follower(%{os_process | run: run}, tail_interval_ms: 60_000)
 

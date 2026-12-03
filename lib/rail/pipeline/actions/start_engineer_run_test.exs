@@ -25,22 +25,21 @@ defmodule Rail.Pipeline.Actions.StartEngineerRunTest do
     {:ok, task} = Pipeline.create_task(issue, :engineer)
     on_exit(fn -> File.rm_rf(task.scratch_path) end)
 
-    # Git is only ever asked through Rail.Git, so the worktree is a plain directory, on the commit whose sha is all a's.
-    worktree_path = Path.join(task.scratch_path, "worktree")
-    File.mkdir_p!(worktree_path)
-    {:ok, task} = Pipeline.update_task(task, %{worktree_path: worktree_path})
+    checkout_path = Path.join(task.scratch_path, "worktree")
+    Enum.each([checkout_path, checkout_path <> ".git"], &File.mkdir_p!/1)
+    {:ok, task} = Pipeline.update_task(task, %{checkout_path: checkout_path})
 
-    stub(Git, :branch_fingerprint, fn ^worktree_path ->
+    stub(Git, :branch_fingerprint, fn %{checkout_path: ^checkout_path} ->
       %{head_sha: String.duplicate("a", 40), dirty_digest: String.duplicate("0", 64)}
     end)
 
-    {:ok, run} = Pipeline.start_or_resume_run(task, role, worktree_path)
+    {:ok, run} = Pipeline.start_or_resume_run(task, role, checkout_path)
 
     %{project: project, task: task, run: run}
   end
 
   test "briefs the engineer on the plan it builds and how its commits are handed over", %{
-    task: %Task{worktree_path: worktree_path} = task,
+    task: %Task{checkout_path: checkout_path} = task,
     run: run
   } do
     Repo.insert!(%Round{
@@ -55,9 +54,7 @@ defmodule Rail.Pipeline.Actions.StartEngineerRunTest do
     {:ok, issue} = Issues.get_issue(task.issue_id)
     test_pid = self()
 
-    # Each turn starts on a fresh default branch, committing as the ticket's owner, and opens on whether the
-    # branch is behind it.
-    expect(Rail.Pipeline.Utils.PrepareTurn, :prepare_turn, fn %Run{task: %Task{worktree_path: ^worktree_path}} ->
+    expect(Rail.Pipeline.Utils.PrepareTurn, :prepare_turn, fn %Run{task: %Task{checkout_path: ^checkout_path}} ->
       send(test_pid, :prepared)
       "The branch is behind origin/main.\n\n"
     end)
@@ -89,8 +86,8 @@ defmodule Rail.Pipeline.Actions.StartEngineerRunTest do
       refute prompt =~ "<<'MSG'"
       refute prompt =~ commits_dir
       assert prompt =~ "Git is yours to use, commits included, except for what Rail does for you: no push"
-      assert prompt =~ "Your worktree is #{task.worktree_path}"
-      assert prompt =~ "The branch #{task.worktree_name} is already checked out"
+      assert prompt =~ "Your checkout is #{task.checkout_path}"
+      assert prompt =~ "The branch #{task.branch_name} is already checked out"
       assert prompt =~ "its base is main on remote `origin`"
       assert prompt =~ "Ask everything at once."
       assert prompt =~ "Run every command in the foreground and wait for it"
@@ -104,7 +101,6 @@ defmodule Rail.Pipeline.Actions.StartEngineerRunTest do
     refute File.exists?(commits_dir)
   end
 
-  # Each round starts on a clean conversation, so a later round's brief carries what it fixes with its plan.
   test "a later round carries the findings already on the task and the human's comments with its plan", %{
     task: task,
     run: run
@@ -138,19 +134,13 @@ defmodule Rail.Pipeline.Actions.StartEngineerRunTest do
         evidence: [%{name: "range", kind: :code, file: "lib/a.ex", line: 3}]
       })
 
-    path = Path.join([task.scratch_path, "fix_plans", "TST-1.json"])
-    File.mkdir_p!(Path.dirname(path))
-
-    File.write!(
-      path,
-      Jason.encode!(%{
-        round: 1,
-        plan: "Guard the nil.",
-        saved_at: saved_at,
-        approved_at: "2026-10-12T16:58:00Z",
-        comments: [%{number: 1, kind: "diff", place: "lib/a.ex:3", text: "Name it."}]
-      })
-    )
+    put_fix_plan(task, %{
+      round: 1,
+      plan: "Guard the nil.",
+      saved_at: saved_at,
+      approved_at: "2026-10-12T16:58:00Z",
+      comments: [%{number: 1, kind: "diff", place: "lib/a.ex:3", text: "Name it."}]
+    })
 
     expect(Tools, :start_os_process, fn %Run{} = spawned, ["-p", prompt | _rest] ->
       assert prompt =~ "Guard the nil."
@@ -163,7 +153,6 @@ defmodule Rail.Pipeline.Actions.StartEngineerRunTest do
 
     assert {:ok, %OsProcess{}} = Pipeline.start_engineer_run(run)
 
-    # An Update's round was approved from no fix plan, so the last one's comments are not its to answer.
     Repo.insert!(%Round{
       task_id: task.id,
       number: 3,
@@ -182,7 +171,6 @@ defmodule Rail.Pipeline.Actions.StartEngineerRunTest do
     assert {:ok, %OsProcess{}} = Pipeline.start_engineer_run(run)
   end
 
-  # A task sent straight to Engineer has no plan.
   test "says the ticket is the whole specification when there is no plan", %{run: run} do
     expect(Tools, :start_os_process, fn %Run{} = spawned, argv ->
       assert ["-p", prompt | _rest] = argv
@@ -197,18 +185,14 @@ defmodule Rail.Pipeline.Actions.StartEngineerRunTest do
 
   test "carries the design page the human approved, not just a path to it", %{task: task, run: run} do
     design_dir = Path.join(task.scratch_path, "design")
-    File.mkdir_p!(design_dir)
-
-    File.write!(
-      Path.join(design_dir, "manifest.json"),
-      ~s({"options": [{"key": "cards", "title": "Cards"}, {"key": "table", "title": "Table"}]})
-    )
-
-    # A phone screen is part of the page, so it goes wherever the page does.
     page = ~s(<h1>Invoices</h1>\n<div data-screen="ios" data-state="No invoices"><p>Nothing due</p></div>)
-    File.write!(Path.join(design_dir, "cards.html"), page)
-    File.write!(Path.join(design_dir, "table.html"), "<table>Rejected</table>")
-    File.write!(Path.join(design_dir, "picked"), "cards")
+
+    put_design(
+      task,
+      [%{key: "cards", title: "Cards", html: page}, %{key: "table", title: "Table", html: "<table>Rejected</table>"}],
+      picked: "cards",
+      bucket: stub_bucket()
+    )
 
     expect(Tools, :start_os_process, fn %Run{} = spawned, argv ->
       assert ["-p", prompt | _rest] = argv
@@ -217,7 +201,6 @@ defmodule Rail.Pipeline.Actions.StartEngineerRunTest do
       assert prompt =~ "#{design_dir}/cards.html"
       refute prompt =~ "Rejected"
 
-      # The design is read against the ticket, so it comes before it.
       assert :binary.match(prompt, "</design>") < :binary.match(prompt, "The ticket it was planned from")
 
       {:ok, %OsProcess{run: spawned}}
@@ -226,18 +209,14 @@ defmodule Rail.Pipeline.Actions.StartEngineerRunTest do
     assert {:ok, %OsProcess{run: %Run{}}} = Pipeline.start_engineer_run(run)
   end
 
-  test "leaves a design's large inline images out of the brief and the page on disk as it was", %{
+  test "leaves a design's large inline images out of the brief and the page kept as it was", %{
     task: task,
     run: run
   } do
     design_dir = Path.join(task.scratch_path, "design")
-    File.mkdir_p!(design_dir)
-    File.write!(Path.join(design_dir, "manifest.json"), ~s({"options": [{"key": "cards", "title": "Cards"}]}))
-    File.write!(Path.join(design_dir, "picked"), "cards")
-
     image = "data:image/png;base64," <> String.duplicate("iVBORw0K", 225_000)
     page = ~s|<style>.hero { background:url('#{image}') }</style><h1>Invoices</h1>|
-    File.write!(Path.join(design_dir, "cards.html"), page)
+    put_design(task, [%{key: "cards", title: "Cards", html: page}], picked: "cards", bucket: stub_bucket())
 
     expect(Tools, :start_os_process, fn %Run{} = spawned, argv ->
       assert ["-p", prompt | _rest] = argv
@@ -252,22 +231,19 @@ defmodule Rail.Pipeline.Actions.StartEngineerRunTest do
     end)
 
     assert {:ok, %OsProcess{run: %Run{}}} = Pipeline.start_engineer_run(run)
-    assert File.read!(Path.join(design_dir, "cards.html")) == page
+    assert {:ok, ^page} = Pipeline.get_design_file(task, "cards", :page)
   end
 
   test "keeps a design's inline images of 1 KB or less as they are", %{task: task, run: run} do
-    design_dir = Path.join(task.scratch_path, "design")
-    File.mkdir_p!(design_dir)
-    File.write!(Path.join(design_dir, "manifest.json"), ~s({"options": [{"key": "cards", "title": "Cards"}]}))
-    File.write!(Path.join(design_dir, "picked"), "cards")
-
     icon = "data:image/svg+xml,%3Csvg%20viewBox='0%200%2016%2016'%3E%3Cpath%20d='M2%208h12'/%3E%3C/svg%3E"
     edge = "data:image/gif;base64," <> String.duplicate("R", 1_024 - byte_size("data:image/gif;base64,"))
     note = "data:," <> String.duplicate("a", 2_000)
 
-    File.write!(
-      Path.join(design_dir, "cards.html"),
-      ~s(<img src="#{icon}"><img src="#{edge}"><a href="#{note}">Notes</a>)
+    put_design(
+      task,
+      [%{key: "cards", title: "Cards", html: ~s(<img src="#{icon}"><img src="#{edge}"><a href="#{note}">Notes</a>)}],
+      picked: "cards",
+      bucket: stub_bucket()
     )
 
     expect(Tools, :start_os_process, fn %Run{} = spawned, argv ->
@@ -283,10 +259,8 @@ defmodule Rail.Pipeline.Actions.StartEngineerRunTest do
 
   test "names a design still too large once its images are out by its paths alone", %{task: task, run: run} do
     design_dir = Path.join(task.scratch_path, "design")
-    File.mkdir_p!(design_dir)
-    File.write!(Path.join(design_dir, "manifest.json"), ~s({"options": [{"key": "cards", "title": "Cards"}]}))
-    File.write!(Path.join(design_dir, "picked"), "cards")
-    File.write!(Path.join(design_dir, "cards.html"), "<p>" <> String.duplicate("Invoice row ", 25_001) <> "</p>")
+    html = "<p>" <> String.duplicate("Invoice row ", 25_001) <> "</p>"
+    put_design(task, [%{key: "cards", title: "Cards", html: html}], picked: "cards", bucket: stub_bucket())
 
     expect(Tools, :start_os_process, fn %Run{} = spawned, argv ->
       assert ["-p", prompt | _rest] = argv
@@ -313,13 +287,9 @@ defmodule Rail.Pipeline.Actions.StartEngineerRunTest do
       approved_at: DateTime.utc_now()
     })
 
-    design_dir = Path.join(task.scratch_path, "design")
-    File.mkdir_p!(design_dir)
-    File.write!(Path.join(design_dir, "manifest.json"), ~s({"options": [{"key": "cards", "title": "Cards"}]}))
-    File.write!(Path.join(design_dir, "cards.html"), "<h1>As approved</h1>")
-    File.write!(Path.join(design_dir, "picked"), "cards")
-
-    File.write!(Path.join(design_dir, "cards.html"), "<h1>Revised for the comments</h1>")
+    bucket = stub_bucket()
+    put_design(task, [%{key: "cards", title: "Cards", html: "<h1>As approved</h1>"}], picked: "cards", bucket: bucket)
+    put_bucket_object(bucket, "tasks/#{task.id}/design/cards.html", "text/html", "<h1>Revised for the comments</h1>")
 
     expect(Tools, :start_os_process, fn %Run{} = spawned, argv ->
       assert ["-p", prompt | _rest] = argv
@@ -333,7 +303,6 @@ defmodule Rail.Pipeline.Actions.StartEngineerRunTest do
     assert {:ok, %OsProcess{run: %Run{}}} = Pipeline.start_engineer_run(run)
   end
 
-  # Product can approve straight past design, which leaves nothing on disk to read.
   test "says nothing about a design when there is none", %{task: task, run: run} do
     expect(Tools, :start_os_process, fn %Run{} = spawned, argv ->
       assert ["-p", prompt | _rest] = argv
@@ -346,13 +315,8 @@ defmodule Rail.Pipeline.Actions.StartEngineerRunTest do
     assert {:ok, %OsProcess{run: %Run{}}} = Pipeline.start_engineer_run(run)
   end
 
-  # A design nobody picked is not the approved one, so it is not what gets built.
   test "says nothing about options the human never picked between", %{task: task, run: run} do
-    design_dir = Path.join(task.scratch_path, "design")
-    File.mkdir_p!(design_dir)
-
-    File.write!(Path.join(design_dir, "manifest.json"), ~s({"options": [{"key": "cards", "title": "Cards"}]}))
-    File.write!(Path.join(design_dir, "cards.html"), "<h1>Invoices</h1>")
+    put_design(task, [%{key: "cards", title: "Cards", html: "<h1>Invoices</h1>"}], bucket: stub_bucket())
 
     expect(Tools, :start_os_process, fn %Run{} = spawned, argv ->
       assert ["-p", prompt | _rest] = argv
@@ -364,13 +328,9 @@ defmodule Rail.Pipeline.Actions.StartEngineerRunTest do
     assert {:ok, %OsProcess{run: %Run{}}} = Pipeline.start_engineer_run(run)
   end
 
-  # An option whose page was never written has nothing to hand over.
-  test "says nothing about a design whose page is missing", %{task: task, run: run} do
-    design_dir = Path.join(task.scratch_path, "design")
-    File.mkdir_p!(design_dir)
-
-    File.write!(Path.join(design_dir, "manifest.json"), ~s({"options": [{"key": "cards", "title": "Cards"}]}))
-    File.write!(Path.join(design_dir, "picked"), "cards")
+  test "says nothing about a design whose page the bucket lost", %{task: task, run: run} do
+    stub_bucket()
+    put_design(task, [%{key: "cards", title: "Cards"}], picked: "cards")
 
     expect(Tools, :start_os_process, fn %Run{} = spawned, argv ->
       assert ["-p", prompt | _rest] = argv
@@ -409,6 +369,29 @@ defmodule Rail.Pipeline.Actions.StartEngineerRunTest do
     end)
 
     assert {:ok, %OsProcess{}} = Pipeline.start_engineer_run(run)
+  end
+
+  test "an engineer on a task spanning platforms hears each platform's CI and how to check another platform",
+       %{project: project, task: task, run: run} do
+    {:ok, _project} =
+      Projects.update_project(system_scope(), project, %{
+        ci_command: "mise run ci",
+        platform_settings: [%{platform: :ios, ci_command: "bin/ios-ci"}]
+      })
+
+    {:ok, task} = Pipeline.update_task(task, %{platforms: [:web, :ios], sandbox_platform: :ios})
+
+    expect(Tools, :start_os_process, fn %Run{} = spawned, ["-p", prompt | _rest] ->
+      assert prompt =~
+               "each platform in a sandbox of its own: `mise run ci` for web, `bin/ios-ci` for iOS. If one fails"
+
+      assert prompt =~ "the next run repeats only the platforms that failed or that your fix touches"
+      assert prompt =~ "This change spans web, iOS, and your sandbox is iOS's."
+      assert prompt =~ "call `run_platform_check` with the platform and the command"
+      {:ok, %OsProcess{run: spawned}}
+    end)
+
+    assert {:ok, %OsProcess{}} = Pipeline.start_engineer_run(%{run | task: task})
   end
 
   describe "what the project has learned" do
@@ -478,8 +461,7 @@ defmodule Rail.Pipeline.Actions.StartEngineerRunTest do
     |> Ecto.Changeset.put_embed(:stages, stages)
     |> Repo.update!()
 
-    File.mkdir_p!(Path.join(task.scratch_path, "stages"))
-    File.write!(Path.join([task.scratch_path, "stages", "3-license-check.md"]), "sweet_xml 0.7.5 is AGPL-3.0.\n")
+    put_stage_output(task, 3, "License check", "sweet_xml 0.7.5 is AGPL-3.0.")
 
     expect(Tools, :start_os_process, fn %Run{} = spawned, ["-p", prompt | _rest] ->
       assert prompt =~ ~s(<stage_output stage="License check">\nsweet_xml 0.7.5 is AGPL-3.0.\n</stage_output>)

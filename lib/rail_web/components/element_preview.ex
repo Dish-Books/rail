@@ -5,14 +5,12 @@ defmodule RailWeb.Components.ElementPreview do
   """
   use RailWeb, :html
 
-  # Ahead of the element, so the browser's own margins cannot push it out of the box it was captured at.
   @reset "<style>html,body{margin:0;overflow:hidden}body>*:first-child{margin:0}</style>"
 
   attr :id, :string, required: true
   attr :capture, :map, required: true, doc: "the element's `html`, `width` and `height`, as an observation keeps it"
   attr :class, :any, default: nil
 
-  # The HTML only ever reaches the page as the srcdoc attribute's escaped value.
   def element_preview(assigns) do
     assigns = assign(assigns, :reset, @reset)
 

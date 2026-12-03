@@ -2,10 +2,6 @@ import Config
 
 if config_env() == :dev and File.exists?(".env"), do: Dotenv.load!()
 
-# Tests read no environment of their own. A developer whose shell (or whose
-# parent checkout's .env, which mise loads) carries a real GITHUB_APP_ID would
-# otherwise be running a different suite from CI's, and find a test failing that
-# has nothing to do with their change.
 get_env = fn name, default ->
   if config_env() == :test, do: default, else: System.get_env(name, default)
 end
@@ -22,11 +18,10 @@ config :rail, Rail.Vault,
     aes_gcm: {Cloak.Ciphers.AES.GCM, tag: "AES.GCM.V1", key: Base.decode64!(cloak_key), iv_length: 12}
   ]
 
-# Access signs people in when both are set: the team's bare host, such as `team.cloudflareaccess.com`,
-# and the application's audience tag.
 config :rail, :cloudflare_access,
   team_domain: get_env.("CF_ACCESS_TEAM_DOMAIN", nil),
-  aud: get_env.("CF_ACCESS_AUD", nil)
+  aud: get_env.("CF_ACCESS_AUD", nil),
+  sandbox_aud: get_env.("CF_ACCESS_SANDBOX_AUD", "98745509115be6db9cc2d0df8f46dd3144cd4a0b44de16aa79ee86b39700eb10")
 
 config :rail, :git,
   bot_name: "Rail",
@@ -37,19 +32,15 @@ config :rail, :github,
   private_key: get_env.("GITHUB_APP_PRIVATE_KEY", "test/support/fixtures/github_app.pem"),
   webhook_secret: get_env.("GITHUB_WEBHOOK_SECRET", "github_webhook_secret")
 
-# Goth reads GOOGLE_APPLICATION_CREDENTIALS(_JSON), or the metadata server when neither is set.
 config :rail, :goth_enabled, config_env() == :prod or get_env.("ENABLE_GOTH", nil) == "true"
-
-# The one gate on invoking an agent CLI. Read here so app code never touches the
-# environment directly.
 config :rail, :no_dispatch, get_env.("RAIL_NO_DISPATCH", nil) == "1"
 
-# The private bucket a Rail-tracked issue's screenshots and demo videos are kept in.
-config :rail, :r2,
-  account_id: get_env.("R2_ACCOUNT_ID", "r2_account_id"),
-  bucket: get_env.("R2_BUCKET", "r2_bucket"),
-  access_key_id: get_env.("R2_ACCESS_KEY_ID", "r2_access_key_id"),
-  secret_access_key: get_env.("R2_SECRET_ACCESS_KEY", "r2_secret_access_key")
+config :rail, :object_storage,
+  endpoint: get_env.("STORAGE_ENDPOINT", "https://storage.test"),
+  region: get_env.("STORAGE_REGION", "auto"),
+  bucket: get_env.("STORAGE_BUCKET", "rail_bucket"),
+  access_key_id: get_env.("STORAGE_ACCESS_KEY_ID", if(config_env() == :test, do: "storage_access_key_id")),
+  secret_access_key: get_env.("STORAGE_SECRET_ACCESS_KEY", if(config_env() == :test, do: "storage_secret_access_key"))
 
 config :rail, :slack_oauth,
   client_id: get_env.("SLACK_CLIENT_ID", "slack_client_id"),
@@ -60,10 +51,8 @@ config :ueberauth, Ueberauth.Strategy.Github.OAuth,
   client_secret: get_env.("GITHUB_CLIENT_SECRET", "github_client_secret")
 
 if config_env() == :prod do
-  # JSON lines, so the otel-collector ships level and metadata to PostHog as fields.
   config :logger, :default_handler, formatter: LoggerJSON.Formatters.Basic.new(metadata: :all)
 
-  # Shares dishbooks' PostHog project; `service` tells rail's errors apart there.
   if posthog_api_key = System.get_env("POSTHOG_API_KEY") do
     config :posthog,
       enable: true,
@@ -77,29 +66,64 @@ if config_env() == :prod do
     pool_size: String.to_integer(System.get_env("POOL_SIZE", "10")),
     socket_options: if(System.get_env("ECTO_IPV6") in ~w(true 1), do: [:inet6], else: [])
 
+  case System.get_env("DATABASE_CA_CERT", "") do
+    "" ->
+      :ok
+
+    ca ->
+      pem = if String.contains?(ca, "-----BEGIN"), do: ca, else: File.read!(ca)
+      cacerts = for {:Certificate, der, _} <- :public_key.pem_decode(pem), do: der
+      if cacerts == [], do: raise("DATABASE_CA_CERT holds no PEM certificate")
+
+      config :rail, Rail.Repo, ssl: [verify: :verify_peer, cacerts: cacerts, server_name_indication: :disable]
+  end
+
   config :rail, RailWeb.Endpoint,
     url: [host: System.fetch_env!("PHX_HOST"), port: 443, scheme: "https"],
     http: [ip: {0, 0, 0, 0, 0, 0, 0, 0}, port: String.to_integer(System.get_env("PORT", "4000"))],
     secret_key_base: System.fetch_env!("SECRET_KEY_BASE"),
     server: System.get_env("PHX_SERVER") != nil
 
-  # The release bakes these roots in at build time; a host that keeps state elsewhere points them here.
-  if scratch_root = System.get_env("RAIL_SCRATCH_ROOT"), do: config(:rail, scratch_root: scratch_root)
-  if tasks_root = System.get_env("RAIL_TASKS_ROOT"), do: config(:rail, tasks_root: tasks_root)
+  if cache_root = System.get_env("RAIL_CACHE_ROOT"), do: config(:rail, cache_root: cache_root)
   if backends_root = System.get_env("RAIL_BACKENDS_ROOT"), do: config(:rail, backends_root: backends_root)
+end
 
-  # Compose sets `docker`, so every agent, setup and CI command gets a sandbox of its own.
+if config_env() != :test do
+  if url = System.get_env("RAIL_GITHUB_GIT_URL"), do: config(:rail, github_git_url: url)
+
+  pairs = fn name -> name |> System.get_env("") |> String.split(",", trim: true) |> Enum.map(&String.trim/1) end
+
+  config :rail, :browser, max_per_task: String.to_integer(System.get_env("RAIL_BROWSER_MAX_PER_TASK", "6"))
+
+  config :rail, :k8s,
+    namespace: System.get_env("RAIL_K8S_NAMESPACE", "rail-sandboxes"),
+    storage_class: System.get_env("RAIL_K8S_STORAGE_CLASS"),
+    disk_gb: String.to_integer(System.get_env("RAIL_K8S_DISK_GB", "20")),
+    node_selector: Map.new(pairs.("RAIL_K8S_NODE_SELECTOR"), &(&1 |> String.split("=", parts: 2) |> List.to_tuple())),
+    tolerations:
+      Enum.map(pairs.("RAIL_K8S_TOLERATIONS"), fn toleration ->
+        [pair, effect] = String.split(toleration, ":", parts: 2)
+        [key, value] = String.split(pair, "=", parts: 2)
+        %{"key" => key, "operator" => "Equal", "value" => value, "effect" => effect}
+      end),
+    browser_image: System.get_env("RAIL_K8S_BROWSER_IMAGE", "chromedp/headless-shell:latest"),
+    browser_command: System.get_env("RAIL_K8S_BROWSER_COMMAND", "/headless-shell/headless-shell"),
+    seed_checkout: System.get_env("RAIL_K8S_SEED_CHECKOUT", "/workspace")
+
+  if proxy = System.get_env("RAIL_K8S_PROXY"), do: config(:rail, :kube, proxy: proxy)
+
   config :rail, :sandbox,
-    runtime: if(System.get_env("RAIL_SANDBOX_RUNTIME") == "docker", do: :docker, else: :local),
-    image: System.get_env("RAIL_SANDBOX_IMAGE", "rail-sandbox:latest"),
-    headroom_cpus: String.to_integer(System.get_env("RAIL_SANDBOX_HEADROOM_CPUS", "2"))
-
-  # Under /srv/rail, so the profile and the address Chrome writes into it outlive Rail's container.
-  if browser_root = System.get_env("RAIL_BROWSER_ROOT"), do: config(:rail, :browser, root: browser_root)
-
-  # What the shared Chrome's container reserves, and how many tabs one task holds open in it at once.
-  # A container that already exists keeps what it was created with: remove `rail-browser` to apply a change.
-  config :rail, :browser,
-    cpus: String.to_integer(System.get_env("RAIL_BROWSER_CPUS", "2")),
-    max_per_task: String.to_integer(System.get_env("RAIL_BROWSER_MAX_PER_TASK", "6"))
+    url:
+      if(config_env() == :prod,
+        do: System.fetch_env!("RAIL_SANDBOX_URL"),
+        else: System.get_env("RAIL_SANDBOX_URL", "ws://host.docker.internal:4001/sandbox/socket")
+      ),
+    listen_port: String.to_integer(System.get_env("RAIL_SANDBOX_LISTEN_PORT", "4001")),
+    listen_addresses:
+      "RAIL_SANDBOX_LISTEN_ADDRESSES"
+      |> System.get_env(if(config_env() == :prod, do: "0.0.0.0", else: "127.0.0.1"))
+      |> String.split([",", " "], trim: true),
+    k8s_ready_ms: String.to_integer(System.get_env("RAIL_K8S_READY_MS", "180000")),
+    idle_seconds: String.to_integer(System.get_env("RAIL_SANDBOX_IDLE_SECONDS", "30")),
+    private_networks: "RAIL_PRIVATE_NETWORKS" |> System.get_env("") |> String.split([",", " "], trim: true)
 end

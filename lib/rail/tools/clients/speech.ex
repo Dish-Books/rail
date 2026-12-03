@@ -26,7 +26,6 @@ defmodule Rail.Tools.Clients.Speech do
         base_url: "https://aiplatform.googleapis.com/v1",
         url: "/projects/#{project_id}/locations/global/publishers/google/models/#{@model}:generateContent",
         auth: {:bearer, token},
-        # Gemini 3.8 speaks `text` as a verbatim transcript, so how to say it goes in the part's speech metadata.
         json: %{
           contents: [%{role: "user", parts: [%{text: text, speech_metadata: %{style: @style}}]}],
           generationConfig: %{
@@ -53,7 +52,6 @@ defmodule Rail.Tools.Clients.Speech do
     end
   end
 
-  # The same PCM wrapped in a WAV, with provenance chunks beside it; only its data chunk is the voice.
   defp wav_pcm(<<"RIFF", _size::little-32, "WAVE", chunks::binary>>), do: wav_pcm(chunks, nil)
   defp wav_pcm(_other), do: {:error, {:unexpected_audio, "audio/wav"}}
 
@@ -70,7 +68,6 @@ defmodule Rail.Tools.Clients.Speech do
     end
   end
 
-  # A chunk is padded to an even length.
   defp wav_pcm(<<_id::binary-4, size::little-32, rest::binary>>, format) when byte_size(rest) >= size + rem(size, 2) do
     <<_chunk::binary-size(^size + rem(^size, 2)), rest::binary>> = rest
     wav_pcm(rest, format)
@@ -78,8 +75,6 @@ defmodule Rail.Tools.Clients.Speech do
 
   defp wav_pcm(_truncated, _format), do: {:error, {:unexpected_audio, "audio/wav"}}
 
-  # Goth exits when its server is slow or gone and raises when no credentials resolve; either is a line that
-  # cannot be spoken, not a crash for the encode.
   defp token do
     case Goth.fetch(Rail.Goth) do
       {:ok, %{token: token}} -> {:ok, token}

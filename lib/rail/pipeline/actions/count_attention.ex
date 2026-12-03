@@ -1,9 +1,10 @@
 defmodule Rail.Pipeline.Actions.CountAttention do
   @moduledoc false
 
+  import Rail.Pipeline.Utils.ListWaitingStageRuns
+
   alias Rail.Issues.Schemas.Issue
   alias Rail.Pipeline
-  alias Rail.Pipeline.Schemas.Run
   alias Rail.Pipeline.Schemas.Task
 
   @doc """
@@ -13,19 +14,9 @@ defmodule Rail.Pipeline.Actions.CountAttention do
   """
   def count_attention(opts \\ []) do
     waiting =
-      [
-        project_id: opts[:project_id],
-        owner_user_id: opts[:owner_user_id],
-        preload: [:role, :questions, task: [:issue, :rounds]]
-      ]
-      |> Pipeline.list_runs()
-      |> Enum.group_by(& &1.task_id)
-      |> Enum.count(fn {_task_id, [%Run{task: task} | _rest] = runs} ->
-        case Task.stage_run(%{task | runs: runs}) do
-          %Run{} = run -> Run.needs_attention?(run)
-          nil -> false
-        end
-      end)
+      [project_id: opts[:project_id], owner_user_id: opts[:owner_user_id]]
+      |> list_waiting_stage_runs()
+      |> length()
 
     blocked =
       [
@@ -40,7 +31,6 @@ defmodule Rail.Pipeline.Actions.CountAttention do
     waiting + blocked
   end
 
-  # Only its owner canceling it too lets its split finish, so it waits on them as a run would.
   defp blocked?(%Task{runs: [], issue: %Issue{completed_at: nil, state: state}} = child) when state != :canceled do
     Task.split_blockers(child, child.parent_task.children) != {[], []}
   end

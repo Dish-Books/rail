@@ -13,7 +13,7 @@ defmodule Rail.Pipeline.Actions.SendMessageTest do
 
   setup %{project: project} do
     stub(Rail.Git, :read_default_branch_file, fn _project, path -> {:error, "fatal: path '#{path}' does not exist"} end)
-    stub(Rail.Git, :get_or_create_worktree, fn _project, task -> {:ok, task.worktree_path} end)
+    stub(Rail.Git, :get_or_create_checkout, fn _project, task -> {:ok, task.checkout_path} end)
 
     {:ok, role} = Roles.get_role(project_id: project.id, stage: :engineer)
 
@@ -40,7 +40,6 @@ defmodule Rail.Pipeline.Actions.SendMessageTest do
     run = idle.()
     test = self()
 
-    # The spawn is in the background; waited on, so it never outlives the test's stubs.
     stub(Tools, :start_os_process, fn spawned, _argv ->
       send(test, {:spawned, spawned.id})
       {:ok, %OsProcess{run: spawned}}
@@ -54,9 +53,9 @@ defmodule Rail.Pipeline.Actions.SendMessageTest do
     %Run{id: run_id, task_id: task_id} = run = idle.()
     test = self()
 
-    stub(Rail.Git, :get_or_create_worktree, fn _project, task ->
+    stub(Rail.Git, :get_or_create_checkout, fn _project, task ->
       send(test, :worktree)
-      {:ok, task.worktree_path}
+      {:ok, task.checkout_path}
     end)
 
     stub(Tools, :start_os_process, fn spawned, _argv ->
@@ -66,7 +65,6 @@ defmodule Rail.Pipeline.Actions.SendMessageTest do
 
     with_task_lock(task_id, fn ->
       assert {:ok, :sent, %Run{}} = Pipeline.send_message(system_scope(), run, "Please add a test")
-      # Long enough for a dispatch that took no lock to have made its worktree.
       refute_receive :worktree, 200
       Repo.delete_all(from(r in Run, where: r.id == ^run_id))
     end)
@@ -89,7 +87,6 @@ defmodule Rail.Pipeline.Actions.SendMessageTest do
     assert {:ok, :queued, %Run{pending_chat: "First\n\nSecond"}} = Pipeline.send_message(system_scope(), run, "Second")
   end
 
-  # Everyone on the task reads the same conversation, so each line says who sent it.
   test "the human's words go into the log as they are typed, under who sent them", %{idle: idle} do
     {:ok, run} = idle.() |> Run.changeset(%{status: :running}) |> Repo.update()
     %{user: %{id: user_id}} = scope = user_scope()
@@ -108,13 +105,11 @@ defmodule Rail.Pipeline.Actions.SendMessageTest do
     assert ["[human] One line"] = Enum.map(Pipeline.list_run_events(run), & &1.line)
   end
 
-  test "pictures sent with a message are kept in scratch, logged under who sent them and pointed at in the message", %{
-    task: task,
-    idle: idle
-  } do
+  test "pictures sent with a message are kept in the bucket, logged under who sent them and pointed at in the message",
+       %{task: task, idle: idle} do
     {:ok, run} = idle.() |> Run.changeset(%{status: :running}) |> Repo.update()
     %{user: %{id: user_id}} = scope = user_scope()
-    on_exit(fn -> File.rm_rf(task.scratch_path) end)
+    bucket = stub_bucket()
 
     images = [%{name: "Screenshot.PNG", data: "PNG_BYTES"}, %{name: "photo.jpeg", data: "JPEG_BYTES"}]
     assert {:ok, :queued, %Run{} = queued} = Pipeline.send_message(scope, run, "Look at this", images: images)
@@ -129,8 +124,11 @@ defmodule Rail.Pipeline.Actions.SendMessageTest do
     assert jpeg =~ ~r/\A[0-9a-f-]{36}\.jpeg\z/
     png_path = Path.join([task.scratch_path, "attachments", png])
     jpeg_path = Path.join([task.scratch_path, "attachments", jpeg])
-    assert File.read!(png_path) == "PNG_BYTES"
-    assert File.read!(jpeg_path) == "JPEG_BYTES"
+
+    assert bucket_objects(bucket) == %{
+             "tasks/#{task.id}/attachments/#{png}" => {"image/png", "PNG_BYTES"},
+             "tasks/#{task.id}/attachments/#{jpeg}" => {"image/jpeg", "JPEG_BYTES"}
+           }
 
     pending =
       "Look at this\n[Attached image, open it with Read: #{png_path}]\n[Attached image, open it with Read: #{jpeg_path}]"
@@ -138,9 +136,9 @@ defmodule Rail.Pipeline.Actions.SendMessageTest do
     assert %Run{pending_chat: ^pending} = queued
   end
 
-  test "a message can be pictures alone, but not a file that is not a picture", %{task: task, idle: idle} do
+  test "a message can be pictures alone, but not a file that is not a picture", %{idle: idle} do
     {:ok, run} = idle.() |> Run.changeset(%{status: :running}) |> Repo.update()
-    on_exit(fn -> File.rm_rf(task.scratch_path) end)
+    stub_bucket()
 
     assert {:ok, :queued, %Run{pending_chat: "[Attached image, open it with Read: " <> _path}} =
              Pipeline.send_message(system_scope(), run, "  ", images: [%{name: "shot.webp", data: "WEBP"}])
@@ -153,7 +151,7 @@ defmodule Rail.Pipeline.Actions.SendMessageTest do
 
   test "pictures an earlier send kept go again first, and a name it never kept is refused", %{task: task, idle: idle} do
     {:ok, run} = idle.() |> Run.changeset(%{status: :running}) |> Repo.update()
-    on_exit(fn -> File.rm_rf(task.scratch_path) end)
+    bucket = stub_bucket()
 
     {:ok, :queued, first} = Pipeline.send_message(system_scope(), run, "", images: [%{name: "a.png", data: "A"}])
     {"", [kept]} = Pipeline.split_message_images(first.pending_chat)
@@ -166,7 +164,7 @@ defmodule Rail.Pipeline.Actions.SendMessageTest do
              )
 
     assert {"Again", [^kept, new]} = Pipeline.split_message_images(pending)
-    assert File.read!(Path.join([task.scratch_path, "attachments", new])) == "B"
+    assert bucket_objects(bucket)["tasks/#{task.id}/attachments/#{new}"] == {"image/png", "B"}
 
     for name <- ["../../etc/passwd", "#{Ecto.UUID.generate()}.png"] do
       assert {:error, :attachment_not_found} = Pipeline.send_message(system_scope(), run, "", attachments: [name])
@@ -212,7 +210,6 @@ defmodule Rail.Pipeline.Actions.SendMessageTest do
     assert {:error, :not_found} = Pipeline.send_message(system_scope(), run, "Hello?")
   end
 
-  # Review's fixes are the Review lead's to hand its engineer, so a message here would change the branch behind it.
   test "the engineer's conversation closes once the task leaves Engineer", %{task: task, idle: idle} do
     run = idle.()
     {:ok, _moved} = Pipeline.update_task(task, %{stage: :review})
@@ -244,7 +241,7 @@ defmodule Rail.Pipeline.Actions.SendMessageTest do
     assert {:error, {:invalid_stage, :review}} = Pipeline.send_message(system_scope(), run, "One more thing")
   end
 
-  test "a person's message to the Review lead takes a teammate's ready mark off, so the task leaves the review queue", %{
+  test "a person's message to the Review lead takes a teammate's ready mark off", %{
     project: project,
     task: task
   } do
@@ -262,13 +259,11 @@ defmodule Rail.Pipeline.Actions.SendMessageTest do
         started_at: DateTime.utc_now()
       })
 
-    assert [%Task{id: ^task_id}] = Pipeline.list_tasks(ready: true)
     Phoenix.PubSub.subscribe(Rail.PubSub, "pipeline")
 
     assert {:ok, :queued, %Run{}} = Pipeline.send_message(user_scope(), run, "Keep the edit through the patch back.")
     assert %Task{marked_ready_at: nil} = Repo.reload!(task)
     assert_receive {:pipeline_changed, ^task_id}
-    assert [] = Pipeline.list_tasks(ready: true)
   end
 
   test "Rail answering the Review lead out of past answers leaves the ready mark on", %{project: project, task: task} do

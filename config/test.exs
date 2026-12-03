@@ -14,11 +14,9 @@ config :rail, Rail.Repo,
   password: "postgres",
   hostname: System.get_env("DB_HOST", "localhost"),
   port: String.to_integer(System.get_env("DB_PORT", "5432")),
-  database: "rail_test#{System.get_env("DB_SUFFIX")}#{System.get_env("MIX_TEST_PARTITION")}",
+  database: "rail_test#{System.get_env("MIX_TEST_PARTITION")}",
   pool: Ecto.Adapters.SQL.Sandbox,
   pool_size: System.schedulers_online() * 2,
-  # A test shares its one connection with its LiveViews, which reload on broadcasts from every other
-  # test; under load the default target dropped a reload that was only waiting its turn.
   queue_target: 5_000,
   queue_interval: 10_000
 
@@ -29,23 +27,27 @@ config :rail, RailWeb.Endpoint,
 
 config :rail, :adopt_on_boot, false
 config :rail, :backends_root, Path.join(System.tmp_dir!(), "rail_test_backends")
+config :rail, :claude_proxy, req_options: [plug: {Req.Test, Rail.Tools.SandboxProxy}]
 config :rail, :cloudflare_access, req_options: [plug: {Req.Test, Rail.Users.Clients.CloudflareAccess}, retry: false]
-config :rail, :docker, req_options: [plug: {Req.Test, Rail.Tools.Clients.Docker}, retry: false]
+config :rail, :devtools, req_options: [plug: {Req.Test, Rail.Tools.DevtoolsBridge}, retry: false]
 config :rail, :github, req_options: [plug: {Req.Test, Rail.GitHub.Client}]
 config :rail, :intercom, req_options: [plug: {Req.Test, Rail.Intercom}, retry: false]
+
+config :rail, :kube,
+  service_host: "kube.test",
+  service_port: "443",
+  service_account_dir: Path.expand("../test/fixtures/kube", __DIR__),
+  req_options: [plug: {Req.Test, Rail.Tools.Clients.Kube}]
+
 config :rail, :mcp, req_options: [plug: {Req.Test, Rail.Mcp}, retry: false]
-
-# Every test shares the seeded project, so a broadcast about it stays among the processes of the test that sent it.
+config :rail, :object_storage, req_options: [plug: {Req.Test, Rail.Storage.Clients.ObjectStorage}, retry: false]
 config :rail, :pubsub_dispatcher, RailTest.OwnBroadcasts
-config :rail, :r2, req_options: [plug: {Req.Test, Rail.Issues.Clients.R2}, retry: false]
-
-# A fixed machine, so what fits and what waits does not depend on where the suite runs.
-config :rail, :sandbox, runtime: :local, local_cpus: 4, local_memory_gb: 8, headroom_cpus: 0
 config :rail, :slack, req_options: [plug: {Req.Test, Rail.Slack}, retry: false]
 config :rail, :slack_oauth, req_options: [plug: {Req.Test, Rail.Slack}, retry: false]
 config :rail, :slack_socket, false
 config :rail, :speech, req_options: [plug: {Req.Test, Rail.Tools.Clients.Speech}, retry: false]
 config :rail, :triage_runner, false
 config :rail, :vertex, req_options: [plug: {Req.Test, Rail.Learnings.Clients.Vertex}, retry: false]
+config :rail, admission_lock: :caller
+config :rail, cache_root: Path.join(System.tmp_dir!(), "rail")
 config :rail, dev_routes: true
-config :rail, scratch_root: Path.join(System.tmp_dir!(), "rail")

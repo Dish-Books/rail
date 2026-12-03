@@ -12,10 +12,8 @@ defmodule Rail.Pipeline.Schemas.Question do
   alias Rail.Pipeline.Schemas.Task
   alias Rail.Users.Schemas.User
 
-  # Stands in for each citation while a sent round is read back; no answer holds a control character.
   @cited "\u0001cited\u0001"
 
-  # An asked question was filed mid-turn and joins the round, as pending, when the turn ends.
   @statuses [:asked, :pending, :unanswered, :answered, :dismissed]
 
   @primary_key {:id, UXID, autogenerate: true, prefix: "qst"}
@@ -26,6 +24,7 @@ defmodule Rail.Pipeline.Schemas.Question do
     field :prompt, :string
     field :options, {:array, :string}, default: []
     field :answer, :string
+    field :images, {:array, :string}, default: []
     field :status, Ecto.Enum, values: @statuses, default: :pending
     field :answered_at, :utc_datetime_usec
     field :delivered_at, :utc_datetime_usec
@@ -43,6 +42,7 @@ defmodule Rail.Pipeline.Schemas.Question do
     :prompt,
     :options,
     :answer,
+    :images,
     :status,
     :answered_at,
     :delivered_at,
@@ -85,7 +85,7 @@ defmodule Rail.Pipeline.Schemas.Question do
   answers came from to whose answer it was, as in "Dana's answer on RAIL-31, Oct 2".
   """
   def calculate_answers_message([%__MODULE__{} = question], citations) do
-    "You asked: #{question.prompt}\n#{outcome(question, citations)}"
+    "You asked: #{question.prompt}\n#{outcome(question, citations, "")}"
   end
 
   def calculate_answers_message(round, citations) do
@@ -93,7 +93,7 @@ defmodule Rail.Pipeline.Schemas.Question do
       round
       |> Enum.with_index(1)
       |> Enum.map_join("\n\n", fn {question, index} ->
-        "#{index}. You asked: #{question.prompt}\n   #{outcome(question, citations)}"
+        "#{index}. You asked: #{question.prompt}\n   #{outcome(question, citations, "   ")}"
       end)
 
     "You asked #{length(round)} questions. Answers, in order:\n\n#{body}"
@@ -115,15 +115,13 @@ defmodule Rail.Pipeline.Schemas.Question do
 
   def parse_answers_message(_text, _questions), do: nil
 
-  # A dismissed question never carries a stale answer back to the agent or into Answer instead.
   defp clear_answer_on_dismiss(changeset) do
     case get_change(changeset, :status) do
-      :dismissed -> change(changeset, answer: nil, answered_at: nil)
+      :dismissed -> change(changeset, answer: nil, images: [], answered_at: nil)
       _other -> changeset
     end
   end
 
-  # Once a person answers, the answer is theirs and no longer Rail's.
   defp clear_rail_on_person(changeset) do
     case get_change(changeset, :answered_by_id) do
       user_id when is_binary(user_id) -> put_change(changeset, :answered_by_rail, false)
@@ -131,17 +129,26 @@ defmodule Rail.Pipeline.Schemas.Question do
     end
   end
 
-  defp outcome(%__MODULE__{status: :answered, answered_by_rail: true, answer: answer} = question, citations) do
+  defp outcome(%__MODULE__{status: :answered, answered_by_rail: true, answer: answer} = question, citations, _indent) do
     case Map.fetch(citations, question.suggested_learning_id) do
       {:ok, cited} -> "Answered by Rail from #{cited}: #{answer}"
       :error -> "Answered by Rail from a past answer: #{answer}"
     end
   end
 
-  defp outcome(%__MODULE__{status: :answered, answer: answer}, _citations), do: "The answer is: #{answer}"
-  defp outcome(%__MODULE__{status: :dismissed}, _citations), do: "Dismissed without an answer; carry on without it."
+  defp outcome(%__MODULE__{status: :answered, answer: answer, images: [_some | _more] = images}, _citations, indent) do
+    pictures = "#{if length(images) == 1, do: "the picture", else: "the pictures"} #{Enum.join(images, ", ")}"
 
-  # The round's own message with every citation left open, so what each one said is read off the text that went out.
+    if answer in [nil, ""],
+      do: "The answer is in #{pictures}, attached below.",
+      else: "The answer is: #{answer}\n#{indent}With #{pictures}, attached below."
+  end
+
+  defp outcome(%__MODULE__{status: :answered, answer: answer}, _citations, _indent), do: "The answer is: #{answer}"
+
+  defp outcome(%__MODULE__{status: :dismissed}, _citations, _indent),
+    do: "Dismissed without an answer; carry on without it."
+
   defp parse_round(text, round) do
     citations = Map.new(round, &{&1.suggested_learning_id, @cited})
 
@@ -151,7 +158,6 @@ defmodule Rail.Pipeline.Schemas.Question do
       |> normalized_lines()
       |> String.split(@cited)
 
-    # Matched piece by piece rather than as one regex, which a long enough round makes too large to compile.
     with true <- String.starts_with?(text, first),
          cited when is_list(cited) <- said(String.replace_prefix(text, first, ""), rest) do
       by_rail = for %__MODULE__{status: :answered, answered_by_rail: true} = question <- round, do: question.id
@@ -162,8 +168,6 @@ defmodule Rail.Pipeline.Schemas.Question do
     end
   end
 
-  # What each citation said, given the text after the last piece matched and the pieces after it: a citation is one
-  # line, and the earliest end that lets the rest match is the one taken, as a lazy capture would.
   defp said("", []), do: []
   defp said(_text, []), do: nil
 
@@ -196,7 +200,6 @@ defmodule Rail.Pipeline.Schemas.Question do
     end
   end
 
-  # The log keeps each line of a message without the indent it was sent with.
   defp normalized_lines(text), do: text |> String.split("\n") |> Enum.map_join("\n", &String.trim/1) |> String.trim()
 
   defp asked_before?(%__MODULE__{} = a, %__MODULE__{} = b) do

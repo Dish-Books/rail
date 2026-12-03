@@ -27,8 +27,6 @@ defmodule Rail.Mcp.Actions.ExchangeCode do
     fn ->
       with {:ok, code} <- authenticate_code(params["code"]) do
         cond do
-          # Checked first, so a replay is caught whatever redirect URI or verifier the replayer sends. The revocation
-          # must commit, so it returns `:ok` here and an error below (RFC 6819 §5.2.1.1).
           is_struct(code.consumed_at, DateTime) ->
             revoke_family(code.family_id)
             {:ok, {:replayed, code.user_id}}
@@ -56,7 +54,6 @@ defmodule Rail.Mcp.Actions.ExchangeCode do
     end
   end
 
-  # Locks the code and checks its verifier, but not whether it was used: that is what tells a replay apart.
   defp authenticate_code(plaintext) do
     with {:ok, :authorization_code, selector, verifier} <- parse_token(plaintext),
          %OauthAuthorizationCode{} = code <-

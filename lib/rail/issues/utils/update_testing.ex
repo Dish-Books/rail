@@ -24,7 +24,6 @@ defmodule Rail.Issues.Utils.UpdateTesting do
     end
   end
 
-  # The agent's pass saves under this lock too, so the writing check holds until it has.
   defp apply_change(id, project_id, change) do
     locked = Repo.one(from(i in Issue, where: i.id == ^id and i.project_id == ^project_id, lock: "FOR UPDATE"))
 

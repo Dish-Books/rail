@@ -34,6 +34,7 @@ defmodule RailWeb.Components.Button do
   attr :type, :string, default: "button"
   attr :class, :any, default: nil
   attr :href, :any, default: nil
+  attr :navigate, :any, default: nil
   attr :rest, :global, include: ["disabled", "form", "name", "value", "download", "target", "rel"]
 
   slot :inner_block, required: true
@@ -42,7 +43,7 @@ defmodule RailWeb.Components.Button do
     assigns =
       assign(assigns, :styles, [@base, @sizes[assigns.size], @variants[assigns.variant], assigns.class])
 
-    if is_binary(assigns.href), do: link_button(assigns), else: plain_button(assigns)
+    if is_binary(assigns.href) or is_binary(assigns.navigate), do: link_button(assigns), else: plain_button(assigns)
   end
 
   defp plain_button(assigns) do
@@ -55,7 +56,7 @@ defmodule RailWeb.Components.Button do
 
   defp link_button(assigns) do
     ~H"""
-    <.link class={@styles} href={@href} {@rest}>
+    <.link class={@styles} href={@href} navigate={@navigate} {@rest}>
       {render_slot(@inner_block)}
     </.link>
     """

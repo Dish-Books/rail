@@ -11,8 +11,8 @@ defmodule Rail.Triage.Schemas.ChatMessage do
   schema "triage_chat_messages" do
     field :author, Ecto.Enum, values: [:person, :agent]
     field :text, :string
-    # What a pass changed, such as "Edited the reply · Removed item 3".
     field :changes, :string
+    field :images, {:array, :string}, default: []
 
     belongs_to :thread, Thread
     belongs_to :user, User
@@ -20,11 +20,14 @@ defmodule Rail.Triage.Schemas.ChatMessage do
     timestamps()
   end
 
-  def person_changeset(%Thread{id: thread_id}, %User{id: user_id}, attrs) do
-    %__MODULE__{thread_id: thread_id, user_id: user_id, author: :person}
+  @doc """
+  A person's line, with the names of the pictures saved for it. With a picture the words may be left out.
+  """
+  def person_changeset(%Thread{id: thread_id}, %User{id: user_id}, attrs, images \\ []) do
+    %__MODULE__{thread_id: thread_id, user_id: user_id, author: :person, text: "", images: images}
     |> cast(attrs, [:text])
-    |> update_change(:text, &String.trim/1)
-    |> validate_required([:text])
+    |> then(&if(images == [], do: validate_required(&1, [:text]), else: &1))
+    |> update_change(:text, &String.trim(&1 || ""))
     |> validate_length(:text, max: 4000)
   end
 end

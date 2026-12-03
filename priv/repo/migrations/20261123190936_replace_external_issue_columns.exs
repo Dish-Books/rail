@@ -2,8 +2,6 @@ defmodule Rail.Repo.Migrations.ReplaceExternalIssueColumns do
   @moduledoc false
   use Ecto.Migration
 
-  # Issues point at their cycle and parent by Rail's own ids now. The tracker's ids, its status name and its updated_at
-  # went with Linear and GitHub Issues.
   def up do
     alter table(:issues) do
       add :cycle_id, references(:cycles, on_delete: :nilify_all)
@@ -34,7 +32,6 @@ defmodule Rail.Repo.Migrations.ReplaceExternalIssueColumns do
     end
   end
 
-  # The tracker's ids come back drawn afresh, and its status names and updated_at empty.
   def down do
     alter table(:issue_comments) do
       add :external_id, :text

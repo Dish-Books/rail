@@ -15,8 +15,7 @@ defmodule Rail.Issues.Actions.EditIssueTest do
         github_repo: "example/#{key}",
         github_installation_id: 1,
         key: key,
-        default_branch: "main",
-        clone_path: "/tmp/#{key}"
+        default_branch: "main"
       })
 
     {:ok, issue} = Issues.create_issue(system_scope(), local, %{title: "Filed as it was", description: "Old"})
@@ -81,8 +80,7 @@ defmodule Rail.Issues.Actions.EditIssueTest do
         github_repo: "example/#{key}",
         github_installation_id: 1,
         key: key,
-        default_branch: "main",
-        clone_path: "/tmp/#{key}"
+        default_branch: "main"
       })
 
     {:ok, %Issue{id: elsewhere_id}} = Issues.create_issue(system_scope(), other, %{title: "Elsewhere"})
@@ -113,6 +111,12 @@ defmodule Rail.Issues.Actions.EditIssueTest do
 
     assert {:error, _changeset} = Issues.edit_issue(scope, issue, %{"title" => "Renamed", "parent_id" => child.id})
     assert %Issue{title: "Filed as it was"} = Repo.get!(Issue, issue.id)
+  end
+
+  test "an issue deleted since the page read it is not found", %{issue: issue, scope: scope} do
+    Repo.delete!(issue)
+
+    assert {:error, :not_found} = Issues.edit_issue(scope, issue, %{"title" => "Renamed"})
   end
 
   test "someone who cannot open the project finds nothing", %{issue: issue} do

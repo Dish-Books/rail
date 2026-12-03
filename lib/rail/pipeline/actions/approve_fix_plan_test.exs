@@ -23,21 +23,19 @@ defmodule Rail.Pipeline.Actions.ApproveFixPlanTest do
 
   setup %{project: project} do
     stub(Git, :read_default_branch_file, fn _project, path -> {:error, "fatal: path '#{path}' does not exist"} end)
-    stub(Git, :get_or_create_worktree, fn _project, task -> {:ok, task.worktree_path} end)
-    stub(Git, :branch_fingerprint, fn _worktree_path -> %{head_sha: String.duplicate("a", 40), dirty_digest: "clean"} end)
-    stub(Git, :base_status, fn _worktree_path, _base -> %{behind: false, conflicts: []} end)
+    stub(Git, :get_or_create_checkout, fn _project, task -> {:ok, task.checkout_path} end)
+    stub(Git, :branch_fingerprint, fn _checkout_path -> %{head_sha: String.duplicate("a", 40), dirty_digest: "clean"} end)
+    stub(Git, :base_status, fn _checkout_path, _base -> %{behind: false, conflicts: []} end)
 
     {:ok, role} = Roles.get_role(project_id: project.id, stage: :review_lead)
 
     {:ok, issue} = Issues.create_issue(system_scope(), project, %{title: "Issue", description: "Approve Fix Plan"})
     {:ok, task} = Pipeline.create_task(issue, :review)
-    # Git is stubbed, so the worktree is only ever looked for: a plain directory stands in for it.
-    worktree_path = Path.join(System.tmp_dir!(), "rail_afp_wt_#{System.unique_integer([:positive])}")
-    File.mkdir_p!(worktree_path)
-    on_exit(fn -> File.rm_rf(worktree_path) end)
-    {:ok, task} = Pipeline.update_task(task, %{worktree_path: worktree_path})
+    checkout_path = Path.join(System.tmp_dir!(), "rail_afp_wt_#{System.unique_integer([:positive])}")
+    Enum.each([checkout_path, checkout_path <> ".git"], &File.mkdir_p!/1)
+    on_exit(fn -> File.rm_rf(checkout_path) end)
+    {:ok, task} = Pipeline.update_task(task, %{checkout_path: checkout_path})
     task = Repo.preload(task, :issue)
-    # The round the review read, built on the plan the lead approved.
     Repo.insert!(%Round{task_id: task.id, number: 1, plan: "Filter by vendor.", approved_at: DateTime.utc_now()})
     on_exit(fn -> File.rm_rf(task.scratch_path) end)
 
@@ -99,7 +97,6 @@ defmodule Rail.Pipeline.Actions.ApproveFixPlanTest do
     {:ok, _resaved} = Pipeline.save_fix_plan(task, %{"plan" => @plan, "record_demo" => true})
     {:ok, _marked} = Pipeline.update_task(task, %{marked_ready_at: DateTime.utc_now()})
     Phoenix.PubSub.subscribe(Rail.PubSub, "pipeline")
-    # The start is the job's, committed with the round, so it survives the page that approved.
     reject(Tools, :start_os_process, 2)
 
     assert {:ok, %Run{id: ^run_id}} = Pipeline.approve_fix_plan(ada, run, 2)
@@ -111,21 +108,18 @@ defmodule Rail.Pipeline.Actions.ApproveFixPlanTest do
              Pipeline.list_rounds(task)
 
     assert %Round{approved_at: %DateTime{}, approved_by_id: ^ada_id} = round
-    # Changes are coming, so a task a teammate marked ready is not ready any more.
     assert %Task{stage: :engineer, marked_ready_at: nil} = Repo.reload!(task)
     assert %FixPlan{approved_by: "ada-approve-fix-plan", approved_at: %DateTime{}} = Pipeline.read_fix_plan(task)
     assert_enqueued(worker: StartEngineer, args: %{task_id: task_id})
     assert_received {:pipeline_changed, ^task_id}
   end
 
-  # A branch that cannot merge is no branch to finish, so whatever a project's prompts have the plan say, the round
-  # merges the default branch first, in the files it conflicts in as the plan is approved.
   test "a branch that conflicts with the default branch has the round merge it first, as the saved plan shows", %{
     task: %{id: task_id} = task,
     run: run,
     ada: ada
   } do
-    stub(Git, :base_status, fn _worktree_path, "main" -> %{behind: true, conflicts: ["lib/a.ex"]} end)
+    stub(Git, :base_status, fn _checkout_path, "main" -> %{behind: true, conflicts: ["lib/a.ex"]} end)
 
     assert {:ok, %FixPlan{version: 2, base_conflicts: ["lib/a.ex"]} = saved} =
              Pipeline.save_fix_plan(task, %{"plan" => @plan})
@@ -133,13 +127,11 @@ defmodule Rail.Pipeline.Actions.ApproveFixPlanTest do
     assert %{base_conflicts: ["lib/a.ex"]} = FixPlan.build_sheet(saved)
     assert %FixPlan{base_conflicts: ["lib/a.ex"]} = Pipeline.read_fix_plan(task)
 
-    # The default branch moved on after the save, so the round merges what conflicts as it is approved.
-    stub(Git, :base_status, fn _worktree_path, "main" -> %{behind: true, conflicts: ["lib/a.ex", "lib/b.ex"]} end)
+    stub(Git, :base_status, fn _checkout_path, "main" -> %{behind: true, conflicts: ["lib/a.ex", "lib/b.ex"]} end)
     assert {:ok, %Run{}} = Pipeline.approve_fix_plan(ada, run, 2)
 
     assert [%Round{number: 1}, %Round{number: 2, plan: plan}] = Pipeline.list_rounds(task)
 
-    # A branch far behind can conflict in a great many files, so they are counted, not listed.
     assert plan =~ ~r/\A### Merge `main` first\n\nThe branch conflicts with `origin\/main` in 2 files, so/
     refute plan =~ "lib/b.ex"
 
@@ -153,13 +145,12 @@ defmodule Rail.Pipeline.Actions.ApproveFixPlanTest do
     run: run,
     ada: ada
   } do
-    stub(Git, :base_status, fn _worktree_path, "main" -> %{behind: true, conflicts: []} end)
+    stub(Git, :base_status, fn _checkout_path, "main" -> %{behind: true, conflicts: []} end)
 
     assert {:ok, %Run{}} = Pipeline.approve_fix_plan(ada, run, 1)
     assert [%Round{number: 1}, %Round{number: 2, plan: @plan}] = Pipeline.list_rounds(task)
   end
 
-  # Every agent after reads the criteria as they now stand, and the ticket keeps its design.
   test "a plan that changes the ticket puts it on the new round and the issue once approved", %{
     task: task,
     run: run,
@@ -192,19 +183,11 @@ defmodule Rail.Pipeline.Actions.ApproveFixPlanTest do
     assert %{description: "Filter by tag."} = Repo.reload!(task.issue)
   end
 
-  # The ticket's picture is the design as approved, so a plan that changed it puts the new one up.
   test "a plan that changed the design puts its new picture on the issue once approved", %{task: task, run: run, ada: ada} do
-    dir = Path.join(task.scratch_path, "design")
-    File.mkdir_p!(dir)
-    File.write!(Path.join(dir, "chips.png"), "png bytes")
-    File.write!(Path.join(dir, "chips.html"), "<h1>Chips</h1>")
-
-    File.write!(
-      Path.join(dir, "manifest.json"),
-      Jason.encode!(%{options: [%{key: "chips", title: "Chips", summary: "As a menu now."}]})
+    put_design(task, [%{key: "chips", title: "Chips", summary: "As a menu now.", png: "png bytes"}],
+      picked: "chips",
+      bucket: stub_bucket()
     )
-
-    File.write!(Path.join(dir, "picked"), "chips")
 
     {:ok, _old} =
       Issues.update_issue(task.issue, %{
@@ -224,21 +207,15 @@ defmodule Rail.Pipeline.Actions.ApproveFixPlanTest do
   end
 
   test "a picture the file store refuses still leaves the design's text on the issue", %{task: task, run: run, ada: ada} do
-    dir = Path.join(task.scratch_path, "design")
-    File.mkdir_p!(dir)
-    File.write!(Path.join(dir, "chips.png"), "png bytes")
-    File.write!(Path.join(dir, "chips.html"), "<h1>Chips</h1>")
-
-    File.write!(
-      Path.join(dir, "manifest.json"),
-      Jason.encode!(%{options: [%{key: "chips", title: "Chips", summary: "As a menu now."}]})
+    put_design(task, [%{key: "chips", title: "Chips", summary: "As a menu now.", png: "png bytes"}],
+      picked: "chips",
+      bucket: stub_bucket()
     )
 
-    File.write!(Path.join(dir, "picked"), "chips")
     {:ok, _old} = Issues.update_issue(task.issue, %{description: "Filter by vendor."})
     amended = "### Changes to the plan\n\n- Design: chips become a menu, as Ada asked.\n\n" <> @plan
     {:ok, _saved} = Pipeline.save_fix_plan(task, %{"plan" => amended, "design_changed" => true})
-    expect(Issues, :upload_asset, fn %Issue{}, _name, "image/png", "png bytes" -> {:error, {:r2_error, 500, ""}} end)
+    expect(Issues, :upload_asset, fn %Issue{}, _name, "image/png", "png bytes" -> {:error, {:storage_error, 500, ""}} end)
     reject(Tools, :start_os_process, 2)
 
     assert {:ok, %Run{}} = Pipeline.approve_fix_plan(ada, run, 2)
@@ -250,17 +227,13 @@ defmodule Rail.Pipeline.Actions.ApproveFixPlanTest do
     run: run,
     ada: ada
   } do
-    dir = Path.join(task.scratch_path, "design")
-    File.mkdir_p!(dir)
-    File.write!(Path.join(dir, "chips.png"), "new png bytes")
-    File.write!(Path.join(dir, "chips.html"), "<h1>Chips</h1>")
+    bucket = stub_bucket()
 
-    File.write!(
-      Path.join(dir, "manifest.json"),
-      Jason.encode!(%{options: [%{key: "chips", title: "Chips", summary: "As a menu now."}]})
+    put_design(task, [%{key: "chips", title: "Chips", summary: "As a menu now.", png: "new png bytes"}],
+      picked: "chips",
+      bucket: bucket
     )
 
-    File.write!(Path.join(dir, "picked"), "chips")
     %Issue{identifier: identifier} = issue = Repo.get!(Issue, issue_id)
     assets = "#{RailWeb.Endpoint.url()}/issues/#{issue_id}/assets/"
     old = "#{assets}#{Ecto.UUID.generate()}-#{identifier}-chips.png"
@@ -272,15 +245,15 @@ defmodule Rail.Pipeline.Actions.ApproveFixPlanTest do
     {:ok, _saved} = Pipeline.save_fix_plan(task, %{"plan" => amended, "design_changed" => true})
     reject(Tools, :start_os_process, 2)
 
-    Req.Test.expect(Rail.Issues.Clients.R2, fn conn ->
-      assert %Plug.Conn{method: "PUT", request_path: "/r2_bucket/" <> key} = conn
-      assert {:ok, "new png bytes", conn} = Plug.Conn.read_body(conn)
-      send(self(), {:stored, key})
-      Plug.Conn.send_resp(conn, 200, "")
-    end)
-
     assert {:ok, %Run{}} = Pipeline.approve_fix_plan(ada, run, 2)
-    assert_received {:stored, key}
+
+    assert [key] =
+             for(
+               {key, {"image/png", "new png bytes"}} <- bucket_objects(bucket),
+               not String.starts_with?(key, "tasks/"),
+               do: key
+             )
+
     assert [^issue_id, name] = String.split(key, "/")
     assert name =~ ~r/\A[0-9a-f-]{36}-#{identifier}-chips\.png\z/
     refute assets <> name == old
@@ -310,10 +283,11 @@ defmodule Rail.Pipeline.Actions.ApproveFixPlanTest do
 
     assert {:error, {:fix_plan_replaced, ^saved_at}} = Pipeline.approve_fix_plan(ada, run, 1)
 
-    # A Send of a comment leaves the saved plan covering less than what was sent.
-    path = Path.join([task.scratch_path, "fix_plans", "#{task.issue.identifier}.json"])
-    fix_plan = path |> File.read!() |> Jason.decode!()
-    File.write!(path, Jason.encode!(%{fix_plan | "comments" => [%{number: 1, kind: "diff", text: "Why?"}]}))
+    task
+    |> Pipeline.read_fix_plan()
+    |> Ecto.Changeset.change()
+    |> Ecto.Changeset.put_embed(:comments, [%FixPlan.Comment{number: 1, kind: :diff, text: "Why?"}])
+    |> Repo.update!()
 
     assert {:error, {:fix_plan_not_waiting, :revising}} = Pipeline.approve_fix_plan(ada, run, 2)
     assert %FixPlan{approved_at: nil} = Pipeline.read_fix_plan(task)
@@ -357,21 +331,18 @@ defmodule Rail.Pipeline.Actions.ApproveFixPlanTest do
 
     {:ok, idle} = Pipeline.update_run(working, %{status: :finished})
 
-    # The plan may turn on the answer, so a question still open holds the Approve too.
     question = Repo.insert!(%Question{task_id: task.id, run_id: run.id, prompt: "Which cache?"})
     assert {:error, {:unanswered_questions, 1}} = Pipeline.approve_fix_plan(ada, idle, 1)
     Repo.update!(Question.changeset(question, %{status: :dismissed}))
-    path = Path.join([task.scratch_path, "fix_plans", "#{task.issue.identifier}.json"])
-    fix_plan = path |> File.read!() |> Jason.decode!()
-    File.write!(path, Jason.encode!(%{fix_plan | "plan" => nil, "version" => 0}))
+    fix_plan = Pipeline.read_fix_plan(task)
+    fix_plan |> Ecto.Changeset.change(plan: nil, version: 0) |> Repo.update!()
 
     assert {:error, {:fix_plan_not_waiting, :writing}} = Pipeline.approve_fix_plan(ada, idle, 0)
 
-    File.rm!(path)
+    Repo.delete!(fix_plan)
     assert {:error, :no_fix_plan} = Pipeline.approve_fix_plan(ada, idle, 0)
   end
 
-  # A comment left unsent on the plan asked for a change approving it passed over; one already sent is history.
   test "approving drops every reader's unsent comments on the plan, keeps the sent and the other documents' and tells their authors",
        %{task: %{id: task_id} = task, run: run, ada: ada, ada_id: ada_id} do
     {:ok, %{id: grace_id}} =

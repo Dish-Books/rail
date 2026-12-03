@@ -1,6 +1,7 @@
 defmodule Rail.Issues.Schemas.TestingScenarioTest do
   use ExUnit.Case, async: true
 
+  alias Rail.Issues.Schemas.TestingImage
   alias Rail.Issues.Schemas.TestingScenario
 
   test "the agent's scenario is unmarked, has an id of its own and keeps at most 500 characters" do
@@ -35,5 +36,15 @@ defmodule Rail.Issues.Schemas.TestingScenarioTest do
 
     assert ["Passed", "Failed"] = Enum.map(TestingScenario.results(), &TestingScenario.result_label/1)
     assert TestingScenario.result_label(nil) == "Not marked"
+  end
+
+  test "a scenario holds details when it has a note or a picture, a blank note not counting" do
+    scenario = TestingScenario.agent("Open the export")
+
+    refute TestingScenario.holds_details?(scenario)
+    refute TestingScenario.holds_details?(%{scenario | note: "  \n"})
+    assert TestingScenario.holds_details?(%{scenario | note: "Cut off at 1280"})
+    assert TestingScenario.holds_details?(%{scenario | result: :passed, note: "Kept from when it failed"})
+    assert TestingScenario.holds_details?(%{scenario | images: [%TestingImage{url: "https://r2/a.png", name: "a.png"}]})
   end
 end

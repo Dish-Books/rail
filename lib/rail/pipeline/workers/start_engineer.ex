@@ -23,7 +23,6 @@ defmodule Rail.Pipeline.Workers.StartEngineer do
 
   @impl Oban.Worker
   def perform(%Oban.Job{args: %{"task_id" => task_id} = args, inserted_at: approved_at}) do
-    # Read under the task's lock, so a task discarded or sent back to Plan while the job waited starts nothing.
     with_task_lock(task_id, fn ->
       with %Task{stage: stage, cleaned_up_at: nil} = task <- Repo.get(Task, task_id),
            true <- stage in [:engineer, :custom] or stage in moved_to(args),
@@ -35,12 +34,10 @@ defmodule Rail.Pipeline.Workers.StartEngineer do
     end)
   end
 
-  # Only an approved custom stage's job moves a task on to Plan or Review.
   defp moved_to(%{"stage" => "plan"}), do: [:plan]
   defp moved_to(%{"stage" => "review"}), do: [:review]
   defp moved_to(_args), do: []
 
-  # A round that brought the branch up to date clears its Update, and one that did not may still need it.
   defp start(%Task{stage: :review} = task) do
     {:ok, reviewing} = Pipeline.check_base(task)
     start_checks(reviewing)
@@ -51,9 +48,6 @@ defmodule Rail.Pipeline.Workers.StartEngineer do
     :ok
   end
 
-  # An attempt that died before its spawn left a run with no process, which nothing else recovers; one that
-  # died after it left a process, and starting again would run the stage twice. Processes from before this
-  # approval are an earlier round's, of a task since sent back to Plan.
   defp spawned?(%Task{} = task, approved_at) do
     run_ids = for run <- Repo.preload(task, runs: :role).runs, started_run?(task, run), do: run.id
 
@@ -64,7 +58,6 @@ defmodule Rail.Pipeline.Workers.StartEngineer do
     end)
   end
 
-  # Review's start spawns the checks, not the lead.
   defp started_run?(%Task{stage: :review}, %Run{role: %Role{stage: stage}}), do: stage in Task.check_stages()
   defp started_run?(%Task{} = task, %Run{role: role}), do: Task.works_stage?(task, role)
 end

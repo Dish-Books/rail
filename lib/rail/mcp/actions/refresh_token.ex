@@ -51,7 +51,6 @@ defmodule Rail.Mcp.Actions.RefreshToken do
     end
   end
 
-  # A rotated token presented again was likely stolen, so its family goes.
   defp rotate(_client, %OauthRefreshToken{revoked_at: %DateTime{}} = refresh_token) do
     revoke_family(refresh_token.family_id)
     {:ok, {:reused, refresh_token.user_id}}

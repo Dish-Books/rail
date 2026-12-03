@@ -40,7 +40,6 @@ defmodule Rail.Issues.Utils.WriteIssueStatus do
     end
   end
 
-  # Judged on the locked row, so the daily job's close waits for it and reads where the issue went.
   defp join_running_cycle(attrs, %Issue{} = locked) do
     if Issue.started_state?(attrs[:state]) and not Issue.started_state?(locked.state) do
       today = Date.utc_today()

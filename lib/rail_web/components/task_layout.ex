@@ -13,16 +13,12 @@ defmodule RailWeb.Components.TaskLayout do
 
   attr :task, :any, required: true
   attr :run, :any, default: nil
-  # The status reads the task's stage, whichever tab is open; nil when that stage has no run yet.
   attr :stage_run, :any, required: true
-  # What that run waits on: its place in the line for a sandbox, or `Rail.Tools.get_usage_wait/1`.
   attr :line, :map, default: nil
   attr :title, :string, default: nil
   attr :flush, :boolean, default: false
-  # Said in place of the stage, `%{label:, icon:, class:}`, by a split parent or a child waiting on its
-  # siblings, neither of which has a branch to show yet.
   attr :status, :map, default: nil
-  attr :open_sandboxes, :boolean, default: true, doc: "the reader opens Sandboxes, where the queue line links"
+  attr :open_sandboxes, :boolean, default: true, doc: "the reader opens Sandboxes, where the held line links"
 
   slot :breadcrumb
   slot :meta
@@ -33,7 +29,7 @@ defmodule RailWeb.Components.TaskLayout do
   def task_layout(assigns) do
     assigns =
       assigns
-      |> assign(:sandbox_line, if(is_map_key(assigns.line || %{}, :position), do: assigns.line))
+      |> assign(:sandbox_line, if(held?(assigns.line), do: assigns.line))
       |> assign(:starts_at, if(is_map_key(assigns.line || %{}, :accounts), do: assigns.line.resets_at))
       |> assign(:workflow, if(match?(%Workflow{}, assigns.task.issue.workflow), do: assigns.task.issue.workflow))
 
@@ -120,9 +116,9 @@ defmodule RailWeb.Components.TaskLayout do
             :if={!@status}
             data-qa="task_branch_name"
             class="font-mono truncate min-w-0 max-w-[26rem]"
-            title={@task.worktree_name}
+            title={@task.branch_name}
           >
-            {@task.worktree_name}
+            {@task.branch_name}
           </span>
           <a
             :if={@task.pr_url}
@@ -167,11 +163,8 @@ defmodule RailWeb.Components.TaskLayout do
             class="inline-flex items-center gap-1 text-blue-600 dark:text-blue-400 hover:underline"
           >
             <.icon name="pi-cube" class="size-4" />
-            {format_ordinal(@sandbox_line.position)} in line for {format_reservation(
-              @sandbox_line.os_process
-            )}
+            {held_label(@sandbox_line.os_process)}
           </.link>
-          <%!-- Plain text for a role without Sandboxes, since it still says why the run waits. --%>
           <span
             :if={@sandbox_line && !@open_sandboxes}
             id="task-line"
@@ -179,9 +172,7 @@ defmodule RailWeb.Components.TaskLayout do
             class="inline-flex items-center gap-1"
           >
             <.icon name="pi-cube" class="size-4" />
-            {format_ordinal(@sandbox_line.position)} in line for {format_reservation(
-              @sandbox_line.os_process
-            )}
+            {held_label(@sandbox_line.os_process)}
           </span>
 
           {render_slot(@meta)}
@@ -204,7 +195,6 @@ defmodule RailWeb.Components.TaskLayout do
       </div>
 
       <div class="flex flex-col lg:flex-row flex-1 min-h-0">
-        <!-- A pane that scrolls its own panels wants the column, not a gutter. -->
         <div
           id="task-main-column"
           class={[
@@ -220,10 +210,15 @@ defmodule RailWeb.Components.TaskLayout do
     """
   end
 
-  # A finished review is the one done run that waits on nothing but the merge, so it reads as done.
   defp chip_style(task, run) do
     if ready_to_merge?(task, run),
       do: %{text_class: "text-emerald-600 dark:text-emerald-400", icon: "pi-check-circle"},
       else: run_state_style(run, task)
   end
+
+  defp held?(%{os_process: _held} = line), do: not is_map_key(line, :accounts)
+  defp held?(_line), do: false
+
+  defp held_label(%{platform: platform}) when platform in [:ios, :android], do: "Waiting for the Mac"
+  defp held_label(_os_process), do: "Waiting for its account to sign in"
 end

@@ -1,7 +1,5 @@
 const SCROLL_KEYS = ["PageUp", "PageDown", "Home", "End", "ArrowUp", "ArrowDown", " "];
 
-// Safari can throw a patched or resized scroller back to the top, so the reader's
-// place, taken only from their own scrolling, is put back after a reset to the top.
 export const ChatAutoscroll = {
   mounted() {
     this.follow = true;
@@ -11,7 +9,6 @@ export const ChatAutoscroll = {
     this.pressed = false;
     this.scrollToBottom();
 
-    // Momentum keeps scrolling after the last input, so the reader's own scrolls extend it too.
     this.onRead = () => {
       this.reading = true;
       clearTimeout(this.readingTimer);
@@ -22,7 +19,6 @@ export const ChatAutoscroll = {
       }
     };
 
-    // A held scrollbar thumb or selection drag is the reader's for as long as it is held.
     this.onPress = () => {
       this.pressed = true;
       this.onRead();
@@ -34,7 +30,6 @@ export const ChatAutoscroll = {
       this.onRead();
     };
 
-    // Keys on the body scroll the conversation last clicked; typing in the card or composer does not.
     this.onKey = (event) => {
       const target = event.target;
       const scrolls = target === document.body || this.el.contains(target);
@@ -43,7 +38,6 @@ export const ChatAutoscroll = {
     };
 
     this.onScroll = () => {
-      // A reset fires a scroll event like any other, so it is undone here before it can be recorded.
       if (this.el.scrollTop === 0 && this.place > 0 && !this.reading) {
         this.el.scrollTop = this.place;
         return;
@@ -52,7 +46,6 @@ export const ChatAutoscroll = {
       if (this.reading) this.onRead();
 
       const distance = this.el.scrollHeight - this.el.scrollTop - this.el.clientHeight;
-      // A clamp moves the offset up, so only moving down to the end turns following on.
       this.follow = distance <= 40 && (this.follow || this.el.scrollTop > this.place);
       this.place = this.el.scrollTop;
     };
@@ -71,7 +64,6 @@ export const ChatAutoscroll = {
     this.resized = new ResizeObserver(() => this.restore());
     this.resized.observe(this.el);
 
-    // A picture grows the conversation when it loads, after the scroll that followed it was taken.
     this.onLoad = (event) => {
       if (event.target instanceof HTMLImageElement) this.restore();
     };
@@ -79,7 +71,6 @@ export const ChatAutoscroll = {
     this.el.addEventListener("load", this.onLoad, true);
   },
 
-  // The same scroller serves every stage tab, and another run opens at its end.
   updated() {
     if (this.el.dataset.runId !== this.runId) {
       this.runId = this.el.dataset.runId;

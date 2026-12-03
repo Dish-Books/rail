@@ -6,13 +6,14 @@ defmodule Rail.Pipeline.Actions.SendAnswersTest do
   alias Rail.Learnings.Schemas.Observation
   alias Rail.Pipeline
   alias Rail.Pipeline.Schemas.Question
+  alias Rail.Pipeline.Schemas.TaskAttachment
   alias Rail.Roles
   alias Rail.Tools
   alias Rail.Tools.Schemas.OsProcess
 
   setup %{project: project} do
     stub(Git, :read_default_branch_file, fn _project, path -> {:error, "fatal: path '#{path}' does not exist"} end)
-    stub(Git, :get_or_create_worktree, fn _project, task -> {:ok, task.worktree_path} end)
+    stub(Git, :get_or_create_checkout, fn _project, task -> {:ok, task.checkout_path} end)
 
     {:ok, role} = Roles.get_role(project_id: project.id, stage: :engineer)
     task = learnings_task(project, "SNA-1")
@@ -28,8 +29,6 @@ defmodule Rail.Pipeline.Actions.SendAnswersTest do
 
     test_pid = self()
 
-    # A sent round resumes the run in the background, which each test that sends one waits for, so it never outlives
-    # the test's stubs.
     stub(Tools, :start_os_process, fn spawned, _argv ->
       send(test_pid, {:resumed, spawned.id})
       {:ok, %OsProcess{run: spawned}}
@@ -67,6 +66,48 @@ defmodule Rail.Pipeline.Actions.SendAnswersTest do
              }
            ] =
              Repo.all(from o in Observation, where: o.task_id == ^task.id, preload: :learning)
+  end
+
+  test "an answer's pictures go with the round, named in its answer, and pictures alone teach nothing", %{
+    task: task,
+    run: run
+  } do
+    bucket = stub_bucket()
+    first = Repo.insert!(%Question{task_id: run.task_id, run_id: run.id, prompt: "Which layout?"})
+    second = Repo.insert!(%Question{task_id: run.task_id, run_id: run.id, prompt: "Which colour?"})
+
+    {:ok, %Question{images: [mock]}} =
+      Pipeline.answer_question(system_scope(), first, "", images: [%{name: "m.png", data: "M"}])
+
+    {:ok, %Question{images: [swatch]}} =
+      Pipeline.answer_question(system_scope(), second, "Blue", images: [%{name: "s.jpg", data: "S"}])
+
+    assert {:ok, :sent, _run} = Pipeline.send_answers(system_scope(), Repo.reload!(run))
+    assert_receive {:resumed, _run_id}
+
+    lines = run |> Pipeline.list_run_events() |> Enum.map(& &1.line)
+    assert "[human]    The answer is in the picture #{mock}, attached below." in lines
+    assert "[human]    With the picture #{swatch}, attached below." in lines
+    assert Enum.take(lines, -2) == ["[human-image] #{mock}", "[human-image] #{swatch}"]
+
+    assert %{
+             TaskAttachment.object_key(task.id, mock) => {"image/png", "M"},
+             TaskAttachment.object_key(task.id, swatch) => {"image/jpeg", "S"}
+           } == bucket_objects(bucket)
+
+    assert [%Observation{excerpt: "Blue"}] = Repo.all(from o in Observation, where: o.task_id == ^task.id)
+
+    questions = Repo.all(from q in Question, where: q.run_id == ^run.id)
+
+    message =
+      Enum.map_join(
+        Enum.filter(lines, &String.starts_with?(&1, "[human] ")),
+        "\n",
+        &String.replace_prefix(&1, "[human] ", "")
+      )
+
+    assert [%{question: %Question{images: [^mock]}}, %{question: %Question{images: [^swatch]}}] =
+             Question.parse_answers_message(message, questions)
   end
 
   test "a round that cannot go out learns nothing", %{task: task, run: run} do

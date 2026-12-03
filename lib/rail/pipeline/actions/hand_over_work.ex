@@ -4,15 +4,15 @@ defmodule Rail.Pipeline.Actions.HandOverWork do
   stage: Review, where Rail starts the agents that check the round, or a custom stage placed before it.
   """
 
-  import Rail.Pipeline.Utils.CiPassed
+  import Rail.Pipeline.Utils.CiPlatforms
   import Rail.Pipeline.Utils.OpenPullRequest
+  import Rail.Pipeline.Utils.PassingCi
   import Rail.Pipeline.Utils.StartCi
 
   alias Rail.Git
   alias Rail.Pipeline
   alias Rail.Pipeline.Schemas.Run
   alias Rail.Pipeline.Schemas.Task
-  alias Rail.Projects.Schemas.Project
   alias Rail.Repo
   alias Rail.Roles.Schemas.Role
   alias Rail.Scope
@@ -24,32 +24,31 @@ defmodule Rail.Pipeline.Actions.HandOverWork do
   git, GitHub, CI or review refused. Safe to run again after a push that failed.
   """
   def hand_over_work(%Scope{} = scope, %Run{} = run) do
-    %Run{task: %Task{project: %Project{ci_command: command}} = task} =
+    %Run{task: %Task{} = task} =
       run = Run |> Repo.get!(run.id) |> Repo.preload([:role, task: [:issue, :project]], force: true)
 
     with :ok <- handable(task, run),
          :ok <- Git.check_push(task) do
-      # Set before CI starts, so a CI that finishes fast still finds it.
       flagged = update(run, %{review_on_ci_pass: true})
 
-      if command in [nil, ""] or ci_passed?(task),
-        do: push(scope, flagged),
-        else: run_ci(flagged)
+      cond do
+        ci_platforms(task) == [] -> push(scope, flagged, Git.branch_fingerprint(task)[:head_sha])
+        passed = passing_ci(task) -> push(scope, flagged, passed)
+        true -> run_ci(flagged)
+      end
     end
   end
 
-  # Only the engineer commits, so the branch is its to hand over while the task is at Engineer.
   defp handable(%Task{stage: stage} = task, %Run{role: %Role{stage: role_stage}}) do
     cond do
       {stage, role_stage} != {:engineer, :engineer} -> {:error, {:invalid_stage, stage}}
-      not Git.branch_unpushed?(task.worktree_path) -> {:error, :nothing_to_send}
+      not Git.branch_unpushed?(task) -> {:error, :nothing_to_send}
       true -> :ok
     end
   end
 
-  # Pushed once CI has passed on HEAD, and sent on once pushed; CI's finish does both where it runs.
-  defp push(%Scope{} = scope, %Run{task: %Task{} = task} = run) do
-    case Git.push_branch(scope, task) do
+  defp push(%Scope{} = scope, %Run{task: %Task{} = task} = run, commit) do
+    case Git.push_branch(scope, task, commit) do
       :ok ->
         pushed = %{update(run, %{review_on_ci_pass: false, error: nil}) | task: open_pull_request(task, run)}
         Pipeline.send_to_next_stage(pushed)

@@ -167,7 +167,6 @@ defmodule Rail.Pipeline.Schemas.FixPlanTest do
       assert Enum.any?(errors, &(&1 =~ "has `#### Finding one` under `### What changes`"))
     end
 
-    # A person can ask for a change no finding or comment carries, as with nothing outstanding at Finalize.
     test "a change only a person asked for goes under its own item, and a file for it names it", %{fix_plan: fix_plan} do
       plan =
         "### Changes to the plan\n\n- Criterion 1: a dot, not parentheses.\n\n### What changes\n\n" <>
@@ -258,7 +257,6 @@ defmodule Rail.Pipeline.Schemas.FixPlanTest do
                since_plan: [%{key: "tray-count-skips-finding-comments"}, %{key: "composer-focus"}]
              } = FixPlan.calculate_ruling_changes(saved, task, findings)
 
-      # Sent on, the snapshot matches, but the plan still covers the old rulings.
       sent = %{
         saved
         | findings: [hd(saved.findings), %FixPlan.Finding{key: "composer-focus", title: "Composer keeps focus"}]
@@ -340,7 +338,6 @@ defmodule Rail.Pipeline.Schemas.FixPlanTest do
              } = FixPlan.build_sheet(saved)
     end
 
-    # A Send while the plan waits replaces the snapshot, but the file on screen still says what it was written for.
     test "a plan being revised lays out what it covers, titles kept, and says it no longer covers the round", %{
       fix_plan: fix_plan
     } do

@@ -23,15 +23,10 @@ defmodule Rail.Tools.Utils.CompressTimeline do
   caption is never in it.
   """
 
-  # Long enough that a page settling is seen to settle, short enough that a
-  # still one is not watched.
   @max_hold_ms 1_000
 
-  # Long enough to see the last screen, short enough not to feel like a hang.
   @tail_ms 1_000
 
-  # A page painted this long after the last caption is the run going on past the
-  # walkthrough; one painted sooner is the result the caption announced.
   @past_walkthrough_ms 10_000
 
   @doc """
@@ -61,8 +56,6 @@ defmodule Rail.Tools.Utils.CompressTimeline do
     {cut(held, end_ms), video_times}
   end
 
-  # Squeezing a long still stretch to a second would otherwise slide a page painted
-  # long after the last caption into the video's final second, under that caption.
   defp walkthrough(frames, []), do: frames
 
   defp walkthrough([first | rest], marks) do
@@ -71,11 +64,6 @@ defmodule Rail.Tools.Utils.CompressTimeline do
     [first | Enum.take_while(rest, &(&1.at_ms <= last_said + @past_walkthrough_ms))]
   end
 
-  # In the order they were said, each caption has to wait for the one before it
-  # to have been read. Where it would not have, the picture pauses at the moment
-  # it was said for as long as the difference, which pushes everything after it
-  # along too. What comes back is those pauses, where every caption lands once
-  # they are in, in the order the marks were given, and when the last is read.
   defp readable(spans, marks) do
     {pauses, _shift, read_until, placed} =
       marks
@@ -95,8 +83,6 @@ defmodule Rail.Tools.Utils.CompressTimeline do
     {pauses, Enum.map(0..(length(marks) - 1)//1, &placed[&1]), read_until}
   end
 
-  # A pause is the frame that was showing when the held-back caption was said,
-  # shown for longer; one said before anything was painted waits on the first.
   defp held(spans, pauses) do
     Enum.reduce(pauses, spans, fn {at_ms, wait_ms}, spans ->
       index = Enum.find_index(spans, &showing?(&1, at_ms)) || 0
@@ -107,8 +93,6 @@ defmodule Rail.Tools.Utils.CompressTimeline do
 
   defp last_start(spans), do: spans |> Enum.drop(-1) |> Enum.map(& &1.hold_ms) |> Enum.sum()
 
-  # Every frame that starts before the end is kept, and the last of them is shown
-  # until the end, whether that cuts it short or keeps it up for the last caption.
   defp cut(spans, end_ms) do
     {kept, _video_ms} =
       Enum.reduce_while(spans, {[], 0}, fn span, {kept, video_ms} ->
@@ -124,8 +108,6 @@ defmodule Rail.Tools.Utils.CompressTimeline do
     end)
   end
 
-  # A frame holds as long as it was really on screen, up to a second. The last
-  # one has nothing after it, so it holds the second and lets the end decide.
   defp span(frame, nil, video_ms) do
     %{file: frame.file, at_ms: frame.at_ms, to: nil, real: nil, video_ms: video_ms, hold_ms: @max_hold_ms}
   end
@@ -146,8 +128,6 @@ defmodule Rail.Tools.Utils.CompressTimeline do
   defp showing?(%{to: nil} = span, at_ms), do: span.at_ms <= at_ms
   defp showing?(span, at_ms), do: span.at_ms <= at_ms and at_ms < span.to
 
-  # Within one hold, time is squashed evenly into the hold, so a moment keeps its
-  # place relative to the frames around it. Before the first frame is the start.
   defp video_time(spans, at_ms) do
     case Enum.find(spans, &showing?(&1, at_ms)) do
       %{real: nil} = span -> span.video_ms + min(at_ms - span.at_ms, span.hold_ms)

@@ -1,8 +1,3 @@
-# Hooks run by prek (the Rust pre-commit). mise pins the binary and installs the
-# pre-push shim from its postinstall hook. See docs/local-ci.md.
-#
-# One hook per lane so the terminal names what is in flight. Hooks sharing a
-# priority run concurrently; a lower priority runs first.
 repos:
   - repo: local
     hooks:
@@ -41,6 +36,30 @@ repos:
       - id: lane-credo
         name: "credo/ subproject"
         entry: scripts/ci-lanes.sh lane credo
+        language: system
+        stages: [pre-push]
+        priority: 1
+        pass_filenames: false
+
+      - id: lane-runner
+        name: "runner: gofmt, vet, go test"
+        entry: scripts/ci-lanes.sh lane runner
+        language: system
+        stages: [pre-push]
+        priority: 1
+        pass_filenames: false
+
+      - id: lane-host
+        name: "host: gofmt, vet, go test at 100%"
+        entry: scripts/ci-lanes.sh lane host
+        language: system
+        stages: [pre-push]
+        priority: 1
+        pass_filenames: false
+
+      - id: lane-chart
+        name: "chart: helm lint and unittest"
+        entry: scripts/ci-lanes.sh lane chart
         language: system
         stages: [pre-push]
         priority: 1

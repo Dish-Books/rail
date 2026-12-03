@@ -20,7 +20,7 @@ defmodule Rail.Pipeline.Workers.NotifyOwner do
   def perform(%Oban.Job{args: %{"run_id" => run_id}}) do
     with %Run{task_id: task_id} <- Repo.get(Run, run_id),
          %Task{issue: %Issue{owner_user_id: "" <> owner_id}} = task <-
-           Task |> Repo.get(task_id) |> Repo.preload([:issue, :rounds, runs: [:role, :questions]]),
+           Task |> Repo.get(task_id) |> Repo.preload([:issue, :rounds, :coderabbit_reviews, runs: [:role, :questions]]),
          %Run{id: ^run_id} = run <- Task.stage_run(task),
          true <- Run.needs_attention?(%{run | task: task}),
          state when state in [:blocked, :failed, :done] <- Run.state(run),
@@ -42,7 +42,6 @@ defmodule Rail.Pipeline.Workers.NotifyOwner do
     end
   end
 
-  # Read when the job runs, so turning notifications off, or unlinking Slack, stops what was already queued.
   defp recipient(owner_id) do
     with {:ok, %User{slack_notifications: true, slack_user_id: "" <> _slack_id, slack_team_id: "" <> team_id} = owner} <-
            Users.get_user(id: owner_id),
@@ -65,7 +64,6 @@ defmodule Rail.Pipeline.Workers.NotifyOwner do
     end
   end
 
-  # A changeset blanks an error of whitespace, so there is always a first line to give.
   defp reason(:failed, %Task{stage: stage}, %Run{error: error}) do
     first_line = error |> String.trim() |> String.split("\n") |> hd() |> String.slice(0, 200)
     "#{Task.stage_label(stage)} failed: #{escape(first_line)}"
@@ -73,7 +71,7 @@ defmodule Rail.Pipeline.Workers.NotifyOwner do
 
   defp reason(:done, %Task{stage: :plan, issue: %Issue{} = issue} = task, %Run{}) do
     cond do
-      match?(%{options: [_first | _rest], picked: nil}, Pipeline.read_design(task, pages: false)) -> "Pick a design."
+      match?(%{options: [_first | _rest], picked: nil}, Pipeline.read_design(task)) -> "Pick a design."
       Issue.skips_step?(issue, :architect) -> "The ticket is ready for you to review."
       true -> "The plan is ready for you to review."
     end
@@ -94,7 +92,6 @@ defmodule Rail.Pipeline.Workers.NotifyOwner do
   defp merged_line(%User{} = merger), do: "Merged by #{escape(merger.name || merger.login)}."
   defp merged_line(nil), do: "Merged on GitHub."
 
-  # Slack reads these three as markup in a message's text.
   defp escape(text),
     do: text |> String.replace("&", "&amp;") |> String.replace("<", "&lt;") |> String.replace(">", "&gt;")
 end

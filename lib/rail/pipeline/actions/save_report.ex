@@ -4,23 +4,25 @@ defmodule Rail.Pipeline.Actions.SaveReport do
   relays between agents: a report is how the next one, and the review after it, hears what this one did or saw.
   """
 
-  import Rail.Pipeline.Utils.WriteScratchFile
+  import Rail.Pipeline.Utils.WriteReport
 
   alias Rail.Pipeline
   alias Rail.Pipeline.Schemas.Task
 
   @roles [:engineer, :qa, :review]
+  @platform_roles %{{:qa, :ios} => :qa_ios, {:qa, :android} => :qa_android}
 
   @doc """
-  Saves `report` as `role`'s on `task`. Returns `{:ok, report}` trimmed, or `{:error, :empty_report}`.
+  Saves `report` as `role`'s on `task`, QA's for `platform` when it checks iOS or Android. Returns `{:ok, report}`
+  trimmed, or `{:error, :empty_report}`.
   """
-  def save_report(%Task{} = task, role, report) when role in @roles and is_binary(report) do
+  def save_report(%Task{} = task, role, report, platform \\ nil) when role in @roles and is_binary(report) do
     case String.trim(report) do
       "" ->
         {:error, :empty_report}
 
       trimmed ->
-        write_scratch_file(Path.join([task.scratch_path, "reports", "#{role}.md"]), trimmed <> "\n")
+        :ok = write_report(task, Map.get(@platform_roles, {role, platform}, role), trimmed)
         Pipeline.broadcast_output_saved(task)
         {:ok, trimmed}
     end

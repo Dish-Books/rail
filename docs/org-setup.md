@@ -1,6 +1,6 @@
 # Org and repository setup
 
-What a GitHub org, and each repository in it, needs before Rail can work on it. The machine itself is covered in `docs/machine-setup.md`. Like that file, every step here has a check an LLM agent can run and report on.
+What a GitHub org, and each repository in it, needs before Rail can work on it. Every step here has a check an LLM agent can run and report on.
 
 ## 1. The GitHub App
 
@@ -19,9 +19,10 @@ Create it in the org: Settings > Developer settings > GitHub Apps > New GitHub A
   | Pull requests | Read and write | open, update, mark ready, read reviews |
   | Issues | Read and write | GitHub-tracked projects: issues, comments, `rail:` labels |
   | Workflows | Read and write | only if agents may edit `.github/workflows`; GitHub refuses those pushes without it |
+  | Checks | Read | CodeRabbit's check run, which says when a review Rail asked for is done |
   | Metadata | Read | set by GitHub |
 
-- Subscribe to events: **Issues**, **Issue comment** and **Pull request**, the last so a merge on GitHub finishes a Rail-tracked ticket.
+- Subscribe to events: **Pull request**, so a merge on GitHub finishes its ticket, and **Check run**, so Rail hears when CodeRabbit finishes a review. Rail answers every other event as ignored. The events only show once the webhook is Active.
 - Where can it be installed: only this account.
 
 Then on the App's page:
@@ -44,45 +45,62 @@ Each project picks one, and keeps it once it has issues.
 
 - **GitHub Issues.** Nothing to set up beyond the App's Issues permission and webhook. Saving the project creates nine `rail:` labels in the repository (states and priorities). The Issues page's Sync button pulls every open issue and those closed in the last 30 days; after that, the App's webhook brings each change as it happens. An open issue with no `rail:` label counts as Backlog. Issues are named `<key>#<number>`, such as `foo#267`, and a pull request Rail opens closes its issue on merge (`Closes #N`; on Linear, `Closes ENG-123` does it when the workspace has Linear's GitHub integration).
 - **Linear.** Add the workspace in Settings > Linear Workspaces, then give the project its team key.
-- **Rail.** Rail keeps the issues itself and names them `<key>-<number>`, such as `RAIL-12`, numbering each project from 1. There is no Sync button, since nothing lives elsewhere to pull. A pull request merged on GitHub into the default branch moves its issue to Done. Design screenshots and demo videos go in a Cloudflare R2 bucket, served only through Rail to people who can open the project. In Cloudflare, create a private R2 bucket and an R2 API token with Object Read & Write on that bucket, then set `R2_ACCOUNT_ID`, `R2_BUCKET`, `R2_ACCESS_KEY_ID` and `R2_SECRET_ACCESS_KEY` in Rail's environment (`docs/machine-setup.md`, step 6). Check: approve the plan of a task with a picked design, and its screenshot shows in the design section on the issue page.
+- **Rail.** Rail keeps the issues itself and names them `<key>-<number>`, such as `RAIL-12`, numbering each project from 1. There is no Sync button, since nothing lives elsewhere to pull. A pull request merged on GitHub into the default branch moves its issue to Done. Design screenshots, demo videos and files people attach go in a private bucket, served only through Rail to people who can open the project. Rail reaches it over the S3 API, so Cloudflare R2, Google Cloud Storage or Amazon S3 will do, and only Rail can reach it: no sandbox can. Create a private bucket. On GCS, give Rail's own service account Storage Object Admin on it and set only `STORAGE_ENDPOINT` and `STORAGE_BUCKET`, since Rail signs in as that account with no key. On R2 or S3, also create keys that can read and write the bucket (an R2 API token with Object Read & Write, or an IAM user's access key) and set `STORAGE_ACCESS_KEY_ID` and `STORAGE_SECRET_ACCESS_KEY`, plus `STORAGE_REGION` for S3. Check: approve the plan of a task with a picked design, and its screenshot shows in the design section on the issue page.
 
 ## 4. Preparing each repository
 
-Rail runs every task in its own clone of the project's clone, several at once. Anything a task starts (a dev server, tests) must not collide with another task's.
+Rail runs every task in a pod of its own in its cluster, several at once: a disk holding the task's checkout, and while the task has work the project's image running on it ([docs/sandbox-socket.md](sandbox-socket.md)). Nothing in a pod is shared with another task's, so a task's ports and databases are its own, and a project needs no config to keep tasks apart.
 
-**Isolate ports and databases.** Every process Rail starts in a task's checkout (the setup script, CI, the agents) gets `RAIL_WORKTREE_SLOT`, `RAIL_PORT_BASE` and `RAIL_CLONE_PATH`, the path of the project's clone. Read the first two in the dev and test config. For a Phoenix app:
+**A sandbox image.** Settings › Projects › Sandbox Image names the image every pod of the project runs, and nothing starts without one. The project's own CI builds it from the default branch on every push and pushes it where the cluster can pull it. It holds:
 
-```elixir
-# config/dev.exs
-rail_db_suffix = if slot = System.get_env("RAIL_WORKTREE_SLOT"), do: "_rail#{slot}", else: ""
-# database: "myapp_dev#{rail_db_suffix}"
-port = String.to_integer(System.get_env("PORT") || System.get_env("RAIL_PORT_BASE") || "4000")
+- the project's toolchain, and `git`, `openssh-client`, `rsync` and `bash`;
+- `rail-runner` and `claude`, copied from Rail's runner image: `COPY --from=ghcr.io/dish-books/rail-runner:main /usr/local/bin/ /usr/local/bin/`;
+- a checkout of the default branch at `/workspace`, `.git` and all, with its dependencies fetched and built (`deps`, `_build`, `node_modules`), owned by user 1000.
 
-# config/test.exs: the same suffix on myapp_test, and port RAIL_PORT_BASE + 2
+It runs as user 1000, never root, and Rail runs `rail-runner` in it: its entrypoint is ignored. A new task's checkout starts from `/workspace`, so its first compile only builds what the branch changed, and a support, triage, issue chat or curator pass works on `/workspace` as it is, with no fetch and no setup. Rail's own is `images/rail-sandbox/Dockerfile`.
+
+**Other containers: `.rail/sandbox.yml`.** Rail assumes no database or other service. A project lists what its tasks need beside the runner (Postgres, a PDF renderer, an image service) as containers of the same pod, which its commands reach on `localhost`:
+
+```yaml
+containers:
+  - name: postgres
+    image: pgvector/pgvector:pg17-trixie
+    env: {POSTGRES_PASSWORD: postgres, PGDATA: /var/lib/postgresql/data/pgdata}
+    data: /var/lib/postgresql/data
+    cpu: 0.25
+    memory: 512Mi
+    ready: {exec: [pg_isready, -h, localhost]}
 ```
 
-Outside Rail none of these is set, so nothing changes for people.
+`data` keeps a container's data on the task's disk, so it lasts as long as the checkout. The runner starts once every container is ready. The fields are in [docs/sandbox-socket.md](sandbox-socket.md). Every container runs as user 1000, so an image that needs root at start does not run. A headless Chrome is always there too, on `127.0.0.1:9222`.
 
-**A setup script.** It runs once in each new task's checkout, from its root, before any agent starts there, except Plan's, which starts beside it. It should leave a checkout that can compile, test and serve: fetch dependencies, install assets, create and migrate the databases. Copying `deps`, `_build` and `node_modules` from the project's clone at `$RAIL_CLONE_PATH` (`cp -a --reflink=auto`) makes the first compile incremental. A task's checkout is a clone of its own, so `git worktree list` there lists only the task. Find the project's clone through `RAIL_CLONE_PATH`, and never treat a checkout as the main one while `RAIL_WORKTREE_SLOT` is set. Commit it executable (`chmod +x`); Rail runs it as `./<path>`.
+**A setup script.** It runs once in each new task's checkout, from its root, before any agent starts there, except Plan's, which starts beside it. It should leave a checkout that can compile, test and serve: fetch what the branch changed, create and migrate the databases. Commit it executable (`chmod +x`); Rail runs it as `./<path>`. Rail's own is `scripts/setup.sh`.
 
-**A CI command.** What Rail runs on every commit the engineer finishes, before it is pushed, for example `mix test`.
+Nothing in a pod can install into the image: a tool the branch adds is missing until the image has it, and so is a global install such as `npm install -g`. Install packages into the checkout instead.
+
+The checkout is the pod's own, `.git` and all: Rail never runs git in it. Its `origin` is Rail, which takes pushes to the task's branch only, and fetches `origin/*` as GitHub has them. Commits are signed with the ticket owner's key, which stays with Rail: the pod asks Rail to sign each one. Rail pushes to GitHub itself.
+
+**A CI command.** What Rail runs on every commit the engineer finishes, before it is pushed, for example `mix test`. Rail pushes a commit only once CI has passed on it, and the commit pushed is the one CI ran on. CI runs with no GitHub credential, since it runs the branch's own scripts: it cannot push, and needs nothing private from GitHub. It gets the ticket owner's git identity, and `RAIL_PUSHES_RECEIPT=1`.
+
+**No hooks.** Rail runs none of a project's git hooks, `pre-push` included, in the task's checkout or the project's clone: a hook a branch installs is code an agent may have written, and Rail's git runs beside its GitHub token. Anything a hook did belongs in the CI command. A project whose pre-push hook verified a record of a CI run has CI leave that record instead: when the CI command leaves a ref named `refs/ci-receipts/<tree>` in the checkout, for the tree of the commit it ran on, Rail pushes it with the branch, in one atomic push. It pushes a receipt only for a tree it saw CI pass on, never one for another tree the checkout holds. A CI that pushes its own receipt elsewhere should leave it in the checkout when `RAIL_PUSHES_RECEIPT` is set. Rail's own `scripts/ci.sh` does, and writes one that `pr.yaml` verifies.
+
+**CodeRabbit (optional).** Install the CodeRabbit GitHub App on the repository and commit a `.coderabbit.yaml` that turns automatic reviews off (`reviews.auto_review.enabled: false`), as Rail's own does. Rail pushes every round, and each push would otherwise spend a review from the hourly allowance. A person asks for a review from the task page instead, with a comment from their own GitHub account, so they need GitHub connected. Leave `reviews.review_progress` on: its check run is how Rail knows the review is done.
 
 **Prompts (optional).** A stage runs `.rail/prompts/<stage>.md` from the repository's default branch when it exists, and the role's own prompt otherwise.
 
 These have to be on the default branch: Rail starts every task from it.
 
-Check, in a scratch clone of the project's clone with `RAIL_CLONE_PATH=<the project's clone> RAIL_WORKTREE_SLOT=999 RAIL_PORT_BASE=29900` exported: the setup script exits 0, the CI command passes, and the databases it used carry the `_rail999` suffix. Then delete the scratch clone and drop those databases.
+Check, by running the image with the containers `.rail/sandbox.yml` lists beside it (`docker run --user 1000` on one network will do): in a fresh clone of `/workspace`, the setup script exits 0 and the CI command passes.
 
-## 5. The clone Rail works from
+## 5. The clone Rail keeps
 
-Give Rail a clone of its own; never point it at a checkout someone works in. Rail detaches that checkout's HEAD and force-moves its default branch to `origin`'s on every fetch. It clones each new task from it, and adds worktrees to it for triage threads, curator passes and the toolchain install.
+There is nothing to set up here: Rail keeps its own clone of each project at `<RAIL_CACHE_ROOT>/projects/<project id>`, and clones it again from `https://github.com/<org>/<repo>.git` with the App's token whenever it is missing, since every deploy of Rail's pod wipes its disk. `RAIL_CACHE_ROOT` holds only what Rail rebuilds: the clones, each task's repository (`tasks/`) and scratch folders (`scratch/`).
 
-`origin` decides how Rail authenticates:
+Each task's repository in Rail borrows the clone's objects, and Rail reads the default branch from it. Rail pushes from the clone, never from a task's checkout: it fetches the commit from the task's repository into the clone and pushes it from there, so only the clone's config and the App's token touch `origin`. Each commit Rail pushes is recorded in its database, so a task's repository made again after a wipe starts from the branch as Rail pushed it, and the sandbox's disk syncs the rest back in.
 
-- **HTTPS** (`https://github.com/<org>/<repo>.git`): Rail pushes with the App's token. Works anywhere, including sandboxes and servers.
-- **SSH** (`git@github.com:...` or a host alias from `~/.ssh/config`): git ignores the token and pushes with the SSH key of whoever runs Rail. Works only on that machine, and a passphrase-protected key needs `ssh-agent` running, because Rail runs git with no terminal.
+A project's `.env` (Settings > Projects > `.env`) is kept encrypted in Rail's database, and written into each task's checkout in its sandbox.
 
-Check: `git -C <clone> remote get-url origin` is the URL you meant, and `GIT_TERMINAL_PROMPT=0 git -C <clone> fetch origin` succeeds.
+Check, once the project is registered: within fifteen minutes, or once its first task starts, `<RAIL_CACHE_ROOT>/projects/<project id>` is a clone whose `origin/<default branch>` is GitHub's.
 
 ## 6. Registering the project
 
@@ -97,8 +115,8 @@ Settings > Projects > New Project:
 | Issue Tracker | GitHub Issues, Linear or Rail |
 | Key | Linear: the team's key. GitHub Issues: names its issues (`key#123`), defaults to the repo's name. Rail: names its issues (`KEY-12`). Fixed once there are issues |
 | Linear Workspace | Linear only |
-| Clone Path | the clone from step 5 |
-| Worktree Setup Script | the script from step 4, relative to the repo root |
+| Setup Script | the script from step 4, relative to the repo root |
+| Sandbox Image | the image from step 4 |
 | CI command | from step 4 |
 
 Check, for a GitHub-tracked project: the repository has the nine `rail:` labels within a minute of saving, Sync on the Issues page lists the repository's open issues, and an issue edited on GitHub changes in Rail within seconds. The App's Advanced tab lists each delivery with Rail's response, which is the place to look when one does not.
@@ -107,7 +125,7 @@ Check, for a GitHub-tracked project: the repository has the nine `rail:` labels 
 
 ## 7. Roles
 
-Every stage runs as a role of the project: its agent CLI, model and prompt. A project without a role for a stage cannot start that stage. In Settings > Roles, either copy the roles of a project that has them (Copy roles) or create one per stage. The model each role names must be listed on a signed-in backend (`docs/machine-setup.md`, step 9).
+Every stage runs as a role of the project: its agent CLI, model and prompt. A project without a role for a stage cannot start that stage. In Settings > Roles, either copy the roles of a project that has them (Copy roles) or create one per stage. The model each role names must be listed on a signed-in backend (Settings › Backends).
 
 Check: Settings > Roles lists a role for each of plan, engineer, review, QA and demo for the project, and every model they name appears on a ready backend.
 
@@ -131,4 +149,4 @@ A person adds Rail to their own Claude Code, Claude Desktop or claude.ai at `<Ra
 - **`/oauth/mcp/authorize`** stays behind Access. The person opens it in their own browser, signed in to Access already.
 - **Registration is open to any client,** so add a Cloudflare rate-limiting rule on `/oauth/register`: 20 requests an hour from one IP, blocked for an hour.
 
-Check: run `claude mcp add --transport http rail <Rail's URL>/mcp`, then `/mcp` in Claude Code and choose to authenticate. Rail's consent page opens in the browser, Allow returns to Claude, and Claude lists Rail's seven ticket tools, from `list_projects` to `create_comment`. The connection shows on Connected accounts.
+Check: run `claude mcp add --transport http rail <Rail's URL>/mcp`, then `/mcp` in Claude Code and choose to authenticate. Rail's consent page opens in the browser, Allow returns to Claude, and Claude lists Rail's twelve tools: its ticket tools, from `list_projects` to `create_comment`, and its review tools, `list_tasks`, `list_findings` and `decide_finding`. The connection shows on Connected accounts.

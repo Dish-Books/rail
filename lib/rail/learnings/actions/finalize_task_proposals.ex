@@ -25,8 +25,6 @@ defmodule Rail.Learnings.Actions.FinalizeTaskProposals do
     |> Enum.each(&finalize(&1, &1.choice))
   end
 
-  # Approving one can reject another of the task's on the rule it retires, which is then already decided. A task only
-  # proposes an add, rewrite or retire, which approving cannot fail on otherwise.
   defp finalize(%LearningProposal{} = proposal, :approved) do
     case Learnings.approve_learning_proposal(chooser(proposal), proposal) do
       {:ok, _approved} -> :ok

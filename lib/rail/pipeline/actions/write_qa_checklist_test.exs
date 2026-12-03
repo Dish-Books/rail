@@ -14,9 +14,7 @@ defmodule Rail.Pipeline.Actions.WriteQaChecklistTest do
     %{task: task, path: Path.join([task.scratch_path, "qa", "checklist.json"])}
   end
 
-  # The QA directory is made when the run starts, but a checklist written by a
-  # pass that got there another way still has to land.
-  test "writes the checklist where the panel reads it", %{task: task, path: path} do
+  test "saves the checklist the panel reads, and the turn reads it at qa/checklist.json", %{task: task, path: path} do
     assert {:ok, %{checks: [%{key: "bill-saves", outcome: :pending}, %{key: "totals", criterion: "Totals match"}]}} =
              Pipeline.write_qa_checklist(task, [
                %{"key" => "bill-saves", "title" => "A bill saves and survives a reload"},
@@ -33,24 +31,32 @@ defmodule Rail.Pipeline.Actions.WriteQaChecklistTest do
       "carried" => false
     }
 
-    assert %{"checks" => [^first, %{"criterion" => "Totals match"}]} = path |> File.read!() |> Jason.decode!()
+    files = Map.new(Pipeline.list_turn_files(task), &{&1.path, &1.data})
+    assert %{"checks" => [^first, %{"criterion" => "Totals match"}]} = Jason.decode!(files[path])
+    assert {:ok, %{checks: [%{key: "bill-saves"}, %{key: "totals"}]}} = Pipeline.read_qa_checklist(task)
+    refute File.exists?(path)
   end
 
-  test "every page open on the task hears the checklist written, and no temporary file is left", %{
-    task: %{id: task_id} = task,
-    path: path
-  } do
+  test "each platform's checklist is its own, read at its platform's folder", %{task: task} do
+    {:ok, _web} = Pipeline.write_qa_checklist(task, [%{"key" => "bill-saves", "title" => "A bill saves"}])
+    {:ok, _ios} = Pipeline.write_qa_checklist(task, [%{"key" => "camera", "title" => "The camera opens"}], :ios)
+
+    assert {:ok, %{checks: [%{key: "bill-saves"}]}} = Pipeline.read_qa_checklist(task, :web)
+    assert {:ok, %{checks: [%{key: "camera"}]}} = Pipeline.read_qa_checklist(task, :ios)
+    assert {:error, :qa_checklist_not_found} = Pipeline.read_qa_checklist(task, :android)
+
+    files = Map.new(Pipeline.list_turn_files(task), &{&1.path, &1.data})
+    assert files[Path.join([task.scratch_path, "qa", "ios", "checklist.json"])] =~ "camera"
+  end
+
+  test "every page open on the task hears the checklist written", %{task: %{id: task_id} = task} do
     Phoenix.PubSub.subscribe(Rail.PubSub, "outputs:#{task_id}")
 
     {:ok, _checklist} = Pipeline.write_qa_checklist(task, [%{"key" => "bill-saves", "title" => "A bill saves"}])
 
     assert_received {:output_saved, ^task_id}
-    assert File.ls!(Path.dirname(path)) == ["checklist.json"]
   end
 
-  # A second QA pass lists every check again and re-runs the few the new commits
-  # could have touched. What it does not run stands as it was answered, marked as
-  # somebody else's work.
   test "a row already answered keeps its outcome and says it was carried", %{task: task} do
     {:ok, _first} =
       Pipeline.write_qa_checklist(task, [
@@ -70,8 +76,6 @@ defmodule Rail.Pipeline.Actions.WriteQaChecklistTest do
     assert %{key: "totals", outcome: :pending, carried: false} = fresh
   end
 
-  # Running it again is what makes it this pass's answer rather than the last
-  # one's.
   test "a row this pass runs again is no longer carried", %{task: task} do
     {:ok, _first} = Pipeline.write_qa_checklist(task, [%{"key" => "totals", "title" => "The totals agree"}])
     {:ok, _marked} = Pipeline.record_qa_check(task, "totals", "pass", "they did")
@@ -82,8 +86,6 @@ defmodule Rail.Pipeline.Actions.WriteQaChecklistTest do
     assert {:ok, %{outcome: :fail, carried: false}} = Pipeline.record_qa_check(task, "totals", "fail", "not now")
   end
 
-  # The list is a statement of the pass rather than a journal of it, so a second
-  # call is the whole of it again.
   test "a second call replaces the list rather than adding to it", %{task: task} do
     {:ok, _first} = Pipeline.write_qa_checklist(task, [%{"key" => "one", "title" => "The first idea"}])
 
@@ -91,8 +93,8 @@ defmodule Rail.Pipeline.Actions.WriteQaChecklistTest do
              Pipeline.write_qa_checklist(task, [%{"key" => "two", "title" => "The better idea"}])
   end
 
-  test "nothing is written when the list is not usable", %{task: task, path: path} do
+  test "nothing is saved when the list is not usable", %{task: task} do
     assert {:error, %Ecto.Changeset{}} = Pipeline.write_qa_checklist(task, [%{"title" => "No key on this one"}])
-    refute File.exists?(path)
+    assert {:error, :qa_checklist_not_found} = Pipeline.read_qa_checklist(task)
   end
 end

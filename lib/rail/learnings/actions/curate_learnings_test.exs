@@ -13,13 +13,11 @@ defmodule Rail.Learnings.Actions.CurateLearningsTest do
   alias Rail.Pipeline.Schemas.PlanComment
   alias Rail.Projects
   alias Rail.Roles
+  alias Rail.Support
+  alias Rail.Support.Schemas.ChatMessage
   alias Rail.Tools
 
   setup do
-    # A pass checks the default branch out and reads its role's prompt from it, both through Rail.Git.
-    # The project has no clone, so these answer as git would for a default branch with no .rail/prompts.
-    stub(Git, :checkout_detached_worktree, fn _project, worktree_path -> {:ok, worktree_path} end)
-    stub(Git, :remove_worktree, fn _clone_path, _worktree_path -> :ok end)
     stub(Git, :read_default_branch_file, fn _project, path -> {:error, "fatal: path '#{path}' does not exist"} end)
 
     %{project: project} = triage_project()
@@ -75,6 +73,8 @@ defmodule Rail.Learnings.Actions.CurateLearningsTest do
 
     expect(Tools, :run_agent, fn _role, argv, opts ->
       assert Enum.any?(argv, &(&1 =~ Learning.writing_guide()))
+      assert Enum.any?(argv, &(&1 =~ "/workspace is a checkout of the default branch"))
+      refute Keyword.has_key?(opts, :read_only_mounts)
 
       send(
         test,
@@ -147,7 +147,7 @@ defmodule Rail.Learnings.Actions.CurateLearningsTest do
     observation = sighting.(one, %{})
     expect(Tools, :run_agent, fn _role, _argv, _opts -> {:error, {:exit, 2, "broke\n"}} end)
 
-    assert {:error, {{:exit, 2, nil}, %CuratorPass{finished_at: nil, error: "Curator exited with code 2."}}} =
+    assert {:error, {{:exit, 2, "broke"}, %CuratorPass{finished_at: nil, error: "Curator exited with code 2: broke"}}} =
              Learnings.curate_learnings(project)
 
     assert %Observation{curator_pass_id: nil} = Repo.reload!(observation)
@@ -287,6 +287,63 @@ defmodule Rail.Learnings.Actions.CurateLearningsTest do
              Repo.get_by!(LearningProposal, learning_id: draft.id)
 
     assert later.id in evidence
+  end
+
+  test "a support rule waits on its chat: proposals.md leaves it out, and three tasks' sightings leave it pending", %{
+    project: project,
+    tasks: [one, two, three | _rest],
+    sighting: sighting
+  } do
+    app_id = "app_#{System.unique_integer([:positive])}"
+
+    Req.Test.stub(Rail.Intercom, fn
+      %{request_path: "/me"} = conn ->
+        Req.Test.json(conn, %{"app" => %{"id_code" => app_id}})
+
+      %{request_path: "/conversations/91"} = conn ->
+        Req.Test.json(conn, %{
+          "id" => "91",
+          "updated_at" => 1_790_000_100,
+          "created_at" => 1_790_000_000,
+          "state" => "open",
+          "source" => %{"id" => "s91", "author" => %{"type" => "user", "name" => "Maya"}, "body" => "<p>Export?</p>"}
+        })
+    end)
+
+    {:ok, workspace} =
+      Support.create_intercom_workspace(system_scope(), project, %{
+        "name" => "Acme Support",
+        "access_token" => "tok",
+        "client_id" => "cid",
+        "client_secret" => "secret"
+      })
+
+    {:ok, conversation} = Support.sync_intercom_conversation(workspace, "91")
+    line = Repo.insert!(%ChatMessage{conversation_id: conversation.id, author: :agent, text: "Proposed it."})
+    rule = %{"key" => "print", "title" => "No printing", "rule" => "Use the factory", "kind" => "convention"}
+
+    {:ok, %{added: [%LearningProposal{id: proposal_id, learning_id: draft_id}]}} =
+      Learnings.save_support_proposals(conversation, line, [rule])
+
+    sightings = Enum.map([one, two, three], &sighting.(&1, %{}))
+
+    expect(Tools, :run_agent, fn _role, _argv, opts ->
+      refute File.read!(Path.join(opts[:cd], "proposals.md")) =~ draft_id
+
+      File.write!(
+        Path.join(opts[:cd], "result.json"),
+        Jason.encode!(%{
+          "outcomes" => Enum.map(sightings, &%{"observation" => &1.id, "outcome" => "link", "learning" => draft_id})
+        })
+      )
+
+      {:ok, ""}
+    end)
+
+    {:ok, _pass} = Learnings.curate_learnings(project)
+
+    assert %Learning{status: :proposed} = Repo.get!(Learning, draft_id)
+    assert %LearningProposal{status: :pending, evidence_ids: []} = Repo.get!(LearningProposal, proposal_id)
   end
 
   test "a provisional rule is confirmed, rules are linked to, and conflicts and promotions are proposed", %{
@@ -473,20 +530,8 @@ defmodule Rail.Learnings.Actions.CurateLearningsTest do
     assert %LearningProposal{status: :pending} = Repo.reload!(proposal)
   end
 
-  test "the pass's folder and its checkout of the default branch are gone after it, whether it finished or failed", %{
-    project: %{id: project_id, clone_path: clone_path} = project
-  } do
+  test "the pass's folder is gone after it, whether it finished or failed", %{project: project} do
     test = self()
-
-    expect(Git, :checkout_detached_worktree, 2, fn %{id: ^project_id}, checkout ->
-      send(test, {:checked_out, checkout})
-      {:ok, checkout}
-    end)
-
-    expect(Git, :remove_worktree, 2, fn ^clone_path, checkout ->
-      send(test, {:removed, checkout})
-      :ok
-    end)
 
     expect(Tools, :run_agent, fn _role, _argv, opts ->
       send(test, {:dir, opts[:cd]})
@@ -497,8 +542,6 @@ defmodule Rail.Learnings.Actions.CurateLearningsTest do
     assert {:ok, _pass} = Learnings.curate_learnings(project)
     assert_received {:dir, dir}
     refute File.exists?(dir)
-    assert_received {:checked_out, checkout}
-    assert_received {:removed, ^checkout}
 
     expect(Tools, :run_agent, fn _role, _argv, opts ->
       send(test, {:dir, opts[:cd]})
@@ -508,8 +551,6 @@ defmodule Rail.Learnings.Actions.CurateLearningsTest do
     assert {:error, _failed} = Learnings.curate_learnings(project)
     assert_received {:dir, failed_dir}
     refute File.exists?(failed_dir)
-    assert_received {:checked_out, failed_checkout}
-    assert_received {:removed, ^failed_checkout}
   end
 
   test "an add citing a sighting that made a provisional rule leaves the sighting with that rule", %{

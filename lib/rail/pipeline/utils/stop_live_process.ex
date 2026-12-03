@@ -1,6 +1,6 @@
 defmodule Rail.Pipeline.Utils.StopLiveProcess do
   @moduledoc """
-  Kills whatever OS processes are carrying a run, if any are: its agent's turn, and at Plan the worktree setup
+  Kills whatever OS processes are carrying a run, if any are: its agent's turn, and at Plan the setup
   running beside it.
   """
 

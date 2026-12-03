@@ -14,11 +14,9 @@ defmodule Rail.Issues.Actions.UpdateCycleTest do
         github_repo: "example/#{local_key}",
         github_installation_id: 1,
         key: local_key,
-        default_branch: "main",
-        clone_path: "/tmp/#{local_key}"
+        default_branch: "main"
       })
 
-    # Cycles 1 to 3 run Nov 10 to 23, Nov 24 to Dec 7 and Dec 8 to 21, with Cycle 1 running.
     :ok = Issues.close_cycle_day(~D[2026-11-10])
     stub(Date, :utc_today, fn -> ~D[2026-11-12] end)
     Phoenix.PubSub.subscribe(Rail.PubSub, "cycles")

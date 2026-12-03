@@ -10,12 +10,11 @@ defmodule Rail.Pipeline.Actions.RecordDemoTest do
 
   setup %{project: project} do
     task = learnings_task(project, "RDM-1", :review)
-    # A run starts on HEAD as Rail.Git reads it, so the worktree is a plain directory on a stubbed commit.
     worktree = Path.join(task.scratch_path, "worktree")
-    File.mkdir_p!(worktree)
-    {:ok, task} = Pipeline.update_task(task, %{worktree_path: worktree})
+    Enum.each([worktree, worktree <> ".git"], &File.mkdir_p!/1)
+    {:ok, task} = Pipeline.update_task(task, %{checkout_path: worktree})
     on_exit(fn -> File.rm_rf(task.scratch_path) end)
-    stub(Git, :branch_fingerprint, fn _worktree_path -> %{head_sha: String.duplicate("a", 40), dirty_digest: "clean"} end)
+    stub(Git, :branch_fingerprint, fn _checkout_path -> %{head_sha: String.duplicate("a", 40), dirty_digest: "clean"} end)
     {:ok, demo} = Roles.get_role(project_id: project.id, stage: :demo)
 
     %{task: task, demo: demo, scope: user_scope(project_ids: [project.id])}
@@ -43,6 +42,15 @@ defmodule Rail.Pipeline.Actions.RecordDemoTest do
     end)
 
     assert {:ok, %Run{role_id: ^demo_id, status: :running}} = Pipeline.record_demo(scope, task)
+  end
+
+  test "records the iOS demo as the iOS demo recorder's own run", %{task: task, demo: %{id: demo_id}, scope: scope} do
+    expect(Tools, :start_os_process, fn %Run{role_id: ^demo_id, platform: :ios} = run, ["-p", prompt | _rest] ->
+      assert prompt =~ "You check the iOS app"
+      {:ok, %OsProcess{run: run, task: run.task}}
+    end)
+
+    assert {:ok, %Run{role_id: ^demo_id, platform: :ios}} = Pipeline.record_demo(scope, task, :ios)
   end
 
   test "is refused while anything works on the task, so two clicks record once", %{task: task, demo: demo, scope: scope} do

@@ -20,7 +20,6 @@ defmodule Rail.Pipeline.Schemas.FindingNote do
     field :text, :string
     field :covered, {:array, :string}, default: []
     field :left, {:array, :string}, default: []
-    # The files a fix changed for it, which a screen place cannot name.
     field :files, {:array, :string}, default: []
     field :test, :string
   end

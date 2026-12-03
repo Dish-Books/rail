@@ -4,7 +4,6 @@ defmodule Rail.Pipeline.Actions.EnterStageTest do
 
   alias Rail.Git
   alias Rail.Issues
-  alias Rail.Issues.Schemas.Issue
   alias Rail.Issues.Schemas.IssueStage
   alias Rail.Issues.Workers.AdvanceTrackerState
   alias Rail.Pipeline
@@ -39,19 +38,17 @@ defmodule Rail.Pipeline.Actions.EnterStageTest do
     %{project: project, task: task, roles: roles}
   end
 
-  # Git is only ever asked through Rail.Git, so the worktree is a plain directory, on the commit whose sha is all a's
-  # with nothing changed against main, and the repo has no prompts of its own.
   setup %{task: task} do
     worktree = Path.join(task.scratch_path, "worktree")
-    File.mkdir_p!(worktree)
+    Enum.each([worktree, worktree <> ".git"], &File.mkdir_p!/1)
     on_exit(fn -> File.rm_rf(task.scratch_path) end)
-    {:ok, task} = Pipeline.update_task(task, %{worktree_path: worktree})
+    {:ok, task} = Pipeline.update_task(task, %{checkout_path: worktree})
 
-    stub(Git, :branch_fingerprint, fn ^worktree ->
+    stub(Git, :branch_fingerprint, fn %{checkout_path: ^worktree} ->
       %{head_sha: String.duplicate("a", 40), dirty_digest: String.duplicate("0", 64)}
     end)
 
-    stub(Git, :load_diff, fn _scope, %Task{worktree_path: ^worktree}, :branch -> {:ok, []} end)
+    stub(Git, :load_diff, fn _scope, %Task{checkout_path: ^worktree}, :branch -> {:ok, []} end)
 
     stub(Git, :read_default_branch_file, fn %Project{}, path ->
       {:error, "fatal: path '#{path}' does not exist in 'refs/remotes/origin/main'"}
@@ -106,7 +103,6 @@ defmodule Rail.Pipeline.Actions.EnterStageTest do
       assert {:ok, _run_or_task} = Pipeline.enter_stage(task, stage, start: stage != :merged)
       assert_enqueued(worker: AdvanceTrackerState, args: %{issue_id: task.issue_id})
 
-      # Finish it, since a queued move would absorb the next stage's.
       Repo.update_all(Oban.Job, set: [state: "completed"])
     end
   end
@@ -193,19 +189,16 @@ defmodule Rail.Pipeline.Actions.EnterStageTest do
   end
 
   test "a worktree Rail cannot make is recorded on the run, not swallowed", %{task: %Task{id: task_id} = task} do
-    expect(Git, :get_or_create_worktree, fn %Project{}, %Task{id: ^task_id} ->
+    expect(Git, :get_or_create_checkout, fn %Project{}, %Task{id: ^task_id} ->
       {:error,
-       "Failed to create worktree at #{task.worktree_path} (git worktree add exited 128): fatal: invalid reference"}
+       "Failed to create worktree at #{task.checkout_path} (git worktree add exited 128): fatal: invalid reference"}
     end)
 
     assert {:ok, %Run{status: :failed, error: error}} = Pipeline.enter_stage(task, :review)
-    assert error =~ "Could not prepare the worktree"
+    assert error =~ "Could not prepare the checkout"
     assert %Task{stage: :review} = Repo.reload!(task)
   end
 
-  # A run left running with no OS process behind it is one nothing recovers:
-  # reconciliation works from `os_processes` rows and there is none, so it reads
-  # as busy forever and hides every button that would move the task on.
   test "a spawn that never happens leaves the stage entered and the run settled", %{task: task} do
     stub(Tools, :start_os_process, fn _spawned, _argv -> {:error, :dispatch_disabled} end)
 
@@ -225,62 +218,11 @@ defmodule Rail.Pipeline.Actions.EnterStageTest do
     assert {:ok, %Run{error: "No such CLI binary"}} = Pipeline.enter_stage(task, :review)
   end
 
-  @tag :real_worktree_slot
-  test "claims the task the lowest worktree slot no other task holds, whatever its project", %{task: task} do
-    stub(Tools, :start_os_process, fn spawned, _argv -> {:ok, %OsProcess{run: spawned, task: task}} end)
-
-    other_project =
-      %Project{}
-      |> Project.changeset(%{
-        name: "Other Project",
-        github_repo: "org/other-slot",
-        github_installation_id: 44_002,
-        key: "OTHES",
-        default_branch: "main",
-        clone_path: "/tmp/repos/other-slot"
-      })
-      |> Repo.insert!()
-
-    other_issue =
-      %Issue{}
-      |> Issue.changeset(%{
-        project_id: other_project.id,
-        identifier: "OTHES-1",
-        title: "Other",
-        state: :todo
-      })
-      |> Repo.insert!()
-
-    %Task{}
-    |> Task.changeset(
-      %{
-        issue_id: other_issue.id,
-        worktree_name: "oth-1",
-        worktree_path: "/tmp/oth-1",
-        scratch_path: "/tmp/oth-1-scratch",
-        worktree_slot: 0
-      },
-      other_project.id
-    )
-    |> Repo.insert!()
-
-    assert {:ok, %Run{}} = Pipeline.enter_stage(task, :review)
-    assert %Task{worktree_slot: 1} = Repo.reload!(task)
-  end
-
-  test "keeps the slot a task already holds", %{task: task} do
-    stub(Tools, :start_os_process, fn spawned, _argv -> {:ok, %OsProcess{run: spawned, task: task}} end)
-    {:ok, task} = Pipeline.update_task(task, %{worktree_slot: 7})
-
-    assert {:ok, %Run{}} = Pipeline.enter_stage(task, :review)
-    assert %Task{worktree_slot: 7} = Repo.reload!(task)
-  end
-
   test "runs the project's setup script in a new worktree before the stage's agent", %{
     project: project,
     task: task
   } do
-    {:ok, _project} = Projects.update_project(system_scope(), project, %{worktree_setup_script: "scripts/setup.sh"})
+    {:ok, _project} = Projects.update_project(system_scope(), project, %{setup_script: "scripts/setup.sh"})
 
     reject(Tools, :start_os_process, 2)
 
@@ -292,8 +234,8 @@ defmodule Rail.Pipeline.Actions.EnterStageTest do
   end
 
   test "a worktree already set up goes straight to the stage's agent", %{project: project, task: task} do
-    {:ok, _project} = Projects.update_project(system_scope(), project, %{worktree_setup_script: "scripts/setup.sh"})
-    {:ok, task} = Pipeline.update_task(task, %{worktree_setup_at: DateTime.utc_now()})
+    {:ok, _project} = Projects.update_project(system_scope(), project, %{setup_script: "scripts/setup.sh"})
+    {:ok, task} = Pipeline.update_task(task, %{setup_finished_at: DateTime.utc_now()})
 
     reject(Tools, :start_command_process, 4)
     expect(Tools, :start_os_process, fn spawned, _argv -> {:ok, %OsProcess{run: spawned, task: task}} end)
@@ -302,11 +244,11 @@ defmodule Rail.Pipeline.Actions.EnterStageTest do
   end
 
   test "a setup script that cannot be started fails the run on why", %{project: project, task: task} do
-    {:ok, _project} = Projects.update_project(system_scope(), project, %{worktree_setup_script: "scripts/setup.sh"})
+    {:ok, _project} = Projects.update_project(system_scope(), project, %{setup_script: "scripts/setup.sh"})
 
     expect(Tools, :start_command_process, fn _run, :setup, _command, _opts -> {:error, {:bad_cwd, "/gone"}} end)
 
-    assert {:ok, %Run{status: :failed, error: "Could not start the worktree setup script: {:bad_cwd, \"/gone\"}"}} =
+    assert {:ok, %Run{status: :failed, error: "Could not start the setup script: {:bad_cwd, \"/gone\"}"}} =
              Pipeline.enter_stage(task, :review)
   end
 end

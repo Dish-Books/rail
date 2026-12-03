@@ -98,7 +98,6 @@ defmodule Rail.Users.Actions.SignInAccessUserTest do
       sign.(key, %{claims | "aud" => ["another-app"]}),
       sign.(key, %{claims | "iss" => "https://other.cloudflareaccess.com"}),
       sign.(key, Map.delete(claims, "email")),
-      # A service token, which Access issues with an empty identity.
       sign.(key, %{claims | "email" => ""}),
       "not-a-token"
     ]

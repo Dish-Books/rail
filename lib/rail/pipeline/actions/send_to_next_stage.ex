@@ -8,10 +8,11 @@ defmodule Rail.Pipeline.Actions.SendToNextStage do
   Review, where Rail starts QA and the code reviewer on the round.
 
   A branch the remote has never heard of is refused, since it is not a branch anyone else can review; the diff
-  pane's Push sends it. Work left uncommitted is not the engineer's to hand over, so it stays behind in the worktree.
+  pane's Push sends it. Work left uncommitted is not the engineer's to hand over, so it stays behind in the checkout.
   """
 
-  import Rail.Pipeline.Utils.CiPassed
+  import Rail.Pipeline.Utils.CiPlatforms
+  import Rail.Pipeline.Utils.PassingCi
   import Rail.Pipeline.Utils.StartChecks
 
   alias Rail.Git
@@ -19,7 +20,6 @@ defmodule Rail.Pipeline.Actions.SendToNextStage do
   alias Rail.Pipeline
   alias Rail.Pipeline.Schemas.Run
   alias Rail.Pipeline.Schemas.Task
-  alias Rail.Projects.Schemas.Project
   alias Rail.Repo
   alias Rail.Roles.Schemas.Role
 
@@ -38,10 +38,8 @@ defmodule Rail.Pipeline.Actions.SendToNextStage do
     end
   end
 
-  # At Review the agents that check the round start, and anywhere else the stage's own agent on a clean conversation.
   defp enter_next_stage(%Task{} = task, :review) do
     {:ok, reviewing} = Pipeline.enter_stage(task, :review, start: false)
-    # A round that brought the branch up to date clears its Update, and one that did not may still need it.
     {:ok, reviewing} = Pipeline.check_base(reviewing)
     :ok = start_checks(reviewing)
     {:ok, reviewing}
@@ -54,8 +52,8 @@ defmodule Rail.Pipeline.Actions.SendToNextStage do
   defp sendable(%Task{} = task) do
     cond do
       Task.running?(task) -> {:error, :stage_running}
-      Git.branch_unpushed?(task.worktree_path) -> {:error, :unpushed_changes}
-      ci_required?(task) and not ci_passed?(task) -> {:error, :ci_not_passed}
+      Git.branch_unpushed?(task) -> {:error, :unpushed_changes}
+      ci_required?(task) and is_nil(passing_ci(task)) -> {:error, :ci_not_passed}
       true -> :ok
     end
   end
@@ -71,5 +69,5 @@ defmodule Rail.Pipeline.Actions.SendToNextStage do
     |> List.first()
   end
 
-  defp ci_required?(%Task{project: %Project{ci_command: command}}), do: command not in [nil, ""]
+  defp ci_required?(%Task{} = task), do: ci_platforms(task) != []
 end

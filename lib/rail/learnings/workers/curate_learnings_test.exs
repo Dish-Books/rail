@@ -5,12 +5,8 @@ defmodule Rail.Learnings.Workers.CurateLearningsTest do
   alias Rail.GitHub.Client
   alias Rail.Learnings.Workers.CurateLearnings
 
-  # A pass reads its role's prompt from the default branch and checks that branch out, then removes the
-  # checkout, all in the project's clone: these answer as git would, with no git run.
   setup do
     stub(Rail.Git, :read_default_branch_file, fn _project, path -> {:error, "fatal: path '#{path}' does not exist"} end)
-    stub(Rail.Git, :checkout_detached_worktree, fn _project, path -> {:ok, path} end)
-    stub(Rail.Git, :remove_worktree, fn _repo, _path -> :ok end)
 
     :ok
   end

@@ -50,7 +50,6 @@ defmodule Rail.Tools.Actions.StartAfterUsageReset do
     end
   end
 
-  # A missing binary has already settled its run; a row that failed to start has not.
   defp settle(%OsProcess{status: :failed, run_id: run_id} = os_process, reason) do
     error = if is_binary(reason), do: reason, else: "Could not start its sandbox: #{inspect(reason)}"
     {:ok, _settled} = Pipeline.run_finished(os_process, %{exit_code: -1, error: error})

@@ -43,7 +43,6 @@ defmodule Rail.Learnings.Actions.FinalizeTaskProposalsTest do
     {:ok, _chosen} = Learnings.choose_task_proposal(scope, rewrite, :approved)
     {:ok, _chosen} = Learnings.choose_task_proposal(scope, retire, :rejected)
 
-    # Unmerged, the job changes nothing.
     assert :ok = perform_job(FinalizeTaskProposals, %{task_id: task.id})
     assert %LearningProposal{status: :pending} = Repo.reload!(add)
 
@@ -58,7 +57,6 @@ defmodule Rail.Learnings.Actions.FinalizeTaskProposalsTest do
     assert %Learning{status: :active} = Repo.reload!(gone)
     assert %LearningProposal{status: :pending, choice: nil} = Repo.reload!(unchosen)
 
-    # A second run finds nothing left to decide.
     assert :ok = Learnings.finalize_task_proposals(task)
   end
 
@@ -80,7 +78,6 @@ defmodule Rail.Learnings.Actions.FinalizeTaskProposalsTest do
 
     assert :ok = Learnings.finalize_task_proposals(task)
 
-    # Approving the rewrite retired the rule and rejected what else was pending on it.
     assert %LearningProposal{status: :approved, decided_by_id: nil} = Repo.reload!(rewrite)
     assert %Learning{status: :active, auto: true} = Repo.get!(Learning, rewrite.learning_id)
     assert %LearningProposal{status: :rejected} = Repo.reload!(retire)

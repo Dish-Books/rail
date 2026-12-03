@@ -4,8 +4,6 @@ defmodule Rail.Application do
 
   @impl true
   def start(_type, _args) do
-    # Each context supervises its own processes, so the tree lists the contexts and
-    # the infrastructure they all share.
     children =
       Enum.reject(
         [
@@ -15,9 +13,11 @@ defmodule Rail.Application do
           {Phoenix.PubSub, name: Rail.PubSub, dispatcher: Application.get_env(:rail, :pubsub_dispatcher, Phoenix.PubSub)},
           {Task.Supervisor, name: Rail.TaskSupervisor},
           (Rail.goth_enabled?() && {Goth, name: Rail.Goth}) || nil,
+          {Registry, keys: :unique, name: Rail.Mcp.PassRegistry},
           Rail.Tools,
           Rail.Triage,
           RailWeb.Endpoint,
+          (Rail.sandbox_listen_addresses() != [] && RailWeb.SandboxListener) || nil,
           {RailWeb.Mcp.Server, transport: {:streamable_http, start: true}}
         ],
         &is_nil/1

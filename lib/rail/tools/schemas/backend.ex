@@ -6,16 +6,17 @@ defmodule Rail.Tools.Schemas.Backend do
   """
   use Rail.Schema
 
+  alias Rail.Types.EncryptedBinary
+
   @names [:claude]
   @statuses [:not_configured, :signed_out, :unavailable, :ready]
 
   @primary_key {:id, UXID, autogenerate: true, prefix: "bkd"}
   schema "backends" do
     field :name, Ecto.Enum, values: @names
-    # Tells apart two backends of the same kind, e.g. a work and a personal account.
     field :label, :string
     field :executable_path, :string, default: ""
-    # A model the user has made available on this backend.
+
     embeds_many :models, Model, primary_key: false, on_replace: :delete do
       @derive Jason.Encoder
       field :id, :string
@@ -27,13 +28,10 @@ defmodule Rail.Tools.Schemas.Backend do
     field :account_detail, :string
     field :fetched_at, :utc_datetime_usec
     field :unavailable_reason, :string
-    # When the backend stopped being signed in with nobody having signed it out:
-    # Claude refused its sign-in, or a probe found a ready one signed out. Cleared
-    # once a probe finds it signed in again, or it is signed out on purpose.
     field :session_lost_at, :utc_datetime_usec
+    field :credentials, EncryptedBinary, redact: true
+    field :oauth_account, :map, redact: true
 
-    # A group of quota limits the CLI reported, with the windows it measured
-    # them over carried in `details`.
     embeds_many :usage, Usage, primary_key: false, on_replace: :delete do
       @derive Jason.Encoder
       field :name, :string
@@ -56,6 +54,9 @@ defmodule Rail.Tools.Schemas.Backend do
     :session_lost_at
   ]
 
+  @doc "The CLI as a pod runs it: the copy the project's image carries, on its PATH. `executable_path` is Rail's own, for sign-in and usage."
+  def command(%__MODULE__{name: name}), do: Atom.to_string(name)
+
   @doc "Returns the backends that can be configured."
   def names, do: @names
 
@@ -69,14 +70,19 @@ defmodule Rail.Tools.Schemas.Backend do
   def env_var(:claude), do: "CLAUDE_CONFIG_DIR"
 
   @doc """
-  Returns the directory a backend's CLI keeps its signed-in account in. It is
-  Rail's, one per backend, so no two backends can share an account by accident
-  and none touches the account the CLI uses outside Rail.
+  Returns the directory a backend's CLI runs in on Rail's side, one per backend: a cache of its login, which Rail
+  writes from `credentials` before running the CLI and reads back after.
   """
   def config_dir(%__MODULE__{id: id}) when is_binary(id) do
     root = Application.get_env(:rail, :backends_root) || Path.join(System.user_home!(), ".rail/backends")
     Path.join(root, id)
   end
+
+  @doc """
+  Where Claude Code keeps its config in a task's pod: the task's own disk, so its conversations outlive the pod. It
+  holds no login.
+  """
+  def sandbox_config_dir, do: "/tmp/rail-claude"
 
   @doc "What a CLI is called wherever Rail names it."
   def cli_name(:claude), do: "Claude Code"
@@ -161,12 +167,13 @@ defmodule Rail.Tools.Schemas.Backend do
     |> cast_embed(:usage, with: &usage_group_changeset/2)
   end
 
+  @doc "Builds a changeset for the account's login as the CLI last left it: its credentials and its account."
+  def login_changeset(backend, attrs), do: cast(backend, attrs, [:credentials, :oauth_account])
+
   defp windows(%{"windows" => windows}) when is_list(windows), do: windows
   defp windows(%{"remaining_percent" => percent} = window) when is_number(percent), do: [window]
   defp windows(_unmeasured), do: []
 
-  # A window's label is what the probe called it; anything but the three windows
-  # a run can spend is left out, as is one the CLI could not measure.
   defp measure_window(%{"label" => label, "remaining_percent" => percent} = window, model, now)
        when is_binary(label) and is_number(percent) do
     with {kind, display, hours} <- window_kind(label, model) do
@@ -208,7 +215,6 @@ defmodule Rail.Tools.Schemas.Backend do
 
   defp parse_reset(_unknown), do: nil
 
-  # A model with no display name shows as its id rather than as nothing.
   defp model_changeset(model, attrs) do
     model
     |> cast(attrs, [:id, :display_name])

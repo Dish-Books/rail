@@ -31,7 +31,6 @@ defmodule RailWeb.Components.LearningStatus do
     """
   end
 
-  # Amber is a person being waited on, which is exactly what a flagged rule is.
   defp calculate_label(%Learning{status: status}, true) when status in [:active, :provisional],
     do: {"Flagged", "pi-flag-fill", "text-amber-600 dark:text-amber-400"}
 

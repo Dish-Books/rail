@@ -11,7 +11,6 @@ defmodule Rail.Mcp.Utils.RunToolSaveLearningProposal do
 
   @doc "Saves the proposal `arguments` describe for `task`, or says why it was refused."
   def run_tool_save_learning_proposal(%Task{} = task, arguments, _opts) do
-    # Only text passes, since the arguments come from an agent.
     attrs =
       @fields
       |> Map.new(fn key ->

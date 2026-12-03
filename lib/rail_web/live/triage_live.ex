@@ -2,6 +2,9 @@ defmodule RailWeb.TriageLive do
   @moduledoc false
   use RailWeb, :live_view
 
+  import RailWeb.Utils.ConsumeImages
+  import RailWeb.Utils.RefuseImages
+
   alias Rail.Projects
   alias Rail.Scope
   alias Rail.Triage
@@ -41,11 +44,16 @@ defmodule RailWeb.TriageLive do
       |> assign(:page_title, "Triage")
       |> assign(:current_section, :triage)
       |> assign(:show_slack_link_prompt, not Scope.slack_linked?(socket.assigns.current_scope))
+      |> assign(:chat_image_error, nil)
+      |> allow_upload(:chat_images,
+        accept: [".png", ".jpg", ".jpeg", ".gif", ".webp"],
+        max_entries: 10,
+        max_file_size: 10_000_000
+      )
 
     {:ok, socket}
   end
 
-  # Which thread is open and which status the queue shows are in the URL, so either can be linked to.
   def handle_params(params, _uri, socket) do
     filter = if params["filter"] in @filters, do: String.to_existing_atom(params["filter"]), else: :waiting
 
@@ -57,6 +65,8 @@ defmodule RailWeb.TriageLive do
       |> assign(:panel, "chat")
       |> assign(:error, nil)
       |> assign(:chat_form, Ecto.Changeset.change(%ChatMessage{}))
+      |> assign(:chat_image_error, nil)
+      |> clear_chat_images()
       |> assign(:open_image, nil)
       |> load()
 
@@ -127,6 +137,9 @@ defmodule RailWeb.TriageLive do
           lines={@thread.chat_messages}
           running={@running}
           form={@chat_form}
+          upload={@uploads.chat_images}
+          image_error={@chat_image_error}
+          image_src={fn file -> ~p"/triage/#{@thread.id}/chat-images/#{file}" end}
           empty="The agent reads the thread, the code and the tickets. Ask it to change the reply or the tickets, or why it reached a verdict."
           placeholder="Ask the agent to change the reply or the tickets"
           gone_author="A teammate"
@@ -195,18 +208,41 @@ defmodule RailWeb.TriageLive do
     {:noreply, on_item(socket, item_id, &Triage.update_triage_item(scope, &1, %{"ignored" => not &1.ignored}))}
   end
 
-  # What is typed in the chat stays through the reloads broadcasts bring.
-  def handle_event("chat_change", %{"chat_message" => attrs}, socket),
-    do: {:noreply, assign(socket, :chat_form, Ecto.Changeset.change(%ChatMessage{}, text: attrs["text"]))}
+  def handle_event("chat_change", %{"chat_message" => attrs} = params, socket) do
+    socket = assign(socket, :chat_form, Ecto.Changeset.change(%ChatMessage{}, text: attrs["text"]))
 
-  # A reconnect while the agent works recovers the disabled chat box with no text: nothing changed.
+    socket =
+      if params["_target"] == ["chat_images"] do
+        {socket, error} = refuse_images(socket, :chat_images)
+        assign(socket, :chat_image_error, error)
+      else
+        socket
+      end
+
+    {:noreply, socket}
+  end
+
   def handle_event("chat_change", _params, socket), do: {:noreply, socket}
+
+  def handle_event("remove_chat_image", %{"ref" => ref}, socket) do
+    socket = socket |> cancel_upload(:chat_images, ref) |> assign(:chat_image_error, nil)
+    {:noreply, socket}
+  end
 
   def handle_event("chat", %{"chat_message" => attrs}, socket) do
     socket =
-      case Triage.send_triage_chat(socket.assigns.current_scope, socket.assigns.thread, attrs) do
+      case Triage.send_triage_chat(
+             socket.assigns.current_scope,
+             socket.assigns.thread,
+             attrs,
+             consume_images(socket, :chat_images)
+           ) do
         {:ok, _line} ->
-          socket |> assign(:chat_form, Ecto.Changeset.change(%ChatMessage{})) |> assign(:error, nil) |> load()
+          socket
+          |> assign(:chat_form, Ecto.Changeset.change(%ChatMessage{}))
+          |> assign(:error, nil)
+          |> assign(:chat_image_error, nil)
+          |> load()
 
         {:error, %Ecto.Changeset{} = changeset} ->
           assign(socket, :chat_form, changeset)
@@ -218,7 +254,6 @@ defmodule RailWeb.TriageLive do
     {:noreply, socket}
   end
 
-  # A failure partway is saved on the thread, so every tab shows it; only a refusal is this page's own.
   def handle_event("send", _params, socket) do
     error =
       case Triage.send_triage_reply(socket.assigns.current_scope, socket.assigns.thread) do
@@ -250,7 +285,6 @@ defmodule RailWeb.TriageLive do
 
   def handle_event("close_image", _params, socket), do: {:noreply, assign(socket, :open_image, nil)}
 
-  # A refusal goes once what it described changed, such as another tab's Send ending or a pass finishing.
   def handle_info({:triage_changed, thread_id}, socket) do
     before = socket.assigns.thread
     socket = load(socket)
@@ -262,16 +296,12 @@ defmodule RailWeb.TriageLive do
        else: {:noreply, socket}
   end
 
-  # A project's name and its channels' switches show on the open thread.
   def handle_info({:project_changed, _project_id}, socket), do: {:noreply, load(socket)}
 
-  # A task started from an issue page, or one changing stage, shows on the item that created its issue.
   def handle_info({:pipeline_changed, _task_id}, socket), do: {:noreply, load(socket)}
 
-  # The navigation hook and the issue dialog broadcast things this page has no use for.
   def handle_info(_message, socket), do: {:noreply, socket}
 
-  # A card a pass removed while its change was in flight is simply gone after the reload.
   defp on_item(socket, item_id, action) do
     case Enum.find(socket.assigns.thread.items, &(&1.id == item_id)) do
       %Item{} = item -> result(socket, action.(item))
@@ -289,7 +319,6 @@ defmodule RailWeb.TriageLive do
     project_id = socket.assigns.current_project_id
     project_filter = socket.assigns.project_filter
     threads = Triage.list_triage_threads(project_id: project_filter, status: socket.assigns.filter, limit: 100)
-    # The open thread stays open when a Send moves it to another status.
     open_id = socket.assigns.thread && socket.assigns.thread.id
     selected_id = socket.assigns.selected_id || open_id || (List.first(threads) && List.first(threads).id)
 
@@ -332,8 +361,6 @@ defmodule RailWeb.TriageLive do
 
   defp step_image(socket, _step), do: socket
 
-  # Opening, stepping and every reload go through here: only files with an address count,
-  # a step never leaves the message or runs past either end, and a file that is gone closes the view.
   defp resolve_image(nil, _message_id, _file_id, _step), do: nil
 
   defp resolve_image(%Thread{messages: messages}, message_id, file_id, step) do
@@ -352,7 +379,6 @@ defmodule RailWeb.TriageLive do
   defp panel_label(%Thread{messages: messages} = thread),
     do: "#{if Thread.forwarded?(thread), do: "Conversation", else: "Thread"} · #{length(messages)}"
 
-  # "#rail-feedback · Priya Raman, Marcus Lee", or "Intercom · forwarded by Jo Park".
   defp calculate_source_line(%Thread{forwarded_by: forwarded_by} = thread) when is_struct(forwarded_by, User),
     do: "#{Thread.source_label(thread)} · forwarded by #{forwarded_by.name || forwarded_by.login}"
 
@@ -364,7 +390,6 @@ defmodule RailWeb.TriageLive do
     Enum.join([Thread.source_label(thread) | if(authors == [], do: [], else: [Enum.join(authors, ", ")])], " · ")
   end
 
-  # "Tickets · 2 to create · 1 follow-up · 1 ignored"
   defp calculate_tickets_line(%Thread{items: items} = thread) do
     updates = length(Thread.to_update(thread))
     ignored = Enum.count(items, & &1.ignored)
@@ -391,4 +416,7 @@ defmodule RailWeb.TriageLive do
 
   defp error_message(%Ecto.Changeset{}), do: "That did not save."
   defp error_message(reason), do: Map.get_lazy(@errors, reason, fn -> "That did not work: #{inspect(reason)}" end)
+
+  defp clear_chat_images(socket),
+    do: Enum.reduce(socket.assigns.uploads.chat_images.entries, socket, &cancel_upload(&2, :chat_images, &1.ref))
 end

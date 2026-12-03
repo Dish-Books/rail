@@ -15,8 +15,7 @@ defmodule Rail.Issues.Actions.SetIssueCycleTest do
         github_repo: "example/#{local_key}",
         github_installation_id: 1,
         key: local_key,
-        default_branch: "main",
-        clone_path: "/tmp/#{local_key}"
+        default_branch: "main"
       })
 
     other_key = "SIE#{System.unique_integer([:positive])}"
@@ -27,11 +26,9 @@ defmodule Rail.Issues.Actions.SetIssueCycleTest do
         github_repo: "example/#{other_key}",
         github_installation_id: 2,
         key: other_key,
-        default_branch: "main",
-        clone_path: "/tmp/#{other_key}"
+        default_branch: "main"
       })
 
-    # Each project's Cycle 1 runs Nov 10 to 23, then Cycle 2 from Nov 24.
     :ok = Issues.close_cycle_day(~D[2026-11-10])
     stub(Date, :utc_today, fn -> ~D[2026-11-12] end)
     {:ok, issue} = Issues.create_issue(system_scope(), local, %{title: "Plan me"})

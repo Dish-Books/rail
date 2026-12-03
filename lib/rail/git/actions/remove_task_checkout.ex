@@ -6,24 +6,22 @@ defmodule Rail.Git.Actions.RemoveTaskCheckout do
   alias Rail.Git
   alias Rail.Pipeline.Schemas.Task
   alias Rail.Projects.Schemas.Project
+  alias Rail.Tools
 
   @doc """
-  Removes `task`'s checkout: its own clone is deleted, and a worktree is removed from the project's clone along with
-  its branch there. Returns `:ok`.
+  Removes `task`'s repository and its sandbox, with the checkout on its disk. Returns `:ok`.
   """
-  def remove_task_checkout(%Project{clone_path: clone_path}, %Task{worktree_path: path, worktree_name: branch})
-      when is_binary(path) do
-    File.rm_rf!(path <> ".new")
+  def remove_task_checkout(%Project{} = project, %Task{checkout_path: path} = task) when is_binary(path) do
+    clone_path = Project.clone_path(project)
+    repo = Task.repo_path(task)
+    :ok = Tools.end_task_sandbox(task)
+    Enum.each([path <> ".new", repo <> ".new"], &File.rm_rf!/1)
+    _forgotten = :persistent_term.erase({Git, :synced, task.id})
 
-    if File.dir?(Path.join(path, ".git")) do
-      # Under the lock a .env save takes, so none writes into a clone half gone.
-      with_clone_lock(clone_path, fn -> File.rm_rf!(path) end)
-      # The branch's folder goes too, once nothing else is in it.
-      _kept_unless_empty = File.rmdir(Path.dirname(path))
-    else
-      _removed = Git.remove_worktree(clone_path, path)
-      if is_binary(branch) and branch != "", do: Git.delete_branch(clone_path, branch)
-    end
+    with_clone_lock(clone_path, fn -> File.rm_rf!(repo) end)
+
+    with_clone_lock(clone_path, fn -> File.rm_rf!(path) end)
+    _kept_unless_empty = File.rmdir(Path.dirname(path))
 
     :ok
   end

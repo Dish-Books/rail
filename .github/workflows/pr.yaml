@@ -1,7 +1,5 @@
 name: PR
 
-# PRs verify that `mise run ci` already ran every gate on the proposed tree; the
-# real suite runs on merge to main. docs/local-ci.md.
 on:
   pull_request:
 
@@ -21,9 +19,8 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
-          # The default pull_request checkout is the merge commit, whose tree is not
-          # the tree the developer tested.
           ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 0
 
       - name: Verify receipt
         run: |

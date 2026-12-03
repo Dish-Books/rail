@@ -7,7 +7,7 @@ defmodule Rail.Pipeline.Actions.ParseTranscript do
 
   @human_prefix ~r/^\[human(?::([^\]\s]+))?\]\s*/
   @human_image ~r/^\[human-image(?::([^\]\s]+))?\] (\S+)$/
-  @reminder_prefix ~r/^\[(reminder \d+ of \d+|answered from past answers)\]\s*/
+  @reminder_prefix ~r/^\[(reminder \d+ of \d+|answered from past answers|CodeRabbit review)\]\s*/
   @subagent_call ~r/^\[subagent ([^\]\s]+)\] ([^·]*?)\s*·\s?(.*)$/
   @subagent_end ~r/^\[subagent end ([^\]\s]+)\]\s?(.*)$/
   @within ~r/^\[within ([^\]\s]+)\] (.*)$/
@@ -16,8 +16,8 @@ defmodule Rail.Pipeline.Actions.ParseTranscript do
   @doc """
   Reads a run's log lines back as a list of conversational turns.
 
-  Consecutive lines of the same kind group into one turn: everything a human
-  typed until the harness says otherwise, everything the role said until a tool
+  Consecutive lines of the same kind group into one turn: each human's run of
+  tagged lines, everything the role said until a tool
   call interrupts, each run of tool lines as one activity block, and each note
   Rail sent the agent on its own as one reminder. A browser step is the
   exception: each one is its own turn, because each one is a separate thing that
@@ -49,17 +49,8 @@ defmodule Rail.Pipeline.Actions.ParseTranscript do
     end
   end
 
-  # A log line may itself hold newlines when the harness wrote a block in one
-  # event, so the lines are flattened before anything reads them as lines.
   defp do_parse(logs) do
-    flat_lines =
-      Enum.flat_map(logs, fn entry ->
-        if String.contains?(entry, "\n") do
-          entry |> String.replace("\r\n", "\n") |> String.split("\n")
-        else
-          [entry]
-        end
-      end)
+    flat_lines = Enum.flat_map(logs, &split_entry/1)
 
     initial_state = %{
       human_lines: nil,
@@ -83,7 +74,15 @@ defmodule Rail.Pipeline.Actions.ParseTranscript do
     state.turns |> Enum.reverse() |> Enum.with_index() |> Enum.map(&nest(&1, state.subagents))
   end
 
-  # A subagent's lines are only parsed once all of them are in, wherever they landed.
+  defp split_entry(entry) do
+    [first | rest] = entry |> String.replace("\r\n", "\n") |> String.split("\n")
+
+    case Regex.run(~r/^\[human(?::[^\]\s]+)?\]/, first) do
+      [tag] -> [first | Enum.map(rest, &"#{tag} #{&1}")]
+      nil -> [first | rest]
+    end
+  end
+
   defp nest({%Turn{author: :subagent} = turn, index}, subagents) do
     {_id, %{lines: lines, status: status, error: error}} =
       Enum.find(subagents, fn {_id, subagent} -> subagent.index == index end)
@@ -132,22 +131,11 @@ defmodule Rail.Pipeline.Actions.ParseTranscript do
       Regex.match?(@human_prefix, line) ->
         append_human_line(state, line)
 
-      # Only the harness ends what a human was saying: a plain line after a
-      # comment is the rest of that comment, however it is indented or wrapped.
-      state.human_lines != nil ->
-        if Regex.match?(@system_prefix, line) do
-          state |> flush_human() |> process_non_human_line(line)
-        else
-          %{state | human_lines: [line | state.human_lines]}
-        end
-
       true ->
         process_non_human_line(state, line)
     end
   end
 
-  # Two people's messages one after the other are two turns, each theirs. A send writes its pictures after its words,
-  # so words after pictures are the next message.
   defp append_human_line(state, line) do
     sender_id = @human_prefix |> Regex.run(line) |> Enum.at(1)
     state = state |> flush_activity() |> flush_role()
@@ -156,7 +144,6 @@ defmodule Rail.Pipeline.Actions.ParseTranscript do
     %{state | human_lines: [stripped | state.human_lines || []], sender_id: sender_id}
   end
 
-  # A picture belongs to its sender's message, and is one of its own when no words came with it.
   defp append_human_image(state, line) do
     [_line, sender_id, file] = Regex.run(@human_image, line)
     sender_id = if sender_id == "", do: nil, else: sender_id
@@ -195,9 +182,6 @@ defmodule Rail.Pipeline.Actions.ParseTranscript do
     end
   end
 
-  # What Rail did to the page: an instruction, then each step it actually took.
-  # One turn each rather than a block of them, because they are separate things
-  # that happened and a reader is counting them.
   defp driving_line?(line), do: driving_line(line) != nil
 
   defp tool_line?(line) do
@@ -205,7 +189,6 @@ defmodule Rail.Pipeline.Actions.ParseTranscript do
       String.starts_with?(line, "[tool error")
   end
 
-  # A line naming a call that was never started still gets a turn, so nothing it said is lost.
   defp ensure_subagent(%{subagents: subagents} = state, id, _type, _description) when is_map_key(subagents, id), do: state
 
   defp ensure_subagent(state, id, type, description) do
@@ -261,6 +244,5 @@ defmodule Rail.Pipeline.Actions.ParseTranscript do
     %{state | role_lines: [], turns: [turn | state.turns]}
   end
 
-  # Lines are accumulated head-first as each block is read.
   defp joined(lines), do: lines |> Enum.reverse() |> Enum.join("\n")
 end

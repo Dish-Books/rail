@@ -39,7 +39,6 @@ defmodule Rail.Pipeline.Actions.ApproveFixPlan do
   def approve_fix_plan(%Scope{} = scope, %Run{} = run, version) when is_integer(version) do
     result =
       Repo.transaction(fn ->
-        # Of two Approves the second waits here, then finds the plan approved.
         task = Repo.one!(from t in Task, where: t.id == ^run.task_id, lock: "FOR UPDATE")
         task = Repo.preload(task, [:issue, :project, runs: :role])
 
@@ -62,8 +61,6 @@ defmodule Rail.Pipeline.Actions.ApproveFixPlan do
     end
   end
 
-  # A comment left unsent on the plan was for a change to it, which approving it has passed, so it goes with it.
-  # Its authors' trays are told it went.
   defp drop_unsent_comments(%Task{id: task_id}) do
     {_count, authors} =
       Repo.delete_all(
@@ -82,9 +79,7 @@ defmodule Rail.Pipeline.Actions.ApproveFixPlan do
   defp waiting(:waiting), do: :waiting
   defp waiting(state), do: {:error, {:fix_plan_not_waiting, state}}
 
-  # The round, the move and the job commit together, so an approved plan always has an engineer to start.
   defp approve(%Scope{user: user}, %Task{} = task, %FixPlan{} = fix_plan) do
-    # The default branch may have moved since the plan was saved, so the round merges what conflicts now.
     {:ok, task} = Pipeline.check_base(task)
     fix_plan = %{fix_plan | base_conflicts: task.base_conflicts}
     %Project{default_branch: base} = task.project
@@ -105,7 +100,6 @@ defmodule Rail.Pipeline.Actions.ApproveFixPlan do
 
     :ok = publish(task, approved, fix_plan)
 
-    # A task a teammate marked ready has changes coming, so it is not ready any more.
     {:ok, task} = task |> Task.changeset(%{marked_ready_at: nil, marked_ready_by_id: nil}) |> Repo.update()
     {:ok, task} = Pipeline.enter_stage(task, :engineer, start: false)
     {:ok, _job} = Oban.insert(StartEngineer.new(%{task_id: task.id}))
@@ -115,7 +109,6 @@ defmodule Rail.Pipeline.Actions.ApproveFixPlan do
     task
   end
 
-  # The round carries the ticket as the plan changed it, so every agent after reads the criteria as they now stand.
   defp amend(changeset, %FixPlan{title: nil, description: nil}), do: changeset
 
   defp amend(changeset, %FixPlan{} = fix_plan) do
@@ -128,8 +121,6 @@ defmodule Rail.Pipeline.Actions.ApproveFixPlan do
     })
   end
 
-  # The tracker's ticket follows: the description as the plan changed it, and below it the design section approval
-  # added, or the picked design's new picture when the plan changed the design.
   defp publish(%Task{}, %Round{}, %FixPlan{title: nil, description: nil, design_changed: false}), do: :ok
 
   defp publish(%Task{issue: %Issue{} = issue} = task, %Round{}, %FixPlan{} = fix_plan) do
@@ -145,12 +136,11 @@ defmodule Rail.Pipeline.Actions.ApproveFixPlan do
     :ok
   end
 
-  # A picture the file store refused still leaves the design's text.
   defp design_section(%Task{issue: %Issue{} = issue, project: project} = task) do
-    case Pipeline.read_design(task, pages: false) do
+    case Pipeline.read_design(task) do
       %{picked: key, options: options} when is_binary(key) ->
         option = Enum.find(options, &(&1.key == key))
-        screenshot = File.read!(Path.join([task.scratch_path, "design", "#{key}.png"]))
+        {:ok, screenshot} = Pipeline.get_design_file(task, key, :screenshot)
 
         image =
           case Issues.upload_asset(%{issue | project: project}, "#{issue.identifier}-#{key}.png", "image/png", screenshot) do

@@ -47,17 +47,16 @@ defmodule Rail.Pipeline.Actions.SendPlanToLeadTest do
 
   setup %{project: project} do
     stub(Git, :read_default_branch_file, fn _project, path -> {:error, "fatal: path '#{path}' does not exist"} end)
-    stub(Git, :get_or_create_worktree, fn _project, task -> {:ok, task.worktree_path} end)
+    stub(Git, :get_or_create_checkout, fn _project, task -> {:ok, task.checkout_path} end)
 
     {:ok, plan_role} = Roles.get_role(project_id: project.id, stage: :plan)
 
     {:ok, issue} = Issues.create_issue(system_scope(), project, %{title: "Issue", description: "The raw ask."})
     {:ok, task} = Pipeline.create_task(issue, :plan)
-    # Git is stubbed, so the worktree is only ever looked for: a plain directory stands in for it.
-    worktree_path = Path.join(System.tmp_dir!(), "rail_sptl_wt_#{System.unique_integer([:positive])}")
-    File.mkdir_p!(worktree_path)
-    on_exit(fn -> File.rm_rf(worktree_path) end)
-    {:ok, task} = Pipeline.update_task(task, %{worktree_path: worktree_path})
+    checkout_path = Path.join(System.tmp_dir!(), "rail_sptl_wt_#{System.unique_integer([:positive])}")
+    Enum.each([checkout_path, checkout_path <> ".git"], &File.mkdir_p!/1)
+    on_exit(fn -> File.rm_rf(checkout_path) end)
+    {:ok, task} = Pipeline.update_task(task, %{checkout_path: checkout_path})
     on_exit(fn -> File.rm_rf(task.scratch_path) end)
     {:ok, _saved} = Pipeline.save_plan(task, %{title: "The ticket", description: "Its body.", plan: @plan})
 

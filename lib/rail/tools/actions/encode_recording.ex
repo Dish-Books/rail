@@ -38,7 +38,8 @@ defmodule Rail.Tools.Actions.EncodeRecording do
 
   `marks` are the captions, each `{at_ms, for_ms}` on the recording's clock - when
   it was said and, by `timing`, the time it takes to read (`:reading`) or to say
-  (`:spoken`). Only the frames the timeline keeps are encoded. Returns `{:ok, path,
+  (`:spoken`) - and `cuts` where the recorder started setting up, on the same clock.
+  Only the frames the timeline keeps are encoded. Returns `{:ok, path,
   video_times}`, where `video_times` is where each mark begins in the video, in
   the order given.
 
@@ -48,7 +49,7 @@ defmodule Rail.Tools.Actions.EncodeRecording do
   things to tell somebody: one is a recording that never happened, one is a
   machine to fix, and one is a recording to look at.
   """
-  def encode_recording(directory, marks, timing) when timing in [:reading, :spoken] do
+  def encode_recording(directory, marks, timing, cuts) when timing in [:reading, :spoken] and is_list(cuts) do
     case frames(directory) do
       [] ->
         {:error, :nothing_recorded}
@@ -57,7 +58,6 @@ defmodule Rail.Tools.Actions.EncodeRecording do
         encode(directory, compress_timeline(frames, marks))
 
       frames ->
-        cuts = directory |> written("cuts.jsonl") |> Enum.map(fn %{"at_ms" => cut} -> cut end)
         encode(directory, follow_voice_over(frames, marks, actions(directory, marks, cuts), cuts))
     end
   end
@@ -75,9 +75,6 @@ defmodule Rail.Tools.Actions.EncodeRecording do
     end
   end
 
-  # An executable nothing on the path matches is handed to the port bare and the
-  # port raises, which is the one failure here that is about the machine rather
-  # than about the recording.
   defp ffmpeg(manifest, video) do
     {:ok,
      Tools.run("ffmpeg", ["-y", "-f", "concat", "-safe", "0", "-i", manifest] ++ encode(video), stderr_to_stdout: true)}
@@ -85,17 +82,11 @@ defmodule Rail.Tools.Actions.EncodeRecording do
     ErlangError -> {:error, :no_ffmpeg}
   end
 
-  # A tab painted at two sizes hands ffmpeg frames of both, and a WebM that changes size mid-stream resizes the
-  # player. `-crf 36` with no bitrate is VP9's constant-quality mode, which keeps a mostly-still recording small.
   defp encode(video) do
     ["-vf", "scale=1920:1080:force_original_aspect_ratio=decrease,pad=1920:1080:(ow-iw)/2:(oh-ih)/2"] ++
       ["-c:v", "libvpx-vp9", "-crf", "36", "-b:v", "0", "-row-mt", "1", "-pix_fmt", "yuv420p", video]
   end
 
-  # One `file`/`duration` pair per frame, plus the last file repeated: the concat
-  # demuxer ignores the final entry's duration and shows the last frame for an
-  # instant unless it is listed twice. Paths are relative to the manifest, which
-  # is why `-safe 0` is not needed for safety so much as for the nested directory.
   defp concat(frames) do
     last = List.last(frames)
 
@@ -104,20 +95,15 @@ defmodule Rail.Tools.Actions.EncodeRecording do
 
   defp entry(frame), do: ["file 'frames/", frame.file, "'\nduration ", seconds(frame.hold_ms), "\n"]
 
-  # A frame that arrived in the same millisecond as the one before it still has
-  # to hold for something, or ffmpeg drops it and the timings behind it shift.
   defp seconds(ms) when ms < 1, do: "0.001"
   defp seconds(ms), do: :erlang.float_to_binary(ms / 1000, decimals: 3)
 
-  # In the order they were written, which is the order the file is appended in.
   defp frames(directory) do
     directory
     |> written("frames.jsonl")
     |> Enum.map(fn %{"file" => file, "at_ms" => at_ms} -> %{file: file, at_ms: at_ms} end)
   end
 
-  # A take recorded before the page reported its actions has none, and each line plays at its caption. A cut
-  # with no caption after it runs to the end of the take.
   defp actions(directory, marks, cuts) do
     said = marks |> Enum.map(fn {at_ms, _for_ms} -> at_ms end) |> Enum.sort()
     windows = Enum.map(cuts, fn cut -> {cut, Enum.find(said, &(&1 >= cut))} end)
@@ -130,7 +116,6 @@ defmodule Rail.Tools.Actions.EncodeRecording do
     end)
   end
 
-  # A half-written last line was landing as the recording stopped; it is skipped rather than guessed at.
   defp written(directory, file) do
     directory
     |> Path.join(file)

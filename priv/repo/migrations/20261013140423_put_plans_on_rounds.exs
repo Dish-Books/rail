@@ -1,7 +1,6 @@
 defmodule Rail.Repo.Migrations.PutPlansOnRounds do
   use Ecto.Migration
 
-  # The ticket and the design a plan is written for sit beside it on the round, and an approved plan is round 1's.
   def up do
     alter table(:rounds) do
       add :ticket, :map

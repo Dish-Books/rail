@@ -31,7 +31,6 @@ defmodule Rail.Tools.Actions.ReconcileBrowserSessions do
   alias Rail.Tools
   alias Rail.Tools.Schemas.BrowserSession
 
-  # A comment resumes the lead at Finalize and after the merge as it does at Review.
   @driven_stages [:review, :finalize, :merged]
 
   @doc """
@@ -39,14 +38,17 @@ defmodule Rail.Tools.Actions.ReconcileBrowserSessions do
   lost, reconnects the rest, and returns the sessions it closed or settled.
   """
   def reconcile_browser_sessions(_opts \\ []) do
-    contexts = Tools.list_browser_contexts()
+    sessions =
+      BrowserSession
+      |> where([s], s.status in [:starting, :running])
+      |> order_by([s], asc: s.started_at)
+      |> preload(:task)
+      |> Repo.all()
 
-    BrowserSession
-    |> where([s], s.status in [:starting, :running])
-    |> order_by([s], asc: s.started_at)
-    |> preload(:task)
-    |> Repo.all()
-    |> Enum.flat_map(&reconcile(&1, contexts))
+    contexts =
+      sessions |> Enum.map(& &1.task) |> Enum.uniq_by(& &1.id) |> Map.new(&{&1.id, Tools.list_browser_contexts(&1)})
+
+    Enum.flat_map(sessions, &reconcile(&1, contexts[&1.task_id]))
   end
 
   defp reconcile(%BrowserSession{task: %Task{} = task} = session, contexts) do
@@ -62,8 +64,6 @@ defmodule Rail.Tools.Actions.ReconcileBrowserSessions do
         []
 
       true ->
-        # Only the tab the row names: one that went since is said to the agent
-        # when it next asks, not replaced with a blank one behind its back.
         _reconnected = Tools.start_browser_session(task, session.name, existing: true)
         []
     end
@@ -74,14 +74,11 @@ defmodule Rail.Tools.Actions.ReconcileBrowserSessions do
       Repo.exists?(from r in Run, where: r.task_id == ^task_id and r.status in [:starting, :running])
   end
 
-  # A row still starting has no context yet, and a Chrome that did not answer has lost nothing.
   defp lost?(%BrowserSession{browser_context_id: "" <> context}, {:ok, contexts}),
     do: not MapSet.member?(contexts, context)
 
   defp lost?(%BrowserSession{}, _contexts), do: false
 
-  # The session watching a context that is gone has nothing to close: it is
-  # shut down rather than stopped, the row says what happened to the tab, and a page showing it is told.
   defp lose(%BrowserSession{task_id: task_id, name: name} = session, pid) do
     if is_pid(pid), do: :ok = GenServer.stop(pid, :shutdown, 10_000)
 

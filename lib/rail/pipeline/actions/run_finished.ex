@@ -31,6 +31,7 @@ defmodule Rail.Pipeline.Actions.RunFinished do
   import Rail.Pipeline.Utils.EngineerRunFinished
   import Rail.Pipeline.Utils.PlanRunFinished
   import Rail.Pipeline.Utils.QuestionQueue
+  import Rail.Pipeline.Utils.RefreshTaskPlatforms
   import Rail.Pipeline.Utils.RegisterAskedQuestions
   import Rail.Pipeline.Utils.ReviewRunFinished
   import Rail.Pipeline.Utils.SetupRunFinished
@@ -52,7 +53,6 @@ defmodule Rail.Pipeline.Actions.RunFinished do
   Settles the run whose OS process just exited, against `outcome`.
   """
   def run_finished(%OsProcess{} = os_process, outcome \\ %{}, opts \\ []) do
-    # A stop settles outside the task's lock, since Discard and Back to Plan stop runs and wait on the settle.
     case {exit_code(outcome, nil), Repo.get(Run, os_process.run_id)} do
       {-1, _run} -> finish_run(os_process, outcome, opts)
       {_code, %Run{task_id: task_id}} -> with_task_lock(task_id, fn -> finish_run(os_process, outcome, opts) end)
@@ -60,7 +60,6 @@ defmodule Rail.Pipeline.Actions.RunFinished do
     end
   end
 
-  # Read again under the lock, so a run Discard or Back to Plan deleted meanwhile pushes and starts nothing.
   defp finish_run(%OsProcess{} = os_process, outcome, opts) do
     case Repo.preload(os_process, [run: [:task, :role]], force: true) do
       %OsProcess{run: %Run{task: %Task{}} = run} = os_process ->
@@ -73,8 +72,11 @@ defmodule Rail.Pipeline.Actions.RunFinished do
     end
   end
 
-  # A setup beside Plan's agent says nothing about the run, which is the agent's: it only sets the worktree up, so
-  # nothing a run's exit does - its turn's end, its stage's finish, its queue - follows it.
+  defp finish_beside(%Run{} = run, %OsProcess{kind: :check} = os_process, _outcome) do
+    os_process |> OsProcess.changeset(%{status: :finished}) |> Repo.update!()
+    run
+  end
+
   defp finish_beside(%Run{} = run, %OsProcess{} = os_process, outcome) do
     os_process |> OsProcess.changeset(%{status: :finished}) |> Repo.update!()
 
@@ -94,16 +96,11 @@ defmodule Rail.Pipeline.Actions.RunFinished do
     |> broadcast_pipeline_changed()
   end
 
-  # Bookkeeping only: the process is marked finished and the run keeps what the
-  # exit said about it. Nothing here decides anything — not whether the stage
-  # moves, not whether the run is done. Usage accumulates rather than replacing: a
-  # run outlives the processes carrying it and every one of them costs tokens.
   defp settle_run(%OsProcess{run: %Run{} = run} = os_process, outcome) do
     os_process |> OsProcess.changeset(%{status: :finished}) |> Repo.update!()
 
     status = settled_status(run)
 
-    # A run resumed after asking ends with this turn, not the one that asked.
     completed_at =
       if status == :blocked_on_input, do: run.completed_at || DateTime.utc_now(), else: DateTime.utc_now()
 
@@ -124,7 +121,6 @@ defmodule Rail.Pipeline.Actions.RunFinished do
     %{settled | task: run.task, role: run.role}
   end
 
-  # A run parked on a question stays parked; the answer, not this exit, moves it.
   defp settled_status(%Run{status: :blocked_on_input}), do: :blocked_on_input
   defp settled_status(%Run{}), do: :finished
 
@@ -144,8 +140,6 @@ defmodule Rail.Pipeline.Actions.RunFinished do
   defp usage(%{"usage" => usage}) when is_map(usage), do: struct(Run.Usage, usage)
   defp usage(_other), do: nil
 
-  # A turn that is over drives no browser, and the next one signs in again, so the one it left open is
-  # closed rather than kept in the shared Chrome.
   defp end_turn(%Run{role: %Role{stage: stage}, task: %Task{} = task} = run, %OsProcess{kind: :agent})
        when stage in [:plan, :qa, :demo] do
     :ok = Tools.stop_browser_session(task, to_string(stage))
@@ -154,23 +148,21 @@ defmodule Rail.Pipeline.Actions.RunFinished do
 
   defp end_turn(%Run{role: %Role{stage: :engineer}, task: %Task{} = task} = run, %OsProcess{kind: :agent}) do
     :ok = Tools.stop_browser_session(task, "engineer")
-    say_uncommitted(run)
+    say_uncommitted(%{run | task: refresh_task_platforms(task)})
   end
 
   defp end_turn(%Run{} = run, %OsProcess{}), do: run
 
-  # Rail sends on only what the agents that commit to the branch committed, so work left uncommitted is said.
   defp say_uncommitted(%Run{task: %Task{} = task} = run) do
-    if Task.worktree_present?(task) and Git.worktree_dirty?(task.worktree_path) do
+    if Task.checkout_present?(task) and Git.checkout_dirty?(task) do
       Pipeline.append_run_events(run.id, nil, [
-        "[rail] This turn left uncommitted changes in the worktree. Rail sends on only what is committed, so they wait for the next turn to commit them."
+        "[rail] This turn left uncommitted changes in the checkout. Rail sends on only what is committed, so they wait for the next turn to commit them."
       ])
     end
 
     run
   end
 
-  # A setup script asks no questions and concludes nothing about its stage.
   defp finish(%Run{} = run, %OsProcess{kind: :setup}, opts), do: setup_run_finished(run, opts)
   defp finish(%Run{} = run, %OsProcess{kind: :ci} = os_process, _opts), do: ci_run_finished(run, os_process)
 
@@ -181,7 +173,6 @@ defmodule Rail.Pipeline.Actions.RunFinished do
     end
   end
 
-  # A finish with nothing to conclude yet, such as an engineer turn that committed nothing, leaves the stage open.
   defp maybe_finish(%Run{} = run, opts) do
     if concluded?(run) do
       case apply_finish(run, opts) do
@@ -204,22 +195,16 @@ defmodule Rail.Pipeline.Actions.RunFinished do
     %{failed | task: run.task, role: run.role}
   end
 
-  # The Review lead has its say at the end of every round, so a turn after one it already latched counts too.
   defp concluded?(%Run{role: %Role{stage: :review_lead}} = run) do
     run.exit_code == 0 and not asked_anything_open?(run)
   end
 
-  # Every other run only concludes by saying so, having actually finished: a
-  # non-zero exit and a run still parked on a question are both runs that have
-  # not.
   defp concluded?(%Run{} = run) do
     run.stage_outcome == :in_progress and
       run.exit_code == 0 and
       not asked_anything_open?(run)
   end
 
-  # Only this run's own questions hold its finish: one another stage left open is
-  # that stage's to settle.
   defp asked_anything_open?(%Run{id: run_id, task_id: task_id}) do
     Enum.any?(pending_questions(task_id), &(&1.run_id == run_id))
   end
@@ -233,8 +218,6 @@ defmodule Rail.Pipeline.Actions.RunFinished do
 
   defp finish_action(%Run{}), do: fn run, _opts -> run end
 
-  # A finish that recorded an error did not conclude anything, so it stays open
-  # for the message that fixes it, and one that started CI is settled by CI's finish.
   defp latch_done(%Run{error: error} = run) when is_binary(error), do: run
 
   defp latch_done(%Run{status: status} = run) when status in [:running, :waiting_for_resources, :waiting_for_usage],
@@ -245,8 +228,6 @@ defmodule Rail.Pipeline.Actions.RunFinished do
     %{latched | task: run.task, role: run.role}
   end
 
-  # Before anything goes back to the agent, so the dispatch's timing cannot decide it, and by the checks that decide
-  # the sending. Against the run as the turn found it, so a chat reply to a run already done starts no wait.
   defp notify_owner(%Run{} = run, %OsProcess{ended_reason: :stopped}), do: run
 
   defp notify_owner(%Run{} = run, %OsProcess{id: os_process_id, run: %Run{} = before} = os_process) do
@@ -268,16 +249,10 @@ defmodule Rail.Pipeline.Actions.RunFinished do
     run
   end
 
-  # This run is idle now, so whatever the human queued on it while it worked goes
-  # out. A run parked on a question is not idle: the answer goes first.
   defp drains?(%Run{pending_chat: nil}, %OsProcess{}), do: false
 
-  # A setup that failed keeps its message until a person retries or writes again: sending it would only start the
-  # setup again, which fails the same way.
   defp drains?(%Run{error: error}, %OsProcess{kind: :setup}) when is_binary(error), do: false
 
-  # Finishing started another process on this run, running or in line, and the
-  # message waits for it.
   defp drains?(%Run{status: status}, %OsProcess{}) when status in [:running, :waiting_for_resources, :waiting_for_usage],
     do: false
 
@@ -292,8 +267,6 @@ defmodule Rail.Pipeline.Actions.RunFinished do
     end
   end
 
-  # A round Rail answered whole from past answers waits on nobody, so it goes back at
-  # once; one a person still has to answer waits, as does one whose turn was stopped.
   defp rail_answers_whole_round?(%Run{}, %OsProcess{ended_reason: reason}) when reason in [:stopped, :handed_over],
     do: false
 

@@ -1,6 +1,3 @@
-// Answered tabs stay in the strip, so the selected one can sit past either edge
-// of a long round; each patch brings it back into view. Only the strip scrolls,
-// so the sidebar around it never jumps.
 export const ScrollSelectedTab = {
   mounted() {
     this.reveal();

@@ -9,38 +9,22 @@ defmodule RailWeb.Hooks.NavHook do
   alias Rail.Tools
   alias Rail.Triage
   alias Rail.Users
-  alias RailWeb.Components.TodosPanel
 
-  # An import broadcasts once per conversation, so the Support badge recounts at most once a second.
   @support_recount_after 1_000
 
   def on_mount(:default, _params, session, socket) do
     scope = socket.assigns.current_scope
     projects = Projects.list_projects(scope)
-    # A lost project stays in the session, so it comes back selected if access is granted again.
     current_project_id = Enum.find_value(projects, &(&1.id == session["selected_project_id"] && &1.id))
 
-    if connected?(socket) do
-      Phoenix.PubSub.subscribe(Rail.PubSub, "todos:#{scope.user.id}")
-
-      if support_listener?(socket) and Users.can?(scope, :support, :view),
-        do: Phoenix.PubSub.subscribe(Rail.PubSub, "support")
-
-      params = get_connect_params(socket)
-
-      # Handled once this mount has rendered, when the panel exists; a reconnect joins again and sends it again.
-      send_update(TodosPanel,
-        id: TodosPanel.id(),
-        browser: %{open: params["todos_open"] == true, time_zone: params["time_zone"] || "Etc/UTC"}
-      )
-    end
+    if connected?(socket) and support_listener?(socket) and Users.can?(scope, :support, :view),
+      do: Phoenix.PubSub.subscribe(Rail.PubSub, "support")
 
     socket =
       socket
       |> assign(:theme, "dark")
       |> assign(:show_project_switcher, false)
       |> assign(:projects, projects)
-      # The badge is what waits on this user, as the Overview's Waiting on you counts it.
       |> assign(
         :attention_count,
         if(Users.can?(scope, :overview, :view),
@@ -48,7 +32,6 @@ defmodule RailWeb.Hooks.NavHook do
           else: 0
         )
       )
-      # A role without the tab never sees its badge, so its count is not loaded.
       |> assign(
         :triage_count,
         if(Users.can?(scope, :triage, :view),
@@ -59,20 +42,16 @@ defmodule RailWeb.Hooks.NavHook do
       |> assign(:support_count, count_support(scope))
       |> assign(:support_recount_scheduled, false)
       |> assign(:current_project_id, current_project_id)
-      # What a page lists: the selected project, or else every project the user can see.
       |> assign(:project_filter, current_project_id || Scope.project_ids(scope))
       |> assign(:current_section, :overview)
       |> assign(:lost_backends, Enum.filter(Tools.list_backends(), & &1.session_lost_at))
       |> attach_hook(:nav_handle_params, :handle_params, &handle_nav_params/3)
       |> attach_hook(:nav_handle_events, :handle_event, &handle_nav_events/3)
-      |> attach_hook(:nav_todos, :handle_info, &handle_todos_info/2)
       |> attach_support_hook()
 
     {:cont, socket}
   end
 
-  # The badge is what the Support queue's Waiting filter lists, across every project the user can see. A role without
-  # the tab never sees it, so it is not counted.
   def count_support(scope) do
     if Users.can?(scope, :support, :view),
       do: Support.count_support_conversations(project_id: Scope.project_ids(scope)).waiting,
@@ -83,7 +62,6 @@ defmodule RailWeb.Hooks.NavHook do
     socket =
       socket
       |> assign(:current_path, URI.parse(uri).path)
-      # The Overview's everyone's-work view survives a change of project.
       |> assign(:kept_params, if(params["everyone"] == "true", do: [everyone: true], else: []))
 
     {:cont, socket}
@@ -110,7 +88,6 @@ defmodule RailWeb.Hooks.NavHook do
     kept_params = socket.assigns[:kept_params] || []
     return_to = if kept_params == [], do: path, else: "#{path}?#{URI.encode_query(kept_params)}"
 
-    # A LiveView cannot write the session, so the pick goes through a controller that can.
     {:halt, redirect(socket, to: ~p"/project-selection?#{[project_id: project_id, return_to: return_to]}")}
   end
 
@@ -118,16 +95,6 @@ defmodule RailWeb.Hooks.NavHook do
     {:cont, socket}
   end
 
-  # A live component cannot subscribe, so the page hands each change on to the panel.
-  defp handle_todos_info({:todos_changed, _user_id}, socket) do
-    send_update(TodosPanel, id: TodosPanel.id(), refresh: true)
-    {:halt, socket}
-  end
-
-  defp handle_todos_info(_message, socket), do: {:cont, socket}
-
-  # The Support page listens and recounts on each load itself: a second subscription would deliver twice, and this
-  # hook would take its messages.
   defp support_listener?(socket), do: socket.view != RailWeb.SupportLive
 
   defp attach_support_hook(socket) do

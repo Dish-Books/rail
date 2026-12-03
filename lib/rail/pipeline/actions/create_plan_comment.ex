@@ -7,6 +7,7 @@ defmodule Rail.Pipeline.Actions.CreatePlanComment do
   """
 
   import Rail.Pipeline.Utils.BroadcastPlanComments
+  import Rail.Pipeline.Utils.CommentImages
 
   alias Rail.Pipeline
   alias Rail.Pipeline.Schemas.FixPlan
@@ -23,18 +24,20 @@ defmodule Rail.Pipeline.Actions.CreatePlanComment do
 
   Returns `{:ok, comment}`, `{:error, changeset}`, or `{:error, reason}` when the run cannot be messaged, the
   design has no pick or the comment is not on it, or the ticket or plan it is on is not saved.
-  """
-  def create_plan_comment(%Scope{user: %{id: user_id}}, %Run{} = run, attrs) do
-    changeset = PlanComment.changeset(%PlanComment{user_id: user_id}, attrs)
 
-    # Read again, so a page drawn before the chat closed cannot write after it.
+  `images` are the `%{name:, data:}` pictures from the comment's box, saved in the task's attachments folder; with
+  any, the body may be blank.
+  """
+  def create_plan_comment(%Scope{user: %{id: user_id}}, %Run{} = run, attrs, images \\ []) do
+    changeset = %PlanComment{user_id: user_id} |> with_comment_images(images) |> PlanComment.changeset(attrs)
+
     with %Run{} = run <- Repo.get(Run, run.id),
          true <- Run.can_chat?(run) || {:error, :chat_unavailable},
          %Task{} = task <- Task |> Repo.get!(run.task_id) |> Repo.preload(:issue),
          :ok <- validate_target(task, changeset),
          :ok <- validate_run(run, changeset),
-         # An output comment names the stage whose file it is on, so the Comments item opens it there later.
          stage = if(Ecto.Changeset.get_field(changeset, :target) == :output, do: task.custom_stage),
+         {:ok, changeset} <- put_comment_images(changeset, task, images),
          {:ok, comment} <-
            changeset |> Ecto.Changeset.change(task_id: run.task_id, custom_stage: stage) |> Repo.insert() do
       broadcast_plan_comments(run.task_id, user_id)
@@ -56,7 +59,6 @@ defmodule Rail.Pipeline.Actions.CreatePlanComment do
       :plan ->
         if match?(%Round{plan: plan} when is_binary(plan), Pipeline.read_plan(task)), do: :ok, else: {:error, :no_plan}
 
-      # The next round's plan takes comments only while it is saved and waits on approval.
       :fix_plan ->
         if match?(%FixPlan{plan: plan, approved_at: nil} when is_binary(plan), Pipeline.read_fix_plan(task)),
           do: :ok,
@@ -71,7 +73,6 @@ defmodule Rail.Pipeline.Actions.CreatePlanComment do
 
   defp validate_target(_task, changeset), do: {:error, changeset}
 
-  # An output comment goes to the stage's own agent, so it is taken only through that stage's run.
   defp validate_run(%Run{} = run, changeset) do
     with :output <- Ecto.Changeset.get_field(changeset, :target),
          %Run{role: %Role{} = role, task: %Task{} = task} <- Repo.preload(run, [:role, :task]),
@@ -83,7 +84,7 @@ defmodule Rail.Pipeline.Actions.CreatePlanComment do
   end
 
   defp validate_pick(%Task{} = task, key) do
-    case Pipeline.read_design(task, pages: false) do
+    case Pipeline.read_design(task) do
       %{picked: ^key} -> :ok
       %{picked: picked} when is_binary(picked) -> {:error, :not_the_pick}
       _no_pick -> {:error, :design_not_picked}

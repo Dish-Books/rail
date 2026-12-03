@@ -2,8 +2,6 @@ defmodule Rail.Repo.Migrations.AssignIssueNumbers do
   @moduledoc false
   use Ecto.Migration
 
-  # A trigger, since Postgres is the one place every insert of a Rail-tracked issue passes through. The advisory lock
-  # is keyed on the issues table and the project, so it never shares a key with Oban's unique-job locks.
   def change do
     execute(
       """

@@ -15,7 +15,6 @@ defmodule RailWeb.Settings.RolesLive do
   def mount(_params, _session, socket) do
     projects = Projects.list_projects(socket.assigns.current_scope)
 
-    # The page always edits one project, so with none selected it takes the first.
     roles_project =
       Enum.find(projects, &(&1.id == socket.assigns.current_project_id)) ||
         Enum.find(projects, & &1.active) || List.first(projects)
@@ -33,13 +32,6 @@ defmodule RailWeb.Settings.RolesLive do
       |> assign(:models, Tools.list_models())
       |> assign(:mcp_servers, Mcp.list_servers())
       |> assign(:canonical_stages, Role.canonical_stages())
-      |> assign(
-        :capacity,
-        case Tools.get_sandbox_capacity() do
-          {:ok, capacity} -> capacity
-          _unknown -> nil
-        end
-      )
       |> assign(:active_modal, nil)
       |> assign(:modal_role, nil)
       |> assign(:modal_form, nil)
@@ -85,7 +77,6 @@ defmodule RailWeb.Settings.RolesLive do
 
         <.settings_nav current_scope={@current_scope} active_tab={:roles} />
 
-        <!-- Project Selector & Actions Bar -->
         <div
           class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4"
           id="roles-project-bar"
@@ -151,7 +142,6 @@ defmodule RailWeb.Settings.RolesLive do
           No projects registered yet. Register a project in the Projects tab first.
         </div>
 
-        <!-- Pipeline Stage List Section -->
         <section
           :if={@roles_project_id}
           class="bg-slate-50 dark:bg-slate-800 shadow rounded-lg border border-slate-200 dark:border-slate-700 overflow-hidden"
@@ -238,12 +228,12 @@ defmodule RailWeb.Settings.RolesLive do
                     <span>•</span>
                     <span
                       id={"bound-role-reservation-#{stage}"}
-                      title="What each of its sandboxes reserves"
+                      title="What each of its pods asks the cluster for"
                       class="inline-flex items-center gap-1 font-mono text-[11px] text-slate-700 dark:text-slate-300"
                     >
                       <.icon name="pi-cpu" class="size-3.5 text-slate-400" />{format_reservation(
                         bound_role
-                      )}
+                      )} · {bound_role.reserved_memory_gb} GB
                     </span>
                     <span :if={bound_role.prompt_path}>•</span>
                     <span
@@ -317,9 +307,6 @@ defmodule RailWeb.Settings.RolesLive do
           </ul>
         </section>
 
-        <!-- ================= MODALS ================= -->
-
-        <!-- Create / Edit Role Modal -->
         <div
           :if={@active_modal in [:create_role, :edit_role]}
           class="fixed inset-0 z-50 flex items-center justify-center bg-zinc-900/60 p-4"
@@ -412,7 +399,6 @@ defmodule RailWeb.Settings.RolesLive do
               </aside>
 
               <div class="min-h-0 flex-1 overflow-y-auto px-8 py-6">
-                <!-- Configuration -->
                 <div
                   id="role-panel-configuration"
                   class={["space-y-8", @role_tab != :configuration && "hidden"]}
@@ -604,21 +590,32 @@ defmodule RailWeb.Settings.RolesLive do
                           id="role-cpus-help"
                           class="mt-1.5 text-xs text-slate-500 dark:text-slate-400"
                         >
-                          Each of this role's agent turns and worktree setups holds this many. Quarters of a CPU, like 0.5, are allowed.
+                          What a pod this role's turn starts asks the cluster for. Quarters of a CPU, like 0.5, are allowed. A pod uses any CPU its node has idle beyond it.
+                        </p>
+                      </div>
+                      <div>
+                        <.input
+                          type="number"
+                          label="Memory"
+                          min="1"
+                          step="1"
+                          name="role[reserved_memory_gb]"
+                          id="role-memory-input"
+                          value={@modal_form["reserved_memory_gb"]}
+                          suffix="GB"
+                          errors={List.wrap(@modal_errors[:reserved_memory_gb])}
+                        />
+                        <p
+                          id="role-memory-help"
+                          class="mt-1.5 text-xs text-slate-500 dark:text-slate-400"
+                        >
+                          What the pod asks the cluster for in memory, so the cluster places it on a node with room.
                         </p>
                       </div>
                     </div>
-
-                    <.sandbox_fit
-                      :if={@capacity}
-                      fit={fit_preview(@modal_form, @capacity)}
-                      role_name={role_name(@modal_form)}
-                      capacity={@capacity}
-                    />
                   </section>
                 </div>
 
-                <!-- System prompt -->
                 <div
                   id="role-panel-prompt"
                   class={["flex h-full flex-col gap-4", @role_tab != :prompt && "hidden"]}
@@ -689,7 +686,6 @@ defmodule RailWeb.Settings.RolesLive do
                   </span>
                 </div>
 
-                <!-- MCP tools -->
                 <div
                   id="role-panel-mcp_tools"
                   class={["space-y-4", @role_tab != :mcp_tools && "hidden"]}
@@ -798,21 +794,12 @@ defmodule RailWeb.Settings.RolesLive do
 
             <div class="flex items-center justify-between gap-4 border-t border-slate-200 dark:border-slate-700/70 px-8 py-4">
               <% changes = unsaved_changes(@modal_original, @modal_form) %>
-              <% refused = refused_reservation(@modal_errors, @modal_form) %>
               <p
                 id="role-unsaved-changes"
-                class={[
-                  "flex min-w-0 items-center gap-2 truncate text-sm",
-                  refused && "text-red-600 dark:text-red-400",
-                  !refused && "text-slate-500 dark:text-slate-400"
-                ]}
+                class="flex min-w-0 items-center gap-2 truncate text-sm text-slate-500 dark:text-slate-400"
               >
-                <.icon :if={refused} name="pi-warning-circle" class="h-4 w-4 shrink-0" />
-                <span
-                  :if={changes != [] and !refused}
-                  class="h-2 w-2 shrink-0 rounded-full bg-amber-400"
-                ></span>
-                {refused || unsaved_summary(changes)}
+                <span :if={changes != []} class="h-2 w-2 shrink-0 rounded-full bg-amber-400"></span>
+                {unsaved_summary(changes)}
               </p>
               <div class="flex shrink-0 items-center gap-3">
                 <.button phx-click="close_modal" id="cancel-role-button">Discard</.button>
@@ -824,7 +811,6 @@ defmodule RailWeb.Settings.RolesLive do
           </form>
         </div>
 
-        <!-- Delete Role Modal -->
         <div
           :if={@active_modal == :delete_role}
           class="fixed inset-0 z-50 flex items-center justify-center bg-zinc-900/50 p-4"
@@ -852,7 +838,6 @@ defmodule RailWeb.Settings.RolesLive do
           </div>
         </div>
 
-        <!-- Copy from Project Modal -->
         <div
           :if={@active_modal == :copy_roles}
           class="fixed inset-0 z-50 flex items-center justify-center bg-zinc-900/50 p-4"
@@ -923,8 +908,6 @@ defmodule RailWeb.Settings.RolesLive do
   end
 
   def handle_event("open_create_modal", params, socket) do
-    # Every role is stage-bound, so a create opened from the toolbar (no stage
-    # param) starts on the first stage that has no role yet.
     stage =
       params["stage"] ||
         List.first(unbound_stages(socket.assigns.canonical_stages, socket.assigns.roles))
@@ -944,6 +927,7 @@ defmodule RailWeb.Settings.RolesLive do
       "system_prompt" => "You are an agent persona.",
       "max_concurrent" => 1,
       "reserved_cpus" => 1,
+      "reserved_memory_gb" => 4,
       "mcp_tools" => []
     }
 
@@ -977,6 +961,7 @@ defmodule RailWeb.Settings.RolesLive do
         "system_prompt" => role.system_prompt,
         "max_concurrent" => role.max_concurrent,
         "reserved_cpus" => role.reserved_cpus,
+        "reserved_memory_gb" => role.reserved_memory_gb,
         "mcp_tools" => role.mcp_tools
       }
 
@@ -1097,8 +1082,8 @@ defmodule RailWeb.Settings.RolesLive do
 
       {:error, changeset} ->
         errors =
-          Map.new(changeset.errors, fn {k, {msg, _opts}} ->
-            {k, msg}
+          Map.new(changeset.errors, fn {k, {msg, opts}} ->
+            {k, Regex.replace(~r/%{(\w+)}/, msg, fn _match, key -> to_string(opts[String.to_existing_atom(key)]) end)}
           end)
 
         socket =
@@ -1141,13 +1126,10 @@ defmodule RailWeb.Settings.RolesLive do
     {:noreply, socket}
   end
 
-  # The navigation hook subscribes this view to pipeline events it does not use.
   def handle_info(_message, socket) do
     {:noreply, socket}
   end
 
-  # A role can hold a model no account offers any more (renamed model, hand-seeded
-  # role). Keep it selectable so opening the edit modal never silently rewrites it.
   defp model_options(models, %{"cli" => cli, "model" => current}) when is_binary(cli) and current not in [nil, ""] do
     if Enum.any?(models, &(to_string(&1.cli) == cli and &1.id == current)),
       do: models,
@@ -1159,7 +1141,6 @@ defmodule RailWeb.Settings.RolesLive do
 
   defp model_options(models, _form), do: models
 
-  # A choice names its CLI and its model, since two CLIs can offer one model id.
   defp model_choice("" <> choice, form) do
     case String.split(choice, ":", parts: 2) do
       [cli, model] -> %{"cli" => cli, "model" => model}
@@ -1169,8 +1150,6 @@ defmodule RailWeb.Settings.RolesLive do
 
   defp model_choice(nil, form), do: Map.take(form, ["cli", "model"])
 
-  # Which accounts offer a model: the signed-in ones, then the rest dimmed, or in
-  # red when not one of them is signed in.
   defp model_reach(%{cli: cli, backends: backends}) do
     {ready, off} = Enum.split_with(backends, &(&1.status == :ready))
     names = ready |> Enum.map(&Backend.short_name/1) |> Enum.reject(&is_nil/1)
@@ -1197,13 +1176,11 @@ defmodule RailWeb.Settings.RolesLive do
     end
   end
 
-  # Model ids carry dots, which a DOM id read as a selector cannot.
   defp model_dom_id(%{cli: cli, id: id}), do: "role-model-#{cli}-#{String.replace(id, ~r/[^A-Za-z0-9_-]/, "-")}"
 
   defp off_word(%Backend{status: :unavailable}), do: "unavailable"
   defp off_word(%Backend{}), do: "signed out"
 
-  # Read from the models already loaded for the page, so the list costs no query per role.
   defp ready_accounts(models, %Role{cli: cli, model: model}) do
     case Enum.find(models, &(&1.cli == cli and &1.id == model)) do
       %{backends: backends} -> Enum.count(backends, &(&1.status == :ready))
@@ -1299,16 +1276,14 @@ defmodule RailWeb.Settings.RolesLive do
       system_prompt: String.trim(role_params["system_prompt"] || ""),
       max_concurrent: parse_int(role_params["max_concurrent"], 1),
       reserved_cpus: if(role_params["reserved_cpus"] in [nil, ""], do: 1, else: role_params["reserved_cpus"]),
+      reserved_memory_gb: parse_int(role_params["reserved_memory_gb"], 4),
       mcp_tools: parse_mcp_tools(role_params["mcp_tools"]),
       position: if(existing_role, do: existing_role.position, else: roles_count)
     }
 
-    # A prompt read from the repo has no textarea to post, and its stored fallback must not change underneath.
     if existing_role && existing_role.prompt_path, do: Map.delete(attrs, :system_prompt), else: attrs
   end
 
-  # A server's "all tools" entry already covers each of its tools, so any it
-  # makes redundant are dropped rather than stored alongside it.
   defp parse_mcp_tools(values) do
     tools = values |> List.wrap() |> Enum.reject(&(&1 == ""))
     all_tools_servers = for tool <- tools, String.ends_with?(tool, "__*"), do: String.trim_trailing(tool, "__*")
@@ -1329,6 +1304,7 @@ defmodule RailWeb.Settings.RolesLive do
     {"system_prompt", "prompt"},
     {"max_concurrent", "max concurrent"},
     {"reserved_cpus", "CPUs"},
+    {"reserved_memory_gb", "memory"},
     {"mcp_tools", "MCP tools"}
   ]
 
@@ -1380,8 +1356,6 @@ defmodule RailWeb.Settings.RolesLive do
     end
   end
 
-  # `:all` for a server whose tools are all allowed (even before any are cached),
-  # otherwise how many of its cached tools are allowed one by one.
   defp server_tool_counts(server, mcp_tools) do
     mcp_tools = mcp_tools || []
     total = length(server.tools)
@@ -1423,28 +1397,6 @@ defmodule RailWeb.Settings.RolesLive do
   defp unsaved_summary([change]), do: "1 unsaved change · #{change}"
   defp unsaved_summary(changes), do: "#{length(changes)} unsaved changes · #{Enum.join(changes, ", ")}"
 
-  # How many sandboxes of what is typed fit at once, or nil while it is not a
-  # reservation at all.
-  defp fit_preview(form, capacity) do
-    case Cpus.cast(form["reserved_cpus"]) do
-      {:ok, cpus} when cpus > 0 -> %{reserved_cpus: cpus, count: Role.fit_count(%{reserved_cpus: cpus}, capacity)}
-      _unparsed -> nil
-    end
-  end
-
-  defp role_name(form) do
-    case String.trim(to_string(form["name"])) do
-      "" -> "role"
-      name -> name
-    end
-  end
-
-  # A save the machine refused says so in place of the unsaved changes.
-  defp refused_reservation(errors, form) do
-    if String.starts_with?(to_string(errors[:reserved_cpus]), "This machine has"),
-      do: "Not saved: the #{role_name(form)} reserves more CPUs than this machine has."
-  end
-
   defp error_tab(errors) do
     if Map.keys(errors) == [:system_prompt], do: :prompt, else: :configuration
   end
@@ -1456,64 +1408,4 @@ defmodule RailWeb.Settings.RolesLive do
   defp execute_role_save(scope, _project, _modal, existing_role, attrs) do
     Roles.update_role(scope, existing_role, attrs)
   end
-
-  attr :fit, :map, required: true, doc: "what fit_preview/2 says, or nil"
-  attr :role_name, :string, required: true
-  attr :capacity, :map, required: true
-
-  defp sandbox_fit(%{fit: nil} = assigns), do: ~H""
-
-  defp sandbox_fit(%{fit: %{count: 0}} = assigns) do
-    ~H"""
-    <div
-      id="role-sandbox-no-fit"
-      class="rounded-lg border border-red-500/40 bg-red-500/10 px-4 py-3 space-y-2"
-    >
-      <div class="flex items-baseline justify-between gap-4 text-xs">
-        <span class="flex items-center gap-1.5 font-semibold text-red-700 dark:text-red-300">
-          <.icon name="pi-x-circle" class="size-3.5" />No {@role_name} sandbox would fit on this machine
-        </span>
-        <span class="font-mono text-slate-500 dark:text-slate-400">
-          {@fit.reserved_cpus} of {@capacity.cpus} CPUs
-        </span>
-      </div>
-      <div class="relative h-2 rounded-full bg-slate-200 dark:bg-slate-700/70">
-        <span class="absolute inset-y-0 left-0 right-0 rounded-full bg-red-500/70" />
-      </div>
-      <p class="text-[11px] text-slate-500 dark:text-slate-400">
-        A sandbox waits until its whole reservation is free, so this one would wait forever.
-      </p>
-    </div>
-    """
-  end
-
-  defp sandbox_fit(assigns) do
-    ~H"""
-    <div
-      id="role-sandbox-fit"
-      class="rounded-lg border border-slate-200 dark:border-slate-700/70 bg-slate-50 dark:bg-slate-800/40 px-4 py-3 space-y-2"
-    >
-      <div class="flex items-baseline justify-between gap-4 text-xs">
-        <span class="font-semibold text-slate-800 dark:text-slate-200">
-          {fits_at_once(@fit.count, @role_name)}
-        </span>
-        <span class="font-mono text-slate-500 dark:text-slate-400">
-          {@fit.reserved_cpus} of {@capacity.cpus} CPUs each
-        </span>
-      </div>
-      <div class="flex h-2 gap-[2px] rounded-full overflow-hidden">
-        <span
-          :for={slot <- 1..min(@fit.count, 24)}
-          class={["h-full flex-1", slot == 1 && "bg-indigo-500", slot > 1 && "bg-indigo-500/40"]}
-        />
-      </div>
-      <p class="text-[11px] text-slate-500 dark:text-slate-400">
-        Each sandbox gets this share of the machine's CPUs when they are all busy. Its memory is not limited.
-      </p>
-    </div>
-    """
-  end
-
-  defp fits_at_once(1, role_name), do: "1 #{role_name} sandbox fits on this machine at once"
-  defp fits_at_once(count, role_name), do: "#{count} #{role_name} sandboxes fit on this machine at once"
 end

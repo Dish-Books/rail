@@ -5,8 +5,12 @@ defmodule Rail.Pipeline.Actions.ListTasks do
 
   alias Rail.Issues.Schemas.Issue
   alias Rail.Pipeline.Schemas.Round
+  alias Rail.Pipeline.Schemas.Run
   alias Rail.Pipeline.Schemas.Task
   alias Rail.Repo
+  alias Rail.Roles.Schemas.Role
+
+  @running [:starting, :running, :waiting_for_resources, :waiting_for_usage]
 
   @doc """
   Lists tasks, filtered and preloaded as `opts` asks.
@@ -14,13 +18,13 @@ defmodule Rail.Pipeline.Actions.ListTasks do
   `:project_id` takes one id or a list, where an empty list matches nothing.
   `:owner_user_id` keeps the tasks whose issue that user owns, so an unowned issue's tasks drop out.
   `:issue_id` keeps one issue's tasks.
-  `:pr_url` keeps the tasks whose pull request is at that address.
   `:parent_task_id` keeps one split's children, in their order unless `:order_by` says otherwise, and
   `split_child: true` every child of every split.
   `ready: true` keeps the review queue: tasks at Finalize marked ready and not merged, whose issue has
-  not closed, oldest mark first.
+  not closed and with no agent at work on them, oldest mark first.
   `plan_ready: true` keeps the tech leads' plans to approve: tasks whose first round's plan was sent and is not
-  approved, started or not, oldest sent first, with that round alone as `rounds`.
+  approved, started or not, and whose Plan agent is not at work on it, oldest sent first, with that round alone as
+  `rounds`.
   Cleaned-up tasks are left out unless `include_cleaned_up: true`.
   """
   def list_tasks(opts \\ []) do
@@ -31,7 +35,6 @@ defmodule Rail.Pipeline.Actions.ListTasks do
     |> filter_project(opts[:project_id])
     |> filter_owner(opts[:owner_user_id])
     |> filter_issue(opts[:issue_id])
-    |> filter_pr_url(opts[:pr_url])
     |> filter_parent(opts[:parent_task_id])
     |> filter_split_child(opts[:split_child])
     |> filter_stage(opts[:stage])
@@ -44,7 +47,6 @@ defmodule Rail.Pipeline.Actions.ListTasks do
   defp default_order(opts) do
     cond do
       opts[:ready] -> [asc: :marked_ready_at, asc: :id]
-      # Ordered by its round, which the filter joins.
       opts[:plan_ready] -> []
       opts[:parent_task_id] -> [asc: :split_position]
       true -> [asc: :inserted_at]
@@ -75,9 +77,6 @@ defmodule Rail.Pipeline.Actions.ListTasks do
   defp filter_issue(query, issue_id) when is_binary(issue_id), do: where(query, [task: t], t.issue_id == ^issue_id)
   defp filter_issue(query, nil), do: query
 
-  defp filter_pr_url(query, pr_url) when is_binary(pr_url), do: where(query, [task: t], t.pr_url == ^pr_url)
-  defp filter_pr_url(query, nil), do: query
-
   defp filter_parent(query, parent_task_id) when is_binary(parent_task_id),
     do: where(query, [task: t], t.parent_task_id == ^parent_task_id)
 
@@ -92,12 +91,12 @@ defmodule Rail.Pipeline.Actions.ListTasks do
     where(query, [task: t], t.stage == ^stage)
   end
 
-  # A pull request merged on GitHub closes its issue without Rail hearing of the merge, so it leaves as on Overview.
   defp filter_ready(query, true) do
     query
     |> with_named_binding(:issue, &join(&1, :inner, [task: t], i in assoc(t, :issue), as: ^&2))
     |> where([task: t], t.stage == :finalize and not is_nil(t.marked_ready_at) and is_nil(t.merged_at))
     |> where([issue: i], is_nil(i.completed_at) and i.state not in ^Issue.finished_states())
+    |> where([task: t], not exists(runs_in_flight()))
   end
 
   defp filter_ready(query, nil), do: query
@@ -106,10 +105,21 @@ defmodule Rail.Pipeline.Actions.ListTasks do
     query
     |> join(:inner, [task: t], r in Round, as: :round, on: r.task_id == t.id and r.number == 1)
     |> where([round: r], not is_nil(r.ready_at) and is_nil(r.approved_at))
-    # From the join, so a plan saved again between two queries cannot hand back a round the filter never matched.
+    |> where(
+      [task: t],
+      not exists(
+        runs_in_flight()
+        |> join(:inner, [run], role in Role, on: role.id == run.role_id)
+        |> where([_run, role], role.stage == :plan)
+      )
+    )
     |> preload([round: r], rounds: r)
     |> order_by([task: t, round: r], asc: r.ready_at, asc: t.id)
   end
 
   defp filter_plan_ready(query, nil), do: query
+
+  defp runs_in_flight do
+    from run in Run, where: run.task_id == parent_as(:task).id and run.status in ^@running
+  end
 end

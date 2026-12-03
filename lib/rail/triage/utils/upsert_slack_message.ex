@@ -38,7 +38,6 @@ defmodule Rail.Triage.Utils.UpsertSlackMessage do
                 %{"id" => id, "mimetype" => "image/" <> _subtype = mimetype} = file ->
                   [%{external_id: id, name: file["name"], mimetype: mimetype, url: file["url_private"]}]
 
-                # Slack withholds a file's details from an app outside where it was shared.
                 %{"id" => id, "file_access" => "check_file_info"} ->
                   [%{external_id: id}]
 
@@ -82,7 +81,6 @@ defmodule Rail.Triage.Utils.UpsertSlackMessage do
     end
   end
 
-  # Bots such as PostHog put everything in attachments or blocks and leave `text` empty.
   defp raw_text(%{"text" => text}) when is_binary(text) and text != "", do: text
 
   defp raw_text(slack_message) do

@@ -17,7 +17,7 @@ defmodule Rail.Pipeline.Utils.SendBackRefusedPush do
   Resumes `run`'s agent on why its branch was not pushed, `reason` being `:history_rewritten` or
   `:pushed_outside_rail`. Returns the run as it now stands.
   """
-  def send_back_refused_push(%Run{task: %Task{worktree_name: branch}, role: %Role{}} = run, reason) do
+  def send_back_refused_push(%Run{task: %Task{branch_name: branch}, role: %Role{}} = run, reason) do
     Pipeline.append_run_events(run.id, nil, ["[rail] #{said(reason, branch)} It went back to the engineer."])
 
     {:ok, briefed} =
@@ -25,7 +25,6 @@ defmodule Rail.Pipeline.Utils.SendBackRefusedPush do
       |> Run.changeset(%{pending_answer: note(reason, branch), status: :running, error: nil})
       |> Repo.update()
 
-    # Each turn's system prompt is the one it is spawned with, so it is read as the repo has it now.
     {:ok, role} = Roles.get_role(id: run.role_id)
 
     case Pipeline.start_engineer_run(%{briefed | task: run.task, role: role}) do

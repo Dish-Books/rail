@@ -8,9 +8,7 @@ let sketches;
 let groups;
 
 beforeEach(() => {
-  // The second sketch is open already, as one opened by hand or holding the reader's comment is.
   sketches = [{ open: false }, { open: true }, { open: false }];
-  // The reader folded the first group.
   groups = [{ open: false }, { open: true }];
   const cards = {
     querySelectorAll: (selector) =>

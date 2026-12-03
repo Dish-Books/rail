@@ -14,7 +14,6 @@ defmodule Rail.Issues.Utils.LockCycles do
   first.
   """
   def lock_cycles(project_id) do
-    # Keyed as the numbering trigger keys its lock, on this table and the project, clear of every other advisory lock.
     Repo.query!("SELECT pg_advisory_xact_lock('cycles'::regclass::int, hashtext($1))", [project_id])
     Repo.all(from(c in Cycle, where: c.project_id == ^project_id, order_by: [asc: c.starts_on, asc: c.number]))
   end

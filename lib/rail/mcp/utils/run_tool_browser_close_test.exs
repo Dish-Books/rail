@@ -21,8 +21,6 @@ defmodule Rail.Mcp.Utils.RunToolBrowserCloseTest do
     %{task: task}
   end
 
-  # An explorer working in the background is never seen to finish, so its saying it
-  # is done is what gives its place to the next one waiting.
   test "closes the browser it names and leaves the task's others open", %{task: task} do
     assert {:ok, "Closed `explorer-1`." <> _rest} =
              run_tool_browser_close(task, %{"browser" => "explorer-1"}, stage: :qa)
@@ -33,7 +31,6 @@ defmodule Rail.Mcp.Utils.RunToolBrowserCloseTest do
            ] = Repo.all(from s in BrowserSession, where: s.task_id == ^task.id, order_by: s.name)
   end
 
-  # A slip in the name would otherwise read as done while the browser meant stays open.
   test "a name nothing is open under is refused, and one already closed is too", %{task: task} do
     assert {:refused, "No browser named `typo` is open on this task" <> _rest} =
              run_tool_browser_close(task, %{"browser" => "typo"}, stage: :qa)

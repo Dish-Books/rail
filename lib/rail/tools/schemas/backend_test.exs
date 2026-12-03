@@ -33,6 +33,24 @@ defmodule Rail.Tools.Schemas.BackendTest do
     refute Backend.config_dir(%Backend{id: "bkd_one"}) == Backend.config_dir(%Backend{id: "bkd_two"})
   end
 
+  test "login_changeset/2 takes the login the CLI left, and nothing it does not own" do
+    changeset =
+      Backend.login_changeset(%Backend{}, %{
+        credentials: ~s({"claudeAiOauth":{}}),
+        oauth_account: %{"emailAddress" => "a@example.com"},
+        executable_path: "/elsewhere"
+      })
+
+    assert %{credentials: ~s({"claudeAiOauth":{}}), oauth_account: %{"emailAddress" => "a@example.com"}} =
+             changeset.changes
+
+    refute Map.has_key?(changeset.changes, :executable_path)
+  end
+
+  test "command/1 is the CLI by its name, as a pod's image carries it, whatever Rail's own path is" do
+    assert Backend.command(%Backend{name: :claude, executable_path: "/Users/someone/.local/bin/claude"}) == "claude"
+  end
+
   test "env_var/1 names the variable the CLI reads its config directory from" do
     assert Backend.env_var(:claude) == "CLAUDE_CONFIG_DIR"
   end
@@ -99,7 +117,6 @@ defmodule Rail.Tools.Schemas.BackendTest do
     assert [%Backend.Usage{name: "Claude Limits", count: 2, details: details} = group] = backend.usage
     assert %{"windows" => [%{"label" => "5-Hour", "remaining_percent" => 95.0}]} = details
 
-    # The usage groups reach the browser as JSON, so the embed has to encode.
     assert {:ok, json} = Jason.encode(group)
     assert {:ok, %{"name" => "Claude Limits", "count" => 2}} = Jason.decode(json)
   end
@@ -127,7 +144,6 @@ defmodule Rail.Tools.Schemas.BackendTest do
     setup do
       now = ~U[2026-10-05 12:00:00Z]
 
-      # An account's usage as a probe stores it: `{label, percent left, hours to its reset}`.
       account = fn windows ->
         %Backend{
           usage: [

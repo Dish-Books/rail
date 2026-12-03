@@ -31,9 +31,6 @@ defmodule Rail.FakeCdpSocket do
         event = Jason.encode!(%{method: "Page.screencastFrame", params: %{"data" => "frame"}})
         {:push, [{:text, event}, {:text, Jason.encode!(%{id: id, result: result})}], state}
 
-      # Everything a socket can carry that is not an answer: text that is not
-      # JSON, JSON that is neither a reply nor an event, a reply that says
-      # nothing, a frame that is not text at all, and the close.
       "Test.Noise" ->
         {:push,
          [

@@ -82,7 +82,6 @@ defmodule RailWeb.Utils.BuildDocumentBlocks do
     lines = literal |> String.trim_trailing("\n") |> String.split("\n")
     last = length(lines)
     prefix = if block == 1, do: "Code line", else: "Code block #{block}, line"
-    # A plan marks its sketch in the fence, beside the language or in place of it.
     language = List.first(String.split(info || "") -- ["sketch"]) || state.language
 
     lines
@@ -108,7 +107,6 @@ defmodule RailWeb.Utils.BuildDocumentBlocks do
 
   defp block(%MDEx.ThematicBreak{}, state), do: state
 
-  # A paragraph, or anything else that holds words, such as an HTML block, which is escaped like the rest.
   defp block(node, state) do
     {count, state} = count(state, :paragraph)
     add(state, %{kind: :paragraph, text: text(node), label: "Paragraph #{count}", html: html([node])})
@@ -119,7 +117,6 @@ defmodule RailWeb.Utils.BuildDocumentBlocks do
     |> Enum.with_index()
     |> Enum.reduce(state, fn {item, index}, state ->
       {position, state} = if path == [], do: count(state, :item), else: {index + 1, state}
-      # Held innermost first, so an item's position is pushed rather than appended.
       path = [position | path]
       {own, nested} = Enum.split_with(item.nodes, &(not match?(%MDEx.List{}, &1)))
 
@@ -156,7 +153,6 @@ defmodule RailWeb.Utils.BuildDocumentBlocks do
 
   defp add(state, line), do: %{state | lines: [Map.merge(@line, line) | state.lines]}
 
-  # Numbered once every line is in, so two lines that read the same are told apart by which comes first.
   defp number_lines(lines) do
     {lines, _counts} =
       Enum.map_reduce(lines, %{}, fn line, counts ->
@@ -172,7 +168,6 @@ defmodule RailWeb.Utils.BuildDocumentBlocks do
 
   defp text(node), do: node |> raw_text() |> String.split() |> Enum.join(" ")
 
-  # Words inside a paragraph run together as written; the blocks inside a quote or a list are kept apart.
   defp raw_text(%{literal: literal}) when is_binary(literal), do: literal
 
   defp raw_text(%{nodes: nodes} = node) when is_struct(node, MDEx.BlockQuote) or is_struct(node, MDEx.List),

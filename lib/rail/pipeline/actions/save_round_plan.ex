@@ -13,7 +13,6 @@ defmodule Rail.Pipeline.Actions.SaveRoundPlan do
   once it is approved, or `{:error, changeset}` naming what to fix.
   """
   def save_round_plan(%Round{id: id}, attrs) when is_map(attrs) do
-    # Read again, so a save after another one is the version after it.
     case Round |> Repo.get!(id) |> Repo.preload(:task) do
       %Round{approved_at: %DateTime{}} ->
         {:error, :round_approved}

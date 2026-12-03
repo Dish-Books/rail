@@ -8,10 +8,6 @@ defmodule Rail.Triage.Actions.ListTriageThreadsTest do
   alias Rail.Triage.Schemas.Thread
 
   setup do
-    # A pass checks the default branch out and reads the Triage prompt from it, both through Rail.Git.
-    # The project has no clone, so these answer as git would for a default branch with no .rail/prompts.
-    stub(Git, :checkout_detached_worktree, fn _project, worktree_path -> {:ok, worktree_path} end)
-    stub(Git, :remove_worktree, fn _clone_path, _worktree_path -> :ok end)
     stub(Git, :read_default_branch_file, fn _project, path -> {:error, "fatal: path '#{path}' does not exist"} end)
 
     %{project: project} = triage_project()

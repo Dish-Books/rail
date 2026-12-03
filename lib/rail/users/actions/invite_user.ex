@@ -7,10 +7,6 @@ defmodule Rail.Users.Actions.InviteUser do
   alias Rail.Users.Schemas.Invite
   alias Rail.Users.Schemas.User
 
-  # Re-inviting an address reuses its row rather than colliding with it: an invite is
-  # a standing permission, not a message, so sending it twice should be harmless. An
-  # invite that was already redeemed is not reopened while that account is in use, but
-  # is once an admin removed it, which is how a removed person comes back.
   def invite_user(scope, attrs) do
     attrs = attrs |> normalize() |> Map.put(:invited_by_id, scope.user && scope.user.id)
 
@@ -41,7 +37,6 @@ defmodule Rail.Users.Actions.InviteUser do
       email: attrs |> Attrs.get(:email) |> to_string() |> String.trim() |> String.downcase(),
       admin: Attrs.get(attrs, :admin) in [true, "true", "on"],
       role: Attrs.get(attrs, :role) || :dev,
-      # A form of checkboxes sends a blank alongside the ticked ones.
       project_ids: attrs |> Attrs.get(:project_ids) |> List.wrap() |> Enum.reject(&(&1 in [nil, ""])) |> Enum.uniq()
     }
   end

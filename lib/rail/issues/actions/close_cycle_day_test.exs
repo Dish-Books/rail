@@ -16,8 +16,7 @@ defmodule Rail.Issues.Actions.CloseCycleDayTest do
         github_repo: "example/#{key}",
         github_installation_id: 1,
         key: key,
-        default_branch: "main",
-        clone_path: "/tmp/#{key}"
+        default_branch: "main"
       })
 
     Phoenix.PubSub.subscribe(Rail.PubSub, "cycles")
@@ -35,8 +34,7 @@ defmodule Rail.Issues.Actions.CloseCycleDayTest do
         github_installation_id: 2,
         active: false,
         key: inactive_key,
-        default_branch: "main",
-        clone_path: "/tmp/#{inactive_key}"
+        default_branch: "main"
       })
 
     assert :ok = Issues.close_cycle_day(~D[2026-11-10])
@@ -64,7 +62,6 @@ defmodule Rail.Issues.Actions.CloseCycleDayTest do
     {:ok, _issue} = Issues.set_issue_cycle(system_scope(), estimated, cycle_id)
     {:ok, _issue} = Issues.set_issue_cycle(system_scope(), unestimated, cycle_id)
 
-    # Day 5's run records days 1 to 4; day 6's never runs, so day 7's records days 5 and 6 as they stand then.
     :ok = Issues.close_cycle_day(~D[2026-11-14])
     {:ok, _done} = Issues.set_issue_status(system_scope(), estimated, %{id: "done", name: "Done", state: :done})
     :ok = Issues.close_cycle_day(~D[2026-11-16])

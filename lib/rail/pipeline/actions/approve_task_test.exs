@@ -31,7 +31,6 @@ defmodule Rail.Pipeline.Actions.ApproveTaskTest do
         github_token_expires_at: ~U[2100-01-01 00:00:00.000000Z]
       })
 
-    # GitHub as the test sees it: an approval the lead posts is listed from then on.
     {:ok, reviews} = Agent.start_link(fn -> [] end)
     test_pid = self()
 
@@ -56,7 +55,6 @@ defmodule Rail.Pipeline.Actions.ApproveTaskTest do
     %{task: task, lead: priya, scope: Scope.for_user(priya), github: github}
   end
 
-  # No GitHub stub is set, so a request to post the review would raise.
   test "a curator still reading the task holds the approval, and nothing reaches GitHub", %{task: task, scope: scope} do
     {:ok, curator} = Roles.get_role(project_id: task.project_id, stage: :curator)
 
@@ -133,7 +131,6 @@ defmodule Rail.Pipeline.Actions.ApproveTaskTest do
     assert {:error, {:approve_refused, "GitHub answered 502."}} = Pipeline.approve_task(scope, task)
   end
 
-  # GitHub may have recorded an approval whose answer never came back, so it is not called a refusal.
   test "an approval that never heard back from GitHub returns the connection's error, not a refusal", %{
     task: %Task{id: task_id} = task,
     scope: scope
@@ -187,7 +184,6 @@ defmodule Rail.Pipeline.Actions.ApproveTaskTest do
     assert {:error, {:github_api_error, 502, %{}}} = Pipeline.approve_task(scope, task)
   end
 
-  # The default adapter fails any call the test does not expect, the app's token included.
   test "a lead with no GitHub token is told so and nothing goes to GitHub", %{task: task, lead: lead} do
     {:ok, tokenless} = Users.update_user(system_scope(), lead, %{github_token: nil})
 
@@ -279,7 +275,6 @@ defmodule Rail.Pipeline.Actions.ApproveTaskTest do
     refute_received {:posting, _github}
   end
 
-  # The first click's review is held at GitHub, so a second click that did not wait for it would post its own.
   test "two approvals at once post one review", %{task: task, scope: scope, github: github} do
     test_pid = self()
 

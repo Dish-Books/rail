@@ -24,7 +24,6 @@ defmodule Rail.Workflows.Actions.ListWorkflowsTest do
       })
     end
 
-    # A file gone from the branch is not listed.
     Repo.insert!(%Workflow{
       project_id: project.id,
       path: ".rail/workflows/gone.yml",
@@ -60,7 +59,6 @@ defmodule Rail.Workflows.Actions.ListWorkflowsTest do
 
     {:ok, _paused} = Workflows.set_workflow_paused(system_scope(), daily, true)
 
-    # 2026-10-12 is a Monday: daily next runs Tuesday at 06:00, weekly Monday at 09:00.
     assert {:ok, []} = Workflows.list_workflows(system_scope(), due: ~U[2026-10-12 08:59:00Z])
 
     assert {:ok, [%Workflow{path: ".rail/workflows/weekly.yml"}]} =

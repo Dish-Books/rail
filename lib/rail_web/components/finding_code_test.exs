@@ -60,7 +60,7 @@ defmodule RailWeb.Components.FindingCodeTest do
   test "lines the branch does not have say why, with no rows" do
     cases = [
       {:deleted, "The branch deletes this file."},
-      {:unreadable, "This file is not a regular file in the worktree, so its lines are not drawn."},
+      {:unreadable, "This file is not a regular file in the checkout, so its lines are not drawn."},
       {{:past_end, 0}, "These lines are past the file's end, which has no lines on the branch."},
       {{:past_end, 1}, "These lines are past the file's end, which has 1 line on the branch."},
       {{:past_end, 80}, "These lines are past the file's end, which has 80 lines on the branch."}
@@ -80,7 +80,6 @@ defmodule RailWeb.Components.FindingCodeTest do
     end
   end
 
-  # The wrap variant reads `data-diff-wrap` on an ancestor, so the excerpt wraps whatever the Diff item does.
   test "the excerpt always wraps" do
     html = (&FindingCode.finding_code/1) |> render_component(excerpt: @excerpt) |> Floki.parse_fragment!()
 

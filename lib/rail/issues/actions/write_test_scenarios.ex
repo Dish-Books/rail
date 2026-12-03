@@ -1,6 +1,6 @@
 defmodule Rail.Issues.Actions.WriteTestScenarios do
   @moduledoc """
-  Runs an agent once on a merged ticket: it reads the ticket and the merge commit in a checkout of the default branch,
+  Runs an agent once on a merged ticket: it reads the ticket and the merged change beside the default branch's code,
   and writes the scenarios the Testing page shows as "From the issue".
   """
 
@@ -41,7 +41,6 @@ defmodule Rail.Issues.Actions.WriteTestScenarios do
 
     cond do
       claimed == 1 -> Issue |> Repo.get!(id) |> Repo.preload(:project) |> run(merge_sha)
-      # Another pass holds a live claim and may still finish; the two-hour bound covers it if it never does.
       is_struct(requested_at, DateTime) and DateTime.after?(requested_at, cutoff) -> {:snooze, 30}
       true -> :ok
     end
@@ -52,17 +51,13 @@ defmodule Rail.Issues.Actions.WriteTestScenarios do
       try do
         pass(issue, sha)
       rescue
-        # A crash still reaches Sentry, but never leaves the ticket stuck on "Writing scenarios…".
         exception ->
           finish(issue, [])
           reraise exception, __STACKTRACE__
-      after
-        _removed = Git.remove_worktree(issue.project.clone_path, worktree_path(issue))
       end
 
     case outcome do
       {:ok, titles} -> finish(issue, titles)
-      # Used-up accounts included: waiting for them would hold the ticket until they reset.
       {:error, _reason} -> finish(issue, [])
     end
   end
@@ -74,22 +69,32 @@ defmodule Rail.Issues.Actions.WriteTestScenarios do
     File.write!(Path.join(dir, "ticket.md"), "# #{issue.identifier} #{issue.title}\n\n#{issue.description}")
 
     with {:ok, role} <- Roles.get_role(project_id: issue.project_id, stage: :qa),
-         {:ok, worktree} <- Git.checkout_detached_worktree(issue.project, worktree_path(issue)),
-         {:ok, _output} <- Tools.run_agent(role, args(issue, role, worktree, sha, dir), cd: worktree, timeout: @timeout) do
+         {:ok, change} <- Git.read_merged_change(issue.project, sha),
+         :ok <- File.write(Path.join(dir, "change.diff"), change),
+         {:ok, _output} <- agent(role, issue, sha, dir) do
       read_result(dir)
     end
   end
 
-  defp args(issue, role, worktree, sha, dir) do
-    Tools.build_args(
-      prompt: Pipeline.build_prompt(context_snippet: brief(issue, sha, dir)),
-      model: role.model,
-      reasoning_effort: to_string(role.reasoning_effort || :medium),
-      work_dir: worktree
+  defp agent(role, issue, sha, dir) do
+    checkout = Rail.k8s().seed_checkout
+
+    args =
+      Tools.build_args(
+        prompt: Pipeline.build_prompt(context_snippet: brief(issue, sha, dir)),
+        model: role.model,
+        reasoning_effort: to_string(role.reasoning_effort || :medium),
+        work_dir: checkout
+      )
+
+    Tools.run_agent(role, args,
+      cd: checkout,
+      mounts: [dir],
+      result_path: Path.join(dir, "result.json"),
+      timeout: @timeout
     )
   end
 
-  # The agent's file is untrusted: an empty, binary or malformed one is no result, and entries not text are dropped.
   defp read_result(dir) do
     with {:ok, body} <- File.read(Path.join(dir, "result.json")),
          {:ok, %{"scenarios" => titles}} when is_list(titles) <- Jason.decode(body) do
@@ -106,8 +111,6 @@ defmodule Rail.Issues.Actions.WriteTestScenarios do
     end
   end
 
-  # While the ticket is being written every testing action refuses, so the list is as the merge found it. Past the
-  # two-hour wait the tester may have started, so a late result only clears the stamps.
   defp finish(%Issue{id: id, project_id: project_id}, titles) do
     {:ok, _written} =
       Repo.transaction(fn ->
@@ -120,22 +123,18 @@ defmodule Rail.Issues.Actions.WriteTestScenarios do
     :ok
   end
 
-  # Named by the claim, so a pass reclaimed after a dead one's 45 minutes never deletes a live pass's files.
   defp scratch_path(%Issue{id: id, project_id: project_id, scenarios_started_at: %DateTime{} = claimed}),
     do: Path.join([Rail.scratch_root(), project_id, "testing", "#{id}-#{DateTime.to_unix(claimed)}"])
-
-  defp worktree_path(%Issue{id: id, project: project, scenarios_started_at: %DateTime{} = claimed}),
-    do: Path.join(project.clone_path, ".worktrees/testing-#{id}-#{DateTime.to_unix(claimed)}")
 
   defp brief(%Issue{} = issue, sha, dir) do
     String.trim("""
     #{issue.identifier}, "#{issue.title}", was merged as commit #{sha}. Write the test scenarios a person follows on Rail's Testing page to check what shipped.
 
-    The ticket is #{dir}/ticket.md. You are in a checkout of the default branch with that commit in it: read the change with `git show #{sha}`, and the code around it where you need to.
+    The ticket is #{dir}/ticket.md, and the merged change, as `git show` prints it, is #{dir}/change.diff. Your working directory is a checkout of the project's default branch, which may be from before the merge: read the code around the change there where you need to.
 
     Each scenario is one sentence a tester can follow in the running app: what to do, then what they should see. Cover every acceptance criterion, and the cases the ticket says must not happen. Leave out anything only the code or the tests can show. Write between 3 and #{@most}, in the order a tester would work through them.
 
-    Write them to #{dir}/result.json as `{"scenarios": ["...", "..."]}`. Change nothing in the checkout.
+    You are reading the code, not changing it: write no files and change nothing in the checkout. Hand your result in last: call `submit_result` with `{"scenarios": ["...", "..."]}` as `result`.
     """)
   end
 end

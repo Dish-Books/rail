@@ -33,7 +33,6 @@ defmodule Rail.Pipeline.Actions.SavePlan do
       |> Map.reject(fn {_field, value} -> is_nil(value) end)
       |> Map.new(fn {field, value} -> {to_string(field), value} end)
 
-    # Round 1 is made by the first save that is accepted, so a refused one leaves no round behind.
     round = Pipeline.read_plan(task) || %Round{task_id: task.id, number: 1}
 
     with :ok <- check_steps(issue, given),
@@ -44,7 +43,6 @@ defmodule Rail.Pipeline.Actions.SavePlan do
            given |> Map.take(["plan", "record_demo"]) |> Map.put("ticket", ticket) |> Map.merge(design),
          {:ok, saved} <- round |> Round.plan_changeset(attrs) |> check_rules(task) |> Repo.insert_or_update() do
       Pipeline.broadcast_output_saved(task)
-      # Overview hears only this, and a save takes a sent plan back from the tech leads.
       broadcast_pipeline_changed(task)
       {:ok, saved}
     else
@@ -63,7 +61,6 @@ defmodule Rail.Pipeline.Actions.SavePlan do
     end
   end
 
-  # A plan cites only what Plan was given: its own project's rules in force.
   defp check_rules(%Ecto.Changeset{changes: %{plan: plan}} = changeset, %Task{project_id: project_id})
        when is_binary(plan) do
     with [_first | _rest] = cited <- ImplementationPlan.cited_rules(plan),
@@ -83,17 +80,15 @@ defmodule Rail.Pipeline.Actions.SavePlan do
 
   defp check_rules(%Ecto.Changeset{} = changeset, %Task{}), do: changeset
 
-  # What the first save leaves out stands as the issue has it.
   defp kept(%Round{ticket: nil}, %Issue{} = issue) do
     Map.reject(%{"priority" => issue.priority, "estimate" => issue.estimate}, fn {_field, value} -> is_nil(value) end)
   end
 
   defp kept(%Round{}, %Issue{}), do: %{}
 
-  # A plan saved naming no option is written for none, and a save without a plan leaves the option as it was.
   defp design(%Task{} = task, given) do
     options =
-      case Pipeline.read_design(task, pages: false) do
+      case Pipeline.read_design(task) do
         %{options: options} -> options
         nil -> []
       end

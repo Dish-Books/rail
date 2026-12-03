@@ -15,7 +15,6 @@ defmodule Rail.Pipeline.Actions.CreateRound do
   """
   def create_round(%Task{id: task_id} = task) do
     Repo.transaction(fn ->
-      # Two starts racing for the same task take the next number one after the other.
       Repo.one!(from t in Task, where: t.id == ^task_id, select: t.id, lock: "FOR UPDATE")
       latest = Repo.one(from r in Round, where: r.task_id == ^task_id, order_by: [desc: r.number], limit: 1)
 

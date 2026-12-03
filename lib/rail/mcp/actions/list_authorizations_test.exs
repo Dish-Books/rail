@@ -73,7 +73,6 @@ defmodule Rail.Mcp.Actions.ListAuthorizationsTest do
     connect.(user, code_client)
     connect.(other, code_client)
 
-    # The older connection rotates, which keeps its connected time and adds no row.
     Repo.update_all(where(OauthAccessToken, oauth_client_id: ^web_client.id),
       set: [inserted_at: DateTime.shift(DateTime.utc_now(), hour: -1)]
     )

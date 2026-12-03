@@ -23,12 +23,8 @@ defmodule RailWeb.TriageLiveTest do
   alias Rail.Users
 
   setup %{conn: conn} do
-    # What is merged is read from the project's clone, and a pass checks the default branch out, all through
-    # Rail.Git. The project has no clone, so these see nothing on the default branch, as when there is none.
     stub(Git, :read_default_branch_file, fn _project, path -> {:error, "fatal: path '#{path}' does not exist"} end)
     stub(Git, :list_default_branch_paths, fn _project, paths -> if paths == [], do: MapSet.new() end)
-    stub(Git, :checkout_detached_worktree, fn _project, worktree_path -> {:ok, worktree_path} end)
-    stub(Git, :remove_worktree, fn _clone_path, _worktree_path -> :ok end)
 
     %{project: project} = triage_project()
     %{workspace: workspace, channel: channel} = connect_slack_channel(project, users: %{"U_PRIYA" => "Priya Natarajan"})
@@ -280,6 +276,34 @@ defmodule RailWeb.TriageLiveTest do
     assert has_element?(view, "#triage-send-button", "Send reply, create 1 ticket & update 1")
   end
 
+  test "a picture alone goes to the agent from the chat and shows in it", %{
+    conn: conn,
+    thread: %Thread{id: thread_id}
+  } do
+    bucket = stub_bucket()
+    {:ok, view, _html} = live(conn, ~p"/triage/#{thread_id}")
+
+    view
+    |> file_input("#triage-chat-form", :chat_images, [%{name: "shot.jpg", content: "jpg bytes", type: "image/jpeg"}])
+    |> render_upload("shot.jpg")
+
+    view
+    |> file_input("#triage-chat-form", :chat_images, [%{name: "extra.png", content: "png", type: "image/png"}])
+    |> render_upload("extra.png")
+
+    view |> form("#triage-chat-form") |> render_change(%{"_target" => ["chat_images"]})
+    view |> element("#triage-chat-attachments [title='extra.png'] [data-qa='image-chip-remove']") |> render_click()
+    assert has_element?(view, "#triage-chat-attachments [title='shot.jpg']")
+    refute has_element?(view, "#triage-chat-attachments [title='extra.png']")
+    view |> form("#triage-chat-form", %{"chat_message" => %{"text" => ""}}) |> render_submit()
+
+    assert [%ChatMessage{images: [file]}] =
+             Repo.all(from c in ChatMessage, where: c.thread_id == ^thread_id and c.author == :person)
+
+    assert bucket_objects(bucket) == %{"chats/triage/#{thread_id}/#{file}" => {"image/jpeg", "jpg bytes"}}
+    assert has_element?(view, "[data-qa='triage-chat-line-images'] img[src='/triage/#{thread_id}/chat-images/#{file}']")
+  end
+
   test "a chat line runs the agent, which locks the page on every tab, and its answer shows without a reload", %{
     conn: conn,
     thread: %Thread{id: thread_id, items: [bug, request, covered]} = thread
@@ -310,7 +334,6 @@ defmodule RailWeb.TriageLiveTest do
       assert has_element?(tab, "#triage-send-hint", "Send waits until the agent finishes.")
     end
 
-    # A reconnect sends the disabled chat box back with no text.
     render_change(view, "chat_change", %{"_target" => ["chat_message", "text"]})
     assert has_element?(view, "#triage-chat-running", "Running")
 
@@ -402,7 +425,6 @@ defmodule RailWeb.TriageLiveTest do
 
     {:ok, view, _html} = live(conn, ~p"/triage/#{thread_id}")
     assert has_element?(view, "#triage-sent", "Sent: 2 tickets created, 1 follow-up added.")
-    # The round's tickets are out, so a reply typed now goes without links.
     assert has_element?(view, "#triage-reply-form")
     refute has_element?(view, "#triage-reply-links")
 
@@ -488,7 +510,6 @@ defmodule RailWeb.TriageLiveTest do
 
     refute has_element?(view, "#triage-refused")
     assert has_element?(view, "#triage-send-error", "Slack did not take the reply.")
-    # Every ticket is made, and Send again still ends the reply with their links.
     assert has_element?(view, "#triage-reply-links")
   end
 

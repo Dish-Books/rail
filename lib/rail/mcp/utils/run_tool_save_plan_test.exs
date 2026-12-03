@@ -7,7 +7,6 @@ defmodule Rail.Mcp.Utils.RunToolSavePlanTest do
   alias Rail.Pipeline
   alias Rail.Pipeline.Schemas.Round
 
-  # The smallest plan the structure allows: one decision, one card and one criterion, and no data changes.
   @plan """
   ## Implementation plan
 
@@ -45,7 +44,7 @@ defmodule Rail.Mcp.Utils.RunToolSavePlanTest do
     {:ok, task} = Pipeline.create_task(issue, :plan)
     on_exit(fn -> File.rm_rf(task.scratch_path) end)
 
-    %{task: task, scratch: task.scratch_path}
+    %{task: task}
   end
 
   test "a save of the ticket alone says no implementation plan is saved yet", %{task: task} do
@@ -62,13 +61,8 @@ defmodule Rail.Mcp.Utils.RunToolSavePlanTest do
     assert %Round{design: nil} = Pipeline.read_plan(task)
   end
 
-  test "a save for a saved option passes the key through and names the option", %{task: task, scratch: scratch} do
-    File.mkdir_p!(Path.join(scratch, "design"))
-
-    File.write!(
-      Path.join(scratch, "design/manifest.json"),
-      ~s({"options": [{"key": "rows", "title": "Charts in the row"}]})
-    )
+  test "a save for a saved option passes the key through and names the option", %{task: task} do
+    put_design(task, [%{key: "rows", title: "Charts in the row"}])
 
     assert {:ok, "Ticket saved: Usage charts. Plan saved for Charts in the row (rows)." <> _rest} =
              run_tool_save_plan(

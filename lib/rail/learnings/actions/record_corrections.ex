@@ -22,9 +22,10 @@ defmodule Rail.Learnings.Actions.RecordCorrections do
 
   @doc """
   Records `records`, diff, plan, screen and finding comments, Fix findings and answered questions
-  of `task`. Returns `{:ok, learnings}`, the provisional rules it added.
+  of `task`, leaving out a comment of pictures alone. Returns `{:ok, learnings}`, the provisional rules it added.
   """
   def record_corrections(%Task{id: task_id, project_id: project_id}, records) when is_list(records) do
+    records = Enum.reject(records, &wordless?/1)
     suggested = suggested_answers(records)
 
     {:ok, {observations, learnings}} =
@@ -51,7 +52,11 @@ defmodule Rail.Learnings.Actions.RecordCorrections do
 
   defp source_id(%{id: id}), do: id
 
-  # The answer each suggestion offered, as the gate works it out, so one taken as offered is told apart from one rewritten.
+  defp wordless?(%comment{body: body}) when comment in [DiffComment, ScreenComment, FindingComment, PlanComment],
+    do: body in [nil, ""]
+
+  defp wordless?(_record), do: false
+
   defp suggested_answers(records) do
     ids = for %Question{suggested_learning_id: id} <- records, is_binary(id), do: id
 
@@ -93,7 +98,6 @@ defmodule Rail.Learnings.Actions.RecordCorrections do
     }
   end
 
-  # A design comment keeps its element whole for the Learnings page to draw; its rule carries only the start of it.
   defp observation(%PlanComment{target: :design, capture: capture} = comment, _suggested) do
     %{
       source_kind: :design_comment,
@@ -115,7 +119,6 @@ defmodule Rail.Learnings.Actions.RecordCorrections do
     }
   end
 
-  # A code finding teaches what review reads for, a screen finding what QA drives for.
   defp observation(%Finding{} = finding, _suggested) do
     %{
       source_kind: if(finding.kind == :screen, do: :qa_finding, else: :review_finding),
@@ -155,7 +158,6 @@ defmodule Rail.Learnings.Actions.RecordCorrections do
     }
   end
 
-  # A screen comment is on what QA drives and the engineer builds, as a Fix on a screen finding is.
   defp rule(%ScreenComment{} = comment, _observation) do
     %{
       kind: :convention,
@@ -165,7 +167,6 @@ defmodule Rail.Learnings.Actions.RecordCorrections do
     }
   end
 
-  # A comment on a finding corrects the role that raised it.
   defp rule(%FindingComment{finding: %Finding{} = finding} = comment, _observation) do
     quoted = comment.quote |> clip() |> String.split("\n") |> Enum.map_join("\n", &"> #{&1}")
 
@@ -186,7 +187,6 @@ defmodule Rail.Learnings.Actions.RecordCorrections do
     }
   end
 
-  # Every plan comment teaches Plan, which writes the ticket, the design and the plan; its kind says which.
   defp rule(%PlanComment{target: :ticket} = comment, _observation) do
     %{kind: :product, roles: [:plan], rule: clip(comment.body), why: line_why("a ticket", comment)}
   end
@@ -195,7 +195,6 @@ defmodule Rail.Learnings.Actions.RecordCorrections do
     %{kind: :convention, roles: [:plan], rule: clip(comment.body), why: line_why("a plan", comment)}
   end
 
-  # The review agent writes the next round's plan, so a comment on one teaches it.
   defp rule(%PlanComment{target: :fix_plan} = comment, _observation) do
     %{kind: :convention, roles: [:review_lead], rule: clip(comment.body), why: line_why("a fix round's plan", comment)}
   end
@@ -209,12 +208,10 @@ defmodule Rail.Learnings.Actions.RecordCorrections do
     Map.merge(%{kind: :convention, roles: [:engineer, :review]}, finding_rule(finding, "Raised in review#{where}"))
   end
 
-  # A bare answer such as "Yes" means nothing to a later run without the question it settled.
   defp rule(%Question{} = question, _observation) do
     %{kind: :decision, roles: [], rule: Learning.answer_rule(question.prompt, question.answer), why: nil}
   end
 
-  # A finding's broken rule is what to do instead, where it names one; its title names what was wrong.
   defp finding_rule(%Finding{rule: rule} = finding, raised) when is_binary(rule) and rule != "" do
     %{rule: clip(rule), why: why(["#{raised} and sent to be fixed: #{finding.title}", finding.problem, finding.fix])}
   end
@@ -234,6 +231,7 @@ defmodule Rail.Learnings.Actions.RecordCorrections do
   defp raiser_role(%Finding{raised_by: :code_reviewer}), do: :review
   defp raiser_role(%Finding{raised_by: :explorer}), do: :qa
   defp raiser_role(%Finding{raised_by: :review_lead}), do: :review_lead
+  defp raiser_role(%Finding{raised_by: :coderabbit}), do: :review_lead
 
   defp why(parts), do: parts |> Enum.reject(&is_nil/1) |> Enum.join("\n\n")
 
@@ -248,7 +246,6 @@ defmodule Rail.Learnings.Actions.RecordCorrections do
   defp element_line(%PlanComment{element_text: "", element_tag: tag} = comment), do: "`#{comment.selector}` <#{tag}>"
   defp element_line(%PlanComment{} = comment), do: ~s(`#{comment.selector}` "#{comment.element_text}")
 
-  # Enough of the element for an agent to recognize it, without crowding every brief the rule reaches.
   defp element_block(%PlanComment{capture: %{html: html}}) do
     cut = if String.length(html) > 2_000, do: "\n<!-- Rail cut the element's HTML here, at 2,000 characters. -->"
     "```html\n#{clip(html)}#{cut}\n```"

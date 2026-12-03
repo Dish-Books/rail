@@ -13,7 +13,6 @@ defmodule Rail.Issues.Actions.RequestTestScenarios do
   """
   def request_test_scenarios(%Issue{id: id, project_id: project_id}, merge_sha) when is_binary(merge_sha) do
     Repo.transaction(fn ->
-      # Under the lock Mark tested and Send to triage take, so neither can finish the ticket between check and stamp.
       locked = Repo.one!(from(i in Issue, where: i.id == ^id and i.project_id == ^project_id, lock: "FOR UPDATE"))
 
       if locked.testing_state in [:tested, :sent_to_triage] do

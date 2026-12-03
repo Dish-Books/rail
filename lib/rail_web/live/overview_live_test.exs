@@ -1,6 +1,8 @@
 defmodule RailWeb.OverviewLiveTest do
   use RailWeb.ConnCase, async: true
+  use Oban.Testing, repo: Rail.Repo
 
+  import Ecto.Query
   import Phoenix.LiveViewTest
   import Rail.Pipeline.Utils.BuildTask
 
@@ -9,25 +11,25 @@ defmodule RailWeb.OverviewLiveTest do
   alias Rail.Issues.Schemas.Issue
   alias Rail.Issues.Schemas.IssueStage
   alias Rail.Pipeline
+  alias Rail.Pipeline.Schemas.CoderabbitReview
   alias Rail.Pipeline.Schemas.Question
   alias Rail.Pipeline.Schemas.Round
   alias Rail.Pipeline.Schemas.Run
+  alias Rail.Pipeline.Schemas.Task
+  alias Rail.Pipeline.Workers.StartCurator
   alias Rail.Projects
   alias Rail.Projects.Schemas.Project
   alias Rail.Repo
   alias Rail.Roles
   alias Rail.Roles.Schemas.Role
   alias Rail.Scope
+  alias Rail.Tools
   alias Rail.Tools.Schemas.OsProcess
   alias Rail.Users
 
   setup do
-    # What is merged is read from the project's clone, which another test may have made, so reading it here
-    # would spawn git: these pages see nothing on the default branch, as when there is no clone.
     stub(Rail.Git, :read_default_branch_file, fn _project, path -> {:error, "fatal: path '#{path}' does not exist"} end)
     stub(Rail.Git, :list_default_branch_paths, fn _project, paths -> if paths == [], do: MapSet.new() end)
-    # A task cleaned up or deleted with its issue takes its worktree and branch in that clone with it.
-    stub(Rail.Git, :remove_worktree, fn _clone_path, _worktree_path -> :ok end)
     stub(Rail.Git, :delete_branch, fn _clone_path, _branch -> :ok end)
 
     :ok
@@ -70,13 +72,11 @@ defmodule RailWeb.OverviewLiveTest do
     assert has_element?(view, "#overview-view")
     assert has_element?(view, "#overview-stats")
 
-    # Nav rail checks
     assert has_element?(view, "#navigation-rail")
     assert has_element?(view, "#nav-overview[data-active='true']")
     assert has_element?(view, "#nav-issues[data-active='false']")
     assert has_element?(view, "#nav-settings[data-active='false']")
 
-    # Top app bar checks
     assert has_element?(view, "#top-app-bar")
     assert has_element?(view, "#section-title", "Overview")
     assert has_element?(view, "#project-switcher-button")
@@ -84,7 +84,6 @@ defmodule RailWeb.OverviewLiveTest do
     assert has_element?(view, "#theme-toggle-button")
   end
 
-  # A tech lead approves plans, so the plans sent to them are theirs to see; anyone else gets none.
   test "a tech lead sees the plans sent to them, the one started without approval marked, and nobody else does", %{
     conn: conn,
     project: project
@@ -154,7 +153,6 @@ defmodule RailWeb.OverviewLiveTest do
         started_at: DateTime.utc_now()
       })
 
-    # The task and its run were read, but the issue was deleted before their preloads ran.
     stub(Pipeline, :list_tasks, fn opts ->
       Pipeline
       |> Mimic.call_original(:list_tasks, [opts])
@@ -193,7 +191,6 @@ defmodule RailWeb.OverviewLiveTest do
                github_installation_id: 111,
                key: "P1OVW",
                default_branch: "main",
-               clone_path: "/tmp/p1",
                active: true
              })
 
@@ -204,18 +201,15 @@ defmodule RailWeb.OverviewLiveTest do
                github_installation_id: 222,
                key: "P2OVW",
                default_branch: "main",
-               clone_path: "/tmp/p2",
                active: true
              })
 
     assert {:ok, view, _html} = live(authed_conn, ~p"/")
 
-    # Initial state: All projects
     assert has_element?(view, "#selected-project-name", "All projects")
     assert has_element?(view, "#active-project-count", "4")
     refute has_element?(view, "#project-switcher-dialog")
 
-    # Open project switcher
     view |> element("#project-switcher-button") |> render_click()
     assert has_element?(view, "#project-switcher-dialog")
     assert has_element?(view, "#project-option-#{p1_id}", p1_name)
@@ -251,7 +245,6 @@ defmodule RailWeb.OverviewLiveTest do
                github_installation_id: 333,
                key: "PRE",
                default_branch: "main",
-               clone_path: "/tmp/preset",
                active: true
              })
 
@@ -259,8 +252,6 @@ defmodule RailWeb.OverviewLiveTest do
     assert has_element?(view, "#selected-project-name", project_name)
   end
 
-  # The Theme hook flips <html data-theme> itself and reports the result back, so the
-  # server only ever reacts to "theme_changed".
   test "follows the theme the client reports, and opens and closes the new issue modal", %{conn: conn} do
     {:ok, user} =
       Users.register_oauth_user(%{
@@ -284,12 +275,10 @@ defmodule RailWeb.OverviewLiveTest do
 
     refute has_element?(view, "#new-issue-modal")
 
-    # Open modal
     view |> element("#global-capture-idea-button") |> render_click()
     assert has_element?(view, "#new-issue-modal")
     assert has_element?(view, "#modal-headline", "New Issue")
 
-    # Close modal
     view |> element("#close-new-issue-button") |> render_click()
     refute has_element?(view, "#new-issue-modal")
   end
@@ -305,13 +294,10 @@ defmodule RailWeb.OverviewLiveTest do
 
     assert {:ok, view, _html} = live(log_in_user(conn, user), ~p"/")
 
-    # Closed, it has nothing to close, so a click anywhere sends nothing.
     refute has_element?(view, "#project-switcher[phx-click-away]")
 
     view |> element("#project-switcher-button") |> render_click()
 
-    # The button sits inside, so clicking it again toggles the dialog shut rather
-    # than closing it and reopening it.
     assert has_element?(view, "#project-switcher[phx-click-away='close_project_switcher']")
     assert has_element?(view, "#project-switcher-dialog[phx-key='Escape']")
 
@@ -348,8 +334,6 @@ defmodule RailWeb.OverviewLiveTest do
           email: "overview_rival_user@example.com"
         })
 
-      # A `:completed_at` is the issue completing. Issues belong to the
-      # signed-in user unless `:owner_user_id` says otherwise.
       task_for = fn title, attrs ->
         {completed_at, attrs} = Map.pop(attrs, :completed_at)
         {owner_user_id, attrs} = Map.pop(attrs, :owner_user_id, user.id)
@@ -369,7 +353,6 @@ defmodule RailWeb.OverviewLiveTest do
       %{conn: log_in_user(conn, user), user: user, project: project, roles: roles, rival: rival, task_for: task_for}
     end
 
-    # The queue is every ready task in the switcher's projects, whoever owns it, so the rival's shows in My work.
     test "a task marked ready joins another Overview's queue without a reload, and its row opens Finalize", %{
       conn: conn,
       user: user,
@@ -396,6 +379,148 @@ defmodule RailWeb.OverviewLiveTest do
       refute has_element?(view, "#{row} button")
     end
 
+    test "Finalize on an Up next row marks the task ready there, and every other Overview hears it", %{
+      conn: conn,
+      user: %{id: user_id},
+      roles: roles,
+      rival: rival,
+      task_for: task_for
+    } do
+      %Task{id: task_id} = task = task_for.("Comments go as one round", %{stage: :finalize, pr_number: 151})
+      {:ok, rival} = Users.update_user(system_scope(), rival, %{admin: true})
+      now = DateTime.utc_now()
+      done = %{role_id: roles[:review_lead].id, status: :finished, stage_outcome: :done, started_at: now}
+      {:ok, %Run{id: run_id}} = Pipeline.create_run(Map.put(done, :task_id, task.id))
+      row = "#up-next-finalize-row-#{run_id}"
+
+      assert {:ok, view, _html} = live(conn, ~p"/")
+      assert {:ok, other, _html} = live(conn, ~p"/")
+      assert {:ok, rivals, _html} = live(log_in_user(build_conn(), rival), ~p"/?everyone=true")
+      assert has_element?(view, "#{row} a[href='/tasks/#{task_id}']", "Comments go as one round")
+      assert has_element?(rivals, row)
+
+      view |> element("#up-next-finalize-#{run_id}") |> render_click()
+
+      refute has_element?(view, row)
+      refute has_element?(view, "#up-next-error")
+      assert has_element?(view, "#review-queue-row-#{task.issue.identifier}", "marked by overview_queue_user")
+      assert %Task{marked_ready_by_id: ^user_id} = Repo.reload!(task)
+      assert_enqueued(worker: StartCurator, args: %{task_id: task_id})
+
+      for page <- [other, rivals] do
+        refute has_element?(page, row)
+        assert has_element?(page, "#review-queue-row-#{task.issue.identifier}", "marked by overview_queue_user")
+      end
+    end
+
+    test "a Finalize on a tab that has not heard of the mark keeps the first one", %{
+      conn: conn,
+      roles: roles,
+      rival: %{id: rival_id},
+      task_for: task_for
+    } do
+      %Task{id: task_id} = task = task_for.("Comments go as one round", %{stage: :finalize, pr_number: 151})
+      now = DateTime.utc_now()
+      done = %{role_id: roles[:review_lead].id, status: :finished, stage_outcome: :done, started_at: now}
+      {:ok, %Run{id: run_id}} = Pipeline.create_run(Map.put(done, :task_id, task.id))
+
+      assert {:ok, view, _html} = live(conn, ~p"/")
+      Repo.update_all(from(t in Task, where: t.id == ^task_id), set: [marked_ready_at: now, marked_ready_by_id: rival_id])
+
+      view |> element("#up-next-finalize-#{run_id}") |> render_click()
+
+      refute has_element?(view, "#up-next-finalize-row-#{run_id}")
+      refute has_element?(view, "#up-next-error")
+      assert has_element?(view, "#review-queue-row-#{task.issue.identifier}", "marked by overview_rival_user")
+      assert %Task{marked_ready_by_id: ^rival_id} = Repo.reload!(task)
+
+      render_hook(view, "mark_ready", %{"task_id" => task_id})
+      assert %Task{marked_ready_by_id: ^rival_id} = Repo.reload!(task)
+    end
+
+    test "a Finalize on a task an agent works on again marks nothing, and the line goes once the agent is done", %{
+      conn: conn,
+      roles: roles,
+      task_for: task_for
+    } do
+      %Task{id: task_id} = task = task_for.("Comments go as one round", %{stage: :finalize, pr_number: 151})
+      now = DateTime.utc_now()
+      done = %{role_id: roles[:review_lead].id, status: :finished, stage_outcome: :done, started_at: now}
+      {:ok, %Run{id: run_id} = run} = Pipeline.create_run(Map.put(done, :task_id, task.id))
+
+      assert {:ok, view, _html} = live(conn, ~p"/")
+      Repo.update_all(from(r in Run, where: r.id == ^run_id), set: [status: :running])
+
+      view |> element("#up-next-finalize-#{run_id}") |> render_click()
+
+      assert has_element?(
+               view,
+               "#up-next-error[role='alert']",
+               "#{task.issue.identifier} is not marked ready. An agent is working on it again."
+             )
+
+      refute has_element?(view, "#up-next-finalize-row-#{run_id}")
+      refute has_element?(view, "#review-queue-row-#{task.issue.identifier}")
+      assert %Task{marked_ready_at: nil} = Repo.reload!(task)
+
+      Phoenix.PubSub.broadcast(Rail.PubSub, "pipeline", {:pipeline_changed, "tsk_elsewhere"})
+      assert has_element?(view, "#up-next-error")
+
+      {:ok, _done} = Pipeline.update_run(%{run | status: :running}, %{status: :finished, stage_outcome: :done})
+      Phoenix.PubSub.broadcast(Rail.PubSub, "pipeline", {:pipeline_changed, task_id})
+      assert has_element?(view, "#up-next-finalize-row-#{run_id}")
+      refute has_element?(view, "#up-next-error")
+    end
+
+    test "a Finalize on a task whose fix plan now waits marks nothing, and its row opens the plan", %{
+      conn: conn,
+      roles: roles,
+      task_for: task_for
+    } do
+      task = task_for.("Comments go as one round", %{stage: :finalize, pr_number: 151})
+      on_exit(fn -> File.rm_rf(task.scratch_path) end)
+      now = DateTime.utc_now()
+      done = %{role_id: roles[:review_lead].id, status: :finished, stage_outcome: :done, started_at: now}
+      {:ok, %Run{id: run_id}} = Pipeline.create_run(Map.put(done, :task_id, task.id))
+
+      assert {:ok, view, _html} = live(conn, ~p"/")
+      put_fix_plan(task, %{round: 1, findings: [], comments: [], plan: "p", covered_comments: 0})
+
+      view |> element("#up-next-finalize-#{run_id}") |> render_click()
+
+      assert has_element?(
+               view,
+               "#up-next-error",
+               "#{task.issue.identifier} is not marked ready. Its fix plan waits on approval."
+             )
+
+      assert has_element?(view, "#up-next-featured-#{run_id}[href='/tasks/#{task.id}?item=fix_plan']", "Review")
+      refute has_element?(view, "#up-next-finalize-#{run_id}")
+      assert %Task{marked_ready_at: nil} = Repo.reload!(task)
+    end
+
+    test "a Finalize from someone without GitHub marks nothing and points them to Connected accounts", %{
+      roles: roles,
+      rival: rival,
+      task_for: task_for
+    } do
+      {:ok, rival} = Users.update_user(system_scope(), rival, %{admin: true})
+      {:ok, unlinked} = rival |> Ecto.Changeset.change(github_id: nil) |> Repo.update()
+      task = task_for.("Comments go as one round", %{stage: :finalize, pr_number: 151})
+      now = DateTime.utc_now()
+      done = %{role_id: roles[:review_lead].id, status: :finished, stage_outcome: :done, started_at: now}
+      {:ok, %Run{id: run_id}} = Pipeline.create_run(Map.put(done, :task_id, task.id))
+
+      assert {:ok, view, _html} = live(log_in_user(build_conn(), unlinked), ~p"/?everyone=true")
+      view |> element("#up-next-finalize-#{run_id}") |> render_click()
+
+      assert has_element?(view, "#up-next-error", "Connect GitHub to mark a task ready.")
+      assert has_element?(view, "#up-next-error a[href='/settings/connected-accounts']", "Connected accounts")
+      assert has_element?(view, "#up-next-finalize-row-#{run_id}")
+      assert %Task{marked_ready_at: nil} = Repo.reload!(task)
+      refute_enqueued(worker: StartCurator)
+    end
+
     test "a fix round's plan joins Up next when the planning turn ends, and leaves it once approved, without a reload", %{
       conn: conn,
       user: user,
@@ -404,10 +529,9 @@ defmodule RailWeb.OverviewLiveTest do
     } do
       task = task_for.("Comments go as one round", %{stage: :review})
       on_exit(fn -> File.rm_rf(task.scratch_path) end)
-      # Nothing here asks git, so the worktree only has to be there.
-      worktree = Path.join(task.scratch_path, "worktree")
-      File.mkdir_p!(worktree)
-      {:ok, task} = Pipeline.update_task(task, %{worktree_path: worktree})
+      checkout = Path.join(task.scratch_path, "checkout")
+      Enum.each([checkout, checkout <> ".git"], &File.mkdir_p!/1)
+      {:ok, task} = Pipeline.update_task(task, %{checkout_path: checkout})
 
       {:ok, run} =
         Pipeline.create_run(%{
@@ -418,9 +542,7 @@ defmodule RailWeb.OverviewLiveTest do
           started_at: DateTime.utc_now()
         })
 
-      path = Path.join([task.scratch_path, "fix_plans", "#{task.issue.identifier}.json"])
-      File.mkdir_p!(Path.dirname(path))
-      File.write!(path, Jason.encode!(%{round: 1, findings: [], comments: [%{number: 1, kind: "diff", text: "Why?"}]}))
+      put_fix_plan(task, %{round: 1, findings: [], comments: [%{number: 1, kind: "diff", text: "Why?"}]})
       {:ok, _saved} = Pipeline.save_fix_plan(task, %{"plan" => "### What changes\n\n#### Comment 1\n\nAnswered."})
 
       assert {:ok, view, _html} = live(conn, ~p"/")
@@ -439,7 +561,6 @@ defmodule RailWeb.OverviewLiveTest do
       task_for: task_for
     } do
       task = task_for.("Merge me", %{stage: :finalize, pr_number: 151})
-      # Marking queues the task's curator, whose hold on Merge has tests of its own.
       stub(Pipeline, :check_learnings, fn _task -> :ok end)
       {:ok, _marked} = Pipeline.mark_ready(system_scope(), task)
       row = "#review-queue-row-#{task.issue.identifier}"
@@ -684,7 +805,6 @@ defmodule RailWeb.OverviewLiveTest do
         task_for.("Unowned task", %{owner_user_id: nil})
       ]
 
-      # Started over a day ago, so the feed holds only each run's handoff.
       [mine_one, mine_two, theirs, unowned] =
         for task <- tasks do
           {:ok, run} =
@@ -736,7 +856,6 @@ defmodule RailWeb.OverviewLiveTest do
       assert has_element?(view, "#overview-view-everyone[aria-pressed='true']")
       assert has_element?(view, "#stat-in-progress [data-qa='stat-value']", "4")
       assert has_element?(view, "#stat-shipped [data-qa='stat-value']", "3")
-      # Waiting on you stays the user's own; Up next below follows the view.
       assert has_element?(view, "#stat-waiting [data-qa='stat-value']", "2")
       assert has_element?(view, "#throughput-total", "3 total")
 
@@ -1009,7 +1128,6 @@ defmodule RailWeb.OverviewLiveTest do
       task_for.("Shipped this month", %{completed_at: DateTime.shift(now, day: -5)})
       task_for.("Shipped last month", %{completed_at: DateTime.shift(now, day: -45)})
 
-      # An issue archived a while after it closed, and one Rail never ran, still shipped.
       %Issue{}
       |> Issue.tracker_changeset(%{
         project_id: project.id,
@@ -1033,7 +1151,6 @@ defmodule RailWeb.OverviewLiveTest do
       assert has_element?(view, "#throughput-total", "2 total")
       assert view |> render() |> :binary.matches("data-qa=\"throughput-bar\"") |> length() == 30
 
-      # Unfiltered, the list names the project each group of tasks belongs to.
       assert has_element?(view, "[data-qa='in-progress-project-header']", "Test Project")
     end
 
@@ -1106,7 +1223,6 @@ defmodule RailWeb.OverviewLiveTest do
 
       assert positions == Enum.sort(positions)
 
-      # Answering happens on the task, never here.
       refute has_element?(view, "[data-qa='answer-input']")
 
       assert has_element?(view, "#stat-oldest-waiting", "oldest 3h 0m")
@@ -1125,14 +1241,7 @@ defmodule RailWeb.OverviewLiveTest do
     } do
       now = DateTime.utc_now()
       task = task_for.("Warn on duplicate bills", %{stage: :plan})
-      design_dir = Path.join(task.scratch_path, "design")
-      File.mkdir_p!(design_dir)
-      on_exit(fn -> File.rm_rf(task.scratch_path) end)
-
-      File.write!(
-        Path.join(design_dir, "manifest.json"),
-        ~s({"options": [{"key": "a", "title": "A"}, {"key": "b", "title": "B"}, {"key": "c", "title": "C"}]})
-      )
+      put_design(task, for(key <- ["a", "b", "c"], do: %{key: key, title: String.upcase(key)}))
 
       {:ok, design_run} =
         Pipeline.create_run(%{
@@ -1272,9 +1381,8 @@ defmodule RailWeb.OverviewLiveTest do
       assert has_element?(lead_view, queued)
       refute has_element?(owner_view, "#up-next-featured-#{run_id}")
 
-      design = Path.join(task.scratch_path, "design")
-      File.mkdir_p!(design)
-      for file <- ["cards.html", "cards.png"], do: File.write!(Path.join(design, file), "cards")
+      stub_bucket()
+      stub(Tools, :get_sandbox_file, fn _task, _path -> {:ok, "cards"} end)
 
       {:ok, _option} =
         Pipeline.save_design_option(task, %{"key" => "cards", "title" => "Cards", "summary" => "As cards."})
@@ -1363,7 +1471,6 @@ defmodule RailWeb.OverviewLiveTest do
           completed_at: DateTime.shift(now, hour: -4)
         })
 
-      # A demo no human signs off just finished; it did not hand anything over.
       gate_task = task_for.("Gate work", %{stage: :review})
 
       {:ok, gate} =
@@ -1420,8 +1527,6 @@ defmodule RailWeb.OverviewLiveTest do
       assert has_element?(view, "#activity-ended-#{failed.id}", "failed on")
       assert has_element?(view, "#activity-ended-#{stopped.id}", "stopped on")
       assert has_element?(view, "#activity-ended-#{gate.id}", "finished on")
-      # A product run reads as the handoff it was, whether or not the ticket has
-      # since been approved and the task moved on.
       assert has_element?(view, "#activity-ended-#{finished.id}", "is ready for review")
       assert has_element?(view, "#activity-shipped-#{shipped.issue.id}", "#{shipped.issue.identifier} shipped")
       refute has_element?(view, "#activity-started-#{old.id}")
@@ -1436,11 +1541,8 @@ defmodule RailWeb.OverviewLiveTest do
 
       assert positions == Enum.sort(positions)
 
-      # Only a run at the task's own stage says where it stands, not the Plan
-      # run it moved on from.
       assert has_element?(view, "#in-progress-task-#{moved_on.id}[data-state='queued']", "Queued for Implement")
 
-      # Of two tasks that broke, the one broken longest comes first.
       assert html |> :binary.match("in-progress-task-#{old_task.id}") |> elem(0) <
                html |> :binary.match("in-progress-task-#{failed_task.id}") |> elem(0)
     end
@@ -1533,8 +1635,52 @@ defmodule RailWeb.OverviewLiveTest do
       assert has_element?(view, "#stat-waiting [data-qa='stat-value']", "0")
       refute has_element?(view, "#attention-badge")
       assert has_element?(view, "#in-progress-task-#{task.id}[data-state='running']", "Review running")
-      # Starting the round reopened the lead's run, but it had handed its round over before that.
       assert has_element?(view, "#activity-ended-#{last_round.id}", "is ready for review")
+    end
+
+    test "a Review task leaves Up next while CodeRabbit reviews it, and comes back when it answers", %{
+      conn: conn,
+      roles: roles,
+      task_for: task_for
+    } do
+      now = DateTime.utc_now()
+      task = task_for.("Asked CodeRabbit", %{stage: :review, pr_number: 151})
+
+      {:ok, lead} =
+        Pipeline.create_run(%{
+          task_id: task.id,
+          role_id: roles[:review_lead].id,
+          status: :finished,
+          stage_outcome: :done,
+          started_at: DateTime.shift(now, hour: -1),
+          completed_at: now
+        })
+
+      review =
+        Repo.insert!(%CoderabbitReview{
+          project_id: task.project_id,
+          task_id: task.id,
+          pr_number: 151,
+          round: 1,
+          head_sha: String.duplicate("c", 40),
+          command: :full
+        })
+
+      assert {:ok, view, _html} = live(conn, ~p"/")
+
+      assert has_element?(view, "#up-next-empty")
+      refute has_element?(view, "#up-next-featured-#{lead.id}")
+      assert has_element?(view, "#stat-waiting [data-qa='stat-value']", "0")
+      refute has_element?(view, "#attention-badge")
+      assert has_element?(view, "#in-progress-task-#{task.id}[data-state='running']", "CodeRabbit reviewing")
+
+      review |> CoderabbitReview.status_changeset(:done, %{comment_count: 2}) |> Repo.update!()
+      Phoenix.PubSub.broadcast(Rail.PubSub, "pipeline", {:pipeline_changed, task.id})
+
+      assert has_element?(view, "#up-next-featured-#{lead.id}")
+      assert has_element?(view, "#stat-waiting [data-qa='stat-value']", "1")
+      assert has_element?(view, "#in-progress-task-#{task.id}[data-state='done']")
+      refute has_element?(view, "#in-progress-task-#{task.id}", "CodeRabbit reviewing")
     end
 
     test "a Review round whose QA failed waits on QA, not on its lead's last run", %{
@@ -1604,7 +1750,6 @@ defmodule RailWeb.OverviewLiveTest do
 
       {:ok, %Run{id: ^run_id} = finalizing} = Pipeline.start_fix_round(system_scope(), run)
 
-      # A comment resumes the run at Finalize, which is at work on it until it is done again.
       {:ok, resumed} = Pipeline.update_run(finalizing, %{status: :running})
       assert {:ok, view, _html} = live(conn, ~p"/")
       assert has_element?(view, "#in-progress-task-#{task.id}[data-state='running']", "Finalize running")
@@ -1612,10 +1757,10 @@ defmodule RailWeb.OverviewLiveTest do
 
       {:ok, _done} = Pipeline.update_run(resumed, %{status: :finished})
       assert {:ok, view, _html} = live(conn, ~p"/")
-      assert has_element?(view, "#up-next-finalize-row-#{run_id}[href='/tasks/#{task.id}']", "Finalize")
+      assert has_element?(view, "#up-next-finalize-row-#{run_id} a[href='/tasks/#{task.id}']", "review finished")
+      assert has_element?(view, "#up-next-finalize-#{run_id}", "Finalize")
       assert has_element?(view, "#in-progress-task-#{task.id}.bg-amber-50", "Ready to finalize")
 
-      # Marked ready, it waits on a tech lead, so its owner's row, the stat and Up next all let it go.
       {:ok, _marked} = Pipeline.mark_ready(system_scope(), task)
       refute has_element?(view, "#up-next-finalize-row-#{run_id}")
       assert has_element?(view, "#in-progress-task-#{task.id}", "Ready for tech lead")
@@ -1662,7 +1807,6 @@ defmodule RailWeb.OverviewLiveTest do
           started_at: DateTime.shift(now, hour: -1)
         })
 
-      # Someone else's, so it waits on them and leaves this person's Up next to the round.
       engineer = task_for.("Retry backs off", %{stage: :engineer, owner_user_id: rival.id})
 
       {:ok, _done} =
@@ -1685,7 +1829,7 @@ defmodule RailWeb.OverviewLiveTest do
           started_at: DateTime.shift(now, minute: -5)
         })
 
-      stub(Rail.Git, :push_branch, fn _scope, _task -> :ok end)
+      stub(Rail.Git, :push_branch, fn _scope, _task, _commit -> :ok end)
       stub(Rail.Git, :branch_unpushed?, fn _path -> false end)
 
       assert {:ok, view, _html} = live(conn, ~p"/")
@@ -1772,7 +1916,6 @@ defmodule RailWeb.OverviewLiveTest do
       assert has_element?(view, "#up-next-row-#{checking.id}", "License check file to approve")
       assert has_element?(view, "#in-progress-task-#{task.id}[data-state='done']")
 
-      # Waiting on you comes before broken, though the broken task has stood longer.
       assert html |> :binary.match("in-progress-task-#{task.id}") |> elem(0) <
                html |> :binary.match("in-progress-task-#{broken.id}") |> elem(0)
     end
@@ -1829,7 +1972,6 @@ defmodule RailWeb.OverviewLiveTest do
       assert has_element?(view, "#in-progress-count", "3 tasks")
       assert has_element?(view, "#stat-in-progress [data-qa='stat-value']", "3")
 
-      # Waiting on you first, then broken, then working, however long each has been so.
       positions =
         Enum.map([architect, review, engineer], fn task ->
           html |> :binary.match("in-progress-task-#{task.id}") |> elem(0)
@@ -1840,7 +1982,7 @@ defmodule RailWeb.OverviewLiveTest do
       refute has_element?(view, "#role-roster")
     end
 
-    test "a run waiting for resources is counted, linked to the line, and is neither failed nor stopped", %{
+    test "a held run is counted, linked to Sandboxes, and is neither failed nor stopped, with no meters beside it", %{
       conn: conn,
       roles: roles,
       task_for: task_for
@@ -1887,35 +2029,8 @@ defmodule RailWeb.OverviewLiveTest do
                "Implement waiting for resources"
              )
 
-      assert has_element?(view, "#sandbox-meters #sandbox-meters-count", "1 running · 1 waiting")
-      assert has_element?(view, "#sandbox-meter-cpus", "3 of 4")
-      assert has_element?(view, "#sandbox-meter-cpus", "1 CPU free")
-      # The suite's machine cannot say what is in use, so only what it has is shown.
-      assert has_element?(view, "#sandbox-meter-memory", "— of 8 GB")
-      assert has_element?(view, "#open-sandboxes[href='/sandboxes']", "1 waiting · oldest 4m")
-
-      # The machine comes before the tasks on it.
-      assert elem(:binary.match(html, "sandbox-meters"), 0) < elem(:binary.match(html, "in-progress-tasks"), 0)
-    end
-
-    test "says how much of the machine's memory is in use", %{conn: conn} do
-      stub(Rail.Tools, :get_sandbox_capacity, fn ->
-        {:ok, %{cpus: 30, reserved_cpus: 0, memory_gb: 125, used_memory_gb: 37.2}}
-      end)
-
-      {:ok, view, _html} = live(conn, ~p"/")
-
-      assert has_element?(view, "#sandbox-meter-memory", "37.2 of 125 GB")
-      assert has_element?(view, "#sandbox-meter-memory", "in use")
-    end
-
-    test "a machine whose capacity cannot be read shows no meters, and still counts the line", %{conn: conn} do
-      stub(Rail.Tools, :get_sandbox_capacity, fn -> {:error, :econnrefused} end)
-
-      assert {:ok, view, _html} = live(conn, ~p"/")
-
       refute has_element?(view, "#sandbox-meters")
-      assert has_element?(view, "#stat-waiting-for-resources [data-qa='stat-value']", "0")
+      refute html =~ "CPU free"
     end
 
     test "the list honors the project switcher", %{conn: conn, project: project, task_for: task_for} do
@@ -1925,8 +2040,7 @@ defmodule RailWeb.OverviewLiveTest do
           github_repo: "example/other-ovw",
           github_installation_id: 444,
           key: "OTHOVW",
-          default_branch: "main",
-          clone_path: "/tmp/other"
+          default_branch: "main"
         })
 
       mine = task_for.("Work in this project", %{})
@@ -1948,7 +2062,6 @@ defmodule RailWeb.OverviewLiveTest do
       assert has_element?(view, "#in-progress-count", "2 tasks")
       assert has_element?(view, "#stat-in-progress [data-qa='stat-value']", "2")
 
-      # Projects come in the switcher's order, by name.
       positions =
         Enum.map([theirs, mine], fn task -> html |> :binary.match("in-progress-task-#{task.id}") |> elem(0) end)
 
@@ -1968,8 +2081,7 @@ defmodule RailWeb.OverviewLiveTest do
           github_repo: "example/other-ovw",
           github_installation_id: 444,
           key: "OTHOVW",
-          default_branch: "main",
-          clone_path: "/tmp/other"
+          default_branch: "main"
         })
 
       {:ok, other_role} =
@@ -2031,7 +2143,6 @@ defmodule RailWeb.OverviewLiveTest do
       end
 
       assert has_element?(admin_view, "#activity-shipped-#{shipped_elsewhere.issue.id}")
-      # The badge is what waits on the user looking: the teammate's task, not the two the rival owns.
       assert has_element?(admin_view, "#attention-badge", "1")
     end
 
@@ -2243,8 +2354,7 @@ defmodule RailWeb.OverviewLiveTest do
           github_repo: "example/other-ovw",
           github_installation_id: 444,
           key: "OTHOVW",
-          default_branch: "main",
-          clone_path: "/tmp/other"
+          default_branch: "main"
         })
 
       mine = task_for.("My work here", %{})
@@ -2320,7 +2430,6 @@ defmodule RailWeb.OverviewLiveTest do
 end
 
 defmodule RailWeb.OverviewLiveDispatchTest do
-  # Serial: switching dispatch off is global, and would refuse async tests' spawns.
   use RailWeb.ConnCase, async: false
 
   import Phoenix.LiveViewTest
@@ -2346,9 +2455,6 @@ defmodule RailWeb.OverviewLiveDispatchTest do
 end
 
 defmodule RailWeb.OverviewLiveIssueEventsTest do
-  # Serial: the page reloads on any task's pipeline event, which async tests send all the time, and
-  # one landing here would reload it for a reason of its own. What is checked is that issue events
-  # alone leave it as it was.
   use RailWeb.ConnCase, async: false
 
   import Phoenix.LiveViewTest
@@ -2361,8 +2467,6 @@ defmodule RailWeb.OverviewLiveIssueEventsTest do
   alias Rail.Users
 
   setup do
-    # A role's prompt is read from the project's clone, which another test may have made, so reading it here
-    # would spawn git: this sees no prompt file on the default branch, as when there is no clone.
     stub(Rail.Git, :read_default_branch_file, fn _project, path -> {:error, "fatal: path '#{path}' does not exist"} end)
 
     :ok

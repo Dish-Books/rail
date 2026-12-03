@@ -22,7 +22,6 @@ defmodule Rail.Issues.Actions.GetBlockers do
     end)
   end
 
-  # A relation is always between two issues of one project, so every entry is in the project.
   defp entries(issues) do
     issues
     |> Enum.map(&%{issue: &1, in_project: true})

@@ -13,10 +13,6 @@ defmodule Rail.Triage.Actions.SendTriageChatTest do
   alias Rail.Users
 
   setup do
-    # A pass checks the default branch out and reads the Triage prompt from it, both through Rail.Git.
-    # The project has no clone, so these answer as git would for a default branch with no .rail/prompts.
-    stub(Git, :checkout_detached_worktree, fn _project, worktree_path -> {:ok, worktree_path} end)
-    stub(Git, :remove_worktree, fn _clone_path, _worktree_path -> :ok end)
     stub(Git, :read_default_branch_file, fn _project, path -> {:error, "fatal: path '#{path}' does not exist"} end)
 
     %{project: project} = triage_project()
@@ -59,6 +55,16 @@ defmodule Rail.Triage.Actions.SendTriageChatTest do
              Repo.get!(Thread, thread_id)
   end
 
+  test "a line of pictures alone keeps each in the bucket under the thread's chat", %{thread: thread, scope: scope} do
+    bucket = stub_bucket()
+
+    assert {:ok, %ChatMessage{text: "", images: [file]}} =
+             Triage.send_triage_chat(scope, thread, %{}, [%{name: "shot.webp", data: "webp bytes"}])
+
+    assert bucket_objects(bucket) == %{"chats/triage/#{thread.id}/#{file}" => {"image/webp", "webp bytes"}}
+    assert {:error, :not_an_image} = Triage.send_triage_chat(scope, thread, %{}, [%{name: "shot", data: "?"}])
+  end
+
   test "a blank line, or one outside the person's projects, is refused", %{thread: thread, scope: scope} do
     assert {:error, %Ecto.Changeset{}} = Triage.send_triage_chat(scope, thread, %{"text" => "  "})
 
@@ -99,7 +105,6 @@ defmodule Rail.Triage.Actions.SendTriageChatTest do
     {:ok, %Thread{id: thread_id} = forwarded} = Triage.create_forwarded_thread(scope, conversation, [item])
 
     {:ok, _line} = Triage.send_triage_chat(scope, forwarded, %{"text" => "Make it high priority."})
-    # Slack is never asked: any call to it would find no stub for Intercom's thread.
     Req.Test.stub(Rail.Slack, fn _conn -> raise "Slack was called" end)
 
     expect(Tools, :run_agent, fn _role, _argv, _opts ->

@@ -3,6 +3,9 @@ defmodule RailWeb.DemoControllerTest do
 
   alias Rail.Issues
   alias Rail.Pipeline
+  alias Rail.Pipeline.Schemas.Demo
+  alias Rail.Repo
+  alias Rail.Storage.Clients.ObjectStorage
   alias Rail.Users
 
   setup %{conn: conn, project: project} do
@@ -17,16 +20,18 @@ defmodule RailWeb.DemoControllerTest do
 
     {:ok, issue} = Issues.create_issue(system_scope(), project, %{title: "Issue", description: "Demo Controller"})
     {:ok, task} = Pipeline.create_task(issue, :review)
-    demo_dir = Path.join(task.scratch_path, "demo")
-    File.mkdir_p!(demo_dir)
-    on_exit(fn -> File.rm_rf(task.scratch_path) end)
+    video = "tasks/#{task.id}/demo/web/demo.webm"
+    Repo.insert!(%Demo{task_id: task.id, video: video})
 
-    File.write!(Path.join(demo_dir, "demo.webm"), "0123456789")
+    Req.Test.stub(ObjectStorage, fn %{method: "GET"} = conn ->
+      assert conn.request_path == "/rail_bucket/" <> video
+      conn |> Plug.Conn.put_resp_content_type("video/webm") |> Plug.Conn.send_resp(200, "0123456789")
+    end)
 
-    %{conn: log_in_user(conn, user), task: task, demo_dir: demo_dir}
+    %{conn: log_in_user(conn, user), task: task}
   end
 
-  test "serves the recording Review made", %{conn: conn, task: task} do
+  test "serves the recording Review made, out of the bucket", %{conn: conn, task: task} do
     conn = get(conn, ~p"/tasks/#{task.id}/demo/video")
 
     assert response(conn, 200) == "0123456789"
@@ -34,8 +39,6 @@ defmodule RailWeb.DemoControllerTest do
     assert get_resp_header(conn, "accept-ranges") == ["bytes"]
   end
 
-  # A player handed the whole file plays it from the start and nothing else, so
-  # seeking to a beat needs the range it asked for.
   test "answers the range a player asks for", %{conn: conn, task: task} do
     conn = conn |> put_req_header("range", "bytes=2-5") |> get(~p"/tasks/#{task.id}/demo/video")
 
@@ -50,27 +53,12 @@ defmodule RailWeb.DemoControllerTest do
     assert get_resp_header(conn, "content-range") == ["bytes 7-9/10"]
   end
 
-  # A player hangs up on the rest of a file all the time, and an error raised past
-  # the response already sent is answered with a 500 the logs then count.
-  test "a player that hangs up mid-file ends the request, not a server error", %{conn: conn, task: task} do
-    # The test adapter reads the file where Bandit writes it to the socket.
-    expect(File, :open!, fn _path, _modes, _read ->
-      raise Bandit.TransportError, message: "Unrecoverable error: closed", error: :closed
-    end)
-
-    conn = conn |> put_req_header("range", "bytes=0-") |> get(~p"/tasks/#{task.id}/demo/video")
-
-    assert %Plug.Conn{state: :sent, status: 206} = conn
-  end
-
   test "a range past the end of the file is answered with the whole of it", %{conn: conn, task: task} do
     conn = conn |> put_req_header("range", "bytes=40-50") |> get(~p"/tasks/#{task.id}/demo/video")
 
     assert response(conn, 200) == "0123456789"
   end
 
-  # Anything else is answered with the whole file, which is always a correct
-  # answer to a range request even when it is not the best one.
   test "a range Rail does not understand is answered with the whole file", %{conn: conn, task: task} do
     for range <- ["bytes=nonsense", "bytes=5-2", "bytes=1-2-3", "seconds=0-4"] do
       conn = conn |> put_req_header("range", range) |> get(~p"/tasks/#{task.id}/demo/video")
@@ -79,9 +67,12 @@ defmodule RailWeb.DemoControllerTest do
     end
   end
 
-  test "a task with no recording has nothing to serve", %{conn: conn, task: task, demo_dir: demo_dir} do
-    File.rm!(Path.join(demo_dir, "demo.webm"))
+  test "a task with no recording, or one the bucket no longer has, has nothing to serve", %{conn: conn, task: task} do
+    Repo.update_all(Demo, set: [video: nil])
+    assert conn |> get(~p"/tasks/#{task.id}/demo/video") |> response(404)
 
+    Repo.update_all(Demo, set: [video: "gone/demo.webm"])
+    Req.Test.stub(ObjectStorage, &Plug.Conn.send_resp(&1, 404, ""))
     assert conn |> get(~p"/tasks/#{task.id}/demo/video") |> response(404)
   end
 
@@ -101,5 +92,17 @@ defmodule RailWeb.DemoControllerTest do
     conn = log_in_user(conn, outsider)
 
     assert conn |> get(~p"/tasks/#{task.id}/demo/video") |> response(404) == "Not found"
+  end
+
+  test "serves iOS's recording, and only for a platform Rail knows", %{conn: conn, task: task} do
+    Repo.insert!(%Demo{task_id: task.id, platform: :ios, video: "ios/demo.webm"})
+
+    Req.Test.stub(ObjectStorage, fn %{request_path: "/rail_bucket/" <> key} = conn ->
+      Plug.Conn.send_resp(conn, 200, if(key == "ios/demo.webm", do: "ios video", else: "0123456789"))
+    end)
+
+    assert conn |> get(~p"/tasks/#{task.id}/demo/video?platform=ios") |> response(200) == "ios video"
+    assert conn |> get(~p"/tasks/#{task.id}/demo/video?platform=android") |> response(404)
+    assert conn |> get(~p"/tasks/#{task.id}/demo/video?platform=..") |> response(200) == "0123456789"
   end
 end

@@ -12,11 +12,11 @@ defmodule Rail.Mcp.Actions.CallRunToolTest do
   alias Rail.Projects
   alias Rail.Roles
   alias Rail.Roles.Schemas.Role
+  alias Rail.Tools
   alias Rail.Tools.Schemas.BrowserSession
   alias Rail.Tools.Schemas.OsProcess
   alias Rail.Users
 
-  # The smallest plan the structure allows: one decision, one card and one criterion, and no data changes.
   @plan """
   ## Implementation plan
 
@@ -50,8 +50,6 @@ defmodule Rail.Mcp.Actions.CallRunToolTest do
   """
 
   setup do
-    # A role's prompt is read from the project's clone, which another test may have made, so reading it here
-    # would spawn git: these see no prompt file on the default branch, as when there is no clone.
     stub(Rail.Git, :read_default_branch_file, fn _project, path -> {:error, "fatal: path '#{path}' does not exist"} end)
 
     id = System.unique_integer([:positive])
@@ -164,7 +162,6 @@ defmodule Rail.Mcp.Actions.CallRunToolTest do
       {:ok, task} = Pipeline.create_task(issue, :review)
       on_exit(fn -> File.rm_rf(task.scratch_path) end)
 
-      # Plan saves an option only once a browser has opened on the app, so these reach the save as one would.
       Repo.insert!(%BrowserSession{
         task_id: task.id,
         name: "plan",
@@ -320,7 +317,6 @@ defmodule Rail.Mcp.Actions.CallRunToolTest do
       assert {:ok, %{"content" => [%{"text" => "Write-up saved: One round."}]}} =
                Mcp.call_run_tool(context.(:demo), "save_demo", %{"title" => "One round", "summary" => "Shown."})
 
-      # The engineer commits with git and its turn ending hands the work over, so no tool does either.
       assert {:error, :unknown_tool} =
                Mcp.call_run_tool(context.(:engineer), "commit", %{"message" => "CRS-1: the change"})
 
@@ -328,7 +324,6 @@ defmodule Rail.Mcp.Actions.CallRunToolTest do
       assert {:error, :unknown_tool} = Mcp.call_run_tool(lead, "commit", %{"message" => "Scope the round query"})
     end
 
-    # A runner passes on only the fields it lists, so one its schema offers and the list lacks never reaches the save.
     test "every field a save tool offers reaches its save", %{task: task} do
       test_pid = self()
 
@@ -347,10 +342,19 @@ defmodule Rail.Mcp.Actions.CallRunToolTest do
             {:ok, offered} = Mcp.list_run_tools(context)
             %{"inputSchema" => %{"properties" => properties}} = Enum.find(offered, &(&1["name"] == name))
 
-            expect(Pipeline, save, fn _task, attrs ->
-              send(test_pid, {:saved, name, attrs})
-              {:error, Ecto.Changeset.change({%{}, %{}})}
-            end)
+            refused = {:error, Ecto.Changeset.change({%{}, %{}})}
+
+            if save == :save_demo do
+              expect(Pipeline, save, fn _task, attrs, %OsProcess{} ->
+                send(test_pid, {:saved, name, attrs})
+                refused
+              end)
+            else
+              expect(Pipeline, save, fn _task, attrs ->
+                send(test_pid, {:saved, name, attrs})
+                refused
+              end)
+            end
 
             {:error, {:refused, _nothing_saved}} =
               Mcp.call_run_tool(context, name, Map.new(properties, &{elem(&1, 0), 1}))
@@ -360,7 +364,6 @@ defmodule Rail.Mcp.Actions.CallRunToolTest do
             dropped ++ for field <- Map.keys(properties), not Map.has_key?(passed, field), do: {name, field}
         end
 
-      # A round of questions is a list, so what has to land is each entry's fields.
       context = %RunContext{os_process: %OsProcess{task_id: task.id}, role: %Role{stage: :engineer, mcp_tools: []}}
       {:ok, offered} = Mcp.list_run_tools(context)
 
@@ -404,12 +407,7 @@ defmodule Rail.Mcp.Actions.CallRunToolTest do
 
     test "a lead's save_fix_plan saves the plan a Send made due", %{lead: lead, task: task} do
       task = Repo.preload(task, :issue)
-      File.mkdir_p!(Path.join(task.scratch_path, "fix_plans"))
-
-      File.write!(
-        Path.join([task.scratch_path, "fix_plans", "#{task.issue.identifier}.json"]),
-        Jason.encode!(%{round: 1, findings: [], comments: [%{number: 1, kind: "diff", text: "Why?"}]})
-      )
+      put_fix_plan(task, %{round: 1, findings: [], comments: [%{number: 1, kind: "diff", text: "Why?"}]})
 
       assert {:ok, %{"content" => [%{"text" => "Fix plan saved as version 1" <> _rest}]}} =
                Mcp.call_run_tool(lead, "save_fix_plan", %{"plan" => "### What changes\n\n#### Comment 1\n\nAnswered."})
@@ -541,8 +539,7 @@ defmodule Rail.Mcp.Actions.CallRunToolTest do
               github_repo: "example/#{key}",
               github_installation_id: 1,
               key: key,
-              default_branch: "main",
-              clone_path: "/tmp/#{key}"
+              default_branch: "main"
             })
 
           project
@@ -674,6 +671,55 @@ defmodule Rail.Mcp.Actions.CallRunToolTest do
                ~s([issues] open "12"),
                "[issues] open"
              ] = run |> Pipeline.list_run_events() |> Enum.map(& &1.line) |> Enum.filter(&(&1 =~ "[issues]"))
+    end
+  end
+
+  describe "the platform tools" do
+    setup %{project: project} do
+      task = learnings_task(project, "CRP-1")
+      {:ok, engineer} = Roles.get_role(project_id: project.id, stage: :engineer)
+      {:ok, qa} = Roles.get_role(project_id: project.id, stage: :qa)
+
+      {:ok, run} =
+        Pipeline.create_run(%{task_id: task.id, role_id: engineer.id, status: :running, started_at: DateTime.utc_now()})
+
+      os_process = %OsProcess{run_id: run.id, task_id: task.id}
+
+      %{
+        engineer: %RunContext{os_process: os_process, role: engineer},
+        qa: %RunContext{os_process: os_process, role: qa},
+        run: run
+      }
+    end
+
+    test "the engineer's platform check runs, and its line says which platform and command", %{
+      engineer: engineer,
+      run: run
+    } do
+      expect(Pipeline, :run_platform_check, fn _task, %OsProcess{}, :ios, "xcodebuild test" ->
+        {:ok, %{output: "ok\n", exit_code: 0}}
+      end)
+
+      assert {:ok, %{"content" => [%{"text" => "Exit status: 0\n\nok\n"}]}} =
+               Mcp.call_run_tool(engineer, "run_platform_check", %{"platform" => "ios", "command" => "xcodebuild test"})
+
+      assert [%{line: "[run] check ios: xcodebuild test"}] = Pipeline.list_run_events(run)
+    end
+
+    test "QA's device_connect reaches the device tool", %{qa: qa} do
+      assert {:error, {:refused, said}} = Mcp.call_run_tool(qa, "device_connect", %{})
+      assert said =~ "use browser_connect"
+    end
+
+    test "the engineer's mac_connect and mac_release reach the Mac tools", %{engineer: engineer} do
+      reject(Tools, :grant_mac, 2)
+      assert {:error, {:refused, said}} = Mcp.call_run_tool(engineer, "mac_connect", %{})
+      assert said =~ "Say which `platform` you need the Mac for"
+
+      expect(Tools, :release_mac, fn %OsProcess{} -> :ok end)
+
+      assert {:ok, %{"content" => [%{"text" => "The Mac is released."}]}} =
+               Mcp.call_run_tool(engineer, "mac_release", %{})
     end
   end
 end

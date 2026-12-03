@@ -37,7 +37,6 @@ defmodule Rail.Pipeline.Workers.NotifyOwnerTest do
     Req.Test.expect(Slack, &Req.Test.json(&1, %{"ok" => true, "team_id" => team_id}))
     {:ok, _workspace} = Projects.create_slack_workspace(system_scope(), %{"name" => "Acme", "token" => "xoxb-bot"})
 
-    # Turning notifications on sends a first message of its own, before any the job sends.
     first_message = fn ->
       Req.Test.expect(Slack, fn conn ->
         {:ok, body, conn} = Plug.Conn.read_body(conn)
@@ -47,7 +46,7 @@ defmodule Rail.Pipeline.Workers.NotifyOwnerTest do
     end
 
     first_message.()
-    {:ok, owner} = Users.set_slack_notifications(Scope.for_user(owner), true)
+    {:ok, owner} = Users.set_slack_notifications(Scope.for_user(owner), :tasks, true)
     Repo.update_all(from(i in Issue, where: i.id == ^issue.id), set: [owner_user_id: owner.id])
 
     roles =
@@ -70,7 +69,6 @@ defmodule Rail.Pipeline.Workers.NotifyOwnerTest do
 
     test_pid = self()
 
-    # Every message Slack is sent comes back to the test as the channel and text it was sent with.
     posted = fn ->
       Req.Test.expect(Slack, fn conn ->
         {:ok, body, conn} = Plug.Conn.read_body(conn)
@@ -162,10 +160,7 @@ defmodule Rail.Pipeline.Workers.NotifyOwnerTest do
       assert_received {:posted, %{"text" => text}}
       assert text =~ "\nThe ticket is ready for you to review."
 
-      design = Path.join(task.scratch_path, "design")
-      File.mkdir_p!(design)
-      manifest = ~s({"options": [{"key": "cards", "title": "Cards"}, {"key": "table", "title": "Table"}]})
-      File.write!(Path.join(design, "manifest.json"), manifest)
+      put_design(task, [%{key: "cards", title: "Cards"}, %{key: "table", title: "Table"}])
       posted.()
       assert :ok = perform_job(NotifyOwner, %{run_id: plan_id, os_process_id: "osp_3"})
       assert_received {:posted, %{"text" => text}}
@@ -262,14 +257,24 @@ defmodule Rail.Pipeline.Workers.NotifyOwnerTest do
     test "with notifications off gets nothing", %{owner: owner, run: run, posted: posted, first_message: first_message} do
       %Run{id: run_id} = run.(:plan, %{stage_outcome: :done})
 
-      {:ok, _off} = Users.set_slack_notifications(Scope.for_user(owner), false)
+      {:ok, _off} = Users.set_slack_notifications(Scope.for_user(owner), :tasks, false)
       assert :ok = perform_job(NotifyOwner, %{run_id: run_id, os_process_id: "osp_1"})
 
       first_message.()
-      {:ok, _on} = Users.set_slack_notifications(Scope.for_user(owner), true)
+      {:ok, _on} = Users.set_slack_notifications(Scope.for_user(owner), :tasks, true)
       posted.()
       assert :ok = perform_job(NotifyOwner, %{run_id: run_id, os_process_id: "osp_2"})
       assert_received {:posted, %{"channel" => "U_MAYA"}}
+    end
+
+    test "with only support messages on gets nothing", %{owner: owner, run: run} do
+      %Run{id: run_id} = run.(:plan, %{stage_outcome: :done})
+
+      {:ok, _off} = Users.set_slack_notifications(Scope.for_user(owner), :tasks, false)
+      Req.Test.expect(Slack, &Req.Test.json(&1, %{"ok" => true, "ts" => "1790000000.000002"}))
+      {:ok, _on} = Users.set_slack_notifications(Scope.for_user(owner), :support, true)
+
+      assert :ok = perform_job(NotifyOwner, %{run_id: run_id, os_process_id: "osp_1"})
     end
 
     test "who disconnected Slack gets nothing, and connecting again does not turn them back on", %{

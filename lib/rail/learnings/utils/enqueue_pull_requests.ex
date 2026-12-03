@@ -27,7 +27,6 @@ defmodule Rail.Learnings.Utils.EnqueuePullRequests do
     end
   end
 
-  # Newest-updated first, so a page whose last PR was updated before `since` is the last one worth reading.
   defp merged(token, %Project{} = project, since, page, acc) do
     params = [state: "closed", sort: "updated", direction: "desc", per_page: @page_size, page: page]
 

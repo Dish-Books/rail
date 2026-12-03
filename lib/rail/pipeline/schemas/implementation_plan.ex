@@ -7,11 +7,9 @@ defmodule Rail.Pipeline.Schemas.ImplementationPlan do
 
   @heading ~r/\A## Implementation plan\s*(\n|\z)/
 
-  # The `###` sections Rail lays a plan out by, in their order. Data changes only when tables or columns change.
   @sections ["Approach", "Data changes", "Decisions", "Changes", "Acceptance criteria", "Verification"]
   @required @sections -- ["Data changes"]
 
-  # A card for an image or a PDF needs no sketch: there is no text to show, so its sentences say what changes.
   @unsketched [".png", ".jpg", ".jpeg", ".gif", ".webp", ".svg", ".ico", ".pdf"]
 
   @decision_kinds %{"Decision" => :decision, "Ruled out" => :ruled_out, "Assumption" => :assumption}
@@ -22,8 +20,6 @@ defmodule Rail.Pipeline.Schemas.ImplementationPlan do
 
   @empty %{approach: nil, data_changes: [], decisions: [], cards: nil, criteria: [], verification: nil, rules: []}
 
-  # Rail lays a plan out for review by its sections, so one whose shape is off is refused with what
-  # to fix, rather than shown broken. Only the shape is checked, never how long or how good it is.
   @doc """
   Refuses a plan in `field` whose sections are not the ones Rail lays a plan out by, saying what to
   fix. A field already refused, such as for its heading, is left as it is.
@@ -117,13 +113,11 @@ defmodule Rail.Pipeline.Schemas.ImplementationPlan do
     end
   end
 
-  # Splits on the `###` headings outside fenced blocks, keeping each section's body as lines.
   defp sections(body) do
     {lead, sections} = body |> String.split("\n") |> split_lines(~r/\A### (.+?)\s*\z/)
     {lead, Enum.map(sections, fn {[_line, title], lines} -> {title, lines} end)}
   end
 
-  # Lines before the first heading `pattern` matches outside a fence, then each heading's match and its lines.
   defp split_lines(lines, pattern) do
     {lead, sections, _fenced} =
       Enum.reduce(lines, {[], [], false}, fn line, {lead, sections, fenced} ->
@@ -186,7 +180,6 @@ defmodule Rail.Pipeline.Schemas.ImplementationPlan do
     )
   end
 
-  # The page fills each row from the ticket's criterion of that number, so each number has one bullet.
   defp section_errors({"Acceptance criteria", lines}) do
     errors =
       bullet_errors(
@@ -208,7 +201,6 @@ defmodule Rail.Pipeline.Schemas.ImplementationPlan do
   defp section_errors({"Changes", lines}), do: card_section_errors(lines, "Changes")
   defp section_errors({_title, _lines}), do: []
 
-  # The sheet reads each `####` as a file's card, so nothing comes before the first, and each names its file.
   defp card_section_errors(lines, title) do
     {lead, cards} = split_lines(lines, ~r/\A#### .*\z/)
     headings = Enum.map(cards, fn {[heading], _body} -> heading end)
@@ -227,7 +219,6 @@ defmodule Rail.Pipeline.Schemas.ImplementationPlan do
     end
   end
 
-  # The sheet is the last word, so nothing is saved that would show unlaid-out, or a criterion covered by nothing.
   defp sheet_errors(nil) do
     [
       "does not lay out as a plan: each section must be its own `###` block, each file under `### Changes` " <>
@@ -278,8 +269,6 @@ defmodule Rail.Pipeline.Schemas.ImplementationPlan do
     end
   end
 
-  # A reader approves a file's change, its code or a document's wording, by its sketch. A deleted file has nothing to
-  # show, and an image is described by its card's sentences.
   defp needs_sketch?(heading) do
     [_heading, path] = Regex.run(~r/\A#### `([^`]+)`/, heading)
     not String.ends_with?(String.trim_trailing(heading), " deleted") and Path.extname(path) not in @unsketched
@@ -322,7 +311,6 @@ defmodule Rail.Pipeline.Schemas.ImplementationPlan do
 
   defp listed, do: Enum.map_join(@sections, ", ", &"`### #{&1}`")
 
-  # Nothing goes above the first section but the heading the brief asks for.
   defp place({nil, body}, sheet) do
     if Enum.all?(body, &match?(%MDEx.Heading{level: 2}, &1)), do: sheet, else: :error
   end
@@ -366,7 +354,6 @@ defmodule Rail.Pipeline.Schemas.ImplementationPlan do
     |> Enum.reverse()
   end
 
-  # Each bullet of a flat list, read by `read`, which says `:error` for one it cannot lay out.
   defp items(body, read) do
     items =
       for %MDEx.List{} = list <- body,
@@ -468,7 +455,6 @@ defmodule Rail.Pipeline.Schemas.ImplementationPlan do
     end
   end
 
-  # A path naming a test goes under Test, and every other under Files.
   defp criterion(
          {%MDEx.ListItem{nodes: [%MDEx.Paragraph{nodes: [%MDEx.Text{literal: literal} | _inline]} | _blocks]} = item,
           _markdown}
@@ -489,7 +475,6 @@ defmodule Rail.Pipeline.Schemas.ImplementationPlan do
   defp paths(%{nodes: nodes}), do: Enum.flat_map(nodes, &paths/1)
   defp paths(_leaf), do: []
 
-  # A fix plan's cards keep every sentence as prose, where its check finds each file's finding.
   defp file_cards(body) do
     case cards(body, false) do
       :error -> files(body)
@@ -497,7 +482,6 @@ defmodule Rail.Pipeline.Schemas.ImplementationPlan do
     end
   end
 
-  # Each file is named by its path, so every bullet has to lead with one.
   defp files(body) do
     items = for %MDEx.List{nodes: items} <- body, item <- items, do: item
 
@@ -509,7 +493,6 @@ defmodule Rail.Pipeline.Schemas.ImplementationPlan do
   end
 
   defp leads_with_path?(%MDEx.ListItem{nodes: [%MDEx.Paragraph{nodes: [%MDEx.Code{} | _inline]} | _blocks]}), do: true
-  # A task-list bullet, or any other shape, does not lay out.
   defp leads_with_path?(_item), do: false
 
   defp file(%MDEx.ListItem{nodes: [%MDEx.Paragraph{nodes: [%MDEx.Code{literal: path} | inline]} = lead | blocks]}) do

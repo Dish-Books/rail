@@ -1,7 +1,3 @@
-/* One line of the diff pane. A large branch sends thousands of these, so the
- * styling lives here once rather than as class lists repeated on every line.
- */
-
 .diff-line {
   @apply h-[22px] w-full flex items-stretch leading-[22px] font-mono text-xs select-text border-l-2;
   @apply diff-wrap:h-auto diff-wrap:min-h-[22px];
@@ -23,10 +19,6 @@
   @apply flex-1 pl-1.5 pr-4 flex text-slate-800 dark:text-slate-200 diff-wrap:min-w-0;
 }
 
-/* A wrapped line's further rows hang by `--hang`, which DiffRow sets past its indent,
- * so they never read as a line of their own. Drawn, not inserted: a copy is the line.
- * The cap keeps a deep indent readable in a narrow pane, in whole stops of preflight's `tab-size: 4`.
- */
 .diff-text {
   @apply whitespace-pre;
 
@@ -38,9 +30,6 @@
   }
 }
 
-/* A file's lines, or a finding's excerpt of them, and the container the rows inside
- * measure against. Classes rather than utilities, which would sit in a later layer and beat wrap.
- */
 .diff-body {
   @apply @container overflow-x-auto diff-wrap:overflow-x-hidden;
 }
@@ -49,9 +38,6 @@
   @apply min-w-max diff-wrap:min-w-0;
 }
 
-/* The gutter is the row's tint again, opaque: a sticky cell with a see-through
- * background shows the code sliding beneath it.
- */
 .diff-line[data-kind="added"] {
   @apply bg-emerald-500/10 border-emerald-500;
 }
@@ -88,10 +74,6 @@
   @apply text-transparent;
 }
 
-/* A finding's excerpt marks the lines it names with a bracket in a gutter of its own, outside the row,
- * so green and red still mean only added and removed. The gutter stretches with a wrapped row, and the
- * end's tick is an inner element because the gutter's two pseudo-elements already draw the line and the start's.
- */
 .diff-bracket-row {
   @apply flex items-stretch;
 }
@@ -110,7 +92,6 @@
   @apply absolute left-[5px] bg-blue-600;
 }
 
-/* The theme as an ancestor rather than `dark:`, which nests under `&`, and `&` never matches a pseudo-element. */
 [data-theme="dark"] .diff-bracket-row[data-bracket] .diff-bracket::before,
 [data-theme="dark"] .diff-bracket-row:is([data-bracket="start"], [data-bracket="only"]) .diff-bracket::after,
 [data-theme="dark"] .diff-bracket-row:is([data-bracket="end"], [data-bracket="only"]) .diff-bracket > i {
@@ -141,9 +122,6 @@
   @apply font-bold text-slate-700 dark:text-slate-300;
 }
 
-/* The "+" that opens a comment sits over the glyph and shows only on the line
- * the reader is pointing at or has tabbed to. The sticky glyph cell anchors it.
- */
 .diff-comment-add {
   @apply absolute left-0 top-px z-20 size-5 grid opacity-0 place-items-center rounded-md bg-blue-600 text-xs font-bold text-white shadow-sm ring-2 ring-white dark:ring-slate-900 cursor-pointer;
 }
@@ -153,10 +131,6 @@
   @apply opacity-100;
 }
 
-/* A comment, or the one being written, sits under its line indented to the code.
- * It is exactly as wide as the file's visible column and stays in it however far
- * the code is scrolled, so no card can make a file with short code scroll sideways.
- */
 .diff-comment-row {
   @apply sticky left-0 w-[100cqw] py-1.5 pr-4 pl-[124px] whitespace-normal bg-slate-50 dark:bg-slate-800/40 border-y border-slate-200 dark:border-slate-700;
 }
@@ -166,7 +140,6 @@
   @apply font-bold text-amber-700 dark:text-amber-300;
 }
 
-/* A picture the diff changed sits on a checkerboard, so a transparent one's edges still show. */
 .diff-image {
   --checker: var(--color-slate-100);
   background-image:

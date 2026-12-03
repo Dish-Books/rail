@@ -13,21 +13,20 @@ defmodule Rail.Pipeline.Actions.StartCuratorTest do
 
   setup %{project: project} do
     task = learnings_task(project, "SCU-1", :finalize)
-    # Git is only ever asked through Rail.Git, so the worktree is a plain directory on a clean branch.
     worktree = Path.join(task.scratch_path, "worktree")
-    File.mkdir_p!(worktree)
+    Enum.each([worktree, worktree <> ".git"], &File.mkdir_p!/1)
     on_exit(fn -> File.rm_rf(task.scratch_path) end)
-    stub(Git, :get_or_create_worktree, fn _project, task -> {:ok, task.worktree_path} end)
+    stub(Git, :get_or_create_checkout, fn _project, task -> {:ok, task.checkout_path} end)
     stub(Git, :branch_fingerprint, fn _path -> %{head_sha: String.duplicate("a", 40), dirty_digest: "clean"} end)
 
     {:ok, task} =
-      Pipeline.update_task(task, %{worktree_path: worktree, pr_number: 41, marked_ready_at: DateTime.utc_now()})
+      Pipeline.update_task(task, %{checkout_path: worktree, pr_number: 41, marked_ready_at: DateTime.utc_now()})
 
     {:ok, curator} = Roles.get_role(project_id: project.id, stage: :curator)
     %{task: task, curator: curator, dir: Path.join(task.scratch_path, "learnings")}
   end
 
-  test "the first pass writes the task's files and starts the curator on a new conversation", %{
+  test "the first pass starts the curator on a new conversation, its files rendered into the turn", %{
     task: %Task{id: task_id} = task,
     curator: %{id: curator_id},
     dir: dir
@@ -35,20 +34,22 @@ defmodule Rail.Pipeline.Actions.StartCuratorTest do
     expect(Tools, :start_os_process, fn %Run{} = spawned, argv ->
       refute "--resume" in argv
       assert Enum.any?(argv, &(&1 =~ dir))
-      assert File.exists?(Path.join(dir, "ticket.md"))
-      assert File.read!(Path.join(dir, "proposals.md")) =~ "# Your proposals on this task so far"
       {:ok, %OsProcess{run: spawned}}
     end)
 
     assert {:ok, %Run{task_id: ^task_id, role_id: ^curator_id, status: :running}} = Pipeline.start_curator(task)
+
+    files = Map.new(Pipeline.list_turn_files(task), &{&1.path, &1.data})
+    assert files[Path.join(dir, "ticket.md")] =~ "# SCU-1 Work on SCU-1"
+    assert files[Path.join(dir, "proposals.md")] =~ "# Your proposals on this task so far"
+    refute File.exists?(dir)
   end
 
-  test "a second pass while the curator is mid-turn starts no second process and leaves its files alone", %{task: task} do
+  test "a second pass while the curator is mid-turn starts no second process", %{task: task} do
     expect(Tools, :start_os_process, fn spawned, _argv -> {:ok, %OsProcess{run: spawned}} end)
     {:ok, %Run{id: run_id}} = Pipeline.start_curator(task)
 
     reject(Tools, :start_os_process, 2)
-    reject(Learnings, :write_task_files, 2)
     assert {:error, :curator_running} = Pipeline.start_curator(task)
     assert [%Run{id: ^run_id}] = Pipeline.list_runs(task_id: task.id)
   end
@@ -82,7 +83,8 @@ defmodule Rail.Pipeline.Actions.StartCuratorTest do
 
     expect(Tools, :start_os_process, 2, fn %Run{} = spawned, ["-p", prompt | _rest] = argv ->
       assert "sess_curator" in argv
-      proposals = File.read!(Path.join(dir, "proposals.md"))
+      files = Map.new(Pipeline.list_turn_files(Repo.get!(Task, task.id)), &{&1.path, &1.data})
+      proposals = files[Path.join(dir, "proposals.md")]
       assert proposals =~ "## #{rejected_id} · Add · rejected"
       assert proposals =~ "## #{pending_id} · Add · pending\n\n\n\nBroadcast after commit"
       assert proposals =~ "## #{chosen_id} · Add · approved so far, decided when the task merges"
@@ -114,20 +116,19 @@ defmodule Rail.Pipeline.Actions.StartCuratorTest do
     assert [] = Pipeline.list_runs(task_id: task.id)
   end
 
-  test "a task merged while its files were written starts nothing", %{task: task} do
+  test "a task merged while the curator's role is looked up starts nothing", %{task: task} do
     reject(Tools, :start_os_process, 2)
 
-    # The files are written before the lock is taken, so a merge can land between the two.
-    expect(Learnings, :write_task_files, fn written, dir ->
-      {:ok, _merged} = Pipeline.update_task(written, %{merged_at: DateTime.utc_now()})
-      Mimic.call_original(Learnings, :write_task_files, [written, dir])
+    expect(Roles, :get_role, fn opts ->
+      {:ok, _merged} = Pipeline.update_task(task, %{merged_at: DateTime.utc_now()})
+      Mimic.call_original(Roles, :get_role, [opts])
     end)
 
     assert :ok = Pipeline.start_curator(task)
     assert [] = Pipeline.list_runs(task_id: task.id)
   end
 
-  test "a curator turn that starts while the files are written is not started twice", %{task: task, curator: curator} do
+  test "a curator turn that starts while the role is looked up is not started twice", %{task: task, curator: curator} do
     {:ok, %Run{id: run_id} = run} =
       Pipeline.create_run(%{
         task_id: task.id,
@@ -140,10 +141,9 @@ defmodule Rail.Pipeline.Actions.StartCuratorTest do
 
     reject(Tools, :start_os_process, 2)
 
-    # A chat message can start a turn between the first check and the lock, which the check under the lock refuses.
-    expect(Learnings, :write_task_files, fn written, dir ->
+    expect(Roles, :get_role, fn opts ->
       {:ok, _chatting} = Pipeline.update_run(run, %{status: :running})
-      Mimic.call_original(Learnings, :write_task_files, [written, dir])
+      Mimic.call_original(Roles, :get_role, [opts])
     end)
 
     assert {:error, :curator_running} = Pipeline.start_curator(task)

@@ -1,7 +1,3 @@
-// Shows a moment in the viewer's own clock: the time of day when it was today,
-// "Yest." when it was not. The server renders UTC as a fallback.
-// With data-format="date-time" a moment before today keeps its time and gains
-// a short date, for records read days later.
 export const LocalTime = {
   mounted() {
     this.update();

@@ -7,46 +7,42 @@ defmodule RailWeb.Components.IssueView do
   thing, so both render this; the task page hides the section pointing at the
   task the reader is already on. The testing page renders it read-only, raising no events, as does the issue page for
   someone without GitHub. The events it raises - `assign`,
-  `filter_assignees`, `set_cycle`, `comment`, `draft_comment`, `start_task`, `adopt_pull_request`, `edit_issue` and
+  `filter_assignees`, `set_cycle`, `set_initiative`, `comment`, `draft_comment`, `start_task`, `adopt_pull_request`,
+  `edit_issue` and
   `remove_relation` - belong to whichever LiveView renders it.
   """
   use RailWeb, :html
 
+  alias Rail.Initiatives.Schemas.Initiative
   alias Rail.Issues.Schemas.Issue
   alias Rail.Pipeline.Schemas.Task
   alias Rail.Workflows.Schemas.Workflow
   alias RailWeb.Components.DescriptionEditor
   alias RailWeb.Components.IssuePicker
+  alias RailWeb.Components.IssueUpload
   alias RailWeb.Components.StatusPicker
 
-  @estimates [nil, 1, 2, 3, 5, 8, 13]
+  @estimates [nil | Issue.estimates()]
 
   attr :issue, :any, required: true
   attr :current_scope, :any, required: true
   attr :assignees, :list, default: []
   attr :assignee_query, :string, default: ""
-  attr :comment_nonce, :integer, default: 0
-  # The testing page, and the issue page for someone without GitHub, show the ticket with no status or owner menu, no
-  # comment box and no Start.
+  attr :comment_nonce, :map, default: %{}
   attr :read_only, :boolean, default: false
   attr :show_task, :boolean, default: true
-  # While GitHub is asked for a pull request the issue's work was opened as, which it would start at Review on.
   attr :checking_pull_request, :boolean, default: false
-  # A child of a split is owned through its parent, so its owner is read here, not changed.
   attr :owner_editable, :boolean, default: true
-  # The workflow that opened the issue, named under its title and linked to Settings › Workflows.
   attr :workflow, :any, default: nil
-  # What blocks the issue and what it blocks, as `Rail.Issues.get_blockers/1` reads them; nil until they are read.
   attr :blockers, :any, default: nil
-  # An issue's project's cycles, as `Rail.Issues.get_cycles/1` reads them; nil shows no Cycle row.
   attr :cycles, :list, default: nil
+  attr :initiatives, :list, default: nil
 
   def issue_view(assigns) do
     %Issue{id: issue_id} = issue = assigns.issue
     {done, total} = Issue.calculate_sub_issue_count(issue)
     sub_issues = Enum.map(Issue.calculate_children(issue), &%{issue: &1, in_project: true})
 
-    # Each row says which way its relation points, so its x removes that one.
     blocked_by =
       for entry <- (assigns.blockers && assigns.blockers.blocked_by) || [],
           do: Map.put(entry, :remove, %{blocker_id: entry.issue.id, blocked_id: issue_id})
@@ -68,8 +64,9 @@ defmodule RailWeb.Components.IssueView do
       |> assign(:links, if(is_list(issue.links), do: issue.links, else: []))
       |> assign(:sub_issue_count, "#{done}/#{total}")
       |> assign(:cycle, Enum.find(assigns.cycles || [], &(&1.id == assigns.issue.cycle_id)))
-      # An ended cycle keeps what it held as it closed, so nothing more is put in one.
       |> assign(:cycle_options, Enum.reject(assigns.cycles || [], &(&1.status == :ended)))
+      |> assign(:initiative, Enum.find(assigns.initiatives || [], &(&1.id == assigns.issue.initiative_id)))
+      |> assign(:today, Date.utc_today())
 
     ~H"""
     <div id="issue-page" data-qa="issue-page" class="relative max-w-5xl mx-auto space-y-6">
@@ -106,7 +103,6 @@ defmodule RailWeb.Components.IssueView do
             >
               {@issue.title}
             </h1>
-            <%!-- LiveView leaves the heading alone; the saved title rides on data-saved, which the hook takes when it can. --%>
             <h1
               :if={@editable}
               id={"issue-title-#{@issue.id}"}
@@ -237,9 +233,12 @@ defmodule RailWeb.Components.IssueView do
               <.comment_form
                 :if={!@read_only}
                 id={"comment-reply-form-#{thread.id}"}
-                nonce={@comment_nonce}
+                issue={@issue}
+                current_scope={@current_scope}
+                nonce={Map.get(@comment_nonce, thread.id, 0)}
                 parent_id={thread.id}
                 placeholder="Leave a reply..."
+                drop_hint="Drop to add to this reply"
               />
             </div>
 
@@ -249,8 +248,11 @@ defmodule RailWeb.Components.IssueView do
             >
               <.comment_form
                 id="issue-comment-form"
-                nonce={@comment_nonce}
+                issue={@issue}
+                current_scope={@current_scope}
+                nonce={Map.get(@comment_nonce, "issue", 0)}
                 placeholder="Leave a comment..."
+                drop_hint="Drop to add to this comment"
               />
             </div>
           </section>
@@ -588,6 +590,123 @@ defmodule RailWeb.Components.IssueView do
             </div>
 
             <div
+              :if={@initiatives && !@read_only}
+              class="relative"
+              phx-click-away={JS.hide(to: "#issue-initiative-menu")}
+              phx-window-keydown={JS.hide(to: "#issue-initiative-menu")}
+              phx-key="Escape"
+            >
+              <div class="-mx-2 flex items-center gap-1 max-w-full">
+                <button
+                  type="button"
+                  id="issue-initiative"
+                  data-qa="issue-initiative"
+                  aria-haspopup="menu"
+                  phx-click={
+                    JS.toggle(to: "#issue-initiative-menu")
+                    |> JS.focus_first(to: "#issue-initiative-menu")
+                  }
+                  class="min-w-0 flex items-center gap-2.5 px-2 py-1 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer focus-visible:outline-2 focus-visible:outline-blue-500"
+                >
+                  <.icon
+                    name="pi-flag-banner"
+                    class="h-4 w-4 shrink-0 text-slate-500 dark:text-slate-400"
+                  />
+                  <span :if={@initiative} class="min-w-0 truncate" title={@initiative.name}>
+                    {@initiative.name}
+                  </span>
+                  <span :if={@initiative} class="shrink-0 text-xs text-slate-500 dark:text-slate-400">
+                    {Initiative.calculate_percent(@initiative)}%
+                  </span>
+                  <span :if={!@initiative} class="text-slate-400 dark:text-slate-500">No initiative</span>
+                </button>
+                <.link
+                  :if={@initiative}
+                  navigate={~p"/initiatives/#{@initiative.id}"}
+                  id="issue-initiative-link"
+                  title={"Open #{@initiative.name}"}
+                  aria-label={"Open #{@initiative.name}"}
+                  class="shrink-0 flex items-center justify-center h-7 w-7 rounded-lg text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 hover:text-slate-900 dark:hover:text-slate-100 focus-visible:outline-2 focus-visible:outline-blue-500"
+                >
+                  <.icon name="pi-arrow-up-right" class="h-3.5 w-3.5" />
+                </.link>
+              </div>
+
+              <div
+                id="issue-initiative-menu"
+                role="menu"
+                phx-hook="MenuKeys"
+                class="hidden absolute z-20 left-0 top-full mt-1 w-72 max-w-[calc(100vw-2rem)] rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 shadow-lg"
+              >
+                <ul class="max-h-72 overflow-y-auto p-1">
+                  <li>
+                    <button
+                      type="button"
+                      id="issue-initiative-none"
+                      role="menuitem"
+                      phx-keydown={
+                        JS.hide(to: "#issue-initiative-menu") |> JS.focus(to: "#issue-initiative")
+                      }
+                      phx-key="Escape"
+                      phx-click={
+                        JS.push("set_initiative", value: %{initiative_id: ""})
+                        |> JS.hide(to: "#issue-initiative-menu")
+                        |> JS.focus(to: "#issue-initiative")
+                      }
+                      class="w-full flex items-center gap-2.5 px-2 py-1.5 rounded-lg text-sm hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer focus-visible:outline-2 focus-visible:outline-blue-500"
+                    >
+                      <.icon
+                        name="pi-minus-circle"
+                        class="h-4 w-4 text-slate-500 dark:text-slate-400"
+                      />
+                      <span class="flex-1 text-left">No initiative</span>
+                      <.icon :if={!@issue.initiative_id} name="pi-check" class="h-4 w-4" />
+                    </button>
+                  </li>
+                  <li :for={initiative <- @initiatives}>
+                    <button
+                      type="button"
+                      id={"issue-initiative-#{initiative.id}"}
+                      role="menuitem"
+                      phx-keydown={
+                        JS.hide(to: "#issue-initiative-menu") |> JS.focus(to: "#issue-initiative")
+                      }
+                      phx-key="Escape"
+                      phx-click={
+                        JS.push("set_initiative", value: %{initiative_id: initiative.id})
+                        |> JS.hide(to: "#issue-initiative-menu")
+                        |> JS.focus(to: "#issue-initiative")
+                      }
+                      class="w-full flex items-center gap-2.5 px-2 py-1.5 rounded-lg text-sm hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer focus-visible:outline-2 focus-visible:outline-blue-500"
+                    >
+                      <.icon
+                        name="pi-flag-banner"
+                        class="h-4 w-4 shrink-0 text-slate-500 dark:text-slate-400"
+                      />
+                      <span class="flex-1 text-left min-w-0">
+                        <span class="block truncate" title={initiative.name}>{initiative.name}</span>
+                        <span class="block text-xs text-slate-500 dark:text-slate-400">
+                          {initiative.done_count} of {initiative.ticket_count}{menu_due(
+                            initiative,
+                            @today
+                          )}
+                        </span>
+                      </span>
+                      <.icon
+                        :if={@issue.initiative_id == initiative.id}
+                        name="pi-check"
+                        class="h-4 w-4 shrink-0"
+                      />
+                    </button>
+                  </li>
+                </ul>
+                <p class="px-3 py-2 border-t border-slate-200 dark:border-slate-700 text-xs text-slate-500 dark:text-slate-400 truncate">
+                  Initiatives in {@issue.project.name}
+                </p>
+              </div>
+            </div>
+
+            <div
               :if={@cycles && @read_only}
               id="issue-cycle"
               data-qa="issue-cycle"
@@ -599,6 +718,23 @@ defmodule RailWeb.Components.IssueView do
                 {cycle_dates(@cycle)}
               </span>
               <span :if={!@cycle} class="text-slate-400 dark:text-slate-500">No cycle</span>
+            </div>
+
+            <div
+              :if={@initiatives && @read_only}
+              id="issue-initiative"
+              data-qa="issue-initiative"
+              class="flex items-center gap-2.5"
+            >
+              <.icon
+                name="pi-flag-banner"
+                class="h-4 w-4 shrink-0 text-slate-500 dark:text-slate-400"
+              />
+              <span :if={@initiative} class="min-w-0 truncate" title={@initiative.name}>{@initiative.name}</span>
+              <span :if={@initiative} class="shrink-0 text-xs text-slate-500 dark:text-slate-400">
+                {Initiative.calculate_percent(@initiative)}%
+              </span>
+              <span :if={!@initiative} class="text-slate-400 dark:text-slate-500">No initiative</span>
             </div>
 
             <.live_component
@@ -658,7 +794,6 @@ defmodule RailWeb.Components.IssueView do
         </aside>
       </div>
 
-      <%!-- The description's hook shows this while files are dragged over the page; a drop anywhere goes into it. --%>
       <div
         :if={@editable}
         id={"issue-drop-overlay-#{@issue.id}"}
@@ -674,7 +809,6 @@ defmodule RailWeb.Components.IssueView do
 
   attr :issue, Issue, required: true
 
-  # A ticket's testing state shows while it is in Done, and links to the Testing page while it is in the queue.
   defp testing_property(%{issue: issue} = assigns) do
     assigns =
       assigns
@@ -704,7 +838,6 @@ defmodule RailWeb.Components.IssueView do
   slot :trigger, required: true
   slot :option, required: true
 
-  # A Properties line that opens a menu of values, each applied as it is picked.
   defp property_menu(assigns) do
     ~H"""
     <div
@@ -785,35 +918,59 @@ defmodule RailWeb.Components.IssueView do
   end
 
   attr :id, :string, required: true
+  attr :issue, Issue, required: true
+  attr :current_scope, :any, required: true
   attr :nonce, :integer, required: true
   attr :parent_id, :string, default: nil
   attr :placeholder, :string, required: true
+  attr :drop_hint, :string, required: true
 
-  # The textarea's id changes with each post, so a sent comment clears it.
   defp comment_form(assigns) do
     ~H"""
     <form
       id={@id}
       phx-change="draft_comment"
       phx-submit="comment"
-      class="flex items-end gap-2 px-4 py-3 border-t first:border-t-0 border-slate-200 dark:border-slate-700"
+      data-file-drop
+      class="group/drop relative flex items-end gap-2 px-4 py-3 border-t first:border-t-0 border-slate-200 dark:border-slate-700 rounded-b-xl first:rounded-t-xl [&.is-drop-target]:outline-2 [&.is-drop-target]:outline-dashed [&.is-drop-target]:outline-blue-500 [&.is-drop-target]:-outline-offset-4 [&.is-drop-target]:bg-blue-500/10"
     >
       <input :if={@parent_id} type="hidden" name="parent_id" value={@parent_id} />
       <textarea
         id={"#{@id}-body-#{@nonce}"}
         name="body"
         rows="1"
+        phx-hook="MarkdownPaste"
+        phx-update="ignore"
+        data-upload-form={"#{@id}-upload"}
         placeholder={@placeholder}
-        class="flex-1 min-h-9 resize-y bg-transparent border-0 p-1.5 text-sm text-slate-900 dark:text-slate-100 placeholder-slate-400 focus:outline-none focus:ring-0"
+        class="flex-1 min-w-0 min-h-9 max-h-80 field-sizing-content resize-y bg-transparent border-0 p-1.5 text-sm text-slate-900 dark:text-slate-100 placeholder-slate-400 [overflow-wrap:anywhere] focus:outline-none focus:ring-0"
       ></textarea>
       <button
         type="submit"
         title="Send"
-        class="flex items-center justify-center h-8 w-8 rounded-full bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-blue-600 hover:text-white cursor-pointer"
+        aria-label="Send"
+        class="group shrink-0 flex items-center justify-center h-8 w-8 rounded-full bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-blue-600 hover:text-white cursor-pointer focus-visible:outline-2 focus-visible:outline-blue-500 data-uploading:cursor-not-allowed data-uploading:opacity-60 data-uploading:hover:bg-slate-100 data-uploading:hover:text-slate-600 dark:data-uploading:hover:bg-slate-800 dark:data-uploading:hover:text-slate-300"
       >
-        <.icon name="pi-arrow-up" class="h-4 w-4" />
+        <.icon name="pi-arrow-up" class="h-4 w-4 group-data-uploading:hidden" />
+        <.icon
+          name="pi-circle-notch"
+          class="hidden h-4 w-4 group-data-uploading:block motion-safe:animate-spin"
+        />
       </button>
+      <p class="hidden group-[.is-drop-target]/drop:flex absolute inset-0 items-center justify-center pointer-events-none">
+        <span class="flex items-center gap-2 px-4 py-1.5 rounded-full bg-white dark:bg-slate-900 border border-blue-500 shadow-lg text-sm font-medium text-slate-900 dark:text-slate-100">
+          <.icon name="pi-image" class="h-4 w-4 text-blue-500 dark:text-blue-400" />{@drop_hint}
+        </span>
+      </p>
     </form>
+    <.live_component
+      module={IssueUpload}
+      id={"#{@id}-upload"}
+      issue={@issue}
+      current_scope={@current_scope}
+      nonce={@nonce}
+      class="px-4 pb-3"
+    />
     """
   end
 
@@ -826,7 +983,6 @@ defmodule RailWeb.Components.IssueView do
 
   defp user_name(user), do: user.name || user.login
 
-  # An estimate the menu does not offer is shown as it is, in its place.
   defp estimates(current) when is_integer(current) and current not in @estimates,
     do: [nil | Enum.sort([current | tl(@estimates)])]
 
@@ -842,15 +998,22 @@ defmodule RailWeb.Components.IssueView do
 
   defp cycle_label(cycle), do: cycle.name || "Cycle #{cycle.number}"
 
+  defp menu_due(%Initiative{} = initiative, today) do
+    case Initiative.calculate_due(initiative, today) do
+      {:left, _days} -> " · " <> Calendar.strftime(initiative.expected_on, "%b %-d")
+      :today -> " · Due today"
+      {:late, _days} -> " · " <> Initiative.calculate_due_text(initiative, today)
+      nil -> ""
+    end
+  end
+
   defp cycle_dates(cycle),
     do: "#{Calendar.strftime(cycle.starts_on, "%b %-d")} – #{Calendar.strftime(cycle.ends_on, "%b %-d")}"
 
-  # Threads are the comments that answer nothing; their replies hang off them.
   defp threads(comments), do: comments |> Enum.filter(&is_nil(&1.parent_id)) |> by_time()
 
   defp by_time(comments), do: Enum.sort_by(comments, & &1.inserted_at, DateTime)
 
-  # Someone who never joined Rail is shown as the tracker names them.
   defp comment_author(%{author_user: %{} = user}), do: user
 
   defp comment_author(comment) do

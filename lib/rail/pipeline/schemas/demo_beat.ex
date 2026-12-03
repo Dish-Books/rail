@@ -1,30 +1,39 @@
 defmodule Rail.Pipeline.Schemas.DemoBeat do
   @moduledoc """
-  One caption in a demo, and the moment it belongs to.
-
-  The agent wrote the words and Rail wrote the time. That split is the whole
-  design: an agent cannot know how long the browser took to paint, and a
-  recording cannot know what is about to be shown.
-
-  A beat has two clocks. `recorded_ms` is where it was said, on the recording's
-  own clock. `at_ms` is where it plays in the video, which is the same thing
-  until the video is encoded and then is not, because the encode squeezes out
-  the time nothing happened. The panel only ever wants `at_ms`; the encode only
-  ever wants `recorded_ms`.
-
-  `criterion` is the acceptance criterion this beat proves, where it proves one.
-  It is what lets a reader ask whether the walkthrough covered the ticket rather
-  than wandered around the application, and it is empty for the beats that are
-  getting from one place to another.
+  One caption in a demo: the agent wrote the words, Rail the time. `recorded_ms` is where it was said on the take's
+  clock, `video_ms` where it plays once encoded, and `at_ms` whichever of the two the panel shows.
   """
+  use Rail.Schema
 
-  defstruct [:at_ms, :recorded_ms, :text, :criterion]
+  alias Rail.Pipeline.Schemas.Task
 
-  # A caption is read at four words a second, and stays up under the moving
-  # picture, so even a long one is never given more than three seconds.
   @ms_per_word 250
   @min_reading_ms 1_200
   @max_reading_ms 3_000
+
+  @primary_key {:id, UXID, autogenerate: true, prefix: "dbt"}
+  schema "demo_beats" do
+    field :platform, Ecto.Enum, values: [:web, :ios, :android], default: :web
+    field :recorded_ms, :integer
+    field :video_ms, :integer
+    field :at_ms, :integer, virtual: true
+    field :text, :string
+    field :criterion, :string
+
+    belongs_to :task, Task
+
+    timestamps()
+  end
+
+  @doc "Builds a changeset for a caption said at `recorded_ms`; the task and platform are set by the caller."
+  def changeset(beat, attrs) do
+    beat
+    |> cast(attrs, [:recorded_ms, :text, :criterion])
+    |> update_change(:text, &String.trim/1)
+    |> update_change(:criterion, &String.trim/1)
+    |> validate_required([:recorded_ms, :text])
+    |> foreign_key_constraint(:task_id)
+  end
 
   @doc """
   How long `beat` has to stay up to be read.

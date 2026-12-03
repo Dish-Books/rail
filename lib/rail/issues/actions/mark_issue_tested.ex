@@ -14,7 +14,6 @@ defmodule Rail.Issues.Actions.MarkIssueTested do
   agent writes, and `:scenarios_open` while a scenario is Failed or unmarked.
   """
   def mark_issue_tested(%Scope{} = scope, %Issue{id: id, project_id: project_id}, attrs) when is_map(attrs) do
-    # Under the lock the other testing writes take, so a second click or tab finds the ticket already Tested.
     with true <- Scope.can_access_project?(scope, project_id) || {:error, :not_found},
          {:ok, tested} <- Repo.transaction(fn -> mark(id, project_id, attrs) end) do
       Phoenix.PubSub.broadcast(Rail.PubSub, "issues", {:issue_changed, id})

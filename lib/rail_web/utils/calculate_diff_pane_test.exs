@@ -50,8 +50,6 @@ defmodule RailWeb.Utils.CalculateDiffPaneTest do
              calculate_diff_pane(assigns)
   end
 
-  # A file that changed type is two blocks for one path, and one that would not
-  # parse has no path at all, so each takes its digest.
   test "a file whose path is not its alone goes by its digest", %{assigns: assigns, diff: diff} do
     halves = [%{diff | digest: "was_a_file"}, %{diff | digest: "is_a_link"}]
     unparsed = [%{diff | path: "", digest: "unparsed"}]
@@ -94,7 +92,6 @@ defmodule RailWeb.Utils.CalculateDiffPaneTest do
     assert %{sections: [{_id, %{image: nil}}]} = calculate_diff_pane(assigns)
   end
 
-  # The digest moves when the picture does, so the browser fetches it again.
   test "a picture carries the address of each side it has, in the view it is read in", %{assigns: assigns} do
     picture = %{path: "assets/new.png", old_path: "assets/old.png", status: :renamed, digest: "d1", image?: true}
     added = %{path: "assets/add.png", old_path: nil, status: :added, digest: "d2", image?: true}
@@ -179,7 +176,6 @@ defmodule RailWeb.Utils.CalculateDiffPaneTest do
     assert %{tree: %{rows: [%{selected?: true}]}} = calculate_diff_pane(%{assigns | selected_file: diff.path})
   end
 
-  # The browser wraps the lines itself, so wrapping must never re-send them.
   test "the reader's wrap goes to the toolbar alone", %{assigns: assigns} do
     %{frame: frame, sections: sections, tree: tree} = calculate_diff_pane(assigns)
 
@@ -241,8 +237,6 @@ defmodule RailWeb.Utils.CalculateDiffPaneTest do
                calculate_diff_pane(%{assigns | files: [diff], comments: [on_removed, on_added, on_closing]})
     end
 
-    # An added line the engineer has since committed reads as unchanged in the
-    # uncommitted view, and it is still the same line.
     test "a comment on an added line stays with it once it reads as unchanged", %{
       assigns: assigns,
       diff: diff,
@@ -274,7 +268,6 @@ defmodule RailWeb.Utils.CalculateDiffPaneTest do
       assert [%{comments: [], draft: nil}] = section.segments
     end
 
-    # Old-side numbers are counted from a different base in each view.
     test "a comment on a removed line stays in the view it was written in", %{
       assigns: assigns,
       diff: diff,
@@ -287,7 +280,6 @@ defmodule RailWeb.Utils.CalculateDiffPaneTest do
                calculate_diff_pane(%{assigns | files: [diff], comments: [elsewhere]})
     end
 
-    # A commit's line numbers are that commit's own, so its comments sit only in its view.
     test "a comment written in a commit's view sits on its line only there", %{
       assigns: assigns,
       diff: diff,
@@ -351,7 +343,6 @@ defmodule RailWeb.Utils.CalculateDiffPaneTest do
              } = calculate_diff_pane(%{assigns | files: [diff, other], comments: comments})
     end
 
-    # Line changed is said of every comment, but the notice is about what Send sends.
     test "a sent or resolved comment whose line changed is lifted, and only unsent ones are in the notice", %{
       assigns: assigns,
       diff: diff,

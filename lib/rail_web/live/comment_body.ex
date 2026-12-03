@@ -5,7 +5,7 @@ defmodule RailWeb.Live.CommentBody do
 
   The box lives here, so typing in it redraws the comment and never the card, tray or stage around it. The page holds
   the reader's scope, so a save is sent there as `{:update_comment, comment, body, id}`, and its answer comes back as
-  `saved`. Drawn by `RailWeb.Components.CommentEdit.comment_body/1`, which takes its `comment`, its `label` (what it is
+  `saved`. The comment's pictures show below its text. Drawn by `RailWeb.Components.CommentEdit.comment_body/1`, which takes its `comment`, its `label` (what it is
   on, for the box), the text's `class` as its card draws it, and `narrow` for a box in a narrow column.
   """
   use RailWeb, :live_component
@@ -16,7 +16,6 @@ defmodule RailWeb.Live.CommentBody do
     {:ok, socket}
   end
 
-  # A save that took closes the box on the new text, which the page reads again as the comment's tabs are told.
   @impl true
   def update(%{saved: {:ok, comment}}, socket) do
     socket = socket |> assign(:comment, comment) |> assign(:editing, false)
@@ -25,7 +24,6 @@ defmodule RailWeb.Live.CommentBody do
 
   def update(%{saved: {:error, %Ecto.Changeset{}}}, socket), do: {:ok, socket}
 
-  # Sent or removed in another tab since, so the page drops it as it reads them again.
   def update(%{saved: {:error, _reason}}, socket), do: {:ok, assign(socket, :editing, false)}
 
   def update(assigns, socket), do: {:ok, assign(socket, assigns)}
@@ -49,7 +47,12 @@ defmodule RailWeb.Live.CommentBody do
         class="mt-1"
         narrow={@narrow}
       />
-      <p :if={not @editing} phx-no-format class={@class}>{@comment.body}</p>
+      <p :if={not @editing and @comment.body not in [nil, ""]} phx-no-format class={@class}>{@comment.body}</p>
+      <.comment_images
+        id={"#{@id}-images"}
+        task_id={@comment.task_id}
+        images={Map.get(@comment, :images) || []}
+      />
     </div>
     """
   end

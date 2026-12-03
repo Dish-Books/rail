@@ -1,11 +1,10 @@
 defmodule RailWeb.DemoController do
   @moduledoc """
-  Serves the video Review's demo recorder recorded, out of its task's scratch.
+  Serves the video Review's demo recorder recorded, out of Rail's bucket.
 
-
-  One file per task and Rail named it, so nothing here takes a path from the URL:
-  the task id is looked up and the filename is a constant. The worst a caller can
-  do with an id that is not a task is get a 404.
+  One video per task and platform, and its key is the demo row's, so nothing here
+  takes a path from the URL. The worst a caller can do with an id that is not a
+  task is get a 404.
 
   Range requests are answered because a video element asks for them. A player
   handed the whole file plays it from the start and nothing else - no seeking, no
@@ -15,28 +14,27 @@ defmodule RailWeb.DemoController do
   use RailWeb, :controller
 
   alias Rail.Pipeline
+  alias Rail.Pipeline.Schemas.Demo
   alias Rail.Pipeline.Schemas.Task
   alias Rail.Scope
+  alias Rail.Storage
 
-  def video(conn, %{"task_id" => task_id}) do
+  def video(conn, %{"task_id" => task_id} = params) do
+    platform = Map.get(%{"ios" => :ios, "android" => :android}, params["platform"])
+
     with {:ok, %Task{} = task} <- Pipeline.get_task(task_id),
          true <- Scope.can_access_project?(conn.assigns.current_scope, task.project_id),
-         file = Path.join([task.scratch_path, "demo", "demo.webm"]),
-         %File.Stat{size: size} <- stat(file) do
-      send_video(conn, file, size)
+         %Demo{video: "" <> key} <- Pipeline.get_demo(task, platform),
+         {:ok, _content_type, video} <- Storage.get_object(key) do
+      send_video(conn, video)
     else
       _missing -> send_resp(conn, 404, "Not found")
     end
   end
 
-  defp stat(file) do
-    case File.stat(file) do
-      {:ok, %File.Stat{type: :regular} = stat} -> stat
-      _missing -> nil
-    end
-  end
+  defp send_video(conn, video) do
+    size = byte_size(video)
 
-  defp send_video(conn, file, size) do
     conn =
       conn
       |> put_resp_content_type("video/webm")
@@ -47,24 +45,20 @@ defmodule RailWeb.DemoController do
       {first, last} ->
         conn
         |> put_resp_header("content-range", "bytes #{first}-#{last}/#{size}")
-        |> send_video_file(206, file, first, last - first + 1)
+        |> send_video_part(206, binary_part(video, first, last - first + 1))
 
       nil ->
-        send_video_file(conn, 200, file, 0, :all)
+        send_video_part(conn, 200, video)
     end
   end
 
-  # A player hangs up on the rest of the file whenever it seeks or has enough, which
-  # ends the request. Raising instead has the error page answer it with a 500.
-  defp send_video_file(conn, status, file, offset, length) do
-    send_file(conn, status, file, offset, length)
+  defp send_video_part(conn, status, body) do
+    send_resp(conn, status, body)
   rescue
+    # coveralls-ignore-next-line (a player hanging up mid-response, which only a real socket does)
     _hung_up in Bandit.TransportError -> %{conn | status: status, state: :sent}
   end
 
-  # Only the one form a video element actually sends: a single range, counted
-  # from the start. Anything else is answered with the whole file, which is
-  # always a correct answer to a range request even if it is not the best one.
   defp requested_range(["bytes=" <> requested], size) do
     case String.split(requested, "-") do
       [first, ""] -> bounded(first, size - 1, size)

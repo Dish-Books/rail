@@ -17,7 +17,6 @@ defmodule Rail.Users.Utils.OAuthAttrs do
       name: auth.info.name || auth.info.nickname,
       email: auth.info.email,
       avatar_url: avatar_url,
-      # All three are replaced together, so a sign-in never leaves the last one's refresh token behind.
       github_token: credentials.token,
       github_refresh_token: credentials.refresh_token,
       github_token_expires_at: expires_at(credentials.expires_at)

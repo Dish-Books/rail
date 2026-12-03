@@ -18,7 +18,6 @@ defmodule Rail.Users.Actions.GitHubToken do
   """
   def github_token(%Scope{user: %{id: user_id}}) do
     case current(user_id) do
-      # GitHub spends a refresh token on use, so a second renewal waits for the first and finds its token.
       {:stale, _user} -> :global.trans({{:github_token, user_id}, self()}, fn -> renew(user_id) end)
       result -> result
     end
@@ -36,7 +35,6 @@ defmodule Rail.Users.Actions.GitHubToken do
     end
   end
 
-  # No expiry is a token from before Rail kept one, which has long since expired.
   defp fresh?(%User{github_token_expires_at: nil}), do: false
 
   defp fresh?(%User{github_token_expires_at: expires_at}) do
@@ -44,7 +42,6 @@ defmodule Rail.Users.Actions.GitHubToken do
     DateTime.after?(expires_at, threshold)
   end
 
-  # Read again under the lock, since the renewal this one waited for has already saved a fresh token.
   defp renew(user_id) do
     with {:stale, user} <- current(user_id), do: refresh_token_and_update(user)
   end
@@ -53,7 +50,6 @@ defmodule Rail.Users.Actions.GitHubToken do
        when is_binary(refresh_token) and refresh_token != "" do
     case GitHub.refresh_user_token(refresh_token) do
       {:ok, tokens} -> persist_refreshed_tokens(user, tokens)
-      # GitHub's refusal, as of a refresh token expired or revoked; one that never reached GitHub can be tried again.
       {:error, {:github_token_refresh_error, status, _body}} when status < 500 -> {:error, :no_github_token}
       {:error, reason} -> {:error, reason}
     end
@@ -68,7 +64,6 @@ defmodule Rail.Users.Actions.GitHubToken do
         _never -> nil
       end
 
-    # One write, since the refresh token just spent is worthless and the new one is the only way to the next.
     changeset =
       User.changeset(user, %{
         github_token: tokens["access_token"],

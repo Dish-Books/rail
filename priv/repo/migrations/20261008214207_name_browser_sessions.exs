@@ -11,11 +11,8 @@ defmodule Rail.Repo.Migrations.NameBrowserSessions do
       add :signed_in_at, :utc_datetime_usec
     end
 
-    # A tab live at the deploy was signed in by hand, before there was a seed to run.
     execute "UPDATE browser_sessions SET signed_in_at = started_at WHERE status <> 'finished'"
 
-    # A row is named for the QA or demo run that drove it: the latest one on its
-    # task started before it, else the stage the task is at now.
     execute """
     UPDATE browser_sessions s SET name = COALESCE(
       (SELECT ro.stage FROM runs r JOIN roles ro ON ro.id = r.role_id

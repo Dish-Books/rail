@@ -108,9 +108,6 @@ defmodule RailCredo.Checks.PrivateFunctionsLastTest do
       |> to_source_file()
       |> run_check(PrivateFunctionsLast)
       |> assert_issue(fn issue ->
-        # Only Outer.c (a public function after a private one) is flagged; the
-        # clean Inner module is unaffected, proving state does not leak between
-        # module bodies.
         match?(%{line_no: 4, scope: "Outer.c"}, issue)
       end)
     end

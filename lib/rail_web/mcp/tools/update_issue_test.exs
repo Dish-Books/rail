@@ -1,6 +1,7 @@
 defmodule RailWeb.Mcp.Tools.UpdateIssueTest do
   use Rail.DataCase, async: true
 
+  alias Rail.Initiatives
   alias Rail.Issues
   alias Rail.Issues.Schemas.Issue
   alias Rail.Projects
@@ -16,8 +17,7 @@ defmodule RailWeb.Mcp.Tools.UpdateIssueTest do
         github_repo: "example/#{key}",
         github_installation_id: 1,
         key: key,
-        default_branch: "main",
-        clone_path: "/tmp/#{key}"
+        default_branch: "main"
       })
 
     {:ok, user} =
@@ -61,6 +61,44 @@ defmodule RailWeb.Mcp.Tools.UpdateIssueTest do
 
     assert %Issue{title: "Renamed", description: "Kept", owner_user_id: ^user_id, state: :in_progress} =
              Repo.get!(Issue, id)
+  end
+
+  test "puts the ticket in an initiative of its project by name, and empty takes it out", %{
+    local: local,
+    issue: %Issue{id: id, identifier: identifier},
+    scope: scope
+  } do
+    name = "Credo exclusions #{local.key}"
+    {:ok, %{id: initiative_id}} = Initiatives.create_initiative(system_scope(), [local], %{name: name})
+
+    assert {:ok, %{"issue" => %{"identifier" => ^identifier, "initiative" => ^name}}} =
+             call_mcp_tool(scope, "update_issue", %{"identifier" => identifier, "initiative" => name})
+
+    assert %Issue{initiative_id: ^initiative_id} = Repo.get!(Issue, id)
+
+    assert {:ok, %{"issue" => %{"initiative" => nil}}} =
+             call_mcp_tool(scope, "update_issue", %{"identifier" => identifier, "initiative" => ""})
+  end
+
+  test "an initiative not in the ticket's project is refused, names the project's, and writes nothing", %{
+    local: local,
+    issue: %Issue{id: id, identifier: identifier},
+    scope: scope,
+    github_project: other
+  } do
+    {:ok, _ours} = Initiatives.create_initiative(system_scope(), [local], %{name: "Credo exclusions #{local.key}"})
+    {:ok, _theirs} = Initiatives.create_initiative(system_scope(), [other], %{name: "Elsewhere #{local.key}"})
+
+    message = "initiative is not one in #{local.key}: Credo exclusions #{local.key}."
+
+    assert {:error, ^message} =
+             call_mcp_tool(scope, "update_issue", %{
+               "identifier" => identifier,
+               "title" => "Renamed",
+               "initiative" => "Elsewhere #{local.key}"
+             })
+
+    assert %Issue{title: "Change me", initiative_id: nil} = Repo.get!(Issue, id)
   end
 
   test "a status sent with null fields moves the ticket, the nulls counted as left out", %{

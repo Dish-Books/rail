@@ -53,7 +53,6 @@ defmodule RailWeb.Components.DiffPaneTest do
       commentable?: true
     }
 
-    # The pane draws the parts its owner calculated from this state.
     %{diff: Map.put(file, :viewed?, false), pane: &calculate_diff_pane(Map.merge(state, Map.new(&1)))}
   end
 
@@ -75,8 +74,6 @@ defmodule RailWeb.Components.DiffPaneTest do
     assert html =~ "def filter/2"
   end
 
-  # Every line of a large branch is sent, so what each one costs beyond its code
-  # is what decides how big the page is. The button that comments on it is most of that.
   test "a line's markup is little more than its code", %{pane: pane} do
     [file] =
       parse_diff(
@@ -85,13 +82,11 @@ defmodule RailWeb.Components.DiffPaneTest do
       )
 
     html = render_component(&DiffPane.diff_pane/1, pane.(files: [Map.put(file, :viewed?, false)]))
-    # Only the file's own markup: the toolbar and the file list are drawn once whatever the diff's size.
     [section] = html |> Floki.parse_fragment!() |> Floki.find("[data-qa='diff_file_section']")
 
     assert div(byte_size(Floki.raw_html(section)), 200) < 330
   end
 
-  # A block that would not parse has no path, so two of them must still be two files.
   test "draws every file that has no path of its own", %{diff: diff, pane: pane} do
     unparsed = %{diff | path: "", display_path: "", rows: []}
 
@@ -104,8 +99,6 @@ defmodule RailWeb.Components.DiffPaneTest do
     assert [_first, _second] = html |> Floki.parse_fragment!() |> Floki.find("[data-qa='diff_file_section']")
   end
 
-  # git writes a file that became a symlink, or stopped being one, as two blocks
-  # for the one path.
   test "draws both halves of a file that changed type", %{diff: diff, pane: pane} do
     html =
       (&DiffPane.diff_pane/1)
@@ -149,7 +142,6 @@ defmodule RailWeb.Components.DiffPaneTest do
     refute html =~ "diff_file_section"
   end
 
-  # A comment is never dropped: its file may only be out of this view.
   test "keeps comments on a file out of the view after the last file", %{diff: diff, pane: pane} do
     gone = %{
       %DiffComment{

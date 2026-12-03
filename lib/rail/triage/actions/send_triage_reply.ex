@@ -23,7 +23,6 @@ defmodule Rail.Triage.Actions.SendTriageReply do
   def send_triage_reply(%Scope{} = scope, %Thread{id: id}) do
     with :ok <- can_send(scope, load(id)),
          :ok <- claim(id) do
-      # Loaded under the lock, so no edit or pass lands between this and the close.
       thread = load(id)
 
       result =
@@ -61,7 +60,6 @@ defmodule Rail.Triage.Actions.SendTriageReply do
     end
   end
 
-  # A second tab finds the lock taken; one a crash left behind frees itself.
   defp claim(id) do
     now = DateTime.utc_now()
     stale = DateTime.shift(now, minute: -Thread.send_stale_after_minutes())
@@ -82,7 +80,6 @@ defmodule Rail.Triage.Actions.SendTriageReply do
     if failed == [], do: :ok, else: {:error, {:not_updated, failed}}
   end
 
-  # Claimed before the call and given back if the tracker refuses, so two Sends never add the same comment.
   defp followed_up?(scope, %Thread{} = thread, %Item{id: item_id} = item, %Issue{} = issue) do
     claimed = from(i in Item, where: i.id == ^item_id and is_nil(i.followup_posted_at))
 
@@ -97,7 +94,6 @@ defmodule Rail.Triage.Actions.SendTriageReply do
     end
   end
 
-  # An item someone already created counts as created, so a retry creates nothing twice.
   defp create_tickets(%Scope{} = scope, %Thread{} = thread) do
     failed =
       for item <- Thread.to_create(thread),
@@ -111,7 +107,6 @@ defmodule Rail.Triage.Actions.SendTriageReply do
   defp created?({:error, :already_created}), do: true
   defp created?({:error, _reason}), do: false
 
-  # `sent` is the thread as Send loaded it; `now` has the tickets just created.
   defp post_reply(%Scope{} = scope, %Thread{} = sent, %Thread{} = now) do
     item_ids = for item <- sent.items, is_nil(item.sent_at), do: item.id
     items = Enum.filter(now.items, &(&1.id in item_ids))
@@ -126,7 +121,6 @@ defmodule Rail.Triage.Actions.SendTriageReply do
     end
   end
 
-  # The reply is claimed before it goes out, so a Send that outlived its lock never posts it twice.
   defp claim_reply(%Thread{id: id}, user_id) do
     query = from t in Thread, where: t.id == ^id and is_nil(t.reply_posted_by_id) and is_nil(t.reply_posted_at)
 
@@ -143,7 +137,6 @@ defmodule Rail.Triage.Actions.SendTriageReply do
     end
   end
 
-  # The new tickets' links end the reply, except where people outside the team read it.
   defp calculate_text(%Thread{} = thread, items) do
     links = for %Item{created_issue: %Issue{} = issue} <- items, do: slack_issue_link(issue)
 
@@ -152,7 +145,6 @@ defmodule Rail.Triage.Actions.SendTriageReply do
       else: "#{thread.reply_text}\n\nFiled as #{Enum.join(links, ", ")}"
   end
 
-  # Under the row lock a pass writes its result under, so a pass ending now sees the reply as posted.
   defp close_round(%Scope{user: user}, %Thread{id: id} = thread, items, posted_text) do
     item_ids = Enum.map(items, & &1.id)
 
@@ -169,7 +161,6 @@ defmodule Rail.Triage.Actions.SendTriageReply do
             )
       end)
 
-    # Sending is the person accepting the match, so a ticket that already covers an item points back at the thread.
     for %Item{existing_issue: %Issue{} = issue, ignored: false} <- items,
         is_binary(thread.permalink),
         do: {:ok, _job} = Issues.link_url(issue, thread.permalink, Thread.link_label(thread))
@@ -194,7 +185,6 @@ defmodule Rail.Triage.Actions.SendTriageReply do
 
   defp send_error({:error, :already_sent}), do: nil
 
-  # Whether the person can post in the thread as themselves: they linked Slack, in the thread's workspace.
   defp can_post_to_slack(%Scope{} = scope, %Thread{slack_channel: channel}) do
     case Users.slack_token(scope) do
       {:ok, _token, team_id} ->
@@ -205,7 +195,6 @@ defmodule Rail.Triage.Actions.SendTriageReply do
     end
   end
 
-  # On the person's own Slack token, never the bot's, and recorded as theirs so Slack's echo is not triaged.
   defp post_to_slack(%Scope{} = scope, %Thread{slack_channel: %SlackChannel{} = channel} = thread, text) do
     %SlackChannel{slack_workspace: %{external_id: team_id}} = channel
     {:ok, token, ^team_id} = Users.slack_token(scope)
@@ -216,7 +205,6 @@ defmodule Rail.Triage.Actions.SendTriageReply do
     end
   end
 
-  # Slack's echo can land first, so the row may exist already; it becomes theirs either way.
   defp record(thread, %User{} = user, ts, text) do
     thread
     |> Message.changeset(%{
@@ -233,10 +221,8 @@ defmodule Rail.Triage.Actions.SendTriageReply do
     )
   end
 
-  # Its identifier, linking to its page.
   defp slack_issue_link(%Issue{url: url, identifier: identifier}), do: "<#{url}|#{identifier}>"
 
-  # Two Sends at once create one issue; the ticket links back to where it was reported.
   defp create_item_issue(%Scope{user: %{id: user_id}} = scope, %Item{thread: %Thread{}} = item) do
     with :ok <- claim_issue(item, user_id),
          {:ok, %Issue{} = issue} <- create(scope, item) do
@@ -261,7 +247,8 @@ defmodule Rail.Triage.Actions.SendTriageReply do
       title: item.issue_title,
       description: item.issue_description,
       priority: item.issue_priority,
-      estimate: item.issue_estimate
+      estimate: item.issue_estimate,
+      support_conversation_id: thread.support_conversation_id
     }
 
     case Issues.create_issue(scope, thread.project, attrs) do

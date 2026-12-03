@@ -15,8 +15,7 @@ defmodule Rail.Roles.Actions.CopyRolesTest do
         github_repo: "org/copy-roles-source",
         github_installation_id: 4301,
         key: "CPS",
-        default_branch: "main",
-        clone_path: "/tmp/repos/copy-roles-source"
+        default_branch: "main"
       })
 
     {:ok, target} =
@@ -25,8 +24,7 @@ defmodule Rail.Roles.Actions.CopyRolesTest do
         github_repo: "org/copy-roles-target",
         github_installation_id: 4302,
         key: "CPT",
-        default_branch: "main",
-        clone_path: "/tmp/repos/copy-roles-target"
+        default_branch: "main"
       })
 
     %{source: source, target: target}
@@ -54,7 +52,6 @@ defmodule Rail.Roles.Actions.CopyRolesTest do
         reserved_cpus: 2
       })
 
-    # A custom stage's role is made when a task enters that stage, so it is not copied.
     {:ok, %Role{custom_stage: "License check"}} = Roles.get_custom_stage_role(source.id, "License check")
 
     assert {:ok, [%Role{name: "Source PM"}, %Role{name: "Source Engineer"}]} =

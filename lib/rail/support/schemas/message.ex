@@ -8,7 +8,6 @@ defmodule Rail.Support.Schemas.Message do
 
   @kinds [:customer, :teammate, :bot, :note]
 
-  # Monotonic, so messages Intercom stamps with the same second keep their order by id.
   @primary_key {:id, UXID, autogenerate: true, prefix: "smg", monotonic: true}
   schema "support_messages" do
     field :external_id, :string
@@ -17,7 +16,6 @@ defmodule Rail.Support.Schemas.Message do
     field :text, :string, default: ""
     field :posted_at, :utc_datetime_usec
 
-    # Attachments are built as structs, never cast, so nothing calls into the embed's own module.
     # coveralls-ignore-next-line
     embeds_many :attachments, Attachment, on_replace: :delete, primary_key: false do
       field :name, :string
@@ -40,7 +38,6 @@ defmodule Rail.Support.Schemas.Message do
     {text, inline} = calculate_text(part["body"])
     kind = calculate_kind(get_in(part, ["author", "type"]), part_type)
 
-    # Only https addresses, so no other scheme reaches a link, an image or a download.
     files =
       for %{"url" => "https://" <> _rest = url} = file <- List.wrap(part["attachments"]) do
         %__MODULE__.Attachment{
@@ -50,6 +47,9 @@ defmodule Rail.Support.Schemas.Message do
           size: if(is_integer(file["filesize"]), do: file["filesize"])
         }
       end
+
+    listed = MapSet.new(files, &URI.parse(&1.url).path)
+    inline = Enum.reject(inline, &MapSet.member?(listed, URI.parse(&1.url).path))
 
     if text == "" and inline == [] and files == [] do
       nil
@@ -71,7 +71,6 @@ defmodule Rail.Support.Schemas.Message do
   def calculate_kind(author, _part_type) when author in ["user", "lead", "contact"], do: :customer
   def calculate_kind("admin", "note"), do: :note
   def calculate_kind(author, _part_type) when author in ["admin", "team"], do: :teammate
-  # Fin and any author Intercom adds later read as automated.
   def calculate_kind(_author, _part_type), do: :bot
 
   def image?(%__MODULE__.Attachment{content_type: "image/" <> _subtype}), do: true
@@ -97,7 +96,6 @@ defmodule Rail.Support.Schemas.Message do
         %__MODULE__.Attachment{name: Path.basename(URI.parse(src).path || "image"), url: src, content_type: "image/*"}
       end
 
-    # Each top-level block is a paragraph; a line break or a list item inside one is a new line.
     text =
       tree
       |> Floki.traverse_and_update(fn

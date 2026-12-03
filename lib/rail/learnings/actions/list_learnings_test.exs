@@ -12,8 +12,7 @@ defmodule Rail.Learnings.Actions.ListLearningsTest do
         github_repo: "example/other",
         github_installation_id: 1,
         default_branch: "main",
-        key: "OTHLL",
-        clone_path: "/tmp/repos/other"
+        key: "OTHLL"
       })
 
     %{other: other, project_id: project.id}

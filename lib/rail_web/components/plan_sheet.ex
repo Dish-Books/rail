@@ -179,7 +179,6 @@ defmodule RailWeb.Components.PlanSheet do
   attr :on, :map, required: true
   attr :target, :any, required: true
 
-  # Covered by what the plan names for it, so a row with no paths reads Not covered too.
   defp criterion(assigns) do
     assigns = assign(assigns, :covered, assigns.row.files != [] or assigns.row.tests != [])
 
@@ -234,7 +233,6 @@ defmodule RailWeb.Components.PlanSheet do
   attr :class, :any, default: nil
   slot :inner_block
 
-  # A line given nothing to show draws what its kind does.
   defp line(%{inner_block: []} = assigns) do
     ~H"""
     <.commentable_line
@@ -310,8 +308,6 @@ defmodule RailWeb.Components.PlanSheet do
     """
   end
 
-  # The ticket's criteria in its order, each with the sheet's row for it; a row for a criterion the ticket lacks is not
-  # drawn. Without the ticket's words, every row is drawn and reads by its number.
   defp rows(nil, _criteria), do: []
 
   defp rows(%{rows: rows}, []),

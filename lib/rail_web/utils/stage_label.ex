@@ -25,21 +25,16 @@ defmodule RailWeb.Utils.StageLabel do
 
   def stage_label(nil, _run), do: "Waiting on you"
 
-  # No role runs at merged, so there is no run to say anything; the task is done.
   def stage_label(%Task{stage: :merged}, _run), do: "Merged"
 
-  # Finalize waits on people, so it says where it stands there, unless a comment resumed its run, which is at work.
   def stage_label(%Task{stage: :finalize} = task, run) do
     if finalize_run_working?(task, run),
       do: run_label(task, run),
       else: task |> Task.finalize_state() |> finalize_label()
   end
 
-  # A split parent's work is its children's, so all it says of itself is that its plan was approved.
   def stage_label(%Task{stage: :split}, _run), do: "Plan approved"
 
-  # A child of a split with no run is not next in line while a sibling it builds on is unmerged, and
-  # never starts while one is canceled. Read only where the page loaded the parent's children.
   def stage_label(%Task{runs: [], parent_task: %Task{children: [_first | _rest] = siblings}} = task, nil) do
     open =
       Enum.filter(
@@ -140,14 +135,13 @@ defmodule RailWeb.Utils.StageLabel do
 
   @doc "True when `task` has design options saved and none of them picked yet."
   def waiting_on_pick?(%Task{} = task) do
-    match?(%{options: [_first | _rest], picked: nil}, Pipeline.read_design(task, pages: false))
+    match?(%{options: [_first | _rest], picked: nil}, Pipeline.read_design(task))
   end
 
   @doc """
   True when `task`'s fix round has a saved plan waiting on a person: approvable, or out of date after a ruling changed.
   """
   def fix_plan_waiting?(%Task{issue: %Issue{}} = task) do
-    # Up next asks this of every row, so the findings are read only for a saved plan whose rulings count.
     case Pipeline.read_fix_plan(task) do
       %FixPlan{plan: plan, approved_at: nil} = fix_plan when is_binary(plan) ->
         findings = if task.stage == :review, do: Pipeline.list_findings(task), else: []
@@ -192,7 +186,6 @@ defmodule RailWeb.Utils.StageLabel do
   defp chat_run?(%Run{role: %Role{stage: stage}, task: %Task{stage: :plan}}), do: stage == :plan
   defp chat_run?(%Run{role: %Role{stage: stage}}), do: stage == :review_lead
 
-  # Read off its status before the state it shares with a run waiting for a sandbox.
   defp run_label(%Task{} = task, %Run{status: :waiting_for_usage}), do: "#{Task.stage_label(task)} waiting for usage"
 
   defp run_label(%Task{} = task, run) do
@@ -207,14 +200,12 @@ defmodule RailWeb.Utils.StageLabel do
     end
   end
 
-  # A custom stage moves on only by approval, so its stopped agent waits on a person either way.
   defp stopped_label(%Task{stage: :custom} = task, run) do
     if custom_stage_waiting?(task, run), do: "Review #{task.custom_stage}", else: "#{task.custom_stage} needs you"
   end
 
   defp stopped_label(%Task{} = task, _run), do: "#{Task.stage_label(task)} stopped"
 
-  # Read only off a task whose issue is loaded, which names the review file.
   defp review_finished?(%Task{issue: %Issue{}} = task) do
     case Pipeline.read_review(task) do
       [] -> false

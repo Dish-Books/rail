@@ -11,27 +11,26 @@ defmodule Rail.Pipeline.Workers.RecheckBaseTest do
 
   setup %{project: project} do
     task = learnings_task(project, "RCB-1", :finalize)
-    # Git is stubbed, so the worktree is only looked for: a plain directory stands in for it.
-    worktree_path = Path.join(System.tmp_dir!(), "rail_rcb_wt_#{System.unique_integer([:positive])}")
-    File.mkdir_p!(worktree_path)
-    on_exit(fn -> File.rm_rf(worktree_path) end)
-    {:ok, task} = Pipeline.update_task(task, %{worktree_path: worktree_path})
+    checkout_path = Path.join(System.tmp_dir!(), "rail_rcb_wt_#{System.unique_integer([:positive])}")
+    Enum.each([checkout_path, checkout_path <> ".git"], &File.mkdir_p!/1)
+    on_exit(fn -> Enum.each([checkout_path, checkout_path <> ".git"], &File.rm_rf/1) end)
+    {:ok, task} = Pipeline.update_task(task, %{checkout_path: checkout_path})
     on_exit(fn -> File.rm_rf(task.scratch_path) end)
     %{task: task}
   end
 
   test "fetches the default branch before checking, so a move GitHub saw first shows as Update", %{
-    task: %Task{id: task_id, worktree_path: worktree_path} = task
+    task: %Task{id: task_id, checkout_path: checkout_path} = task
   } do
     Phoenix.PubSub.subscribe(Rail.PubSub, "pipeline")
     test_pid = self()
 
-    expect(Git, :fetch_default_branch, fn _project, ^worktree_path ->
+    expect(Git, :fetch_default_branch, fn _project, %{checkout_path: ^checkout_path} ->
       send(test_pid, :fetched)
       :ok
     end)
 
-    expect(Git, :base_status, fn ^worktree_path, "main" ->
+    expect(Git, :base_status, fn %{checkout_path: ^checkout_path}, "main" ->
       assert_received :fetched
       %{behind: true, conflicts: ["lib/a.ex"]}
     end)
@@ -51,18 +50,14 @@ defmodule Rail.Pipeline.Workers.RecheckBaseTest do
     assert %Task{base_behind: true} = Repo.reload!(task)
   end
 
-  test "a task cleaned up or without its worktree is left alone", %{task: task} do
+  test "a task cleaned up or deleted is left alone", %{task: task} do
     reject(Git, :fetch_default_branch, 2)
     reject(Git, :base_status, 2)
 
     {:ok, cleaned} = Pipeline.update_task(task, %{cleaned_up_at: DateTime.utc_now()})
     assert :ok = perform_job(RecheckBase, %{task_id: cleaned.id})
 
-    {:ok, gone} = Pipeline.update_task(cleaned, %{cleaned_up_at: nil})
-    File.rm_rf!(gone.worktree_path)
-    assert :ok = perform_job(RecheckBase, %{task_id: gone.id})
-
-    {:ok, _deleted} = Repo.delete(gone)
-    assert :ok = perform_job(RecheckBase, %{task_id: gone.id})
+    {:ok, _deleted} = Repo.delete(cleaned)
+    assert :ok = perform_job(RecheckBase, %{task_id: cleaned.id})
   end
 end

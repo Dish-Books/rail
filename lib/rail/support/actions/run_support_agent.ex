@@ -7,12 +7,13 @@ defmodule Rail.Support.Actions.RunSupportAgent do
   import Ecto.Query
   import Rail.Support.Utils.RequestSupportDraft
 
-  alias Rail.Git
+  alias Rail.ChatImages
   alias Rail.Intercom
   alias Rail.Issues
   alias Rail.Issues.Schemas.Issue
   alias Rail.Learnings
   alias Rail.Learnings.Schemas.Learning
+  alias Rail.Learnings.Schemas.LearningProposal
   alias Rail.Mcp
   alias Rail.Mcp.RunContext
   alias Rail.Pipeline
@@ -38,7 +39,6 @@ defmodule Rail.Support.Actions.RunSupportAgent do
     started_at = DateTime.utc_now()
     stale = DateTime.shift(started_at, minute: -@stale_after_minutes)
 
-    # Only a conversation someone asked a draft for: a retried or rescued job whose pass already finished runs nothing.
     {claimed, _rows} =
       Repo.update_all(
         from(c in Conversation,
@@ -63,12 +63,9 @@ defmodule Rail.Support.Actions.RunSupportAgent do
       try do
         pass(conversation, token)
       rescue
-        # A crash still reaches Sentry, but never leaves the conversation stuck in Drafting.
         exception ->
           finish(conversation, {:error, "The agent's pass crashed: #{Exception.message(exception)}"}, started_at)
           reraise exception, __STACKTRACE__
-      after
-        _removed = Git.remove_worktree(conversation.project.clone_path, Conversation.worktree_path(conversation))
       end
 
     finish(conversation, outcome, started_at)
@@ -84,8 +81,8 @@ defmodule Rail.Support.Actions.RunSupportAgent do
     with {:ok, role} <- role(conversation),
          :ok <- check_tools(conversation, role),
          :ok <- write_files(conversation),
-         {:ok, worktree} <- Git.checkout_detached_worktree(conversation.project, Conversation.worktree_path(conversation)),
-         {:ok, _output} <- agent(conversation, role, worktree, token),
+         checkout = Rail.k8s().seed_checkout,
+         {:ok, _output} <- agent(conversation, role, checkout, token),
          {:ok, result} <- read_result(conversation) do
       apply_result(conversation, result)
     end
@@ -97,7 +94,8 @@ defmodule Rail.Support.Actions.RunSupportAgent do
       project: :triage_user,
       messages: from(m in Message, order_by: [asc: m.posted_at, asc: m.id]),
       items: from(i in Item, order_by: [asc: i.position, asc: i.id], preload: :existing_issue),
-      chat_messages: from(c in ChatMessage, order_by: [asc: c.inserted_at, asc: c.id], preload: :user)
+      chat_messages: from(c in ChatMessage, order_by: [asc: c.inserted_at, asc: c.id], preload: :user),
+      learning_proposals: from(p in LearningProposal, order_by: [asc: p.inserted_at, asc: p.id], preload: :learning)
     ])
   end
 
@@ -132,43 +130,47 @@ defmodule Rail.Support.Actions.RunSupportAgent do
     File.write!(Path.join(dir, "conversation.md"), conversation_file(conversation, files_dir))
     File.write!(Path.join(dir, "draft.json"), Jason.encode!(draft(conversation), pretty: true))
     File.write!(Path.join(dir, "chat.md"), chat_file(conversation))
-    :ok
+    ChatImages.write_folder(:support, conversation.id, dir, Enum.flat_map(conversation.chat_messages, & &1.images))
   end
 
-  defp agent(%Conversation{} = conversation, role, worktree, token) do
+  defp agent(%Conversation{} = conversation, role, checkout, token) do
     args =
       Tools.build_args(
         prompt: Pipeline.build_prompt(context_snippet: brief(conversation, role)),
         model: role.model,
         reasoning_effort: to_string(role.reasoning_effort || :high),
         system_prompt: role.system_prompt,
-        work_dir: worktree
+        work_dir: checkout
       )
 
-    Tools.run_agent(role, args, env: %{"RAIL_MCP_TOKEN" => token}, cd: worktree, timeout: @timeout)
+    Tools.run_agent(role, args,
+      env: %{"RAIL_MCP_TOKEN" => token},
+      cd: checkout,
+      mounts: [Conversation.scratch_path(conversation)],
+      result_path: Path.join(Conversation.scratch_path(conversation), "result.json"),
+      timeout: @timeout
+    )
   end
 
   defp read_result(conversation) do
     with {:ok, body} <- File.read(Path.join(Conversation.scratch_path(conversation), "result.json")),
          {:ok, %{"reply" => reply, "message" => message, "items" => items} = result}
          when is_binary(message) and is_list(items) and (is_binary(reply) or is_nil(reply)) <- Jason.decode(body) do
-      {:ok, result}
+      rules = if is_list(result["rules"]), do: Enum.filter(result["rules"], &is_map/1), else: []
+      {:ok, Map.put(result, "rules", rules)}
     else
       _unreadable -> {:error, "The agent finished without writing a result Rail could read."}
     end
   end
 
-  # Forwarded items are closed: a pass never changes them, and an open one it leaves out is gone.
   defp apply_result(%Conversation{} = conversation, %{"items" => items} = result) do
     issues = existing_issues(conversation.project, items)
 
     Repo.transaction(fn ->
-      # Under the row lock Send's forward takes, so a reply posted or an item forwarded during the pass is seen here.
       current = Repo.one!(from c in Conversation, where: c.id == ^conversation.id, lock: "FOR UPDATE")
       current_items = Repo.all(from i in Item, where: i.conversation_id == ^conversation.id)
       closed = for item <- current_items, is_struct(item.forwarded_at, DateTime), do: item.key
       before = Map.new(current_items, &{&1.key, &1})
-      # A reply already posted is what the customer has, so a pass never replaces it.
       reply = if is_struct(current.reply_posted_at, DateTime), do: current.reply_text, else: result["reply"]
 
       kept =
@@ -180,7 +182,6 @@ defmodule Rail.Support.Actions.RunSupportAgent do
             {:ok, item} ->
               item
 
-            # The result is the agent's: an item Rail cannot save fails the pass and keeps the draft as it was.
             {:error, %Ecto.Changeset{errors: errors}} ->
               Repo.rollback(
                 "The agent listed an item Rail could not save: item #{inspect(attrs["key"])}: #{fields(errors)}."
@@ -201,16 +202,30 @@ defmodule Rail.Support.Actions.RunSupportAgent do
       |> Ecto.Changeset.change(reply_text: reply, title: current.title || title)
       |> Repo.update!()
 
-      Repo.insert!(%ChatMessage{
-        conversation_id: conversation.id,
-        author: :agent,
-        text: String.slice(result["message"], 0, 4000),
-        changes: calculate_changes(current, reply, before, kept)
-      })
+      answer(current, result, reply, before, kept)
     end)
   end
 
-  # Each field's error in words, such as "verdict is invalid". With none, the item's evidence or assumptions failed.
+  defp answer(%Conversation{} = current, result, reply, before, kept) do
+    line =
+      Repo.insert!(%ChatMessage{
+        conversation_id: current.id,
+        author: :agent,
+        text: String.slice(result["message"], 0, 4000)
+      })
+
+    rules =
+      case Learnings.save_support_proposals(current, line, result["rules"]) do
+        {:ok, rules} ->
+          rules
+
+        {:error, {key, %Ecto.Changeset{errors: errors}}} ->
+          Repo.rollback("The agent proposed a rule Rail could not save: rule #{inspect(key)}: #{fields(errors)}.")
+      end
+
+    line |> Ecto.Changeset.change(changes: calculate_changes(current, reply, before, kept, rules)) |> Repo.update!()
+  end
+
   defp fields([]), do: "has evidence or assumptions Rail could not read"
 
   defp fields(errors),
@@ -246,8 +261,7 @@ defmodule Rail.Support.Actions.RunSupportAgent do
     }
   end
 
-  # The one-line note under the agent's answer, such as "Edited the reply · Added item 3".
-  defp calculate_changes(%Conversation{reply_text: old_reply}, new_reply, before, kept) do
+  defp calculate_changes(%Conversation{reply_text: old_reply}, new_reply, before, kept, rules) do
     edited_reply = if is_binary(old_reply) and old_reply != new_reply, do: "Edited the reply"
 
     items =
@@ -261,11 +275,20 @@ defmodule Rail.Support.Actions.RunSupportAgent do
         end
       end
 
-    case Enum.reject([edited_reply | items], &is_nil/1) do
+    ruled = [
+      if(rules.added != [], do: "Proposed #{count_rules(rules.added)}"),
+      if(rules.edited != [], do: "Edited #{count_rules(rules.edited)}"),
+      if(rules.dropped != [], do: "Dropped #{count_rules(rules.dropped)}")
+    ]
+
+    case Enum.reject([edited_reply | items] ++ ruled, &is_nil/1) do
       [] -> nil
       changes -> Enum.join(changes, " · ")
     end
   end
+
+  defp count_rules([_one]), do: "a rule"
+  defp count_rules(rules), do: "#{length(rules)} rules"
 
   defp finish(%Conversation{id: id} = conversation, outcome, started_at) do
     retrying =
@@ -278,14 +301,12 @@ defmodule Rail.Support.Actions.RunSupportAgent do
         {:error, reason} -> error_message(reason)
       end
 
-    # drafted_at is when the pass began, so a customer message posted while it ran is newer and gets a draft.
     Repo.update_all(from(c in Conversation, where: c.id == ^id),
       set:
         [agent_started_at: nil, mcp_token_hash: nil, agent_error: error] ++
           if(retrying, do: [], else: [drafting_since: nil, drafted_at: started_at])
     )
 
-    # A chat line or customer message that arrived during the pass gets a pass of its own.
     arrived? =
       Repo.exists?(
         from m in ChatMessage, where: m.conversation_id == ^id and m.author == :person and m.inserted_at > ^started_at
@@ -336,9 +357,23 @@ defmodule Rail.Support.Actions.RunSupportAgent do
               estimate: item.issue_estimate
             }
           }
+        end),
+      rules:
+        Enum.map(conversation.learning_proposals, fn %LearningProposal{} = proposal ->
+          %{
+            key: proposal.support_key,
+            state: rule_state(proposal),
+            title: proposal.title,
+            rule: proposal.learning.rule,
+            why: proposal.learning.why,
+            kind: proposal.learning.kind
+          }
         end)
     }
   end
+
+  defp rule_state(%LearningProposal{status: :pending}), do: "undecided"
+  defp rule_state(%LearningProposal{status: status}), do: "#{status} by the teammate, closed to this pass"
 
   defp item_state(%Item{forwarded_at: %DateTime{}}), do: "forwarded, closed to this pass"
   defp item_state(%Item{existing_issue: %Issue{identifier: identifier}}), do: "tracked in #{identifier}"
@@ -378,10 +413,13 @@ defmodule Rail.Support.Actions.RunSupportAgent do
 
   defp chat_file(%Conversation{chat_messages: []}), do: "No chat yet. Draft the reply and the forward list.\n"
 
-  defp chat_file(%Conversation{chat_messages: lines}) do
+  defp chat_file(%Conversation{chat_messages: lines} = conversation) do
     Enum.map_join(lines, "\n", fn
-      %ChatMessage{author: :person, user: user, text: text} -> "### #{person(user)}\n\n#{text}\n"
-      %ChatMessage{author: :agent, text: text} -> "### You\n\n#{text}\n"
+      %ChatMessage{author: :person, user: user} = line ->
+        "### #{person(user)}\n\n#{ChatImages.calculate_body(Conversation.scratch_path(conversation), line.text, line.images)}\n"
+
+      %ChatMessage{author: :agent, text: text} ->
+        "### You\n\n#{text}\n"
     end)
   end
 
@@ -391,20 +429,18 @@ defmodule Rail.Support.Actions.RunSupportAgent do
 
   defp brief(%Conversation{} = conversation, role) do
     dir = Conversation.scratch_path(conversation)
-    file = Path.join(dir, "result.json")
 
     String.trim("""
     You are helping a support teammate answer a customer in Intercom. Read #{Path.join(dir, "conversation.md")}: every message, with who wrote it. Files the customer attached are listed under their message with their paths; open every one before you judge the message. Your working directory is a checkout of #{conversation.project.name}'s default branch.
 
-    Read #{Path.join(dir, "draft.json")}, the draft as it stands, with any edits the teammate made to the reply, and #{Path.join(dir, "chat.md")}, your chat with them so far. When the chat ends with a message from them, do what it asks: change only what it asks, keep every verdict as it is unless it asks you to revisit one, and answer it. With no chat yet, draft the reply and the list from the conversation.
+    Read #{Path.join(dir, "draft.json")}, the draft as it stands, with any edits the teammate made to the reply, and #{Path.join(dir, "chat.md")}, your chat with them so far, with the path of every picture they attached under their message: open every one. When the chat ends with a message from them, do what it asks: change only what it asks, keep every verdict as it is unless it asks you to revisit one, and answer it. With no chat yet, draft the reply and the list from the conversation.
 
     You are reading the code, not changing it: write no code and no files outside #{dir}, and never run a git command that writes. Use any MCP tools you were offered for evidence only; never post, reply, create or change anything with them.
 
     #{search(conversation)}
     #{rules(conversation, role)}
-    Write #{file} last, with a heredoc, the body and its closing JSON line at column zero:
+    Hand your result in last: call `submit_result` with this object as `result`:
 
-    cat > #{file} <<'JSON'
     {
       "title": "one line naming what the conversation is about",
       "message": "what you tell the teammate in the chat",
@@ -421,9 +457,11 @@ defmodule Rail.Support.Actions.RunSupportAgent do
           "existing_issue": null,
           "issue": {"title": "the behavior the product should have, once the issue is done", "description": "the problem, its cause and its evidence", "priority": "medium", "estimate": 2}
         }
+      ],
+      "rules": [
+        {"key": "short-stable-slug", "title": "one line naming the rule", "rule": "the rule, as an instruction", "why": "why it holds", "kind": "product"}
       ]
     }
-    JSON
 
     - The reply goes to the customer, outside the team, posted under the teammate's name. Write it in their voice, plainly.
     - The reply continues the conversation. Once a teammate has written to the customer in conversation.md, it opens with no greeting or introduction, answers only what the customer wrote since the teammate's last message, and repeats nothing an earlier reply already said.
@@ -437,6 +475,11 @@ defmodule Rail.Support.Actions.RunSupportAgent do
     - Every item you list goes to the dev team, who decide on it. Drop an item only when the teammate asks you to in the chat.
     - An issue's `title` states the behavior the product should have, as a sentence that is true once the issue is done, never the fault. `priority` is `urgent`, `high`, `medium` or `low`; `estimate` is 1, 2, 3, 5 or 8, or null.
     - Never propose a fix, a design or a plan, anywhere.
+    - `rules` is what the teammate taught you in the chat that a later pass, on another conversation, would get wrong again: a fact about the product, how a feature works, or how replies should read. Write each as one instruction an agent can follow without having seen this conversation, with why it holds. A message that only changes this draft, such as "make it shorter" or "drop item 2", teaches no rule.
+    - Keep every rule draft.json marks "undecided" under its key, as it is. A rule the teammate approved or rejected is closed: never restate it. When they rejected one and say what to propose instead, propose that under a new key.
+    - A rule's `kind` is product, convention, decision or environment. The teammate approves each rule before any agent is given it, so propose only what they said, never a rule of your own.
+
+    #{Learning.writing_guide()}
     """)
   end
 

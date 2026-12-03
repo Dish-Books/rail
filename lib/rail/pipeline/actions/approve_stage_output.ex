@@ -45,7 +45,6 @@ defmodule Rail.Pipeline.Actions.ApproveStageOutput do
           {:ok, latched} = run |> Run.changeset(%{stage_outcome: :done}) |> Repo.update()
           next = Issue.calculate_next_stage(task.issue, Task.current_stage(task))
           {:ok, moved} = Pipeline.enter_stage(task, next, start: false)
-          # Committed with the move, so the start does not depend on the caller outliving it.
           {:ok, _job} = Oban.insert(StartEngineer.new(%{task_id: task.id, stage: Atom.to_string(moved.stage)}))
           {%{latched | task: moved, role: run.role}, moved, authors}
         else
@@ -53,7 +52,6 @@ defmodule Rail.Pipeline.Actions.ApproveStageOutput do
         end
       end)
 
-    # enter_stage's own broadcast went out inside the transaction, before a page could read the move.
     with {:ok, {run, task, authors}} <- result do
       for user_id <- authors, do: broadcast_plan_comments(task.id, user_id)
       broadcast_pipeline_changed(task)
@@ -71,7 +69,6 @@ defmodule Rail.Pipeline.Actions.ApproveStageOutput do
     end
   end
 
-  # Returns whose comments went, so only their tabs are told.
   defp delete_unsent_comments(%Task{id: task_id}) do
     {_deleted, authors} =
       Repo.delete_all(

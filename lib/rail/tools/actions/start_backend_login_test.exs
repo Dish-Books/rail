@@ -6,8 +6,6 @@ defmodule Rail.Tools.Actions.StartBackendLoginTest do
   alias Rail.Tools.LoginSession
   alias Rail.Tools.Schemas.Backend
 
-  # The sign-in is a real child, driven through a CLI that behaves like
-  # `claude auth login` does without a terminal.
   @moduletag :real_spawn
 
   setup do
@@ -43,7 +41,6 @@ defmodule Rail.Tools.Actions.StartBackendLoginTest do
     assert {:ok, %{session: session, url: ^url}} = Tools.start_backend_login(scope, backend)
     assert Process.alive?(session)
 
-    # The URL is kept, so asking again does not wait on the CLI.
     assert {:ok, ^url} = LoginSession.await_url(session)
 
     config_dir = Backend.config_dir(backend)
@@ -84,7 +81,6 @@ defmodule Rail.Tools.Actions.StartBackendLoginTest do
     assert {:error, "Sign-in exited with code 4"} =
              Tools.start_backend_login(scope, %{backend | executable_path: quiet})
 
-    # One that finishes without a URL at all is reported by its last words.
     assert {:error, "auth login --claudeai"} =
              Tools.start_backend_login(scope, %{backend | executable_path: "/bin/echo"})
   end

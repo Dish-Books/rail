@@ -127,9 +127,25 @@ defmodule Rail.Users.Schemas.UserTest do
       assert {:ok, %User{slack_notifications: true}} =
                Users.update_user(system_scope(), Repo.reload!(linked), %{name: "Renamed", slack_notifications: false})
 
-      # `user` was loaded before Slack was linked, as an admin's user list can be.
       assert {:ok, %User{}} = Users.update_user(system_scope(), user, %{name: "Renamed", slack_notifications: true})
       assert %User{slack_notifications: true} = Repo.reload!(user)
+    end
+
+    test "turn support messages on only with a Slack account, independently of task messages", %{user: user} do
+      assert %{slack_support_notifications: ["connect Slack first"]} =
+               errors_on(User.slack_notifications_changeset(user, %{slack_support_notifications: true}))
+
+      {:ok, linked} = Users.update_user(system_scope(), user, %{slack_user_id: "U1", slack_team_id: "T1"})
+
+      assert {:ok, %User{slack_support_notifications: true, slack_notifications: false}} =
+               linked |> User.slack_notifications_changeset(%{slack_support_notifications: true}) |> Repo.update()
+    end
+
+    test "an admin's edit cannot turn support messages on", %{user: user} do
+      {:ok, linked} = Users.update_user(system_scope(), user, %{slack_user_id: "U1", slack_team_id: "T1"})
+
+      assert {:ok, %User{slack_support_notifications: false}} =
+               Users.update_user(system_scope(), linked, %{name: "Renamed", slack_support_notifications: true})
     end
 
     test "unlinking Slack through a stale user still turns them off", %{user: user} do
@@ -138,9 +154,12 @@ defmodule Rail.Users.Schemas.UserTest do
 
       {:ok, _on} = linked |> User.slack_notifications_changeset(%{slack_notifications: true}) |> Repo.update()
 
-      # The page's scope was loaded before notifications were turned on, so its user still reads off.
+      {:ok, _on} = linked |> User.slack_notifications_changeset(%{slack_support_notifications: true}) |> Repo.update()
+
       assert {:ok, %User{}} = Users.unlink_slack(Scope.for_user(linked))
-      assert %User{slack_notifications: false, slack_user_id: nil} = Repo.reload!(user)
+
+      assert %User{slack_notifications: false, slack_support_notifications: false, slack_user_id: nil} =
+               Repo.reload!(user)
     end
   end
 

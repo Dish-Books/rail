@@ -1,5 +1,6 @@
 defmodule Rail.Pipeline.Actions.CleanupTaskTest do
   use Rail.DataCase, async: true
+  use Oban.Testing, repo: Rail.Repo
 
   import Rail.Pipeline.Utils.BuildTask
 
@@ -8,14 +9,13 @@ defmodule Rail.Pipeline.Actions.CleanupTaskTest do
   alias Rail.Pipeline
   alias Rail.Pipeline.Schemas.DiffComment
   alias Rail.Pipeline.Schemas.FindingComment
+  alias Rail.Pipeline.Schemas.Screen
   alias Rail.Pipeline.Schemas.ScreenComment
+  alias Rail.Pipeline.Schemas.StageOutput
   alias Rail.Pipeline.Schemas.Task
   alias Rail.Roles
   alias Rail.Users
 
-  @drop_worktree_databases Rail.Pipeline.Utils.DropWorktreeDatabases
-
-  # Git is faked at its boundary: removing a clone, or a worktree and its branch, for real is for `Rail.Git`'s own tests.
   setup %{project: project} do
     stub(Git, :read_default_branch_file, fn _project, path -> {:error, "fatal: path '#{path}' does not exist"} end)
     stub(Git, :remove_task_checkout, fn _project, _task -> :ok end)
@@ -46,7 +46,6 @@ defmodule Rail.Pipeline.Actions.CleanupTaskTest do
     assert {:error, :task_busy} = Pipeline.cleanup_task(task)
   end
 
-  # The curator reads the worktree and the scratch folder this deletes, so a merged task's cleanup waits for its turn.
   test "refuses to clean up while the curator is mid-turn", %{project: project, task: task} do
     {:ok, curator} = Roles.get_role(project_id: project.id, stage: :curator)
     {:ok, task} = Pipeline.update_task(task, %{stage: :merged, merged_at: DateTime.utc_now()})
@@ -91,7 +90,6 @@ defmodule Rail.Pipeline.Actions.CleanupTaskTest do
       end
     end
 
-    # Nothing can send them once the worktree is gone, and what was sent stays as history.
     test "deletes its own and its children's unsent diff, screen and finding comments, and keeps the sent ones", %{
       parent: parent,
       children: [first, _second]
@@ -105,9 +103,11 @@ defmodule Rail.Pipeline.Actions.CleanupTaskTest do
 
       ada = user_scope(user: ada)
       {:ok, %{id: first_id} = first} = Pipeline.update_task(first, %{stage: :review})
-      File.mkdir_p!(Path.join([first.scratch_path, "qa", "screens", "toolbar"]))
-      File.write!(Path.join([first.scratch_path, "qa", "screens", "toolbar", "1.jpg"]), "jpeg")
-      {:ok, _shot} = Pipeline.save_screen(first, %{key: "toolbar", label: "Toolbar", file: "screens/toolbar/1.jpg"})
+      Req.Test.stub(Rail.Storage.Clients.ObjectStorage, &Plug.Conn.send_resp(&1, 200, ""))
+
+      {:ok, _shot} =
+        Pipeline.save_screen(first, %{key: "toolbar", label: "Toolbar", file: "screens/toolbar/1.jpg", picture: "jpeg"})
+
       diff = %{path: "lib/a.ex", line_kind: :added, line: 1, line_text: "x", filter: :branch, body: "Name it."}
 
       {:ok, _unsent} = Pipeline.create_diff_comment(ada, parent, diff)
@@ -149,6 +149,8 @@ defmodule Rail.Pipeline.Actions.CleanupTaskTest do
       assert [%DiffComment{id: ^sent_diff_id}] = Repo.all(DiffComment)
       assert [%ScreenComment{id: ^sent_screen_id}] = Repo.all(ScreenComment)
       assert [%FindingComment{id: ^sent_finding_id}] = Repo.all(FindingComment)
+      assert [] = Repo.all(Screen)
+      assert_enqueued(worker: Rail.Pipeline.Workers.DeleteObjects, args: %{prefixes: ["tasks/#{first_id}/"]})
       assert_received {:diff_comments_changed, ^first_id}
       assert_received {:screen_comments_changed, ^first_id}
       assert_received {:finding_comments_changed, ^first_id}
@@ -181,7 +183,7 @@ defmodule Rail.Pipeline.Actions.CleanupTaskTest do
   end
 
   test "cleans up the task's checkout and scratch directory", %{project: %{id: project_id}, task: task} do
-    worktree_path = Path.join(System.tmp_dir!(), "rail_cleanup_wt_#{System.unique_integer([:positive])}")
+    checkout_path = Path.join(System.tmp_dir!(), "rail_cleanup_wt_#{System.unique_integer([:positive])}")
     scratch_dir = Path.join(System.tmp_dir!(), "rail_cleanup_scratch_#{System.unique_integer([:positive])}")
     File.mkdir_p!(scratch_dir)
     File.write!(Path.join(scratch_dir, "scratch.txt"), "temporary content")
@@ -189,19 +191,35 @@ defmodule Rail.Pipeline.Actions.CleanupTaskTest do
     {:ok, %Task{} = task} =
       Pipeline.update_task(task, %{
         stage: :merged,
-        worktree_name: "cleanup-branch",
-        worktree_path: worktree_path,
+        branch_name: "cleanup-branch",
+        checkout_path: checkout_path,
         scratch_path: scratch_dir
       })
 
     expect(Git, :remove_task_checkout, fn %{id: ^project_id},
-                                          %Task{worktree_path: ^worktree_path, worktree_name: "cleanup-branch"} ->
+                                          %Task{checkout_path: ^checkout_path, branch_name: "cleanup-branch"} ->
       :ok
     end)
 
-    assert {:ok, %Task{worktree_path: ^worktree_path}} = Pipeline.cleanup_task(task)
+    assert {:ok, %Task{checkout_path: ^checkout_path}} = Pipeline.cleanup_task(task)
 
     refute File.exists?(scratch_dir)
+  end
+
+  test "deletes the reports, Review passes, fix plan, stage outputs and QA checklists its agents saved", %{task: task} do
+    put_report(task, :engineer, "Guarded the nil.")
+    put_review(task, [%{round: 1, saved_at: DateTime.utc_now()}])
+    put_fix_plan(task, %{round: 1, plan: "Guard nil."})
+    put_stage_output(task, 1, "License check", "All MIT.")
+    put_qa_checklist(task, [%{key: "filters", title: "Filters narrow the list"}], :ios)
+
+    assert {:ok, %Task{}} = Pipeline.cleanup_task(task)
+
+    assert [] = Pipeline.read_reports(task)
+    assert [] = Pipeline.read_review(task)
+    assert Pipeline.read_fix_plan(task) == nil
+    assert {:error, :qa_checklist_not_found} = Pipeline.read_qa_checklist(task, :ios)
+    assert [] = Repo.all(from(o in StageOutput, where: o.task_id == ^task.id))
   end
 
   test "keeps the task as history but frees its issue to be started again", %{task: task, issue: issue} do
@@ -213,7 +231,7 @@ defmodule Rail.Pipeline.Actions.CleanupTaskTest do
     assert %{task: %Task{id: ^new_id}} = Repo.preload(issue, :task, force: true)
   end
 
-  test "handles cleanup gracefully when worktree_path is already nil", %{project: project, task: _task} do
+  test "handles cleanup gracefully when checkout_path is already nil", %{project: project, task: _task} do
     {:ok, issue_8709} = Issues.create_issue(system_scope(), project, %{title: "Issue", description: "Task 8709"})
 
     {:ok, task} = Pipeline.create_task(issue_8709, :plan)
@@ -221,15 +239,13 @@ defmodule Rail.Pipeline.Actions.CleanupTaskTest do
     {:ok, task} =
       Pipeline.update_task(task, %{
         stage: :merged,
-        worktree_name: "removed-worktree",
-        worktree_path: "/tmp/rail-removed-worktree"
+        branch_name: "removed-worktree",
+        checkout_path: "/tmp/rail-removed-worktree"
       })
 
     assert {:ok, %Task{}} = Pipeline.cleanup_task(task)
   end
 
-  # Cleaning up twice is ordinary: two cleanups can race, and the second
-  # must not rewrite when the first one happened.
   test "a task already cleaned up keeps the time it was", %{project: project} do
     {:ok, issue} = Issues.create_issue(system_scope(), project, %{title: "Issue", description: "Task cleaned twice"})
     {:ok, task} = Pipeline.create_task(issue, :plan)
@@ -237,15 +253,5 @@ defmodule Rail.Pipeline.Actions.CleanupTaskTest do
 
     assert {:ok, %Task{cleaned_up_at: %DateTime{} = first}} = Pipeline.cleanup_task(task)
     assert {:ok, %Task{cleaned_up_at: ^first}} = Pipeline.cleanup_task(Repo.reload!(task))
-  end
-
-  test "frees the task's worktree slot and drops its databases, so a new worktree would need setting up again", %{
-    task: task
-  } do
-    {:ok, task} = Pipeline.update_task(task, %{worktree_slot: 2, worktree_setup_at: DateTime.utc_now()})
-    # The databases its setup made go with it, since the next task to claim the slot sets up afresh.
-    expect(@drop_worktree_databases, :drop_worktree_databases, fn %Task{worktree_slot: 2} -> ["app_dev_rail2"] end)
-
-    assert {:ok, %Task{worktree_slot: nil, worktree_setup_at: nil}} = Pipeline.cleanup_task(task)
   end
 end

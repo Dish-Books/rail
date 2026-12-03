@@ -38,7 +38,6 @@ defmodule RailWeb.Components.ImageView do
       >
         <div class="flex h-[49px] shrink-0 items-center gap-2.5 px-2 border-b border-slate-200 dark:border-slate-700">
           <div :if={@show_steps} class="flex shrink-0 items-center gap-0.5">
-            <%!-- aria-disabled rather than disabled, so a press that reaches the end keeps focus in the view. --%>
             <button
               type="button"
               id={"#{@prefix}-image-previous"}
@@ -91,7 +90,6 @@ defmodule RailWeb.Components.ImageView do
             {@name}
           </span>
           <span class="ml-auto"></span>
-          <%!-- Only the browser knows the image failed, so it hides the link that would open the same failure. --%>
           <a
             id={"#{@prefix}-image-original"}
             href={@src}
@@ -112,7 +110,6 @@ defmodule RailWeb.Components.ImageView do
             <.icon name="pi-x" class="size-4" />
           </button>
         </div>
-        <%!-- Keyed by the file, so a step mounts a fresh element in the loading state with no size. --%>
         <div
           id={"#{@prefix}-image-picture-#{@key}"}
           phx-hook="ImageFallback"

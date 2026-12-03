@@ -14,7 +14,7 @@ defmodule Rail.Pipeline.Actions.ListCommentsTest do
 
   setup %{project: project} do
     stub(Git, :read_default_branch_file, fn _project, path -> {:error, "fatal: path '#{path}' does not exist"} end)
-    stub(Git, :get_or_create_worktree, fn _project, task -> {:ok, task.worktree_path} end)
+    stub(Git, :get_or_create_checkout, fn _project, task -> {:ok, task.checkout_path} end)
 
     task = learnings_task(project, "LCM-1", :review)
     on_exit(fn -> File.rm_rf(task.scratch_path) end)
@@ -41,9 +41,8 @@ defmodule Rail.Pipeline.Actions.ListCommentsTest do
       })
 
     {:ok, _ticket} = Pipeline.save_plan(task, %{title: "Comments", description: "- List every comment."})
-    File.mkdir_p!(Path.join([task.scratch_path, "qa", "screens", "tray"]))
-    File.write!(Path.join([task.scratch_path, "qa", "screens", "tray", "1.jpg"]), "jpeg")
-    {:ok, _shot} = Pipeline.save_screen(task, %{key: "tray", label: "Tray", file: "screens/tray/1.jpg"})
+    Req.Test.stub(Rail.Storage.Clients.ObjectStorage, &Plug.Conn.send_resp(&1, 200, ""))
+    {:ok, _shot} = Pipeline.save_screen(task, %{key: "tray", label: "Tray", file: "screens/tray/1.jpg", picture: "jpeg"})
 
     {:ok, finding} =
       Pipeline.save_finding(task, %{
@@ -66,8 +65,6 @@ defmodule Rail.Pipeline.Actions.ListCommentsTest do
     {:ok, _pass} = Pipeline.save_review(task)
     test_pid = self()
 
-    # A message to an idle run resumes it in the background, which each test that sends one waits for, so it never
-    # outlives the test's stubs; what is sent after it waits on the run.
     stub(Tools, :start_os_process, fn spawned, _argv ->
       send(test_pid, {:resumed, spawned.id})
       {:ok, %OsProcess{run: spawned}}

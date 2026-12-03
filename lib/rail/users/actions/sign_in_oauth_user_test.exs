@@ -87,9 +87,6 @@ defmodule Rail.Users.Actions.SignInOAuthUserTest do
       assert {:ok, %Invite{}} = Users.invite_user(scope, %{email: auth.info.email})
       assert {:ok, %User{}} = Users.sign_in_oauth_user(auth)
 
-      # A second GitHub account claiming the same address finds the invite spent — it
-      # only gets in because that address is now an account, which is the same door
-      # everyone else who already signed up walks through.
       other = %{auth | uid: "other_gh_#{id}", info: %{auth.info | nickname: "other_#{id}"}}
 
       assert {:ok, %User{}} = Users.sign_in_oauth_user(other)

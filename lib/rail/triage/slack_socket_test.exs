@@ -7,19 +7,16 @@ defmodule Rail.Triage.SlackSocketTest do
   alias Rail.Triage.Schemas.Message
   alias Rail.Triage.SlackSocket
 
-  # Opening a websocket waits on the machine, so a loaded suite gets longer than the default.
   @connect_timeout 15_000
 
   setup %{project: project} do
     %{workspace: workspace, channel: channel} = connect_slack_channel(project)
     %{url: url} = fake_slack(self())
     test = self()
-    # What `conversations.history` answers, which a test changes to post behind the socket's back.
     history = start_supervised!({Agent, fn -> [] end})
 
     Req.Test.stub(Rail.Slack, fn conn ->
       case conn.request_path do
-        # Asked by the socket itself before it does anything else, so here is where it joins the test's sandbox.
         "/api/apps.connections.open" ->
           Sandbox.allow(Repo, test, self())
           Req.Test.allow(Rail.Slack, test, self())
@@ -130,7 +127,6 @@ defmodule Rail.Triage.SlackSocketTest do
       Req.Test.json(conn, %{"ok" => false, "error" => "not_allowed_token_type"})
     end)
 
-    # Pinging all the while, with no connection to ping.
     start_supervised!({SlackSocket, workspace: workspace, backoff: 10, ping_interval: 5})
 
     eventually(fn ->
@@ -138,18 +134,15 @@ defmodule Rail.Triage.SlackSocketTest do
                Rail.Triage.get_slack_socket_status(workspace)
     end)
 
-    # The retry is ten off and the first ping five, so by the second refusal it has pinged.
     assert_receive :refused, @connect_timeout
     assert_receive :refused, @connect_timeout
   end
 
   test "a connection that stops answering is reopened, and one that answers its pings is kept", %{workspace: workspace} do
-    # Idle for a second, which a pong on a loaded machine does not take; a tenth of one, it did.
     start_supervised!({SlackSocket, workspace: workspace, backoff: 10, ping_interval: 20, idle_timeout: 1_000})
     assert_receive {:fake_slack_connected, first}, @connect_timeout
     refute_receive {:fake_slack_connected, _reopened}, 1_500
 
-    # Suspended, it reads nothing and closes nothing, which is all a dead connection looks like from here.
     :sys.suspend(first)
     assert_receive {:fake_slack_connected, second}, @connect_timeout
     refute second == first
@@ -166,8 +159,6 @@ defmodule Rail.Triage.SlackSocketTest do
     send(first, {:push, {:text, Jason.encode!(%{"type" => "disconnect", "reason" => "refresh_requested"})}})
     assert_receive {:fake_slack_connected, second}, @connect_timeout
 
-    # Both connections are read at once, so each is sent something while the other is open - once
-    # the new one's upgrade is done, or it is read with the upgrade rather than alongside the old one.
     eventually(fn -> assert %{status: :connected} = Rail.Triage.get_slack_socket_status(workspace) end)
     send(second, {:push, {:text, Jason.encode!(%{"envelope_id" => "env-new", "type" => "slash_commands"})}})
     assert_receive {:fake_slack_frame, ^second, %{"envelope_id" => "env-new"}}
@@ -183,7 +174,6 @@ defmodule Rail.Triage.SlackSocketTest do
     eventually(fn -> assert %Message{} = Repo.get_by(Message, text: "Sent down the old connection") end)
 
     assert_receive {:fake_slack_closed, ^first}, @connect_timeout
-    # The socket closes the old connection before it forgets it, so the test waits for both before it stops the socket.
     assert %SlackSocket{links: %{} = links} = :sys.get_state(socket)
     assert map_size(links) == 1
   end
@@ -205,8 +195,6 @@ defmodule Rail.Triage.SlackSocketTest do
     start_supervised!({SlackSocket, workspace: workspace, backoff: 10, backfill_interval: 30, delivery_grace: 0})
     assert_receive {:fake_slack_connected, first}, @connect_timeout
 
-    # Posted once the interval has read as well as the backfill the connection opened with, or a
-    # slow first read could find it and leave the interval never run.
     assert_receive :history_read, @connect_timeout
     assert_receive :history_read, @connect_timeout
 

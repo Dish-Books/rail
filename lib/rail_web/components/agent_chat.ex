@@ -1,6 +1,7 @@
 defmodule RailWeb.Components.AgentChat do
   @moduledoc """
-  A chat with an agent beside its draft: the person's asks, the agent's answers, and what each turn changed.
+  A chat with an agent beside its draft: the person's asks, the agent's answers, and what each turn changed. Given an
+  upload, the box takes pictures too, pasted, dropped or attached, and each line shows the ones sent with it.
   """
   use RailWeb, :html
 
@@ -12,8 +13,20 @@ defmodule RailWeb.Components.AgentChat do
   attr :empty, :string, required: true
   attr :placeholder, :string, required: true
   attr :gone_author, :string, required: true, doc: "the name shown for a line whose author was deleted"
+
+  attr :error, :string,
+    default: nil,
+    doc: "why the last pass did not finish, shown above the chat box, with a nudge to send again while the box is open"
+
+  attr :upload, :any,
+    default: nil,
+    doc: "the page's upload for pictures, which the box then takes by paste, drop or the attach button"
+
+  attr :image_error, :string, default: nil, doc: "why a picture was not added to the box"
+  attr :image_src, :any, default: nil, doc: "a function from a sent picture's name to its address"
   attr :class, :any, default: nil
   slot :header, doc: "replaces the Agent title, such as triage's Chat / Thread switch"
+  slot :composer, doc: "drawn in the chat form's place while it is given, such as Support's rule to decide"
 
   def agent_chat(assigns) do
     ~H"""
@@ -50,7 +63,7 @@ defmodule RailWeb.Components.AgentChat do
               class="ml-8 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 flex items-center gap-2 px-3 py-1.5 text-xs text-slate-500 dark:text-slate-400"
             >
               <.icon name="pi-wrench" class="size-3.5 shrink-0" />
-              <span class="font-medium text-slate-700 dark:text-slate-300 break-words">{line.changes}</span>
+              <span class="min-w-0 font-medium text-slate-700 dark:text-slate-300 break-words">{line.changes}</span>
             </p>
             <div class="flex gap-2">
               <span class="flex items-center justify-center h-6 w-6 rounded-lg shrink-0 bg-blue-100 dark:bg-blue-900 text-blue-800 dark:text-blue-200">
@@ -70,11 +83,47 @@ defmodule RailWeb.Components.AgentChat do
               {author(line.user, @gone_author)} ·
               <.local_time id={"#{@id}-time-#{line.id}"} at={line.inserted_at} />
             </p>
-            <p class="text-[13px] whitespace-pre-line break-words">{line.text}</p>
+            <p :if={line.text != ""} class="text-[13px] whitespace-pre-line break-words">
+              {line.text}
+            </p>
+            <div
+              :if={line.images != [] and @image_src}
+              id={"#{@id}-images-#{line.id}"}
+              data-qa={"#{@id}-line-images"}
+              class="flex flex-wrap gap-2 pt-1"
+            >
+              <.image_chip
+                :for={file <- line.images}
+                id={"#{@id}-image-#{line.id}-#{file}"}
+                name="Attached picture"
+                src={@image_src.(file)}
+                removable={false}
+              />
+            </div>
           </div>
         </div>
       </div>
+      <div
+        :if={@error}
+        id={"#{@id}-error"}
+        role="alert"
+        class="mx-3 my-3 rounded-lg border border-red-300 dark:border-red-800 bg-red-50 dark:bg-red-950/30 px-3 py-2 text-[12.5px] text-red-800 dark:text-red-200 flex items-start gap-2"
+      >
+        <.icon name="pi-warning-circle" class="size-4 mt-px shrink-0" />
+        <span class="min-w-0 break-words">
+          <b>The agent did not finish.</b> {@error}
+          <span :if={@composer == []}>Send a message to run it again.</span>
+        </span>
+      </div>
+      <div
+        :if={@composer != []}
+        id={"#{@id}-composer"}
+        class="border-t border-slate-200 dark:border-slate-700 px-3 py-3 space-y-2"
+      >
+        {render_slot(@composer)}
+      </div>
       <.form
+        :if={@composer == []}
         for={@form}
         id={"#{@id}-form"}
         phx-change="chat_change"
@@ -82,7 +131,27 @@ defmodule RailWeb.Components.AgentChat do
         class="border-t border-slate-200 dark:border-slate-700 px-3 py-3"
       >
         <div class="flex items-end gap-2">
-          <div class="flex-1 min-w-0 rounded-lg border border-slate-500 dark:border-slate-400 bg-white dark:bg-slate-900 focus-within:ring-1 focus-within:ring-blue-600 dark:focus-within:ring-blue-500 has-[textarea:disabled]:opacity-50">
+          <div
+            id={"#{@id}-box"}
+            phx-drop-target={@upload && @upload.ref}
+            class="flex-1 min-w-0 rounded-lg border border-slate-500 dark:border-slate-400 bg-white dark:bg-slate-900 focus-within:ring-1 focus-within:ring-blue-600 dark:focus-within:ring-blue-500 has-[textarea:disabled]:opacity-50"
+          >
+            <div
+              :if={@upload && @upload.entries != []}
+              id={"#{@id}-attachments"}
+              data-qa={"#{@id}-attachments"}
+              class="flex flex-wrap gap-2 px-2 pt-2"
+            >
+              <.image_chip
+                :for={entry <- @upload.entries}
+                id={"#{@id}-attachment-#{entry.ref}"}
+                name={entry.client_name}
+                entry={entry}
+                busy={entry.progress > 0 and not entry.done?}
+                phx-click="remove_chat_image"
+                phx-value-ref={entry.ref}
+              />
+            </div>
             <textarea
               id={"#{@id}-text"}
               name="chat_message[text]"
@@ -90,9 +159,25 @@ defmodule RailWeb.Components.AgentChat do
               disabled={@running}
               placeholder={@placeholder}
               aria-label="Message the agent"
+              phx-hook={@upload && "ImagePaste"}
+              data-upload-name={@upload && @upload.name}
               class="block w-full resize-none border-0 px-3 py-2 text-sm rounded-lg bg-transparent text-slate-900 dark:text-slate-100 placeholder-slate-500 dark:placeholder-slate-400 focus:outline-none"
             >{Ecto.Changeset.get_field(@form, :text)}</textarea>
           </div>
+          <label
+            :if={@upload}
+            id={"#{@id}-attach"}
+            title="Attach pictures"
+            class={[
+              "inline-flex items-center justify-center h-9 w-9 rounded-lg border border-slate-300 dark:border-slate-600 text-slate-600 dark:text-slate-300 shrink-0 focus-within:ring-1 focus-within:ring-blue-600",
+              @running && "opacity-50 cursor-not-allowed",
+              !@running && "cursor-pointer hover:bg-slate-100 dark:hover:bg-slate-800"
+            ]}
+          >
+            <.live_file_input upload={@upload} disabled={@running} class="sr-only" />
+            <span class="sr-only">Attach pictures</span>
+            <.icon name="pi-image" class="size-4 shrink-0" />
+          </label>
           <button
             type="submit"
             id={"#{@id}-send"}
@@ -103,6 +188,15 @@ defmodule RailWeb.Components.AgentChat do
             <.icon name="pi-arrow-up-bold" class="size-4" />
           </button>
         </div>
+        <p
+          :if={@image_error}
+          id={"#{@id}-image-error"}
+          role="alert"
+          class="mt-2 flex items-start gap-2 text-xs text-red-700 dark:text-red-300"
+        >
+          <.icon name="pi-warning-circle" class="size-4 shrink-0 text-red-600 dark:text-red-400" />
+          <span class="min-w-0 break-words">{@image_error}</span>
+        </p>
       </.form>
     </aside>
     """

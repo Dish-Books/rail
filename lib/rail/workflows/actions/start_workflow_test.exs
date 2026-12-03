@@ -192,7 +192,6 @@ defmodule Rail.Workflows.Actions.StartWorkflowTest do
         github_installation_id: 1,
         default_branch: "main",
         key: "INW",
-        clone_path: "/tmp/repos/inactive-workflows",
         active: false
       })
 

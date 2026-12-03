@@ -23,9 +23,13 @@ defmodule Rail.Tools do
   def init(_opts) do
     children = [
       {Registry, keys: :unique, name: Rail.Tools.FollowerRegistry},
+      {Registry, keys: :unique, name: Rail.Tools.RunnerRegistry},
+      {Registry, keys: :unique, name: Rail.Tools.HostRegistry},
       Rail.Tools.FollowerSupervisor,
       {DynamicSupervisor, name: Rail.Tools.LoginSupervisor, strategy: :one_for_one},
       {Registry, keys: :unique, name: Rail.Tools.BrowserRegistry},
+      {Registry, keys: :unique, name: Rail.Tools.BridgeRegistry},
+      {DynamicSupervisor, name: Rail.Tools.BridgeSupervisor, strategy: :one_for_one},
       {Registry, keys: :unique, name: Rail.Tools.RecorderRegistry},
       {DynamicSupervisor, name: Rail.Tools.BrowserSupervisor, strategy: :one_for_one},
       Rail.Tools.Boot
@@ -35,10 +39,9 @@ defmodule Rail.Tools do
   end
 
   defdelegate run(executable, args, opts \\ []), to: Actions.Run
+  defdelegate build_command(executable, args, opts \\ []), to: Actions.BuildCommand
   defdelegate run_agent(role, argv, opts), to: Actions.RunAgent
   defdelegate agent_failure_reason(output), to: Actions.AgentFailureReason
-  defdelegate spawn_os_process(executable, args, opts \\ []), to: Actions.SpawnOsProcess
-  defdelegate connect_port(port, owner), to: Actions.ConnectPort
   defdelegate os_process_alive?(pid), to: Actions.OsProcessAlive
   defdelegate terminate_os_process(pid, opts \\ []), to: Actions.TerminateOsProcess
 
@@ -47,17 +50,19 @@ defmodule Rail.Tools do
   defdelegate get_browser_frame(task, name), to: Actions.GetBrowserFrame
   defdelegate get_browser_url(task, name), to: Actions.GetBrowserUrl
   defdelegate stop_browser_session(task, name \\ nil), to: Actions.StopBrowserSession
-  defdelegate list_browser_contexts(), to: Actions.ListBrowserContexts
+  defdelegate list_browser_contexts(task), to: Actions.ListBrowserContexts
   defdelegate reconcile_browser_sessions(opts \\ []), to: Actions.ReconcileBrowserSessions
 
-  defdelegate capture_browser_evidence(session, task, name, opts \\ []), to: Actions.CaptureBrowserEvidence
+  defdelegate capture_browser_evidence(session, name, opts \\ []), to: Actions.CaptureBrowserEvidence
+  defdelegate capture_device_evidence(os_process, name, opts \\ []), to: Actions.CaptureDeviceEvidence
 
   defdelegate list_browser_sessions(task), to: Actions.ListBrowserSessions
 
   defdelegate start_browser_recording(task, name), to: Actions.StartBrowserRecording
   defdelegate get_browser_recording(task), to: Actions.GetBrowserRecording
   defdelegate stop_browser_recording(task), to: Actions.StopBrowserRecording
-  defdelegate encode_recording(directory, marks, timing), to: Actions.EncodeRecording
+  defdelegate encode_recording(directory, marks, timing, cuts), to: Actions.EncodeRecording
+  defdelegate extract_recording_frames(video, directory), to: Actions.ExtractRecordingFrames
   defdelegate record_voice_over(directory, lines), to: Actions.RecordVoiceOver
   defdelegate mix_voice_over(directory, starts_ms), to: Actions.MixVoiceOver
 
@@ -67,17 +72,25 @@ defmodule Rail.Tools do
   defdelegate get_usage_wait(run), to: Actions.GetUsageWait
   defdelegate start_command_process(run, kind, command, opts \\ []), to: Actions.StartCommandProcess
   defdelegate run_in_sandbox(os_process, command, opts \\ []), to: Actions.RunInSandbox
+  defdelegate run_device(os_process, action, opts \\ []), to: Actions.RunDevice
+  defdelegate call_sandbox(task, method, params, opts \\ []), to: Actions.CallSandbox
+  defdelegate fetch_scratch_file(task, path, opts \\ []), to: Actions.FetchScratchFile
+  defdelegate put_scratch_file(task, path, data, opts \\ []), to: Actions.PutScratchFile
+  defdelegate get_sandbox_file(task, path), to: Actions.GetSandboxFile
+  defdelegate put_sandbox_files(task, files), to: Actions.PutSandboxFiles
+  defdelegate end_task_sandbox(task), to: Actions.EndTaskSandbox
+  defdelegate start_task_sandbox(task), to: Actions.StartTaskSandbox
+  defdelegate grant_mac(os_process, opts \\ []), to: Actions.GrantMac
+  defdelegate release_mac(os_process), to: Actions.ReleaseMac
+  defdelegate ssh_authority_public_key(), to: Actions.SshAuthorityPublicKey
   defdelegate stop_os_process(scope, os_process, opts \\ []), to: Actions.StopOsProcess
   defdelegate get_os_process(id), to: Actions.GetOsProcess
   defdelegate get_active_os_process(run), to: Actions.GetActiveOsProcess
   defdelegate list_os_processes(opts \\ []), to: Actions.ListOsProcesses
-  defdelegate get_sandbox_capacity(), to: Actions.GetSandboxCapacity
-  defdelegate get_queue_position(run), to: Actions.GetQueuePosition
-  defdelegate list_sandbox_usage(), to: Actions.ListSandboxUsage
-  defdelegate ensure_toolchain(project), to: Actions.EnsureToolchain
-  defdelegate install_toolchain(install_id), to: Actions.InstallToolchain
-  defdelegate list_toolchain_installs(), to: Actions.ListToolchainInstalls
-  defdelegate retry_toolchain_install(scope, install), to: Actions.RetryToolchainInstall
+  defdelegate get_waiting_process(run), to: Actions.GetWaitingProcess
+  defdelegate list_sandbox_hosts(), to: Actions.ListSandboxHosts
+  defdelegate refresh_host_caches(project), to: Actions.RefreshHostCaches
+  defdelegate host_archive_clone(project_id, commit), to: Actions.HostArchiveClone
   defdelegate parse_stream(cli, lines, opts \\ []), to: Actions.ParseStream
   defdelegate plain_text(text), to: Actions.PlainText
 
@@ -103,4 +116,16 @@ defmodule Rail.Tools do
 
   @decorate can?(resource: :backends, action: :manage)
   defdelegate logout_backend(scope, backend), to: Actions.LogoutBackend
+
+  @decorate can?(resource: :sandbox_hosts, action: :manage)
+  defdelegate create_sandbox_host(scope, attrs), to: Actions.CreateSandboxHost
+
+  @decorate can?(resource: :sandbox_hosts, action: :manage)
+  defdelegate update_sandbox_host(scope, host, attrs), to: Actions.UpdateSandboxHost
+
+  @decorate can?(resource: :sandbox_hosts, action: :manage)
+  defdelegate reset_sandbox_host_token(scope, host), to: Actions.ResetSandboxHostToken
+
+  @decorate can?(resource: :sandbox_hosts, action: :manage)
+  defdelegate remove_sandbox_host(scope, host), to: Actions.RemoveSandboxHost
 end

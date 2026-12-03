@@ -1,7 +1,7 @@
 defmodule RailWeb.DiffImageController do
   @moduledoc """
   Serves one side of a picture a task's diff changed: `old` as the diff's base had
-  it, `new` as the worktree or the commit has it. `view` is the pane's, the whole
+  it, `new` as the checkout or the commit has it. `view` is the pane's, the whole
   branch when it is left out, `uncommitted`, or a commit's sha.
   """
   use RailWeb, :controller

@@ -31,8 +31,6 @@ defmodule Rail.Tools.Utils.EnvTest do
   end
 
   describe "Rail's own configuration" do
-    # Named for this module alone, so no other async test sees it, and on no list:
-    # whatever Rail's environment carries that a tool does not read stays out.
     @var "ENV_TEST_UNLISTED_SECRET"
 
     setup do
@@ -57,7 +55,6 @@ defmodule Rail.Tools.Utils.EnvTest do
 
   describe "the secrets and settings Rail's .env and release set" do
     setup do
-      # Slack's and the tunnel's leaked once a denylist kept by hand missed them.
       vars = [
         "CLOAK_KEY_V1",
         "DATABASE_URL",
@@ -115,7 +112,6 @@ defmodule Rail.Tools.Utils.EnvTest do
   end
 
   describe "what the tools on the machine read" do
-    # Named for this module alone; HOME and the like are already set.
     @tool_vars %{"GIT_ENV_TEST" => "git", "LC_ENV_TEST" => "lc", "MISE_ENV_TEST" => "mise", "XDG_ENV_TEST" => "xdg"}
 
     setup do

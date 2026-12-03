@@ -62,7 +62,6 @@ defmodule Rail.Tools.Actions.GetUsageWait do
     }
   end
 
-  # The window holding an account back is the used-up one that resets last.
   defp account(%Backend{status: :ready} = backend, model, now) do
     standing = Backend.calculate_standing(backend, model, now)
     window = Enum.find(standing.used_up, &(&1.resets_at == standing.resets_at)) || standing.tightest

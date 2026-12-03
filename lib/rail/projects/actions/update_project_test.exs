@@ -18,8 +18,7 @@ defmodule Rail.Projects.Actions.UpdateProjectTest do
                github_repo: repo,
                github_installation_id: 55_667,
                key: "ORIG",
-               default_branch: "main",
-               clone_path: "/tmp/orig"
+               default_branch: "main"
              })
 
     assert {:ok, %Project{id: ^project_id, name: "Updated Name", active: false, default_branch: "develop"}} =
@@ -39,8 +38,7 @@ defmodule Rail.Projects.Actions.UpdateProjectTest do
                github_repo: "example/tracked-#{System.unique_integer([:positive])}",
                github_installation_id: 55_669,
                key: "TRK",
-               default_branch: "main",
-               clone_path: "/tmp/tracked"
+               default_branch: "main"
              })
 
     assert {:ok, %Project{key: "trk"} = project} = Projects.update_project(admin_scope, project, %{key: "trk"})
@@ -65,8 +63,7 @@ defmodule Rail.Projects.Actions.UpdateProjectTest do
                github_repo: "example/same-key-#{System.unique_integer([:positive])}",
                github_installation_id: 55_670,
                key: github_project.key,
-               default_branch: "main",
-               clone_path: "/tmp/same-key"
+               default_branch: "main"
              })
 
     assert %{key: ["has already been taken"]} = errors_on(changeset)
@@ -82,8 +79,7 @@ defmodule Rail.Projects.Actions.UpdateProjectTest do
                github_repo: repo,
                github_installation_id: 55_669,
                key: "INV",
-               default_branch: "main",
-               clone_path: "/tmp/inv"
+               default_branch: "main"
              })
 
     assert {:error, changeset} = Projects.update_project(admin_scope, project, %{name: ""})
@@ -100,8 +96,7 @@ defmodule Rail.Projects.Actions.UpdateProjectTest do
                github_repo: repo,
                github_installation_id: 55_670,
                key: "GRD",
-               default_branch: "main",
-               clone_path: "/tmp/guard"
+               default_branch: "main"
              })
 
     user_scope = Scope.for_user(%{admin: false})
@@ -118,14 +113,13 @@ defmodule Rail.Projects.Actions.UpdateProjectTest do
                github_repo: repo,
                github_installation_id: 55_671,
                key: "GRDN",
-               default_branch: "main",
-               clone_path: "/tmp/guard_nil"
+               default_branch: "main"
              })
 
     assert {:error, :not_authorized} = Projects.update_project(nil, project, %{name: "Hacked"})
   end
 
-  test "a worktree setup script has to be a path inside the repository" do
+  test "a setup script has to be a path inside the repository" do
     admin_scope = Scope.for_user(%{admin: true})
 
     assert {:ok, %Project{} = project} =
@@ -134,42 +128,21 @@ defmodule Rail.Projects.Actions.UpdateProjectTest do
                github_repo: "example/setup-repo-#{System.unique_integer([:positive])}",
                github_installation_id: 55_670,
                key: "SET",
-               default_branch: "main",
-               clone_path: "/tmp/set"
+               default_branch: "main"
              })
 
-    assert {:ok, %Project{worktree_setup_script: "scripts/setup-worktree.sh"}} =
-             Projects.update_project(admin_scope, project, %{worktree_setup_script: "scripts/setup-worktree.sh"})
+    assert {:ok, %Project{setup_script: "scripts/setup.sh"}} =
+             Projects.update_project(admin_scope, project, %{setup_script: "scripts/setup.sh"})
 
     for outside <- ["/usr/local/bin/setup", "../elsewhere/setup.sh"] do
-      assert {:error, changeset} = Projects.update_project(admin_scope, project, %{worktree_setup_script: outside})
-      assert %{worktree_setup_script: ["must be a path inside the repository"]} = errors_on(changeset)
+      assert {:error, changeset} = Projects.update_project(admin_scope, project, %{setup_script: outside})
+      assert %{setup_script: ["must be a path inside the repository"]} = errors_on(changeset)
     end
   end
 
-  # Capacity in test is 4 CPUs (config/test.exs), so 16 CPUs could never start.
-  test "refuses CI CPUs larger than the machine can ever free", %{project: project} do
-    assert {:error, changeset} = Projects.update_project(system_scope(), project, %{ci_reserved_cpus: 16})
-
-    assert %{ci_reserved_cpus: ["This machine has 4 CPUs to reserve, so CI that needs 16 could never start."]} =
-             errors_on(changeset)
-  end
-
-  test "saves CI CPUs the machine can hold", %{project: project} do
-    assert {:ok, %Project{ci_reserved_cpus: 2}} = Projects.update_project(system_scope(), project, %{ci_reserved_cpus: 2})
-  end
-
-  test "saves any CI CPUs while Docker cannot say what the machine has", %{project: project} do
-    expect(Rail.Tools, :get_sandbox_capacity, fn -> {:error, :econnrefused} end)
-
+  test "saves CI CPUs of any size", %{project: project} do
     assert {:ok, %Project{ci_reserved_cpus: 16}} =
              Projects.update_project(system_scope(), project, %{ci_reserved_cpus: 16})
-  end
-
-  test "an unrelated save does not ask the machine about the CI CPUs", %{project: project} do
-    reject(Rail.Tools, :get_sandbox_capacity, 0)
-
-    assert {:ok, %Project{name: "Renamed"}} = Projects.update_project(system_scope(), project, %{name: "Renamed"})
   end
 
   test "names the user whose MCP connections triage uses", %{project: project} do
@@ -297,8 +270,7 @@ defmodule Rail.Projects.Actions.UpdateProjectTest do
           github_repo: "example/other-#{System.unique_integer([:positive])}",
           github_installation_id: 2,
           key: "OTHUP",
-          default_branch: "main",
-          clone_path: "/tmp/other"
+          default_branch: "main"
         })
 
       {:ok, other} = Projects.get_project(other_id)
@@ -363,7 +335,6 @@ defmodule Rail.Projects.Actions.UpdateProjectTest do
       assert [%SlackChannel{external_id: ^posthog_id, external: false}, %SlackChannel{external: true} = channel] =
                Projects.list_slack_channels(project)
 
-      # The describe's one Slack answer is spent, so unmarking that reached Slack would crash.
       unmarked = Map.merge(feedback, %{"id" => channel.id, "external" => "false"})
 
       assert {:ok, %Project{slack_channels: [%SlackChannel{external_id: ^feedback_id, external: false}]}} =
@@ -382,8 +353,7 @@ defmodule Rail.Projects.Actions.UpdateProjectTest do
           github_repo: "example/other-#{System.unique_integer([:positive])}",
           github_installation_id: 2,
           key: "OTHUP",
-          default_branch: "main",
-          clone_path: "/tmp/other"
+          default_branch: "main"
         })
 
       assert {:ok, _held} = Projects.update_project(system_scope(), other, %{"slack_channels" => [feedback]})

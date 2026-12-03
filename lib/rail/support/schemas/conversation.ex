@@ -5,6 +5,7 @@ defmodule Rail.Support.Schemas.Conversation do
   """
   use Rail.Schema
 
+  alias Rail.Learnings.Schemas.LearningProposal
   alias Rail.Projects.Schemas.Project
   alias Rail.Support.Schemas.ChatMessage
   alias Rail.Support.Schemas.IntercomWorkspace
@@ -23,11 +24,9 @@ defmodule Rail.Support.Schemas.Conversation do
     field :status, Ecto.Enum, values: @statuses, default: :waiting
     field :done_at, :utc_datetime_usec
     field :last_message_at, :utc_datetime_usec
-    # Intercom's own `updated_at`, so an older read never overwrites a newer one.
     field :intercom_updated_at, :utc_datetime_usec
     field :reply_text, :string
     field :drafting_since, :utc_datetime_usec
-    # The lock a pass holds, and the MCP token it was given while it holds it.
     field :agent_started_at, :utc_datetime_usec
     field :mcp_token_hash, :binary, redact: true
     field :agent_error, :string
@@ -43,6 +42,7 @@ defmodule Rail.Support.Schemas.Conversation do
     has_many :messages, Message
     has_many :items, Item
     has_many :chat_messages, ChatMessage
+    has_many :learning_proposals, LearningProposal, foreign_key: :support_conversation_id
 
     timestamps()
   end
@@ -96,6 +96,31 @@ defmodule Rail.Support.Schemas.Conversation do
     end
   end
 
+  @doc """
+  The oldest undecided rule, which takes the chat box's place, with how many wait. Needs the proposals preloaded.
+  """
+  def next_rule(%__MODULE__{learning_proposals: proposals}) do
+    case Enum.filter(proposals, &(&1.status == :pending)) do
+      [] -> {nil, 0}
+      [first | _rest] = waiting -> {first, length(waiting)}
+    end
+  end
+
+  @doc """
+  The chat lines as the page shows them: each agent line's change note ends with who decided the rules its turn proposed.
+  Needs the chat lines and the proposals with their deciders preloaded.
+  """
+  def calculate_chat_lines(%__MODULE__{chat_messages: lines, learning_proposals: proposals}) do
+    decided = Enum.group_by(Enum.reject(proposals, &(&1.status == :pending)), & &1.support_chat_message_id)
+
+    Enum.map(lines, fn %ChatMessage{} = line ->
+      case Enum.map(Map.get(decided, line.id, []), &decision/1) do
+        [] -> line
+        notes -> %{line | changes: Enum.join(Enum.reject([line.changes | notes], &is_nil/1), " · ")}
+      end
+    end)
+  end
+
   def title_or_preview(%__MODULE__{title: title}) when is_binary(title) and title != "", do: title
 
   def title_or_preview(%__MODULE__{messages: [%Message{text: text} | _rest]}) when is_binary(text) and text != "",
@@ -104,13 +129,37 @@ defmodule Rail.Support.Schemas.Conversation do
   def title_or_preview(%__MODULE__{customer_name: name}), do: "Conversation with #{name || "a customer"}"
 
   @doc """
+  The whole conversation as Markdown, for a ticket made from it. Needs the messages preloaded, oldest first.
+  """
+  def calculate_transcript(%__MODULE__{messages: messages} = conversation) do
+    intro = "The Intercom conversation with #{conversation.customer_name || "the customer"} this ticket came from:"
+    Enum.join([intro | Enum.map(messages, &transcript_entry/1)], "\n\n")
+  end
+
+  @doc """
   Where a pass writes the conversation, the draft and its result, outside any repository.
   """
   def scratch_path(%__MODULE__{id: id, project_id: project_id}) do
-    root = Application.get_env(:rail, :scratch_root) || Path.join(File.cwd!(), "output")
-    Path.join([root, project_id, "support", id])
+    Path.join([Rail.scratch_root(), project_id, "support", id])
   end
 
-  def worktree_path(%__MODULE__{id: id, project: %Project{clone_path: clone_path}}),
-    do: Path.join(clone_path, ".worktrees/support-#{id}")
+  defp transcript_entry(%Message{} = message) do
+    files = Enum.map(message.attachments, &"[#{&1.name}](#{&1.url})")
+    body = [message.text | files] |> Enum.reject(&(&1 == "")) |> Enum.join("\n\n")
+    quoted = body |> String.split("\n") |> Enum.map_join("\n", &String.trim_trailing("> " <> &1))
+    at = Calendar.strftime(message.posted_at, "%b %-d, %Y %H:%M UTC")
+    "**#{message.author_name}** (#{kind_label(message.kind)}) · #{at}\n#{quoted}"
+  end
+
+  defp kind_label(:customer), do: "customer"
+  defp kind_label(:teammate), do: "teammate"
+  defp kind_label(:bot), do: "bot"
+  defp kind_label(:note), do: "internal note"
+
+  defp decision(%LearningProposal{status: :approved, decided_by: user}), do: "Approved by #{decider(user)}"
+  defp decision(%LearningProposal{status: :rejected, decided_by: user}), do: "Rejected by #{decider(user)}"
+
+  defp decider(%{name: name}) when is_binary(name) and name != "", do: name
+  defp decider(%{login: login}) when is_binary(login), do: login
+  defp decider(_gone), do: "someone"
 end

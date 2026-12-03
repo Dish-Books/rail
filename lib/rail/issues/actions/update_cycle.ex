@@ -34,8 +34,6 @@ defmodule Rail.Issues.Actions.UpdateCycle do
     end
   end
 
-  # Rows are written one at a time in an order that never puts two on the same day, since the overlap check is
-  # immediate: furthest first when the end moves later, the edited one first when it moves earlier.
   defp write_dates(%Ecto.Changeset{valid?: false} = changeset, _later), do: Repo.rollback(%{changeset | action: :update})
 
   defp write_dates(%Ecto.Changeset{data: cycle} = changeset, later) do

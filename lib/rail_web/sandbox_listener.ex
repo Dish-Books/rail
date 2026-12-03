@@ -1,0 +1,58 @@
+defmodule RailWeb.SandboxListener do
+  @moduledoc """
+  Where a sandbox's runner dials Rail: a listener of its own that serves `/sandbox/socket` and nothing else, so a
+  sandbox reaches none of the rest of Rail. Sandbox pods dial it through a Service, on each of
+  `Rail.sandbox_listen_addresses/0` (`0.0.0.0` in Rail's own pod).
+  """
+  use GenServer
+
+  @retry_ms 5_000
+
+  def start_link(opts), do: GenServer.start_link(__MODULE__, opts, name: __MODULE__)
+
+  @impl GenServer
+  def init(_args) do
+    Process.flag(:trap_exit, true)
+    {:ok, nil, {:continue, :listen}}
+  end
+
+  @impl GenServer
+  def handle_continue(:listen, state), do: {:noreply, listen(state)}
+
+  @impl GenServer
+  def handle_info(:listen, state), do: {:noreply, listen(state)}
+
+  def handle_info({:EXIT, pid, reason}, servers) when is_list(servers) do
+    if pid in servers, do: {:stop, reason, servers}, else: {:noreply, servers}
+  end
+
+  def handle_info({:EXIT, _pid, _reason}, nil), do: {:noreply, nil}
+
+  defp listen(nil) do
+    case serve(Rail.sandbox_listen_addresses(), []) do
+      {:ok, servers} ->
+        servers
+
+      _not_yet ->
+        Process.send_after(self(), :listen, @retry_ms)
+        nil
+    end
+  end
+
+  defp listen(servers), do: servers
+
+  defp serve([], servers), do: {:ok, Enum.reverse(servers)}
+
+  defp serve([address | rest], servers) do
+    {:ok, ip} = address |> String.to_charlist() |> :inet.parse_address()
+
+    case Bandit.start_link(plug: RailWeb.SandboxSocketPlug, ip: ip, port: Rail.sandbox_listen_port()) do
+      {:ok, server} ->
+        serve(rest, [server | servers])
+
+      {:error, reason} ->
+        Enum.each(servers, &ThousandIsland.stop/1)
+        {:error, reason}
+    end
+  end
+end

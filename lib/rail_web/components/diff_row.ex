@@ -38,8 +38,6 @@ defmodule RailWeb.Components.DiffRow do
     """
   end
 
-  # A gap the reader has opened is the lines themselves; one they have not is the
-  # offer to fetch them.
   def diff_row(%{row: %{kind: :gap}, expanded: lines} = assigns) when is_list(lines) do
     assigns = assign(assigns, :lines, Enum.with_index(lines))
 
@@ -82,7 +80,6 @@ defmodule RailWeb.Components.DiffRow do
     """
   end
 
-  # The gutter sits outside the row, so its tint and its left border stay what the Diff pane draws.
   def diff_row(%{row: %{kind: :line}, gutter: true} = assigns) do
     ~H"""
     <div data-qa="diff_bracket_row" data-bracket={@bracket} class="diff-bracket-row">
@@ -101,8 +98,6 @@ defmodule RailWeb.Components.DiffRow do
   attr :line, :map, required: true
   attr :commentable, :boolean, default: false
 
-  # The styling is `assets/css/diff.css`'s, keyed off these attributes, because a
-  # large branch draws thousands of lines and each would otherwise carry it all.
   defp line(assigns) do
     hang = hang(assigns.line.text)
     assigns = assign(assigns, :hang, if(hang == 4, do: [], else: [style: "--hang: #{hang}ch"]))
@@ -118,8 +113,6 @@ defmodule RailWeb.Components.DiffRow do
           class="diff-comment-add"
         >+</button>
       </div>
-      <%!-- A flex row drops the whitespace between its children, which a `pre` cell
-      would otherwise draw as the blank lines the markup is written across. --%>
       <div class="diff-code" {@hang}>
         <.code text={@line.text} html={Map.get(@line, :html)} />
       </div>
@@ -130,8 +123,6 @@ defmodule RailWeb.Components.DiffRow do
   attr :text, :string, required: true
   attr :html, :string, default: nil
 
-  # Highlighting is allowed to fail, so the plain text is always the fallback and
-  # is escaped by being drawn rather than injected.
   defp code(assigns) do
     ~H"""
     <span :if={@html} class="diff-text">{raw(@html)}</span>
@@ -139,16 +130,12 @@ defmodule RailWeb.Components.DiffRow do
     """
   end
 
-  # Wrapped rows hang four columns past the indent. Tab stops are measured past the
-  # hang, so a line with a tab hangs by whole stops of four to keep its tabs in place.
   defp hang(text) do
     hang = indent(text, 0) + 4
 
     if :binary.match(text, "\t") == :nomatch, do: hang, else: div(hang + 3, 4) * 4
   end
 
-  # Columns, as drawn: Tailwind's preflight sets `tab-size: 4`, so a tab runs to the next
-  # stop of four. Bytes rather than characters, so a line that is not UTF-8 still measures.
   defp indent(<<" ", rest::binary>>, columns), do: indent(rest, columns + 1)
   defp indent(<<"\t", rest::binary>>, columns), do: indent(rest, div(columns, 4) * 4 + 4)
   defp indent(_rest, columns), do: columns

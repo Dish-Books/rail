@@ -17,7 +17,7 @@ defmodule Rail.Triage.Actions.TriageThread do
   import Rail.Triage.Utils.SettleThread
   import Rail.Triage.Utils.UpsertSlackMessage
 
-  alias Rail.Git
+  alias Rail.ChatImages
   alias Rail.Learnings
   alias Rail.Learnings.Schemas.Learning
   alias Rail.Mcp
@@ -62,12 +62,7 @@ defmodule Rail.Triage.Actions.TriageThread do
   defp run(%Thread{} = thread, token, started_at) do
     thread = Repo.preload(thread, [:project, slack_channel: :slack_workspace])
 
-    outcome =
-      try do
-        pass(thread, token, started_at)
-      after
-        _removed = Git.remove_worktree(thread.project.clone_path, Thread.worktree_path(thread))
-      end
+    outcome = pass(thread, token, started_at)
 
     finish(thread, outcome)
     :ok = release(thread, started_at)
@@ -75,7 +70,6 @@ defmodule Rail.Triage.Actions.TriageThread do
     case outcome do
       {:error, {:waiting_for_usage, resets_at}} -> {:waiting_for_usage, resets_at}
       {:error, {:mcp_unreachable, _names}} -> {:snooze, 30}
-      # A Send held the thread when the result came in; the messages and chat stay unread, so the retry reads them.
       {:error, :sending} -> {:snooze, 30}
       _ran_or_failed -> :ok
     end
@@ -88,8 +82,8 @@ defmodule Rail.Triage.Actions.TriageThread do
          {:ok, role} <- role(thread),
          :ok <- check_tools(thread, role),
          :ok <- write_files(thread),
-         {:ok, worktree} <- Git.checkout_detached_worktree(thread.project, Thread.worktree_path(thread)),
-         {:ok, _output} <- agent(thread, role, worktree, token),
+         checkout = Rail.k8s().seed_checkout,
+         {:ok, _output} <- agent(thread, role, checkout, token),
          %{rejected: []} = result <- Triage.read_triage(thread) || {:error, :unreadable} do
       Triage.sync_triage(thread, result, started_at)
     else
@@ -101,7 +95,6 @@ defmodule Rail.Triage.Actions.TriageThread do
     end
   end
 
-  # A forwarded thread has no Slack thread to read.
   defp backfill(%Thread{slack_channel: nil}), do: :ok
 
   defp backfill(%Thread{slack_channel: %{slack_workspace: workspace} = channel} = thread) do
@@ -153,10 +146,6 @@ defmodule Rail.Triage.Actions.TriageThread do
     end
   end
 
-  # A role's MCP servers are part of the pass, so a pass without them would draft a worse answer rather than fail: it is
-  # stopped here,
-  # saying what to fix before a retry. A server that did not answer is no
-  # failure: the pass is tried again until it does.
   defp check_tools(%Thread{project: project}, role) do
     case Mcp.check_run_tools(%RunContext{role: role, user: project.triage_user}) do
       :ok -> :ok
@@ -191,7 +180,7 @@ defmodule Rail.Triage.Actions.TriageThread do
     File.write!(Path.join(dir, "thread.md"), thread_file(thread, images))
     File.write!(Path.join(dir, "draft.json"), Jason.encode!(draft(thread), pretty: true))
     File.write!(Path.join(dir, "chat.md"), chat_file(thread))
-    :ok
+    ChatImages.write_folder(:triage, thread.id, dir, Enum.flat_map(thread.chat_messages, & &1.images))
   end
 
   defp image_file({%Message.Image{url: url} = image, n}, %Message{} = message, %Thread{} = thread, dir)
@@ -209,7 +198,7 @@ defmodule Rail.Triage.Actions.TriageThread do
 
   defp image_file({%Message.Image{} = image, _n}, _message, _thread, _dir), do: {:unreadable, image}
 
-  defp agent(%Thread{} = thread, role, worktree, token) do
+  defp agent(%Thread{} = thread, role, checkout, token) do
     prompt =
       Pipeline.build_prompt(context_snippet: brief(thread, role))
 
@@ -219,10 +208,16 @@ defmodule Rail.Triage.Actions.TriageThread do
         model: role.model,
         reasoning_effort: to_string(role.reasoning_effort || :high),
         system_prompt: role.system_prompt,
-        work_dir: worktree
+        work_dir: checkout
       )
 
-    Tools.run_agent(role, args, env: %{"RAIL_MCP_TOKEN" => token}, cd: worktree, timeout: @timeout)
+    Tools.run_agent(role, args,
+      env: %{"RAIL_MCP_TOKEN" => token},
+      cd: checkout,
+      mounts: [Thread.scratch_path(thread)],
+      result_path: Path.join(Thread.scratch_path(thread), "result.json"),
+      timeout: @timeout
+    )
   end
 
   defp finish(thread, {:ok, %Thread{}}),
@@ -245,7 +240,6 @@ defmodule Rail.Triage.Actions.TriageThread do
         from m in Message, where: m.thread_id == ^thread_id and is_nil(m.triaged_at) and m.inserted_at > ^started_at
       )
 
-    # A chat line sent while the pass ran is newer than the stamp, and gets a pass of its own.
     chatted? =
       Repo.exists?(
         from c in ChatMessage,
@@ -352,10 +346,13 @@ defmodule Rail.Triage.Actions.TriageThread do
 
   defp chat_file(%Thread{chat_messages: []}), do: "No chat yet.\n"
 
-  defp chat_file(%Thread{chat_messages: lines}) do
+  defp chat_file(%Thread{chat_messages: lines} = thread) do
     Enum.map_join(lines, "\n", fn
-      %ChatMessage{author: :person, user: user, text: text} -> "### #{person(user)}\n\n#{text}\n"
-      %ChatMessage{author: :agent, text: text} -> "### You\n\n#{text}\n"
+      %ChatMessage{author: :person, user: user} = line ->
+        "### #{person(user)}\n\n#{ChatImages.calculate_body(Thread.scratch_path(thread), line.text, line.images)}\n"
+
+      %ChatMessage{author: :agent, text: text} ->
+        "### You\n\n#{text}\n"
     end)
   end
 
@@ -365,12 +362,11 @@ defmodule Rail.Triage.Actions.TriageThread do
 
   defp brief(%Thread{} = thread, role) do
     dir = Thread.scratch_path(thread)
-    file = Path.join(dir, "result.json")
 
     String.trim("""
     Triage the #{Thread.link_label(thread)} in #{Path.join(dir, "thread.md")}. Images attached to a message are listed under it in thread.md with their paths: open every one before you judge the message, because a screenshot is often the report itself. Where thread.md says an attachment could not be read, the message still carried one, so never mark it as needing no response for having no text. Your working directory is a checkout of #{thread.project.name}'s default branch, and every path you read is under it.
 
-    Read #{Path.join(dir, "draft.json")}, the draft as it stands, with any edits a teammate made to the reply and the tickets, and #{Path.join(dir, "chat.md")}, your chat with the team so far. When the chat ends with a teammate's message, do what it asks and answer it: change only what it asks, and keep every other item, verdict and field exactly as draft.json has it, evidence and assumptions included. When no message is waiting, read the thread and draft the reply and the tickets.
+    Read #{Path.join(dir, "draft.json")}, the draft as it stands, with any edits a teammate made to the reply and the tickets, and #{Path.join(dir, "chat.md")}, your chat with the team so far, with the path of every picture a teammate attached under their message: open every one. When the chat ends with a teammate's message, do what it asks and answer it: change only what it asks, and keep every other item, verdict and field exactly as draft.json has it, evidence and assumptions included. When no message is waiting, read the thread and draft the reply and the tickets.
     #{forwarded(thread)}
     You are reading the code, not changing it: write no code, no tests and no files outside #{dir}, and never run a git command that writes. Run a single targeted check only where it settles a question reading cannot, and say in the evidence what you ran. Use any MCP tools you were offered for evidence only; never use one to post, reply, comment, create or change anything.
 
@@ -380,9 +376,8 @@ defmodule Rail.Triage.Actions.TriageThread do
 
     #{search(thread)}
     #{rules(thread, role)}
-    Writing #{file} is how you report, and it is the last thing you do. Write it with a heredoc, the body and its closing JSON line at column zero:
+    Handing your result in is how you report, and it is the last thing you do. Call `submit_result` with this object as `result`:
 
-    cat > #{file} <<'JSON'
     {
       "title": "one line naming what the thread is about",
       "message": "what you tell the team in the chat: what you found and what you changed, in two to five short sentences",
@@ -415,7 +410,6 @@ defmodule Rail.Triage.Actions.TriageThread do
         }
       ]
     }
-    JSON
 
     - List every message from thread.md under `messages`. `needs_response` is false for a message that asks and reports nothing, in its text or its images, with the one-line `reason`.
     - `items` is the whole list. Restate every item draft.json marks open or ignored under its key, and leave out an open item only to drop it or to merge it into another. Never restate a closed item: anything new about one is a new item with a new key. Raise none for a thread that needs no response: `"items": []` is the right answer then.
@@ -446,7 +440,6 @@ defmodule Rail.Triage.Actions.TriageThread do
         "first describing the problem in the thread's own words and then in the names you found in the code, before you decide none does. " <>
         "Open a likely match with `get_issue` and read it before you cite it, and give `existing_issue` exactly as the search showed it."
 
-  # People outside the team read an external channel's replies, so they never point into the tracker.
   defp tracked(%Thread{slack_channel: %{external: true}}),
     do:
       "the reply says the item is already tracked, without naming the issue or its identifier. Still fill in `existing_issue`: only teammates see it."
@@ -462,7 +455,6 @@ defmodule Rail.Triage.Actions.TriageThread do
     do:
       "One reply covers every item in the thread. Rail ends it with the links of the tickets it creates, so never write a link or a ticket identifier for a ticket you are drafting."
 
-  # A pass is not a run, so what it was given is not logged.
   defp rules(%Thread{messages: messages}, role) do
     case Learnings.retrieve_learnings(role, [Enum.map_join(messages, "\n\n", & &1.text)]) do
       [] ->

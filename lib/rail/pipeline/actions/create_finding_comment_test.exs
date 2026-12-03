@@ -45,7 +45,6 @@ defmodule Rail.Pipeline.Actions.CreateFindingCommentTest do
     %{task: task, finding: finding, elsewhere: elsewhere, ada: user_scope(user: ada), user_id: user_id}
   end
 
-  # The label and the quote are the finding's, never the client's.
   test "saves the comment on a piece, quoting it as the finding reads, for its author", %{
     task: %{id: task_id} = task,
     finding: %{id: finding_id} = finding,
@@ -147,5 +146,20 @@ defmodule Rail.Pipeline.Actions.CreateFindingCommentTest do
 
     assert_received {:finding_comments_changed, ^task_id}
     refute_received {:finding_comments_changed, _task_id}
+  end
+
+  test "a comment can be pictures alone, kept in the bucket for the task's agents", %{
+    task: task,
+    finding: finding,
+    ada: ada
+  } do
+    bucket = stub_bucket()
+    attrs = %{"finding_id" => finding.id, "piece" => "place", "index" => 0, "body" => ""}
+
+    assert {:ok, %FindingComment{body: "", images: [file]}} =
+             Pipeline.create_finding_comment(ada, task, attrs, [%{name: "here.png", data: "PNG"}])
+
+    assert file =~ ~r/\A[0-9a-f-]{36}\.png\z/
+    assert bucket_objects(bucket) == %{"tasks/#{task.id}/attachments/#{file}" => {"image/png", "PNG"}}
   end
 end

@@ -12,6 +12,7 @@ defmodule Rail.Tools.Schemas.OsProcess do
   alias Rail.Pipeline.Schemas.Task
   alias Rail.Roles.Schemas.Role
   alias Rail.Tools.Schemas.Backend
+  alias Rail.Tools.Schemas.Sandbox
   alias Rail.Types.EncryptedBinary
   alias Rail.Users.Schemas.User
 
@@ -27,47 +28,36 @@ defmodule Rail.Tools.Schemas.OsProcess do
     :failed
   ]
 
-  # An agent's CLI writes NDJSON for its backend to read; a setup script writes
-  # plain text for a person to read, and says how it went with its exit status.
-  @kinds [:agent, :setup, :ci]
+  @kinds [:agent, :setup, :ci, :check]
 
-  @runtimes [:local, :docker]
   @ended_reasons [:finished, :stopped, :handed_over, :timed_out, :out_of_memory, :killed, :failed_to_start]
 
   @primary_key {:id, UXID, autogenerate: true, prefix: "proc"}
   schema "os_processes" do
-    field :os_pid, :integer
     field :stream_path, :string
     field :status, Ecto.Enum, values: @statuses
     field :started_at, :utc_datetime_usec
     field :mcp_token_hash, :binary, redact: true
 
-    # How far into the stream the run's log has been written, in bytes, always on
-    # a line boundary. Whatever follows this process next starts reading here.
     field :stream_offset, :integer, default: 0
 
     field :kind, Ecto.Enum, values: @kinds, default: :agent
     field :command, :string
     field :exit_code, :integer
     field :deadline_at, :utc_datetime_usec
-    # The commit a CI process was run against.
     field :head_sha, :string
 
-    # Where it runs: beside Rail, or in a Docker container of its own that outlives Rail.
-    field :runtime, Ecto.Enum, values: @runtimes, default: :local
-    field :container_id, :string
-    # What it holds while it runs, fixed when it joined the line.
     field :reserved_cpus, Rail.Types.Cpus
+    field :reserved_memory_gb, :integer
+    field :platform, Ecto.Enum, values: [:web, :ios, :android], default: :web
     field :queued_at, :utc_datetime_usec
-    # How to start it, kept until it starts: it carries the turn's MCP token.
     field :launch, EncryptedBinary, redact: true
     field :ended_at, :utc_datetime_usec
     field :ended_reason, Ecto.Enum, values: @ended_reasons
-    # What was using the most memory when it was last looked at before being killed for it.
     field :memory_top, {:array, :map}
     belongs_to :stopped_by, User
-    # The account an agent turn runs on, stamped when it is placed, so its conversation stays there.
     belongs_to :backend, Backend
+    belongs_to :sandbox, Sandbox
 
     belongs_to :task, Task
     belongs_to :run, Run
@@ -78,7 +68,6 @@ defmodule Rail.Tools.Schemas.OsProcess do
   @cast_fields [
     :run_id,
     :task_id,
-    :os_pid,
     :stream_path,
     :status,
     :started_at,
@@ -89,16 +78,17 @@ defmodule Rail.Tools.Schemas.OsProcess do
     :exit_code,
     :deadline_at,
     :head_sha,
-    :runtime,
-    :container_id,
     :reserved_cpus,
+    :reserved_memory_gb,
+    :platform,
     :queued_at,
     :launch,
     :ended_at,
     :ended_reason,
     :memory_top,
     :stopped_by_id,
-    :backend_id
+    :backend_id,
+    :sandbox_id
   ]
 
   @required_fields [
@@ -126,15 +116,14 @@ defmodule Rail.Tools.Schemas.OsProcess do
   def command?(%__MODULE__{}), do: true
 
   @doc """
-  True for a worktree setup that runs beside its run's agent rather than ahead of it: Plan's, which plans while the
+  True for a setup that runs beside its run's agent rather than ahead of it: Plan's, which plans while the
   app is set up and drives it once it is. Such a setup is the run's only in name, so neither its place in the line nor
-  its exit says anything about the run. Takes the process with its run and the run's role loaded.
+  its exit says anything about the run. An engineer's `run_platform_check` is the same: its agent waits on it. Takes
+  the process with its run and the run's role loaded.
   """
+  def beside_agent?(%__MODULE__{kind: :check}), do: true
   def beside_agent?(%__MODULE__{kind: :setup, run: %Run{role: %Role{stage: :plan}}}), do: true
   def beside_agent?(%__MODULE__{}), do: false
-
-  @doc "Where a command process records the status it exited with."
-  def exit_path(%__MODULE__{stream_path: stream_path}), do: "#{stream_path}.exit"
 
   @doc """
   How a waiting process is to be started, as it was written when it joined the
@@ -154,14 +143,6 @@ defmodule Rail.Tools.Schemas.OsProcess do
   end
 
   def describe_memory_top(%__MODULE__{}), do: nil
-
-  @doc "True for a process that holds a reservation while it runs."
-  def sandboxed?(%__MODULE__{reserved_cpus: cpus}), do: is_number(cpus)
-
-  @doc """
-  The CPUs this process lacks against what is `free`, 0 when there are already enough.
-  """
-  def short_of(%__MODULE__{reserved_cpus: cpus}, %{cpus: free_cpus}), do: max(cpus - free_cpus, 0)
 
   @doc """
   How long this process has been going, in seconds.

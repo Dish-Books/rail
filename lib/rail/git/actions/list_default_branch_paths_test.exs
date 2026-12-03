@@ -11,11 +11,12 @@ defmodule Rail.Git.Actions.ListDefaultBranchPathsTest do
     git!(remote, ["add", "."])
     git!(remote, ["commit", "-m", "add enter_stage"])
 
-    clone = create_temp_git_repo(prefix: "rail_paths_clone")
+    project = %Project{id: "prj_paths_#{System.unique_integer([:positive])}", default_branch: "main"}
+    clone = create_temp_git_repo(dir: Project.clone_path(project))
     git!(clone, ["remote", "add", "origin", remote])
     git!(clone, ["fetch", "origin", "main"])
 
-    %{project: %Project{default_branch: "main", clone_path: clone}, remote: remote, clone: clone}
+    %{project: project, remote: remote, clone: clone}
   end
 
   test "gives back only the paths on the fetched default branch", %{project: project, remote: remote, clone: clone} do
@@ -47,15 +48,21 @@ defmodule Rail.Git.Actions.ListDefaultBranchPathsTest do
   end
 
   test "is nil for a clone that has never fetched the default branch" do
-    clone = create_temp_git_repo(prefix: "rail_paths_unfetched")
+    project = %Project{id: "prj_paths_unfetched_#{System.unique_integer([:positive])}", default_branch: "main"}
+    create_temp_git_repo(dir: Project.clone_path(project))
 
-    assert Git.list_default_branch_paths(%Project{default_branch: "main", clone_path: clone}, ["tracked.txt"]) == nil
+    assert Git.list_default_branch_paths(project, ["tracked.txt"]) == nil
   end
 
-  test "is nil for a clone_path that does not exist" do
+  test "is nil for a project Rail has no clone of and cannot clone" do
+    stub(Git, :ensure_clone, &call_original(Git, :ensure_clone, [&1]))
+    Req.Test.stub(Rail.GitHub.Client, &Req.Test.json(&1, %{"token" => "ghs_token"}))
+
     project = %Project{
-      default_branch: "main",
-      clone_path: "/tmp/rail_paths_missing_#{System.unique_integer([:positive])}"
+      id: "prj_paths_missing_#{System.unique_integer([:positive])}",
+      github_repo: "example/nowhere",
+      github_installation_id: 1,
+      default_branch: "main"
     }
 
     assert Git.list_default_branch_paths(project, ["lib/rail/pipeline/enter_stage.ex"]) == nil

@@ -68,7 +68,6 @@ defmodule Rail.Learnings.Workers.CollectPullRequest do
     end
   end
 
-  # A bot's comment, or a review approved with nothing said, is nobody's correction.
   defp people(items) do
     Enum.filter(items, fn item ->
       get_in(item, ["user", "type"]) != "Bot" and is_binary(item["body"]) and String.trim(item["body"]) != ""

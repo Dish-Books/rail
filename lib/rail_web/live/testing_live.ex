@@ -7,6 +7,7 @@ defmodule RailWeb.TestingLive do
 
   alias Rail.Issues
   alias Rail.Issues.Schemas.Issue
+  alias Rail.Issues.Schemas.TestingScenario
   alias Rail.Scope
 
   on_mount {RailWeb.UserAuth, {:require_tab, :testing}}
@@ -22,7 +23,6 @@ defmodule RailWeb.TestingLive do
     comments: [:author_user, replies: :author_user]
   ]
 
-  # The usual longest gap between a double click's two clicks, so the second lands on the loading screen.
   @advance_ms 500
 
   def mount(_params, _session, socket) do
@@ -47,6 +47,7 @@ defmodule RailWeb.TestingLive do
       |> assign(:upload_targets, %{})
       |> assign(:add_rev, 0)
       |> assign(:reason_dialog, nil)
+      |> assign(:remove_dialog, nil)
       |> assign(:writing_timer, nil)
       |> allow_upload(:testing_images,
         accept: [".png", ".jpg", ".jpeg", ".gif", ".webp"],
@@ -59,7 +60,6 @@ defmodule RailWeb.TestingLive do
     {:ok, socket}
   end
 
-  # The open ticket is in the URL, so it can be linked to. A notice outlives only the patch its action made.
   def handle_params(params, _uri, socket) do
     notice = socket.assigns.notice
 
@@ -144,8 +144,6 @@ defmodule RailWeb.TestingLive do
               <.notice :if={@notice} notice={@notice} issue={@issue} />
 
               <section :if={@issue} id="testing-scenarios" class="space-y-4">
-                <%!-- One form, so each note's paste reaches the upload through its own form and every change reaches
-                     save_testing. The upload input comes first while the ticket is editable: an upload reports through it. --%>
                 <form id={"testing-form-#{@issue.id}"} phx-change="save_testing" class="space-y-4">
                   <.live_file_input
                     :if={@editable}
@@ -282,7 +280,6 @@ defmodule RailWeb.TestingLive do
                   </ol>
                 </form>
 
-                <%!-- One line, retyped in seconds, so a reconnect leaves it empty rather than send it per keystroke. --%>
                 <form
                   :if={@in_queue}
                   id={"testing-add-scenario-#{@issue.id}-#{@add_rev}"}
@@ -347,11 +344,16 @@ defmodule RailWeb.TestingLive do
       identifier={@reason_dialog.identifier}
       error={@reason_dialog.error}
     />
+
+    <.remove_scenario_dialog
+      :if={@remove_dialog}
+      issue_id={@remove_dialog.issue_id}
+      scenario={@remove_dialog.scenario}
+      number={@remove_dialog.number}
+    />
     """
   end
 
-  # A picture belongs to the scenario whose note had focus as it was picked or pasted, recorded as the upload starts.
-  # One the form cannot take comes straight back out, with why.
   def handle_event("save_testing", %{"_target" => ["testing_images"]}, socket) do
     {socket, error} = refuse_images(socket, :testing_images)
     %{uploads: %{testing_images: upload}, upload_targets: targets, image_scenario_id: target} = socket.assigns
@@ -370,10 +372,8 @@ defmodule RailWeb.TestingLive do
     {:noreply, save(socket, params["issue_id"], &Issues.save_testing_place(&1, &2, %{testing_device: device}))}
   end
 
-  # Recovery on a disabled ticket names the device field and leaves its value out, as it does any disabled field.
   def handle_event("save_testing", _recovered_or_unknown, socket), do: {:noreply, socket}
 
-  # The segmented control sends only its value, so a pick belongs to the ticket shown when it was made.
   def handle_event("save_place", params, %{assigns: %{issue: %Issue{id: issue_id}}} = socket) do
     attrs = Map.take(params, ["testing_environment", "testing_platform"])
     {:noreply, save(socket, issue_id, &Issues.save_testing_place(&1, &2, attrs))}
@@ -384,8 +384,25 @@ defmodule RailWeb.TestingLive do
   end
 
   def handle_event("remove_scenario", %{"issue_id" => issue_id, "scenario_id" => scenario_id}, socket) do
-    {:noreply, save(socket, issue_id, &Issues.remove_testing_scenario(&1, &2, scenario_id))}
+    %{editable: editable, advancing: advancing} = socket.assigns
+
+    case shown_scenario(socket, issue_id, scenario_id) do
+      {%TestingScenario{} = scenario, number} when editable and is_nil(advancing) ->
+        if TestingScenario.holds_details?(scenario),
+          do: {:noreply, assign(socket, :remove_dialog, %{issue_id: issue_id, scenario: scenario, number: number})},
+          else: {:noreply, remove(socket, issue_id, scenario_id)}
+
+      _not_shown_or_not_editable ->
+        {:noreply, remove(socket, issue_id, scenario_id)}
+    end
   end
+
+  def handle_event("confirm_remove_scenario", %{"issue_id" => issue_id, "scenario_id" => scenario_id}, socket) do
+    socket = socket |> assign(:remove_dialog, nil) |> remove(issue_id, scenario_id)
+    {:noreply, socket}
+  end
+
+  def handle_event("close_remove_scenario", _params, socket), do: {:noreply, assign(socket, :remove_dialog, nil)}
 
   def handle_event("add_scenario", %{"issue_id" => issue_id, "title" => title}, socket) do
     socket = save(socket, issue_id, &Issues.add_testing_scenario(&1, &2, title))
@@ -399,8 +416,6 @@ defmodule RailWeb.TestingLive do
     {:noreply, save(socket, issue_id, &Issues.remove_testing_image(&1, &2, scenario_id, url))}
   end
 
-  # Mark tested on a ticket in the queue with no scenarios asks for the reason first, and the dialog's submit comes back
-  # with it. A ticket another tab finished falls through to the clause below and its notice.
   def handle_event(
         "mark_tested",
         %{"issue_id" => issue_id} = params,
@@ -417,8 +432,6 @@ defmodule RailWeb.TestingLive do
     {:noreply, assign(socket, :reason_dialog, %{issue_id: issue.id, identifier: issue.identifier, error: nil})}
   end
 
-  # A second click arrives after the first moved the page on, so it names the ticket it was meant for.
-  # While the loading screen shows, a click sent from the old buttons falls to the clause below.
   def handle_event(
         event,
         %{"issue_id" => issue_id} = params,
@@ -435,19 +448,16 @@ defmodule RailWeb.TestingLive do
     socket =
       case result do
         {:ok, finished} ->
-          # The ticket after it in the queue, or the first other one when it was last or already gone.
           next =
             queue |> Enum.drop_while(&(&1.id != issue.id)) |> Enum.at(1) || Enum.find(queue, &(&1.id != issue.id))
 
           sent = if event == "send_to_triage", do: %{for: next && next.id, sent: finished, identifier: issue.identifier}
           label = if next, do: "Opening #{next.identifier}...", else: "Updating the queue..."
-          # A double click's second click lands on this screen, not on the next ticket's buttons.
           advancing = %{from: issue.id, to: next, label: label}
           Process.send_after(self(), {:advance, advancing}, @advance_ms)
 
           socket |> assign(:notice, sent) |> assign(:advancing, advancing) |> assign(:reason_dialog, nil)
 
-        # A reason left blank keeps the dialog open with why, and opens it when another tab took the last scenario.
         {:error, %Ecto.Changeset{} = changeset} ->
           dialog = %{issue_id: issue.id, identifier: issue.identifier, error: changeset_message(changeset)}
           assign(socket, :reason_dialog, dialog)
@@ -464,13 +474,10 @@ defmodule RailWeb.TestingLive do
 
   def handle_event("close_tested_reason", _params, socket), do: {:noreply, assign(socket, :reason_dialog, nil)}
 
-  # Leaving a note shows the note saved last, which another tester's save may have replaced.
   def handle_event("notes_blurred", _params, socket), do: {:noreply, update(socket, :notes_rev, &(&1 + 1))}
 
   def handle_event(event, _params, socket) when event in ["mark_tested", "send_to_triage"], do: {:noreply, socket}
 
-  # A ticket reaching Done joins the queue, and one leaving it drops out, from whatever wrote it. The open ticket is
-  # read again when it or a relative changed, and blockers only when it or a blocker did.
   def handle_info({event, changed_id}, socket) when event in [:issue_changed, :issue_created] do
     %{issue: issue, blockers: blockers} = socket.assigns
     blocker_ids = for %{issue: %Issue{id: id}} <- (blockers && blockers.blocked_by ++ blockers.blocks) || [], do: id
@@ -498,7 +505,6 @@ defmodule RailWeb.TestingLive do
     {:noreply, load(socket)}
   end
 
-  # The two-hour wait ends with no write to broadcast it, so the page's own timer reads the ticket again.
   def handle_info({:writing_ended, issue_id}, socket) do
     socket =
       if match?({{^issue_id, _deadline}, _ref}, socket.assigns.writing_timer),
@@ -509,7 +515,6 @@ defmodule RailWeb.TestingLive do
     {:noreply, socket}
   end
 
-  # Only the move its own action set off: a row opened since cleared it.
   def handle_info({:advance, advancing}, %{assigns: %{advancing: advancing}} = socket) do
     {:noreply, push_patch(socket, to: if(advancing.to, do: ~p"/testing/#{advancing.to.id}", else: ~p"/testing"))}
   end
@@ -519,22 +524,17 @@ defmodule RailWeb.TestingLive do
     {:noreply, socket}
   end
 
-  # The navigation hook, the issue dialog, other tickets' notes and comments, other projects' cycles and a move a row
-  # click cancelled say things this page has no use for.
   def handle_info(_message, socket), do: {:noreply, socket}
 
-  # An answer read for a ticket the page no longer shows is dropped.
   def handle_async(:blockers, {:ok, {issue_id, blockers}}, %{assigns: %{issue: %Issue{id: issue_id}}} = socket) do
     {:noreply, assign(socket, :blockers, blockers)}
   end
 
   def handle_async(:blockers, _stale_or_failed, socket), do: {:noreply, socket}
 
-  # The picture shows from the browser's copy until the tracker holds it, then from the ticket.
   def handle_async({:testing_image, ref, name}, result, socket) do
     socket = socket |> cancel_upload(:testing_images, ref) |> update(:upload_targets, &Map.delete(&1, ref))
 
-    # A stored picture's ticket is read again on the broadcast its save sent, so only a refusal is this clause's.
     socket =
       case result do
         {:ok, {:ok, _saved}} ->
@@ -546,6 +546,9 @@ defmodule RailWeb.TestingLive do
         {:ok, {:error, :writing_scenarios}} ->
           assign(socket, :image_error, "#{name} was not added: Rail is still writing scenarios.")
 
+        {:ok, {:error, :scenario_gone}} ->
+          assign(socket, :image_error, "#{name} was not added: that scenario was removed.")
+
         _failed ->
           assign(socket, :image_error, "Couldn't add #{name}. Try adding it again.")
       end
@@ -553,8 +556,6 @@ defmodule RailWeb.TestingLive do
     {:noreply, socket}
   end
 
-  # Kept until the tracker has it, so its preview stays on its scenario meanwhile. One started on a ticket the page has
-  # moved on from has no scenario left to go to.
   def handle_progress(:testing_images, %{done?: true} = entry, socket) do
     %{issue: issue, current_scope: scope, upload_targets: targets} = socket.assigns
     name = entry.client_name
@@ -640,6 +641,15 @@ defmodule RailWeb.TestingLive do
     """
   end
 
+  defp notice(%{notice: %{reason: :scenario_gone}} = assigns) do
+    ~H"""
+    <div id="testing-notice" class={notice_class()}>
+      <.icon name="pi-info-fill" class="size-4 text-slate-400 mt-0.5" />
+      <span>That scenario is no longer on {@notice.identifier}. Nothing was changed.</span>
+    </div>
+    """
+  end
+
   defp notice(assigns) do
     ~H"""
     <div
@@ -658,7 +668,6 @@ defmodule RailWeb.TestingLive do
 
   defp changeset_message(%Ecto.Changeset{errors: [{_field, {message, _opts}} | _rest]}), do: message
 
-  # A save the debounce flushed as another row opened still belongs to the ticket it was typed on.
   defp save(socket, issue_id, action) do
     %{issue: shown, queue: queue, current_scope: scope} = socket.assigns
     shown? = match?(%Issue{id: ^issue_id}, shown)
@@ -690,23 +699,27 @@ defmodule RailWeb.TestingLive do
     end
   end
 
+  defp remove(socket, issue_id, scenario_id),
+    do: save(socket, issue_id, &Issues.remove_testing_scenario(&1, &2, scenario_id))
+
+  defp shown_scenario(%{assigns: %{issue: %Issue{id: issue_id, testing_scenarios: scenarios}}}, issue_id, scenario_id),
+    do: scenarios |> Enum.with_index(1) |> Enum.find(fn {scenario, _number} -> scenario.id == scenario_id end)
+
+  defp shown_scenario(_socket, _issue_id, _scenario_id), do: nil
+
   defp finished_label(%Issue{state: :done, testing_state: :tested}), do: "was already marked tested"
   defp finished_label(%Issue{state: :done, testing_state: :sent_to_triage}), do: "was already sent to triage"
   defp finished_label(_moved_or_gone), do: "is no longer in Done"
 
-  # Shown only out of the queue, where a Done ticket is Tested or Sent to triage.
   defp lock_label(%Issue{state: :done}), do: "Testing finished"
   defp lock_label(_not_done), do: "Not in Done"
 
-  # The ticket the URL names, else the one already open, else the first in the queue. It stays open once it leaves the
-  # queue; only a patch, which selects again, moves on from it.
   defp load(socket, mode \\ :keep) do
     socket = load_queue(socket)
     %{queue: queue, selected_id: selected_id, current_scope: scope, issue: shown} = socket.assigns
     open_id = if mode == :keep and shown, do: shown.id
     id = selected_id || open_id || (List.first(queue) && List.first(queue).id)
 
-    # A ticket in a project the user cannot open is one that does not exist, as far as they can tell.
     issue =
       with id when is_binary(id) <- id,
            {:ok, issue} <- Issues.get_issue(id, preload: @preload),
@@ -719,17 +732,32 @@ defmodule RailWeb.TestingLive do
     same? = issue != nil and shown != nil and issue.id == shown.id
     socket = socket |> assign(:issue, issue) |> assign_issue_flags()
 
-    # A picture or a reason started on another ticket, or on one testing has finished, has nowhere left to go.
     socket =
       if same? and socket.assigns.in_queue,
-        do: socket,
-        else: socket |> assign(:upload_targets, %{}) |> assign(:image_scenario_id, nil) |> assign(:reason_dialog, nil)
+        do: refresh_remove_dialog(socket),
+        else:
+          socket
+          |> assign(:upload_targets, %{})
+          |> assign(:image_scenario_id, nil)
+          |> assign(:reason_dialog, nil)
+          |> assign(:remove_dialog, nil)
 
     socket = if same?, do: socket, else: socket |> assign(:blockers, nil) |> read_blockers() |> read_cycles()
     schedule_writing_end(socket)
   end
 
-  # One timer per ticket and wait, so a ticket asked for again after a later merge gets a timer of its own.
+  defp refresh_remove_dialog(%{assigns: %{remove_dialog: %{issue_id: issue_id, scenario: %{id: scenario_id}}}} = socket) do
+    with true <- socket.assigns.editable,
+         {%TestingScenario{} = scenario, number} <- shown_scenario(socket, issue_id, scenario_id),
+         true <- TestingScenario.holds_details?(scenario) do
+      assign(socket, :remove_dialog, %{issue_id: issue_id, scenario: scenario, number: number})
+    else
+      _closed -> assign(socket, :remove_dialog, nil)
+    end
+  end
+
+  defp refresh_remove_dialog(socket), do: socket
+
   defp schedule_writing_end(%{assigns: %{issue: %Issue{id: id} = issue, writing: true, writing_timer: timer}} = socket) do
     deadline = Issue.calculate_writing_deadline(issue)
 
@@ -788,7 +816,6 @@ defmodule RailWeb.TestingLive do
   defp mark_title(%Issue{} = issue, false),
     do: if(Issue.can_mark_tested?(issue), do: nil, else: "Mark tested is for when every scenario passed")
 
-  # Read once connected and only when the open ticket or a blocker changes, so a testing save never reads them.
   defp read_blockers(%{assigns: %{issue: %Issue{} = issue}} = socket) do
     if connected?(socket) do
       start_async(socket, :blockers, fn ->

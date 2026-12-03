@@ -49,7 +49,6 @@ defmodule Rail.Pipeline.Actions.CreateDiffCommentTest do
              })
   end
 
-  # Review comments can be left until cleanup, after Finish review included; after it the worktree is gone.
   test "saves during Review and after the review is finished, and refuses a cleaned-up task", %{task: task, ada: ada} do
     attrs = %{path: "lib/a.ex", line_kind: :added, line: 1, line_text: "x", filter: :branch, body: "Name it."}
     {:ok, review} = Pipeline.update_task(task, %{stage: :review})
@@ -104,7 +103,6 @@ defmodule Rail.Pipeline.Actions.CreateDiffCommentTest do
              Pipeline.create_diff_comment(ada, task, attrs)
   end
 
-  # Every page the author has open on the task shows what Send would send.
   test "tells the author's pages on the task, and nobody else's", %{
     task: task,
     task_id: task_id,
@@ -121,5 +119,26 @@ defmodule Rail.Pipeline.Actions.CreateDiffCommentTest do
 
     {:error, _blank} = Pipeline.create_diff_comment(ada, task, %{attrs | body: " "})
     refute_receive {:diff_comments_changed, ^task_id}
+  end
+
+  test "a comment can be pictures alone, kept in the bucket for the task's agents, and only pictures", %{
+    task: task,
+    ada: ada
+  } do
+    bucket = stub_bucket()
+    attrs = %{path: "lib/a.ex", line_kind: :added, line: 1, line_text: "x", filter: :branch, body: " "}
+
+    assert {:ok, %DiffComment{body: "", images: [file]}} =
+             Pipeline.create_diff_comment(ada, task, Map.put(attrs, :images, ["forged.png"]), [
+               %{name: "Shot.PNG", data: "PNG"}
+             ])
+
+    assert file =~ ~r/\A[0-9a-f-]{36}\.png\z/
+    assert bucket_objects(bucket) == %{"tasks/#{task.id}/attachments/#{file}" => {"image/png", "PNG"}}
+
+    assert {:error, %Ecto.Changeset{errors: [body: _blank]}} = Pipeline.create_diff_comment(ada, task, attrs)
+
+    assert {:error, :not_an_image} =
+             Pipeline.create_diff_comment(ada, task, attrs, [%{name: "notes.pdf", data: "PDF"}])
   end
 end

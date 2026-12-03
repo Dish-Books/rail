@@ -21,7 +21,6 @@ defmodule Rail.Repo.Migrations.CreateCycles do
              exclude: ~s|gist (project_id WITH =, daterange(starts_on, ends_on, '[]') WITH &&)|
            )
 
-    # Numbered as `assign_issue_number` numbers issues, under a lock keyed on this table and the project.
     execute(
       """
       CREATE FUNCTION assign_cycle_number() RETURNS trigger LANGUAGE plpgsql AS $$

@@ -18,12 +18,15 @@ defmodule Rail.Mcp.Utils.RunToolDemoStart do
   for the next change to start the clock.
   """
 
+  import Rail.Mcp.Utils.DeviceTake
   import Rail.Mcp.Utils.NamedBrowser
 
   alias Rail.Issues.Schemas.Issue
+  alias Rail.Pipeline
   alias Rail.Pipeline.Schemas.Task
   alias Rail.Repo
   alias Rail.Tools
+  alias Rail.Tools.Schemas.OsProcess
 
   @doc """
   Begins recording the browser `arguments["browser"]` names on `task`, discarding
@@ -31,8 +34,10 @@ defmodule Rail.Mcp.Utils.RunToolDemoStart do
   """
   def run_tool_demo_start(%Task{} = task, arguments, opts) do
     with false <- Issue.skips_step?(Repo.preload(task, :issue).issue, :demo),
+         nil <- device_take(task, opts[:os_process]),
          {:ok, name} <- filmed(task, arguments, opts) do
       _discarded = Tools.stop_browser_recording(task)
+      {:ok, _demo} = Pipeline.start_demo_take(task, :web)
       {:ok, recording} = Tools.start_browser_recording(task, name)
 
       with "" <> frame <- Tools.get_browser_frame(task, name), do: send(recording, {:browser_frame, task.id, name, frame})
@@ -40,12 +45,29 @@ defmodule Rail.Mcp.Utils.RunToolDemoStart do
       {:ok, "Recording. Everything from here is in the video, so do the walkthrough you rehearsed."}
     else
       true -> {:refused, "Not recording: the demo is off for this task's workflow, so it has no demo."}
+      {:idle, platform} -> device(task, Keyword.fetch!(opts, :os_process), platform)
+      {:recording, platform, _elapsed_ms} -> device(task, Keyword.fetch!(opts, :os_process), platform)
       refused -> refused
     end
   end
 
-  # A take of a browser nobody connected would record nothing, and the agent would
-  # only learn so once the run ended.
+  defp device(%Task{} = task, %OsProcess{} = os_process, platform) do
+    folder = Task.platform_folder(task, "demo", platform)
+    for name <- ["frames", "frames.jsonl"], do: File.rm_rf!(Path.join(folder, name))
+
+    case Tools.run_device(os_process, "record-start", file: Path.join(folder, "take.mp4")) do
+      {:ok, _output} ->
+        {:ok, _demo} = Pipeline.start_demo_take(task, platform, DateTime.utc_now())
+        {:ok, "Recording the device's screen. Everything from here is in the video, so do the walkthrough you rehearsed."}
+
+      {:error, {:failed, output}} ->
+        {:refused, "Not recording: the device could not record. Call device_connect first. It said: #{output}"}
+
+      {:error, reason} ->
+        {:error, reason}
+    end
+  end
+
   defp filmed(task, arguments, opts) do
     with {:ok, name, _session} <- named_browser(task, arguments, opts), do: {:ok, name}
   end

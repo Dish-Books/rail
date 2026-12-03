@@ -106,7 +106,6 @@ defmodule RailWeb.Components.ReviewStatus do
       >
         Open the fix plan
       </button>
-      <%!-- The engineer's conversation is read beside the Plan item, which the page itself opens. --%>
       <button
         :if={@phase in [:blocked, :stalled, :ci_failed]}
         type="button"
@@ -199,7 +198,6 @@ defmodule RailWeb.Components.ReviewStatus do
      "#{plural(assigns.counts.fixed, "finding")} fixed, #{assigns.counts.dismissed} not fixing.#{pr}"}
   end
 
-  # What the engineer asked, or what it failed on, in its own words.
   defp detail(%{phase: :blocked, question: question}), do: question
   defp detail(%{phase: :stalled, error: error}), do: error
   defp detail(_assigns), do: nil

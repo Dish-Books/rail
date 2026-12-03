@@ -55,6 +55,25 @@ defmodule RailWeb.Components.DiffCommentListTest do
     refute html =~ "diff_comment_group_resolved"
   end
 
+  test "a comment's pictures are counted under its words", %{groups: [unsent | _rest]} do
+    [%{comment: comment} = row] = unsent.rows
+
+    count = fn images ->
+      group = %{unsent | rows: [%{row | comment: %{comment | images: images}}]}
+
+      (&DiffCommentList.diff_comment_list/1)
+      |> render_component(groups: [group], target: nil)
+      |> Floki.parse_fragment!()
+      |> Floki.find("[data-qa=diff_comment_pictures]")
+      |> Floki.text()
+      |> String.trim()
+    end
+
+    assert count.(["a.png"]) == "1 picture"
+    assert count.(["a.png", "b.png"]) == "2 pictures"
+    assert count.([]) == ""
+  end
+
   test "says so when there are none" do
     assert render_component(&DiffCommentList.diff_comment_list/1, groups: [], target: nil) =~
              "Nobody has commented on this diff yet."
@@ -108,8 +127,6 @@ defmodule RailWeb.Components.DiffCommentListTest do
              document |> Floki.find("[data-qa='diff_comment_list_author']") |> Enum.map(&String.trim(Floki.text(&1)))
   end
 
-  # The name is the part a reader looks for, so it is not squeezed into the
-  # line label, changed mark and file name.
   test "someone else's name has a line of its own, apart from the line and file", %{groups: groups} do
     [_unsent, %{rows: [%{comment: sent}]} = sent_group | _resolved] = groups
     dana = %User{login: "dana", name: "Dana Reyes"}

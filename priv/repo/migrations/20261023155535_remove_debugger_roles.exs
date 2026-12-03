@@ -1,9 +1,6 @@
 defmodule Rail.Repo.Migrations.RemoveDebuggerRoles do
   use Ecto.Migration
 
-  # The debugger stage is gone, with its roles and their runs. A rule people set for the debugger alone is retired
-  # rather than left with no roles, which would read as every role's. A task still parked at Debugger would be left
-  # at a stage Rail no longer knows, so the deploy waits until none is.
   def up do
     %{rows: parked} = repo().query!("SELECT id FROM tasks WHERE stage = 'debugger' ORDER BY id")
 

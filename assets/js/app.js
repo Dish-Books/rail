@@ -24,6 +24,7 @@ import { IssueTitle } from "./hooks/issue_title";
 import { JumpToLine } from "./hooks/jump_to_line";
 import { LocalResetTime } from "./hooks/local_reset_time";
 import { LocalTime } from "./hooks/local_time";
+import { MarkdownPaste } from "./hooks/markdown_paste";
 import { MenuKeys } from "./hooks/menu_keys";
 import { ScrollSelectedTab } from "./hooks/scroll_selected_tab";
 import { Shortcuts } from "./hooks/shortcuts";
@@ -32,8 +33,6 @@ import { SketchesToggle } from "./hooks/sketches_toggle";
 import { StartFocus } from "./hooks/start_focus";
 import { StatusMenu } from "./hooks/status_menu";
 import { Theme } from "./hooks/theme";
-import { TodosDrop } from "./hooks/todos_drop";
-import { readOpen, TodosOpen } from "./hooks/todos_open";
 import { blockRepeatClicks } from "./no_repeat";
 import { recordDrops } from "./socket_drops";
 
@@ -66,24 +65,16 @@ const Hooks = {
   IssueTitle,
   ImagePaste,
   IssueDescription,
-  TodosDrop,
-  TodosOpen,
+  MarkdownPaste,
   StartFocus,
   SketchesToggle
 };
 
 const csrfToken = document.querySelector("meta[name='csrf-token']")?.getAttribute("content");
 const drops = recordDrops(window);
-// One object, which LiveView adds each join's _mounts and _track_static to, so the server's CONNECTED line carries
-// them beside the last drop.
 const socketParams = { _csrf_token: csrfToken };
 const liveSocket = new LiveSocket("/live", Socket, {
-  // Read on every join, so a reconnect and the next page both show the panel as this browser left it.
-  params: () =>
-    Object.assign(socketParams, drops.params(), {
-      todos_open: readOpen(window.localStorage),
-      time_zone: Intl.DateTimeFormat().resolvedOptions().timeZone
-    }),
+  params: () => Object.assign(socketParams, drops.params()),
   logger: drops.logger,
   hooks: Hooks
 });
@@ -93,7 +84,6 @@ blockRepeatClicks(document);
 
 topbar.config({ barColors: { 0: "#6366f1" }, shadowColor: "rgba(0, 0, 0, 0)" });
 window.addEventListener("phx:page-loading-start", (info) => {
-  // An "error" load is a lost connection, which this bar does not report.
   if (info.detail.kind !== "error") topbar.show(250);
 });
 window.addEventListener("phx:page-loading-stop", () => topbar.hide());

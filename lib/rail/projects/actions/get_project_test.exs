@@ -16,8 +16,7 @@ defmodule Rail.Projects.Actions.GetProjectTest do
                github_repo: repo,
                github_installation_id: 11_223,
                key: "RC",
-               default_branch: "main",
-               clone_path: "/tmp/get"
+               default_branch: "main"
              })
 
     assert {:ok, %Project{id: ^project_id, name: "Rail Core"}} =

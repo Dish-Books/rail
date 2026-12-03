@@ -164,7 +164,6 @@ defmodule RailWeb.Components.IssuePicker do
     {:noreply, applied(socket, issue, Issues.edit_issue(scope, issue, %{"parent_id" => nil}))}
   end
 
-  # Only an issue the menu shows can be picked.
   def handle_event("pick", %{"issue_id" => issue_id}, socket) do
     %{current_scope: scope, issue: issue, kind: kind} = socket.assigns
 
@@ -261,7 +260,6 @@ defmodule RailWeb.Components.IssuePicker do
 
   defp reason_text(_not_found, %Issue{identifier: identifier}), do: "#{identifier} is no longer in this project."
 
-  # Properties shows one parent, so its line keeps a plain id like the others there.
   defp trigger_id(:parent, _id), do: "issue-parent"
   defp trigger_id(_relation, id), do: "#{id}-trigger"
 

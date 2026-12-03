@@ -1,0 +1,14 @@
+{
+  "url": "wss://rail.dishbooks.com/sandbox/socket",
+  "host_token": "FROM SETTINGS › HOSTS",
+  "access_client_id": "FROM TERRAFORM, see docs/mac-host.md",
+  "access_client_secret": "FROM TERRAFORM, see docs/mac-host.md",
+  "slots": 1,
+  "developer_dir": "/Applications/Xcode.app/Contents/Developer",
+  "env": {
+    "PATH": "/opt/rail/bin:/opt/rail/mise/shims:/opt/rail/android/platform-tools:/opt/rail/android/emulator:/opt/rail/android/cmdline-tools/latest/bin:/opt/homebrew/opt/openjdk@21/bin:/opt/homebrew/bin:/opt/homebrew/sbin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin",
+    "MISE_DATA_DIR": "/opt/rail/mise",
+    "ANDROID_HOME": "/opt/rail/android",
+    "JAVA_HOME": "/opt/homebrew/opt/openjdk@21"
+  }
+}

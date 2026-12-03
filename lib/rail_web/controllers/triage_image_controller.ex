@@ -10,7 +10,6 @@ defmodule RailWeb.TriageImageController do
         conn
         |> put_resp_content_type(mimetype, nil)
         |> put_resp_header("cache-control", "private, max-age=3600")
-        # Someone posted the file, so an SVG opened on its own must not run script as Rail.
         |> put_resp_header("x-content-type-options", "nosniff")
         |> put_resp_header("content-security-policy", "sandbox")
         |> send_resp(200, body)

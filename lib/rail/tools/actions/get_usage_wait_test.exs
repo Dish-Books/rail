@@ -12,8 +12,6 @@ defmodule Rail.Tools.Actions.GetUsageWaitTest do
   alias Rail.Tools.Schemas.OsProcess
 
   setup %{project: project} do
-    # A role's prompt is read from the project's clone, which another test may have made, so reading it here
-    # would spawn git: these see no prompt file on the default branch, as when there is no clone.
     stub(Rail.Git, :read_default_branch_file, fn _project, path -> {:error, "fatal: path '#{path}' does not exist"} end)
 
     unique = System.unique_integer([:positive])
@@ -41,8 +39,8 @@ defmodule Rail.Tools.Actions.GetUsageWaitTest do
         %{
           issue_id: issue.id,
           stage: :engineer,
-          worktree_name: "wait-#{unique}",
-          worktree_path: Path.join(dir, "worktree"),
+          branch_name: "wait-#{unique}",
+          checkout_path: Path.join(dir, "worktree"),
           scratch_path: Path.join(dir, "scratch")
         },
         project.id
@@ -52,11 +50,9 @@ defmodule Rail.Tools.Actions.GetUsageWaitTest do
     {:ok, run} =
       Pipeline.create_run(%{task_id: task.id, role_id: role.id, status: :starting, started_at: DateTime.utc_now()})
 
-    # One clock for the whole test, so a reset and the one expected of it never fall either side of a second.
     now = DateTime.utc_now()
     at = fn hours -> now |> DateTime.shift(hour: hours) |> DateTime.truncate(:second) end
 
-    # A signed-in account offering the role's model, each window `{label, percent left, hours to its reset}`.
     ready_backend = fn windows, attrs ->
       usage =
         Enum.map(windows, fn {label, left, hours} ->
@@ -123,8 +119,7 @@ defmodule Rail.Tools.Actions.GetUsageWaitTest do
     %{id: home_id} = home = ready_backend.([], %{label: "home"})
     reset = at.(5)
 
-    stub(Tools, :spawn_os_process, fn _executable, _args, _opts -> {:ok, nil, 4260} end)
-    stub(FollowerSupervisor, :start_follower, fn _os_process, _opts -> {:ok, self()} end)
+    stub(FollowerSupervisor, :start_follower, fn _os_process -> {:ok, self()} end)
     assert {:ok, %OsProcess{id: first_id, backend_id: ^home_id}} = Tools.start_os_process(run, ["2"])
 
     OsProcess |> Repo.get!(first_id) |> OsProcess.changeset(%{status: :finished}) |> Repo.update!()

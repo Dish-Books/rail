@@ -8,12 +8,11 @@ defmodule Rail.Learnings.Actions.CurateLearnings do
   import Ecto.Query
   import Rail.Learnings.Utils.ApplyProposal
   import Rail.Learnings.Utils.BroadcastLearningsChanged
+  import Rail.Learnings.Utils.BuildRulesFile
   import Rail.Learnings.Utils.EnqueueEmbedding
   import Rail.Learnings.Utils.EnqueuePullRequests
   import Rail.Learnings.Utils.RunCuratorRole
-  import Rail.Learnings.Utils.WriteRulesFile
 
-  alias Rail.Git
   alias Rail.Learnings.Schemas.CuratorPass
   alias Rail.Learnings.Schemas.Learning
   alias Rail.Learnings.Schemas.LearningProposal
@@ -43,14 +42,7 @@ defmodule Rail.Learnings.Actions.CurateLearnings do
     now = DateTime.utc_now()
     pass = Repo.insert!(%CuratorPass{project_id: project_id, started_at: now})
     since = if last, do: last.started_at, else: DateTime.shift(now, day: -1)
-    checkout = Path.join(project.clone_path, ".worktrees/curator-#{pass.id}")
-
-    outcome =
-      try do
-        run(project, pass, since, checkout)
-      after
-        _removed = Git.remove_worktree(project.clone_path, checkout)
-      end
+    outcome = run(project, pass, since, Rail.k8s().seed_checkout)
 
     case outcome do
       :ok ->
@@ -80,7 +72,6 @@ defmodule Rail.Learnings.Actions.CurateLearnings do
 
     try do
       with {:ok, _queued} <- enqueue_pull_requests(project, since),
-           {:ok, checkout} <- Git.checkout_detached_worktree(project, checkout),
            :ok <- write_files(project, dir, observations, since),
            {:ok, result} <- run_curator_role(project, dir, brief(project, dir, checkout)) do
         fold(project, pass, observations, result)
@@ -93,7 +84,7 @@ defmodule Rail.Learnings.Actions.CurateLearnings do
   defp write_files(%Project{} = project, dir, observations, since) do
     File.rm_rf!(dir)
     File.mkdir_p!(dir)
-    write_rules_file(project, Path.join(dir, "rules.md"))
+    File.write!(Path.join(dir, "rules.md"), build_rules_file(project))
     File.write!(Path.join(dir, "proposals.md"), proposals_file(project))
     File.write!(Path.join(dir, "observations.md"), observations_file(observations))
     File.write!(Path.join(dir, "broken.md"), broken_file(project, since))
@@ -105,7 +96,7 @@ defmodule Rail.Learnings.Actions.CurateLearnings do
     pending =
       Repo.all(
         from p in LearningProposal,
-          where: p.project_id == ^project_id and p.status == :pending,
+          where: p.project_id == ^project_id and p.status == :pending and is_nil(p.support_conversation_id),
           order_by: [asc: p.inserted_at],
           preload: :learning
       )
@@ -191,7 +182,6 @@ defmodule Rail.Learnings.Actions.CurateLearnings do
         |> Enum.filter(&backed?/1)
         |> Enum.each(&activate/1)
 
-        # After activation, so a rule this pass confirmed is active and waits on a person to retire.
         delete_provisional_retires(project_id)
 
         Repo.update_all(from(o in Observation, where: o.id in ^MapSet.to_list(read)), set: [curator_pass_id: pass_id])
@@ -203,8 +193,6 @@ defmodule Rail.Learnings.Actions.CurateLearnings do
     :ok
   end
 
-  # The curator's word is an agent's, so a proposal naming anything outside this
-  # project, or anything this pass did not read, is dropped whole, as is one already waiting.
   defp propose(%{"action" => action} = attrs, project_id, pass_id, read, rules, pending) when is_binary(action) do
     action = Enum.find(@proposed, &(Atom.to_string(&1) == action))
     subject = attrs["learning"]
@@ -230,7 +218,6 @@ defmodule Rail.Learnings.Actions.CurateLearnings do
         })
         |> Repo.insert!()
 
-      # A sighting that already made or joined a rule stays that rule's source; the proposal keeps it as evidence.
       if action == :add do
         Repo.update_all(from(o in Observation, where: o.id in ^evidence and is_nil(o.learning_id)),
           set: [learning_id: learning.id]
@@ -251,17 +238,14 @@ defmodule Rail.Learnings.Actions.CurateLearnings do
     |> MapSet.new(&same/1)
   end
 
-  # What makes two proposals the same: a merge or rewrite drafts a new rule each time, so its targets are what it is about.
   defp same(%LearningProposal{action: action, target_ids: targets}) when action in [:merge, :rewrite],
     do: same(action, nil, targets)
 
   defp same(%LearningProposal{action: action, learning_id: id, target_ids: targets}), do: same(action, id, targets)
 
-  # An add drafting a new rule has nothing to be the same as but its wording, which an agent rewords.
   defp same(:add, nil, _targets), do: make_ref()
   defp same(action, id, targets), do: {action, id, MapSet.new(targets)}
 
-  # An add names a provisional rule to confirm, or drafts a new one; so do merge and rewrite.
   defp subject(:add, id, _attrs, _project_id, rules, _targets) when is_binary(id) do
     if Map.get(rules, id) == :provisional, do: {:ok, Repo.get!(Learning, id)}, else: :foreign
   end
@@ -306,7 +290,6 @@ defmodule Rail.Learnings.Actions.CurateLearnings do
     }
   end
 
-  # A sighting of a pending draft is more evidence for its add, which is what can activate it.
   defp link(%{"observation" => id, "outcome" => "link", "learning" => learning_id}, project_id, read, rules)
        when is_binary(id) and is_binary(learning_id) do
     if MapSet.member?(read, id) and Map.has_key?(rules, learning_id) do
@@ -315,7 +298,7 @@ defmodule Rail.Learnings.Actions.CurateLearnings do
       case Repo.one(
              from p in LearningProposal,
                where: p.project_id == ^project_id and p.learning_id == ^learning_id,
-               where: p.action == :add and p.status == :pending,
+               where: p.action == :add and p.status == :pending and is_nil(p.support_conversation_id),
                limit: 1
            ) do
         %LearningProposal{} = proposal ->
@@ -341,8 +324,6 @@ defmodule Rail.Learnings.Actions.CurateLearnings do
     tasks >= @auto_tasks
   end
 
-  # No person confirmed a provisional rule, so one a pass proposed retiring is deleted, its proposals with it, and its
-  # sightings and findings let go of it. An active rule's retire waits on a person, and a task's waits on its merge.
   defp delete_provisional_retires(project_id) do
     learnings =
       Repo.all(
@@ -357,7 +338,6 @@ defmodule Rail.Learnings.Actions.CurateLearnings do
     :ok
   end
 
-  # A rule retired since its add was proposed stays retired.
   defp activate(%LearningProposal{id: id} = proposal) do
     case apply_proposal(Scope.for_system(), proposal) do
       {:ok, _applied} ->
@@ -385,8 +365,6 @@ defmodule Rail.Learnings.Actions.CurateLearnings do
   defp string(_missing), do: nil
 
   defp brief(%Project{} = project, dir, checkout) do
-    result = Path.join(dir, "result.json")
-
     String.trim("""
     You are #{project.name}'s curator. Once a day you read what Rail has seen since your last pass and propose how the project's rules should change. People decide; you propose. Two things take effect without a person: an add you back with sightings from three or more tasks, which Rail activates itself, and a retire of a provisional rule, which Rail deletes. Retiring an active rule waits on a person.
 
@@ -398,7 +376,7 @@ defmodule Rail.Learnings.Actions.CurateLearnings do
     - broken.md, findings raised against a rule a run was given anyway.
     - rejected.md, what people turned down this month. Do not propose it again.
 
-    #{checkout} is a checkout of the default branch. Read it to check whether the code a rule names still exists. Change nothing in it, and write no file but #{result}.
+    #{checkout} is a checkout of the default branch. Read it to check whether the code a rule names still exists. Change nothing in it, and write no file.
 
     Every rule is an instruction to every run that meets it, so a bad one costs every run it reaches and a missing one costs a person correcting the same thing again.
 
@@ -412,9 +390,8 @@ defmodule Rail.Learnings.Actions.CurateLearnings do
     - A rule given to runs and broken anyway is not working. Rewrite it so it is followed, or promote it out of the knowledge base to somewhere it is enforced or always read.
     - Propose a calibration rule, which says what review should not raise, only when people dismissed the same kind of finding again and again.
 
-    Write #{result} with a heredoc, the closing JSON line at column zero:
+    Hand your result in last: call `submit_result` with this object as `result`:
 
-    cat > #{result} <<'JSON'
     {
       "outcomes": [
         {"observation": "obs_...", "outcome": "link", "learning": "lrn_..."},
@@ -430,7 +407,6 @@ defmodule Rail.Learnings.Actions.CurateLearnings do
         {"action": "promote", "learning": "lrn_...", "promote_to": "credo_check", "summary": "broken 3 times", "evidence": []}
       ]
     }
-    JSON
 
     - An observation you make the evidence of a proposal needs no outcome of its own.
     - `kind` is convention, decision, environment, product, design, qa or calibration. A calibration rule says what review should not raise.

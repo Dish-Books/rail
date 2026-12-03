@@ -1,6 +1,7 @@
 defmodule Rail.Projects.Schemas.ProjectTest do
   use Rail.DataCase, async: true
 
+  alias Rail.Projects.Schemas.PlatformSettings
   alias Rail.Projects.Schemas.Project
   alias Rail.Repo
 
@@ -12,9 +13,17 @@ defmodule Rail.Projects.Schemas.ProjectTest do
              github_repo: ["can't be blank"],
              github_installation_id: ["can't be blank"],
              default_branch: ["can't be blank"],
-             key: ["can't be blank"],
-             clone_path: ["can't be blank"]
+             key: ["can't be blank"]
            } = errors_on(changeset)
+  end
+
+  test "a project's clone is Rail's cache of it, named by its id" do
+    assert Project.clone_path(%Project{id: "prj_cached"}) == Path.join([Rail.cache_root(), "projects", "prj_cached"])
+  end
+
+  test "a project's .env is set on its own, never cast with its settings" do
+    refute Ecto.Changeset.changed?(Project.changeset(%Project{}, %{env_file: "FOO=1\n"}), :env_file)
+    assert Ecto.Changeset.get_change(Project.env_file_changeset(%Project{}, "FOO=1\n"), :env_file) == "FOO=1\n"
   end
 
   test "changeset validates default_branch cannot be blank" do
@@ -34,8 +43,7 @@ defmodule Rail.Projects.Schemas.ProjectTest do
       github_repo: "example/rail-app",
       github_installation_id: 12_345,
       default_branch: "main",
-      key: "RAIL",
-      clone_path: "/tmp/rail"
+      key: "RAIL"
     }
 
     changeset = Project.changeset(%Project{}, attrs)
@@ -65,8 +73,7 @@ defmodule Rail.Projects.Schemas.ProjectTest do
         name: "No Team",
         github_repo: "example/no-team-#{System.unique_integer([:positive])}",
         github_installation_id: 1,
-        default_branch: "main",
-        clone_path: "/tmp/no-team"
+        default_branch: "main"
       })
     end
   end
@@ -79,8 +86,7 @@ defmodule Rail.Projects.Schemas.ProjectTest do
       github_repo: repo,
       github_installation_id: 99_001,
       default_branch: "main",
-      key: "P1",
-      clone_path: "/tmp/p1"
+      key: "P1"
     }
 
     assert {:ok, %Project{github_repo: ^repo}} =
@@ -94,5 +100,66 @@ defmodule Rail.Projects.Schemas.ProjectTest do
              |> Repo.insert()
 
     assert %{github_repo: ["has already been taken"]} = errors_on(changeset)
+  end
+
+  test "each platform's settings: web's are the project's own, a mobile one's its embed or none" do
+    project = %Project{
+      setup_script: "bin/setup",
+      ci_command: "mise run ci",
+      ci_timeout_minutes: 30,
+      ci_reserved_cpus: 2,
+      ci_reserved_memory_gb: 4,
+      platform_settings: [
+        %PlatformSettings{platform: :ios, toolchain_command: "bin/ios", env: %{"A" => "1"}}
+      ]
+    }
+
+    assert %{
+             platform: :web,
+             setup_script: "bin/setup",
+             toolchain_command: nil,
+             reserved_cpus: 2,
+             reserved_memory_gb: 4,
+             env: %{}
+           } =
+             Project.platform_settings(project, :web)
+
+    assert %{
+             platform: :ios,
+             toolchain_command: "bin/ios",
+             env: %{"A" => "1"},
+             reserved_cpus: nil,
+             reserved_memory_gb: nil
+           } =
+             Project.platform_settings(project, :ios)
+
+    refute Map.has_key?(Project.platform_settings(project, :ios), :id)
+
+    assert %{platform: :android, ci_command: nil, ci_timeout_minutes: 30, reserved_cpus: nil} =
+             Project.platform_settings(project, :android)
+  end
+
+  test "the Mac's cache command is iOS's toolchain, then Android's, each once, and none without them" do
+    settings = &%PlatformSettings{platform: &1, toolchain_command: &2}
+
+    assert Project.mac_cache_command(%Project{platform_settings: []}) == nil
+    assert Project.mac_cache_command(%Project{platform_settings: [settings.(:android, "")]}) == nil
+
+    assert Project.mac_cache_command(%Project{platform_settings: [settings.(:android, "b"), settings.(:ios, "a")]}) ==
+             "a && b"
+
+    assert Project.mac_cache_command(%Project{platform_settings: [settings.(:android, "a"), settings.(:ios, "a")]}) ==
+             "a"
+  end
+
+  test "a platform's settings are given once, and each path rule needs a glob and a platform" do
+    changeset =
+      Project.changeset(%Project{}, %{
+        "platform_paths" => "mobile/ios/** ios\nlonely",
+        "platform_settings" => [%{"platform" => "ios"}, %{"platform" => "ios"}]
+      })
+
+    assert %{platform_settings: ["has a platform twice"]} = errors_on(changeset)
+    assert [%{valid?: true}, %{valid?: false}] = changeset.changes.platform_paths
   end
 end

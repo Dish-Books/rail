@@ -28,8 +28,8 @@ defmodule Rail.Pipeline.Actions.StartPlanRunTest do
   alias Rail.Tools.Schemas.OsProcess
   alias Rail.Users
 
-  # Its own project, because starting a run adds a worktree to its clone.
-  # The smallest plan the structure allows: one decision, one card and one criterion, and no data changes.
+  @moduletag :real_update_plan_branch
+
   @plan """
   ## Implementation plan
 
@@ -64,18 +64,15 @@ defmodule Rail.Pipeline.Actions.StartPlanRunTest do
 
   setup do
     scope = system_scope()
-    clone_path = Path.join(System.tmp_dir!(), "rail_start_plan_#{System.unique_integer([:positive])}")
-    on_exit(fn -> File.rm_rf(clone_path) end)
     Req.Test.stub(Rail.GitHub.Client, &Req.Test.json(&1, %{"token" => "ghs_token"}))
 
-    {:ok, project} =
+    {:ok, %Project{id: project_id} = project} =
       Projects.create_project(scope, %{
         name: "Start Plan Project",
         github_repo: "org/start-plan",
         github_installation_id: 7002,
         key: "SPL",
-        default_branch: "main",
-        clone_path: clone_path
+        default_branch: "main"
       })
 
     roles =
@@ -101,9 +98,7 @@ defmodule Rail.Pipeline.Actions.StartPlanRunTest do
         description: "Attachments follow their source document"
       })
 
-    # Git is only ever asked through Rail.Git, so a worktree is a plain directory where the task says it goes, on the
-    # commit whose sha is all a's, and the repo has no prompts of its own.
-    stub(Git, :get_or_create_worktree, fn %Project{clone_path: ^clone_path}, %Task{worktree_path: path} ->
+    stub(Git, :get_or_create_checkout, fn %Project{id: ^project_id}, %Task{checkout_path: path} ->
       File.mkdir_p!(path)
       {:ok, path}
     end)
@@ -112,11 +107,26 @@ defmodule Rail.Pipeline.Actions.StartPlanRunTest do
       %{head_sha: String.duplicate("a", 40), dirty_digest: String.duplicate("0", 64)}
     end)
 
-    stub(Git, :read_default_branch_file, fn %Project{clone_path: ^clone_path}, path ->
+    stub(Git, :read_default_branch_file, fn %Project{id: ^project_id}, path ->
       {:error, "fatal: path '#{path}' does not exist in 'refs/remotes/origin/main'"}
     end)
 
     %{project: project, roles: roles, issue: issue}
+  end
+
+  test "the page loads Rail's kit from the copy in the task's scratch folder", %{issue: issue} do
+    test_pid = self()
+
+    expect(Tools, :start_os_process, fn %Run{} = run, ["-p", prompt | _flags] ->
+      send(test_pid, {:prompt, prompt})
+      {:ok, %OsProcess{task_id: run.task_id, run: run, task: run.task}}
+    end)
+
+    assert {:ok, %OsProcess{task_id: task_id}} = Pipeline.start_plan_run(system_scope(), issue)
+    %Task{scratch_path: scratch_path} = Repo.get!(Task, task_id)
+    assert_received {:prompt, prompt}
+    assert prompt =~ ~s(<script src="file://#{scratch_path}/design-kit/tailwind.js"></script>)
+    refute prompt =~ "http://localhost"
   end
 
   test "creates the task at Plan, queues its advance and spawns one process that has its plan checked", %{
@@ -125,7 +135,6 @@ defmodule Rail.Pipeline.Actions.StartPlanRunTest do
   } do
     Phoenix.PubSub.subscribe(Rail.PubSub, "pipeline")
     stub(RailWeb.Endpoint, :url, fn -> "https://rail.example.com" end)
-    kit = "http://localhost:#{RailWeb.Endpoint.config(:http)[:port]}/design-kit"
 
     Repo.insert!(%Comment{
       issue_id: issue_id,
@@ -153,8 +162,7 @@ defmodule Rail.Pipeline.Actions.StartPlanRunTest do
       assert prompt =~ "Nothing is saved yet."
       assert prompt =~ "title: Attachments follow their source document"
       assert prompt =~ ~s(<comment author="Ana")
-      assert prompt =~ ~s(<script src="#{kit}/tailwind.js"></script>)
-      assert prompt =~ ~s(<link rel="stylesheet" href="#{kit}/phosphor.css">)
+      assert prompt =~ ~s(<link rel="stylesheet" href="file://#{run.task.scratch_path}/design-kit/phosphor.css">)
 
       refute "--agents" in argv
       refute prompt =~ "may come from a CDN"
@@ -166,15 +174,13 @@ defmodule Rail.Pipeline.Actions.StartPlanRunTest do
     assert {:ok, %OsProcess{task_id: task_id, run: %Run{role_id: ^role_id}}} =
              Pipeline.start_plan_run(system_scope(), issue)
 
-    assert %Task{stage: :plan, worktree_path: worktree_path, scratch_path: scratch_path} = Repo.get!(Task, task_id)
-    assert File.dir?(worktree_path)
-    assert File.dir?(Path.join(scratch_path, "design"))
+    assert %Task{stage: :plan, checkout_path: checkout_path} = Repo.get!(Task, task_id)
+    assert File.dir?(checkout_path)
     assert [%Run{role_id: ^role_id}] = Repo.all(from r in Run, where: r.task_id == ^task_id)
     assert_enqueued(worker: AdvanceTrackerState, args: %{issue_id: issue_id})
     assert_received {:pipeline_changed, ^task_id}
   end
 
-  # Plan draws its options from the running app at the app's own fidelity, never from the code alone.
   test "the brief has Plan look at the running app first and draw each option as the real screen", %{issue: issue} do
     expect(Tools, :start_os_process, fn %Run{} = run, ["-p", prompt | _rest] ->
       %Task{scratch_path: scratch} = Repo.get!(Task, run.task_id)
@@ -188,13 +194,33 @@ defmodule Rail.Pipeline.Actions.StartPlanRunTest do
       assert prompt =~ "open its screenshot beside the reference picture of the screen it changes"
       assert prompt =~ "If the browser cannot start, Rail fails the plan"
       refute prompt =~ "design from the code's templates"
+      refute prompt =~ "support_read"
       {:ok, %OsProcess{task_id: run.task_id, run: run, task: run.task}}
     end)
 
     assert {:ok, %OsProcess{}} = Pipeline.start_plan_run(system_scope(), issue)
   end
 
-  test "a worktree that cannot be made leaves no task, no owner and broadcasts nothing", %{issue: %{id: issue_id} = issue} do
+  test "an issue made from a support conversation has Plan read it with support_read before writing", %{
+    project: project,
+    issue: issue
+  } do
+    conversation = support_conversation(project)
+    issue = issue |> Ecto.Changeset.change(support_conversation_id: conversation.id) |> Repo.update!()
+
+    expect(Tools, :start_os_process, fn %Run{} = run, ["-p", prompt | _rest] ->
+      assert prompt =~
+               "This issue was created from a customer's support conversation. Read it with `support_read` before " <>
+                 "you write anything"
+
+      refute prompt =~ "Two bugs."
+      {:ok, %OsProcess{task_id: run.task_id, run: run, task: run.task}}
+    end)
+
+    assert {:ok, %OsProcess{}} = Pipeline.start_plan_run(system_scope(), issue)
+  end
+
+  test "a checkout that cannot be made leaves no task, no owner and broadcasts nothing", %{issue: %{id: issue_id} = issue} do
     Phoenix.PubSub.subscribe(Rail.PubSub, "pipeline")
     Phoenix.PubSub.subscribe(Rail.PubSub, "issues")
     test_pid = self()
@@ -206,21 +232,19 @@ defmodule Rail.Pipeline.Actions.StartPlanRunTest do
         email: "plan-starter@example.com"
       })
 
-    # The worktree is made before the task is recorded, so its id is only known from the attempt. No transaction is
-    # open while git fetches, so nothing is recorded or claimed yet in here.
-    expect(Git, :get_or_create_worktree, fn _project, task ->
-      send(test_pid, {:worktree_for, task.id})
+    expect(Git, :get_or_create_checkout, fn _project, task ->
+      send(test_pid, {:checkout_for, task.id})
       refute Repo.in_transaction?()
       refute Repo.exists?(from t in Task, where: t.issue_id == ^task.issue_id)
       assert %Issue{owner_user_id: nil} = Repo.get!(Issue, task.issue_id)
 
       {:error,
-       "Failed to create worktree at #{task.worktree_path} (git worktree add exited 128): fatal: not a git repository"}
+       "Failed to create worktree at #{task.checkout_path} (git worktree add exited 128): fatal: not a git repository"}
     end)
 
-    assert {:error, {:worktree_failed, _reason}} = Pipeline.start_plan_run(Scope.for_user(starter), issue)
+    assert {:error, {:checkout_failed, _reason}} = Pipeline.start_plan_run(Scope.for_user(starter), issue)
 
-    assert_received {:worktree_for, task_id}
+    assert_received {:checkout_for, task_id}
     refute_received {:pipeline_changed, ^task_id}
     refute_received {:issue_changed, ^issue_id}
     refute Repo.exists?(from t in Task, where: t.issue_id == ^issue.id)
@@ -230,41 +254,33 @@ defmodule Rail.Pipeline.Actions.StartPlanRunTest do
     refute_enqueued(worker: SyncIssue)
   end
 
-  # Plan reads and writes before it needs the app, so it starts at once and the setup joins the line behind it.
-  test "a project with a worktree setup script starts the Plan agent at once, with the setup beside it", %{
+  test "a project with a setup script starts the Plan agent at once, with the setup beside it", %{
     project: project,
     roles: %{plan: %Role{id: role_id}},
     issue: issue
   } do
-    {:ok, _project} = Projects.update_project(system_scope(), project, %{worktree_setup_script: "bin/setup"})
+    {:ok, _project} = Projects.update_project(system_scope(), project, %{setup_script: "bin/setup"})
     test_pid = self()
 
-    expect(Tools, :start_os_process, fn %Run{role_id: ^role_id, task: %Task{worktree_slot: slot}} = run, _argv ->
-      assert is_integer(slot)
+    expect(Tools, :start_os_process, fn %Run{role_id: ^role_id} = run, _argv ->
       send(test_pid, :agent)
       {:ok, %OsProcess{kind: :agent, task_id: run.task_id, run: run, task: run.task}}
     end)
 
-    expect(Tools, :start_command_process, fn %Run{role_id: ^role_id, task: %Task{worktree_slot: slot}} = run,
-                                             :setup,
-                                             "./bin/setup",
-                                             _opts ->
-      assert is_integer(slot)
+    expect(Tools, :start_command_process, fn %Run{role_id: ^role_id} = run, :setup, "./bin/setup", _opts ->
       assert_received :agent
       {:ok, %OsProcess{kind: :setup, task_id: run.task_id, run: run}}
     end)
 
     assert {:ok, %OsProcess{kind: :agent, task_id: task_id}} = Pipeline.start_plan_run(system_scope(), issue)
     assert [%Run{role_id: ^role_id, status: :running}] = Repo.all(from r in Run, where: r.task_id == ^task_id)
-    assert %Task{worktree_slot: slot} = Repo.get!(Task, task_id)
-    assert is_integer(slot)
   end
 
   test "a setup script that cannot start fails the plan, whose agent keeps working", %{
     project: project,
     issue: issue
   } do
-    {:ok, _project} = Projects.update_project(system_scope(), project, %{worktree_setup_script: "bin/setup"})
+    {:ok, _project} = Projects.update_project(system_scope(), project, %{setup_script: "bin/setup"})
 
     expect(Tools, :start_os_process, fn run, _argv ->
       {:ok, %OsProcess{kind: :agent, task_id: run.task_id, run: run, task: run.task}}
@@ -274,7 +290,7 @@ defmodule Rail.Pipeline.Actions.StartPlanRunTest do
 
     assert {:ok, %OsProcess{kind: :agent, task_id: task_id}} = Pipeline.start_plan_run(system_scope(), issue)
 
-    assert [%Run{status: :running, error: "The worktree setup script could not start (:enoent)." <> rest}] =
+    assert [%Run{status: :running, error: "The setup script could not start (:enoent)." <> rest}] =
              Repo.all(from r in Run, where: r.task_id == ^task_id)
 
     assert rest =~ "never from the code alone, so the plan failed"
@@ -290,7 +306,7 @@ defmodule Rail.Pipeline.Actions.StartPlanRunTest do
       Pipeline.create_run(%{task_id: task.id, role_id: role.id, status: :running, started_at: DateTime.utc_now()})
 
     reject(&Tools.start_os_process/2)
-    reject(Git, :get_or_create_worktree, 2)
+    reject(Git, :get_or_create_checkout, 2)
 
     assert {:error, :task_exists} = Pipeline.start_plan_run(system_scope(), issue)
 
@@ -304,9 +320,9 @@ defmodule Rail.Pipeline.Actions.StartPlanRunTest do
     {:ok, starter} =
       Users.register_oauth_user(%{github_id: "gh_plan_racer", login: "plan-racer", email: "plan-racer@example.com"})
 
-    expect(Git, :get_or_create_worktree, fn _project, task ->
+    expect(Git, :get_or_create_checkout, fn _project, task ->
       {:ok, _theirs} = Pipeline.create_task(Repo.preload(issue, :project), :plan)
-      {:ok, task.worktree_path}
+      {:ok, task.checkout_path}
     end)
 
     reject(&Tools.start_os_process/2)
@@ -323,28 +339,26 @@ defmodule Rail.Pipeline.Actions.StartPlanRunTest do
     roles: %{plan: role},
     issue: issue
   } do
-    {:ok, task} = Pipeline.create_task(Repo.preload(issue, :project), :plan)
+    {:ok, %Task{id: task_id} = task} = Pipeline.create_task(Repo.preload(issue, :project), :plan)
     on_exit(fn -> File.rm_rf(task.scratch_path) end)
-    worktree_path = Path.join(task.scratch_path, "worktree")
-    File.mkdir_p!(worktree_path)
-    {:ok, task} = Pipeline.update_task(task, %{worktree_path: worktree_path})
+    checkout_path = Path.join(task.scratch_path, "worktree")
+    Enum.each([checkout_path, checkout_path <> ".git"], &File.mkdir_p!/1)
+    {:ok, task} = Pipeline.update_task(task, %{checkout_path: checkout_path})
 
     {:ok, _ticket} = Pipeline.save_plan(task, %{title: "Attachments follow", description: "Body."})
-    design = Path.join(task.scratch_path, "design")
-    File.mkdir_p!(design)
-
-    for key <- ["rows", "panel"] do
-      File.write!(Path.join(design, "#{key}.html"), "<h1>#{key}</h1>")
-      File.write!(Path.join(design, "#{key}.png"), "png")
-      {:ok, _option} = Pipeline.save_design_option(task, %{key: key, title: String.capitalize(key), summary: "S."})
-    end
-
-    File.write!(Path.join(design, "picked"), "rows")
+    put_design(task, [%{key: "rows", title: "Rows"}, %{key: "panel", title: "Panel"}], picked: "rows")
     {:ok, _plan} = Pipeline.save_plan(task, %{plan: @plan, design: "rows"})
 
-    {:ok, %Run{id: run_id} = run} = Pipeline.start_or_resume_run(task, role, worktree_path)
+    {:ok, %Run{id: run_id} = run} = Pipeline.start_or_resume_run(task, role, checkout_path)
+    test_pid = self()
+
+    expect(Git, :fast_forward_branch, fn %Project{}, %Task{id: ^task_id} ->
+      send(test_pid, :fast_forwarded)
+      {:ok, :up_to_date}
+    end)
 
     expect(Tools, :start_os_process, fn %Run{id: ^run_id} = spawned, ["-p", prompt | _rest] = argv ->
+      assert_received :fast_forwarded
       assert prompt =~ "- The ticket: Attachments follow"
       assert prompt =~ "- Design options: Rows (rows), Panel (panel)"
       assert prompt =~ "- The human picked rows."

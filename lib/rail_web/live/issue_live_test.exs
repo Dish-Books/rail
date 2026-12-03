@@ -7,6 +7,7 @@ defmodule RailWeb.IssueLiveTest do
 
   alias Rail.Git
   alias Rail.Issues
+  alias Rail.Issues.Schemas.ChatMessage
   alias Rail.Issues.Schemas.Comment
   alias Rail.Issues.Schemas.Issue
   alias Rail.Issues.Workers.LinkTrackerUrl
@@ -19,18 +20,17 @@ defmodule RailWeb.IssueLiveTest do
   alias Rail.Repo
   alias Rail.Roles
   alias Rail.Scope
+  alias Rail.Storage.Clients.ObjectStorage
   alias Rail.Tools
   alias Rail.Tools.Schemas.OsProcess
   alias Rail.Users
   alias Rail.Workflows.Schemas.Workflow
   alias Rail.Workflows.Schemas.WorkflowDefinition
 
+  setup {Req.Test, :verify_on_exit!}
+
   setup %{conn: conn, project: project} do
-    # A role's prompt is read from the project's clone, which another test may have made, so reading it here
-    # would spawn git: these see no prompt file on the default branch, as when there is no clone. A deleted task
-    # takes its worktree and branch in that clone with it.
     stub(Git, :read_default_branch_file, fn _project, path -> {:error, "fatal: path '#{path}' does not exist"} end)
-    stub(Git, :remove_worktree, fn _clone_path, _worktree_path -> :ok end)
     stub(Git, :delete_branch, fn _clone_path, _branch -> :ok end)
 
     {:ok, user} =
@@ -43,9 +43,7 @@ defmodule RailWeb.IssueLiveTest do
 
     {:ok, user} = Users.update_user(system_scope(), user, %{project_ids: [project.id]})
 
-    # An issue with no task looks for a pull request to start at Review on, which no test here has unless it says.
     stub(Issues, :link_pull_request, fn _scope, _issue -> {:ok, nil} end)
-    # Blockers are read only when a test here asks.
     stub(Issues, :get_blockers, fn _issues -> %{} end)
 
     %{conn: log_in_user(conn, user), user: user, project: project}
@@ -113,7 +111,6 @@ defmodule RailWeb.IssueLiveTest do
         next_run_at: ~U[2026-10-12 09:00:00Z]
       })
 
-    # The byline reads when the issue was opened.
     stub(DateTime, :utc_now, fn -> ~U[2026-10-12 08:00:00.000000Z] end)
 
     issue =
@@ -139,7 +136,6 @@ defmodule RailWeb.IssueLiveTest do
 
     assert has_element?(view, "#issue-owner", "Unassigned")
 
-    # Only a workflow change on this issue's project reloads it.
     Phoenix.PubSub.broadcast(Rail.PubSub, "workflows", {:workflows_changed, "prj_elsewhere"})
 
     workflow
@@ -209,7 +205,6 @@ defmodule RailWeb.IssueLiveTest do
 
     teammate |> Ecto.Changeset.change(project_ids: [project.id]) |> Repo.update!()
 
-    # Only people who can open the issue are offered: admins and those granted its project.
     person = fn login, attrs ->
       {:ok, other} =
         Users.register_oauth_user(%{
@@ -401,7 +396,7 @@ defmodule RailWeb.IssueLiveTest do
       })
       |> Repo.insert!()
 
-    expect(Git, :get_or_create_worktree, fn _project, task -> {:ok, task.worktree_path} end)
+    expect(Git, :get_or_create_checkout, fn _project, task -> {:ok, task.checkout_path} end)
 
     expect(Tools, :start_os_process, fn %Run{} = run, _argv ->
       {:ok, %OsProcess{task_id: run.task_id, run: run}}
@@ -436,7 +431,7 @@ defmodule RailWeb.IssueLiveTest do
       })
       |> Repo.insert!()
 
-    expect(Git, :get_or_create_worktree, fn _project, task -> {:ok, task.worktree_path} end)
+    expect(Git, :get_or_create_checkout, fn _project, task -> {:ok, task.checkout_path} end)
     expect(Tools, :start_os_process, fn %Run{} = run, _argv -> {:ok, %OsProcess{task_id: run.task_id, run: run}} end)
 
     assert {:ok, view, _html} = live(conn, ~p"/issues/#{issue.identifier}")
@@ -451,7 +446,6 @@ defmodule RailWeb.IssueLiveTest do
     send(view.pid, {:pipeline_changed, "tsk_elsewhere"})
     assert has_element?(view, "#issue-task-link", "Plan running")
 
-    # The real writer, which says so on "pipeline".
     assert {:ok, %Run{status: :waiting_for_resources}} =
              Run |> Repo.get_by!(task_id: task_id) |> Pipeline.update_run(%{status: :waiting_for_resources})
 
@@ -472,13 +466,12 @@ defmodule RailWeb.IssueLiveTest do
       })
       |> Repo.insert!()
 
-    reject(&Git.get_or_create_worktree/2)
+    reject(&Git.get_or_create_checkout/2)
 
     assert {:ok, view, _html} = live(conn, ~p"/issues/#{issue.identifier}")
     render_async(view)
     assert has_element?(view, "#issue-start-plan")
 
-    # Closed elsewhere with no word to this page yet.
     issue |> Issue.tracker_changeset(%{state: :done}) |> Repo.update!()
     view |> element("#issue-start-plan") |> render_click()
 
@@ -502,7 +495,7 @@ defmodule RailWeb.IssueLiveTest do
       })
       |> Repo.insert!()
 
-    expect(Git, :get_or_create_worktree, fn _project, task -> {:ok, task.worktree_path} end)
+    expect(Git, :get_or_create_checkout, fn _project, task -> {:ok, task.checkout_path} end)
 
     expect(Tools, :start_os_process, fn %Run{} = run, _argv ->
       {:ok, %OsProcess{task_id: run.task_id, run: run}}
@@ -535,7 +528,7 @@ defmodule RailWeb.IssueLiveTest do
       })
       |> Repo.insert!()
 
-    expect(Git, :get_or_create_worktree, fn _project, task -> {:ok, task.worktree_path} end)
+    expect(Git, :get_or_create_checkout, fn _project, task -> {:ok, task.checkout_path} end)
     expect(Tools, :start_os_process, fn %Run{} = run, _argv -> {:ok, %OsProcess{task_id: run.task_id, run: run}} end)
 
     assert {:ok, starting, _html} = live(conn, ~p"/issues/#{issue.identifier}")
@@ -566,8 +559,8 @@ defmodule RailWeb.IssueLiveTest do
       })
       |> Repo.insert!()
 
-    stub(Git, :get_or_create_worktree, fn _project, task -> {:ok, task.worktree_path} end)
-    stub(Git, :branch_fingerprint, fn _worktree_path -> nil end)
+    stub(Git, :get_or_create_checkout, fn _project, task -> {:ok, task.checkout_path} end)
+    stub(Git, :branch_fingerprint, fn _checkout_path -> nil end)
     expect(Tools, :start_os_process, fn %Run{} = run, _argv -> {:ok, %OsProcess{task_id: run.task_id, run: run}} end)
 
     assert {:ok, starting, _html} = live(conn, ~p"/issues/#{issue.identifier}")
@@ -603,8 +596,6 @@ defmodule RailWeb.IssueLiveTest do
     reject(&Pipeline.start_task/2)
     allow(Pipeline, self(), view.pid)
 
-    # Sent as the stale tab sends it: the project is shared, so another test's sync or workflow change can reload this
-    # page onto the new task, and drop its Start button, before a click on the button could land.
     render_click(view, "start_task", %{})
 
     refute_redirected(view)
@@ -802,7 +793,6 @@ defmodule RailWeb.IssueLiveTest do
       assert has_element?(view, "#flash-error", said)
     end
 
-    # Starting found it closed, which let the link go, so the page offers Plan again.
     expect(Pipeline, :adopt_pull_request, fn _scope, adopted ->
       adopted |> Issue.pull_request_changeset(%{pr_number: nil, pr_url: nil}) |> Repo.update!()
       {:error, :no_pull_request}
@@ -884,7 +874,6 @@ defmodule RailWeb.IssueLiveTest do
 
     canceled = %{id: "canceled", name: "Canceled", state: :canceled}
 
-    # An unrelated issue closing leaves this page as it was.
     assert {:ok, _other} = Issues.set_issue_status(system_scope(), other, canceled)
     assert has_element?(view, "#issue-status", "Todo")
     assert has_element?(view, "#issue-start")
@@ -907,13 +896,13 @@ defmodule RailWeb.IssueLiveTest do
 
     assert {:ok, view, _html} = live(conn, ~p"/issues/#{issue.identifier}")
 
-    expect(Git, :get_or_create_worktree, fn _project, _task -> {:error, "no checkout"} end)
+    expect(Git, :get_or_create_checkout, fn _project, _task -> {:error, "no checkout"} end)
     allow(Git, self(), view.pid)
 
     render_async(view)
     view |> element("#issue-start-plan") |> render_click()
 
-    assert has_element?(view, "#flash-error", "Could not create the worktree: no checkout")
+    assert has_element?(view, "#flash-error", "Could not create the checkout: no checkout")
     assert has_element?(view, "#issue-start-plan")
     refute has_element?(view, "#issue-task-link")
     refute Repo.get_by(Task, issue_id: issue.id)
@@ -991,9 +980,119 @@ defmodule RailWeb.IssueLiveTest do
     assert %Comment{parent_id: ^thread_id} = Repo.get_by!(Comment, issue_id: issue.id, body: "A reply")
     assert has_element?(view, "#comment-#{thread_id} [id^='comment-com']", "A reply")
 
-    # A blank comment saves nothing.
     view |> element("#issue-comment-form") |> render_submit(%{"body" => "   "})
     assert [_thread, _reply] = Repo.all(from(c in Comment, where: c.issue_id == ^issue.id))
+  end
+
+  test "a file put into a reply box goes up through that box, and its refusal shows under it alone", %{
+    conn: conn,
+    project: project
+  } do
+    %Issue{id: issue_id} =
+      issue =
+      %Issue{}
+      |> Issue.tracker_changeset(%{project_id: project.id, identifier: "IUP-1", title: "Show me", state: :todo})
+      |> Repo.insert!()
+
+    %Comment{id: thread_id} =
+      %Comment{} |> Comment.changeset(%{issue_id: issue_id, body: "Where does it land?"}) |> Repo.insert!()
+
+    assert {:ok, view, _html} = live(conn, ~p"/issues/#{issue.identifier}")
+    reply_upload = "comment-reply-form-#{thread_id}-upload"
+
+    assert has_element?(
+             view,
+             "#comment-reply-form-#{thread_id}[data-file-drop] textarea[phx-hook='MarkdownPaste'][data-upload-form='#{reply_upload}']"
+           )
+
+    Req.Test.expect(ObjectStorage, fn r2 -> Plug.Conn.send_resp(r2, 200, "") end)
+
+    view
+    |> file_input("##{reply_upload}", :file, [%{name: "after ruling.png", content: "PNG_BYTES", type: "image/png"}])
+    |> render_upload("after ruling.png")
+
+    render_async(view)
+    assert_push_event(view, "upload_started", %{form: ^reply_upload, ref: ref, name: "after ruling.png"})
+    assert_push_event(view, "insert_file", %{form: ^reply_upload, ref: ^ref, url: url, image: true})
+    assert url =~ "/issues/#{issue_id}/assets/"
+
+    view
+    |> file_input("##{reply_upload}", :file, [%{name: "build-logs.zip", content: "PK", type: "application/zip"}])
+    |> preflight_upload()
+
+    view |> element("##{reply_upload}") |> render_change(%{})
+
+    assert has_element?(view, "##{reply_upload}-error", "build-logs.zip is not a PNG, JPEG, GIF, WebP or PDF file.")
+    refute has_element?(view, "#issue-comment-form-upload-error")
+    refute has_element?(view, "#issue-description-editor-#{issue_id}-upload-error")
+  end
+
+  test "a sent reply clears only its own box, and a sent comment only the comment box", %{
+    conn: conn,
+    project: project
+  } do
+    %Issue{id: issue_id} =
+      issue =
+      %Issue{}
+      |> Issue.tracker_changeset(%{project_id: project.id, identifier: "IUP-2", title: "Two boxes", state: :todo})
+      |> Repo.insert!()
+
+    %Comment{id: thread_id} =
+      %Comment{} |> Comment.changeset(%{issue_id: issue_id, body: "First"}) |> Repo.insert!()
+
+    %Comment{id: other_id} =
+      %Comment{} |> Comment.changeset(%{issue_id: issue_id, body: "Second"}) |> Repo.insert!()
+
+    assert {:ok, view, _html} = live(conn, ~p"/issues/#{issue.identifier}")
+
+    for box <- ["comment-reply-form-#{thread_id}-upload", "issue-comment-form-upload"] do
+      view
+      |> file_input("##{box}", :file, [%{name: "build-logs.zip", content: "PK", type: "application/zip"}])
+      |> preflight_upload()
+
+      view |> element("##{box}") |> render_change(%{})
+      assert has_element?(view, "##{box}-error", "build-logs.zip is not a PNG, JPEG, GIF, WebP or PDF file.")
+    end
+
+    view
+    |> element("#comment-reply-form-#{thread_id}")
+    |> render_submit(%{"body" => "A reply", "parent_id" => thread_id})
+
+    assert has_element?(view, "#comment-reply-form-#{thread_id}-body-1")
+    assert has_element?(view, "#comment-reply-form-#{other_id}-body-0")
+    assert has_element?(view, "#issue-comment-form-body-0")
+    refute has_element?(view, "#comment-reply-form-#{thread_id}-upload-error")
+    assert has_element?(view, "#issue-comment-form-upload-error", "build-logs.zip")
+
+    view |> element("#issue-comment-form") |> render_submit(%{"body" => "A comment"})
+
+    assert has_element?(view, "#issue-comment-form-body-1")
+    assert has_element?(view, "#comment-reply-form-#{thread_id}-body-1")
+    assert has_element?(view, "#comment-reply-form-#{other_id}-body-0")
+  end
+
+  test "a comment with an image shows it, and the same issue open elsewhere shows it without a reload", %{
+    conn: conn,
+    project: project
+  } do
+    %Issue{id: issue_id} =
+      issue =
+      %Issue{}
+      |> Issue.tracker_changeset(%{project_id: project.id, identifier: "IUP-3", title: "Pictured", state: :todo})
+      |> Repo.insert!()
+
+    url = RailWeb.Endpoint.url() <> "/issues/#{issue_id}/assets/3f2a9c1e-77b0-4c1d-9e1a-8d2f0c6b5a41-shot.png"
+
+    assert {:ok, view, _html} = live(conn, ~p"/issues/#{issue.identifier}")
+    assert {:ok, other, _html} = live(conn, ~p"/issues/#{issue.identifier}")
+
+    view |> element("#issue-comment-form") |> render_submit(%{"body" => "Before and after:\n\n![shot.png](#{url})"})
+
+    assert has_element?(view, "#issue-comments img[src='#{url}'][alt='shot.png']")
+    assert has_element?(other, "#issue-comments img[src='#{url}'][alt='shot.png']")
+
+    assert {:ok, reloaded, _html} = live(conn, ~p"/issues/#{issue.identifier}")
+    assert has_element?(reloaded, "#issue-comments img[src='#{url}'][alt='shot.png']")
   end
 
   test "each reason a start fails is said plainly", %{conn: conn, project: project} do
@@ -1009,9 +1108,9 @@ defmodule RailWeb.IssueLiveTest do
         |> Repo.insert!()
       end
 
-    expect(Git, :get_or_create_worktree, fn _project, _task -> {:error, "no checkout"} end)
-    expect(Git, :get_or_create_worktree, fn _project, _task -> {:error, {:github_api_error, 503}} end)
-    expect(Git, :get_or_create_worktree, 3, fn _project, task -> {:ok, task.worktree_path} end)
+    expect(Git, :get_or_create_checkout, fn _project, _task -> {:error, "no checkout"} end)
+    expect(Git, :get_or_create_checkout, fn _project, _task -> {:error, {:github_api_error, 503}} end)
+    expect(Git, :get_or_create_checkout, 3, fn _project, task -> {:ok, task.checkout_path} end)
     expect(Tools, :start_os_process, fn run, _argv -> {:error, {:spawn_failed, :enoent, run}} end)
     expect(Tools, :start_os_process, fn _run, _argv -> {:error, :dispatch_disabled} end)
     expect(Tools, :start_os_process, fn _run, _argv -> {:error, :unavailable} end)
@@ -1022,10 +1121,10 @@ defmodule RailWeb.IssueLiveTest do
 
     render_async(view)
     view |> element("#issue-start-plan") |> render_click()
-    assert has_element?(view, "#flash-error", "Could not create the worktree: no checkout")
+    assert has_element?(view, "#flash-error", "Could not create the checkout: no checkout")
 
     view |> element("#issue-start-plan") |> render_click()
-    assert has_element?(view, "#flash-error", "Could not create the worktree: {:github_api_error, 503}")
+    assert has_element?(view, "#flash-error", "Could not create the checkout: {:github_api_error, 503}")
 
     view |> element("#issue-start-plan") |> render_click()
     assert has_element?(view, "#flash-error", "Could not start the agent: :enoent")
@@ -1203,7 +1302,6 @@ defmodule RailWeb.IssueLiveTest do
       |> Repo.insert!()
 
     assert {:ok, view, _html} = live(conn, ~p"/issues/#{issue.identifier}")
-    # The page's pull request check reloads the issue when it lands, so it lands before the edit.
     render_async(view)
 
     issue |> Ecto.Changeset.change(title: "After the change") |> Repo.update!()
@@ -1229,8 +1327,7 @@ defmodule RailWeb.IssueLiveTest do
         github_repo: "example/hidden-issue",
         github_installation_id: 557,
         key: "HID",
-        default_branch: "main",
-        clone_path: "/tmp/hidden-issue"
+        default_branch: "main"
       })
 
     issue =
@@ -1329,7 +1426,6 @@ defmodule RailWeb.IssueLiveTest do
     end
 
     test "a sub-issue links its parent and shows no empty sections", %{conn: conn, parent: parent, open_child: open_child} do
-      # Blockers that fail to read leave their sections out and nothing else.
       stub(Issues, :get_blockers, fn _issues -> raise "The blockers are down" end)
 
       {:ok, view, _html} = live(conn, ~p"/issues/#{open_child.identifier}")
@@ -1384,7 +1480,6 @@ defmodule RailWeb.IssueLiveTest do
       assert_received :blockers_read
       assert has_element?(view, "#issue-blocked-by h2", "0")
 
-      # An unrelated issue changing reads neither the issue nor its blockers.
       unrelated = insert.("REL-6", %{})
       send(view.pid, {:issue_changed, unrelated.id})
       render_async(view)
@@ -1402,13 +1497,11 @@ defmodule RailWeb.IssueLiveTest do
           github_repo: "example/#{key}",
           github_installation_id: 1,
           key: key,
-          default_branch: "main",
-          clone_path: "/tmp/#{key}"
+          default_branch: "main"
         })
 
       {:ok, _user} = Users.update_user(system_scope(), user, %{project_ids: [project.id, local.id]})
       {:ok, issue} = Issues.create_issue(system_scope(), local, %{title: "Filed as it was", description: "Old"})
-      # Blockers come from Rail's own relations here, so they are read for real.
       stub(Issues, :get_blockers, fn issues -> call_original(Issues, :get_blockers, [issues]) end)
 
       %{local: local, issue: issue}
@@ -1536,7 +1629,6 @@ defmodule RailWeb.IssueLiveTest do
       assert has_element?(view, "#{picker}-error", "#{grandchild_identifier} is a sub-issue of this issue")
       assert %Issue{parent_id: nil} = Repo.get!(Issue, issue_id)
 
-      # Escape closes the menu and its reason.
       view |> element(picker) |> render_keydown(%{"key" => "Escape"})
       refute has_element?(view, "#{picker}-menu")
     end
@@ -1563,7 +1655,6 @@ defmodule RailWeb.IssueLiveTest do
       assert has_element?(view, "#issue-blocked-by-#{blocker_identifier}", "Goes first")
       assert has_element?(blocker_page, "#issue-blocks-#{identifier}", "Filed as it was")
 
-      # Related either way, so neither picker offers it again.
       view |> element("#issue-blocks-picker-#{issue_id}-trigger") |> render_click()
       refute has_element?(view, "#issue-blocks-picker-#{issue_id}-issue-#{blocker_id}")
 
@@ -1626,8 +1717,7 @@ defmodule RailWeb.IssueLiveTest do
           github_repo: "example/#{key}",
           github_installation_id: 1,
           key: key,
-          default_branch: "main",
-          clone_path: "/tmp/#{key}"
+          default_branch: "main"
         })
 
       {:ok, user} = Users.update_user(system_scope(), user, %{project_ids: [project.id, local.id]})
@@ -1640,7 +1730,6 @@ defmodule RailWeb.IssueLiveTest do
       local: local,
       issue: %{id: issue_id}
     } do
-      # Cycle 1 ran Nov 10 to 23, Cycle 2 runs now, and Cycles 3 and 4 are next.
       :ok = Issues.close_cycle_day(~D[2026-11-10])
       stub(Date, :utc_today, fn -> ~D[2026-11-24] end)
       :ok = Issues.close_cycle_day(~D[2026-11-24])
@@ -1706,6 +1795,454 @@ defmodule RailWeb.IssueLiveTest do
       {:ok, view, _html} = live(conn, ~p"/issues/#{issue_id}")
       send(view.pid, {:cycles_changed, "prj_elsewhere"})
       assert has_element?(view, "#issue-cycle", "No cycle")
+    end
+  end
+
+  describe "an issue's initiative" do
+    setup %{conn: conn, user: user, project: project} do
+      key = "IPI#{System.unique_integer([:positive])}"
+
+      {:ok, local} =
+        Projects.create_project(system_scope(), %{
+          name: "Dishbooks",
+          github_repo: "example/#{key}",
+          github_installation_id: 1,
+          key: key,
+          default_branch: "main"
+        })
+
+      {:ok, user} = Users.update_user(system_scope(), user, %{project_ids: [project.id, local.id]})
+      stub(Date, :utc_today, fn -> ~D[2026-11-23] end)
+
+      {:ok, credo} =
+        Rail.Initiatives.create_initiative(system_scope(), [local], %{
+          name: "Credo exclusions #{local.key}",
+          expected_on: ~D[2026-12-12]
+        })
+
+      {:ok, issue} = Issues.create_issue(system_scope(), local, %{title: "DIS-2364"})
+      {:ok, done} = Issues.create_issue(system_scope(), local, %{title: "DIS-2363"})
+      {:ok, done} = Issues.set_issue_initiative(system_scope(), done, credo.id)
+      {:ok, _done} = Issues.set_issue_status(system_scope(), done, %{id: "done", name: "Done", state: :done})
+      %{conn: log_in_user(conn, user), local: local, issue: issue, credo: credo}
+    end
+
+    test "the menu offers only the project's initiatives, and a pick shows its name, percent and link", %{
+      conn: conn,
+      local: local,
+      issue: %{id: issue_id},
+      credo: %{id: credo_id} = credo,
+      github_project: other
+    } do
+      {:ok, today} =
+        Rail.Initiatives.create_initiative(system_scope(), [local], %{
+          name: "Square POS #{local.key}",
+          expected_on: ~D[2026-11-23]
+        })
+
+      {:ok, late} =
+        Rail.Initiatives.create_initiative(system_scope(), [local], %{
+          name: "Bank feeds #{local.key}",
+          expected_on: ~D[2026-11-20]
+        })
+
+      {:ok, none} = Rail.Initiatives.create_initiative(system_scope(), [local], %{name: "Payroll v2 #{local.key}"})
+      {:ok, elsewhere} = Rail.Initiatives.create_initiative(system_scope(), [other], %{name: "Elsewhere #{local.key}"})
+
+      {:ok, view, _html} = live(conn, ~p"/issues/#{issue_id}")
+      render_async(view)
+
+      assert has_element?(view, "#issue-initiative", "No initiative")
+      refute has_element?(view, "#issue-initiative-link")
+      assert has_element?(view, "#issue-initiative-#{credo.id}", "1 of 1 · Dec 12")
+      assert has_element?(view, "#issue-initiative-#{today.id}", "0 of 0 · Due today")
+      assert has_element?(view, "#issue-initiative-#{late.id}", "0 of 0 · 3 days late")
+      assert has_element?(view, "#issue-initiative-#{none.id}", "0 of 0")
+      refute has_element?(view, "#issue-initiative-#{elsewhere.id}")
+      assert has_element?(view, "#issue-initiative-menu", "Initiatives in Dishbooks")
+      assert has_element?(view, "#issue-initiative-menu[phx-hook='MenuKeys']")
+
+      assert has_element?(
+               view,
+               ~s(#issue-initiative-none[phx-key='Escape'][phx-keydown*='"focus",{"to":"#issue-initiative"}'])
+             )
+
+      view |> element("#issue-initiative-#{credo.id}") |> render_click()
+
+      assert has_element?(view, "#issue-initiative", "Credo exclusions")
+      assert has_element?(view, "#issue-initiative", "50%")
+
+      assert has_element?(
+               view,
+               "#issue-initiative-link[href='/initiatives/#{credo.id}'][aria-label='Open #{credo.name}']"
+             )
+
+      assert %Issue{initiative_id: ^credo_id} = Repo.get!(Issue, issue_id)
+
+      view |> element("#issue-initiative-none") |> render_click()
+      assert has_element?(view, "#issue-initiative", "No initiative")
+
+      render_hook(view, "set_initiative", %{"initiative_id" => elsewhere.id})
+      assert render(view) =~ "Could not change the initiative"
+      assert %Issue{initiative_id: nil} = Repo.get!(Issue, issue_id)
+    end
+
+    test "its percent moves as the issue is done on its page, and deleting the initiative reads No initiative", %{
+      conn: conn,
+      issue: %{id: issue_id} = issue,
+      credo: credo
+    } do
+      {:ok, _issue} = Issues.set_issue_initiative(system_scope(), issue, credo.id)
+      {:ok, view, _html} = live(conn, ~p"/issues/#{issue_id}")
+      render_async(view)
+      assert has_element?(view, "#issue-initiative", "50%")
+
+      view |> element("#issue-status") |> render_click()
+      render_async(view)
+      view |> element("#issue-status-picker-#{issue_id}-status-done") |> render_click()
+      assert has_element?(view, "#issue-initiative", "100%")
+
+      :ok = Rail.Initiatives.delete_initiative(system_scope(), credo)
+      assert has_element?(view, "#issue-initiative", "No initiative")
+      refute has_element?(view, "#issue-initiative-#{credo.id}")
+    end
+
+    test "a rename shows without a reload, and another project's initiatives leave the page as it is", %{
+      conn: conn,
+      issue: %{id: issue_id} = issue,
+      credo: credo
+    } do
+      {:ok, _issue} = Issues.set_issue_initiative(system_scope(), issue, credo.id)
+      {:ok, view, _html} = live(conn, ~p"/issues/#{issue_id}")
+      render_async(view)
+
+      {:ok, _renamed} = Rail.Initiatives.update_initiative(system_scope(), credo, %{name: "Credo cleanup"})
+      assert has_element?(view, "#issue-initiative", "Credo cleanup")
+
+      send(view.pid, {:initiatives_changed, "prj_elsewhere"})
+      assert has_element?(view, "#issue-initiative", "Credo cleanup")
+    end
+
+    test "someone without GitHub reads the issue's initiative with no menu or link", %{
+      conn: conn,
+      user: user,
+      issue: %{id: issue_id} = issue,
+      credo: credo
+    } do
+      {:ok, _issue} = Issues.set_issue_initiative(system_scope(), issue, credo.id)
+      {:ok, _user} = Users.unlink_github(Scope.for_user(user))
+
+      {:ok, view, _html} = live(conn, ~p"/issues/#{issue_id}")
+      render_async(view)
+
+      assert has_element?(view, "#issue-initiative", "Credo exclusions")
+      assert has_element?(view, "#issue-initiative", "50%")
+      refute has_element?(view, "#issue-initiative-menu")
+      refute has_element?(view, "#issue-initiative-link")
+    end
+  end
+
+  describe "the agent chat" do
+    setup %{user: user, project: project} do
+      %{project: chat_project} = triage_project()
+      {:ok, user} = Users.update_user(system_scope(), user, %{project_ids: [project.id, chat_project.id]})
+
+      {:ok, issue} =
+        Issues.create_issue(system_scope(), chat_project, %{
+          title: "Up next should show tasks waiting on other people too",
+          description: "Up next only shows my own stuff.",
+          estimate: 3
+        })
+
+      result_path = Path.join([Rail.scratch_root(), chat_project.id, "issue-chat", issue.id, "result.json"])
+      %{user: user, chat_project: chat_project, issue: issue, result_path: result_path}
+    end
+
+    test "with no chat yet it says what to ask, beside the issue", %{conn: conn, issue: issue} do
+      {:ok, view, _html} = live(conn, ~p"/issues/#{issue.id}")
+
+      assert has_element?(view, "#issue-layout #issue-column #issue-title-#{issue.id}")
+      assert has_element?(view, "#issue-layout #issue-chat #issue-chat-empty", "Ask whether this issue still applies")
+      assert has_element?(view, "#issue-chat-text[placeholder='Ask the agent about this issue']")
+      refute has_element?(view, "#issue-chat-running")
+      refute has_element?(view, "#issue-chat-error")
+    end
+
+    test "a line shows Running and holds the box but not Start, then the answer and the new ticket show without a reload",
+         %{conn: conn, issue: %Issue{id: issue_id} = issue, result_path: result_path} do
+      {:ok, view, _html} = live(conn, ~p"/issues/#{issue_id}")
+      render_async(view)
+
+      view |> form("#issue-chat-form", chat_message: %{text: "Rewrite it to cover only what's left."}) |> render_change()
+
+      view
+      |> form("#issue-chat-form", chat_message: %{text: "Rewrite it to cover only what's left."})
+      |> render_submit()
+
+      assert has_element?(view, "#issue-chat [data-qa=issue-chat-line]", "Rewrite it to cover only what's left.")
+      assert has_element?(view, "#issue-chat [data-qa=issue-chat-line]", "Issue Live")
+      assert has_element?(view, "#issue-chat-running", "Running")
+      assert has_element?(view, "#issue-chat-text[disabled]")
+      assert has_element?(view, "#issue-chat-send[disabled]")
+      assert has_element?(view, "#issue-start-plan")
+      refute has_element?(view, "#issue-start-plan[disabled]")
+      refute view |> element("#issue-chat-text") |> render() =~ "Rewrite it"
+
+      expect(Tools, :run_agent, fn _role, _argv, _opts ->
+        File.write!(
+          result_path,
+          Jason.encode!(%{
+            "message" => "Partly. RAIL-203 (Done) put waiting tasks into Up next. I rewrote the description.",
+            "ticket" => %{"description" => "A task waiting on a teammate's answer shows nowhere on Overview."}
+          })
+        )
+
+        {:ok, ""}
+      end)
+
+      assert :ok = Issues.run_issue_chat(issue)
+
+      assert has_element?(view, "#issue-chat [data-qa=issue-chat-line]", "RAIL-203 (Done)")
+      assert has_element?(view, "#issue-chat [data-qa=issue-chat-line]", "Edited the description")
+
+      assert has_element?(
+               view,
+               "#issue-description-#{issue_id}[data-saved=\"A task waiting on a teammate's answer shows nowhere on Overview.\"]"
+             )
+
+      refute has_element?(view, "#issue-chat-running")
+      refute has_element?(view, "#issue-chat-text[disabled]")
+    end
+
+    test "a picture alone goes to the agent and shows in the chat", %{conn: conn, issue: %Issue{id: issue_id}} do
+      bucket = stub_bucket()
+      {:ok, view, _html} = live(conn, ~p"/issues/#{issue_id}")
+      render_async(view)
+
+      view
+      |> file_input("#issue-chat-form", :chat_images, [%{name: "shot.gif", content: "gif bytes", type: "image/gif"}])
+      |> render_upload("shot.gif")
+
+      view
+      |> file_input("#issue-chat-form", :chat_images, [%{name: "extra.png", content: "png", type: "image/png"}])
+      |> render_upload("extra.png")
+
+      view |> form("#issue-chat-form") |> render_change(%{"_target" => ["chat_images"]})
+      view |> element("#issue-chat-attachments [title='extra.png'] [data-qa='image-chip-remove']") |> render_click()
+      assert has_element?(view, "#issue-chat-attachments [title='shot.gif']")
+      refute has_element?(view, "#issue-chat-attachments [title='extra.png']")
+      view |> form("#issue-chat-form", chat_message: %{text: ""}) |> render_submit()
+
+      assert [%ChatMessage{text: "", images: [file]}] = Repo.all(ChatMessage)
+      assert bucket_objects(bucket) == %{"chats/issue/#{issue_id}/#{file}" => {"image/gif", "gif bytes"}}
+      assert has_element?(view, "[data-qa='issue-chat-line-images'] img[src='/issues/#{issue_id}/chat-images/#{file}']")
+      assert has_element?(view, "#issue-chat-running")
+    end
+
+    test "a second teammate with the issue open sees each line, who wrote it, and the answer, without a reload", %{
+      conn: conn,
+      chat_project: chat_project,
+      issue: %Issue{id: issue_id} = issue,
+      result_path: result_path
+    } do
+      unique = System.unique_integer([:positive])
+
+      {:ok, other} =
+        Users.register_oauth_user(%{
+          github_id: "chat_other_#{unique}",
+          login: "chat_other_#{unique}",
+          name: "Dana Okafor",
+          email: "chat_other_#{unique}@example.com"
+        })
+
+      {:ok, other} = Users.update_user(system_scope(), other, %{project_ids: [chat_project.id]})
+      {:ok, watching, _html} = live(log_in_user(build_conn(), other), ~p"/issues/#{issue_id}")
+      render_async(watching)
+      {:ok, view, _html} = live(conn, ~p"/issues/#{issue_id}")
+      render_async(view)
+
+      view |> form("#issue-chat-form", chat_message: %{text: "Is this still needed?"}) |> render_submit()
+
+      eventually(fn ->
+        assert has_element?(watching, "#issue-chat [data-qa=issue-chat-line]", "Is this still needed?")
+        assert has_element?(watching, "#issue-chat [data-qa=issue-chat-line]", "Issue Live")
+        assert has_element?(watching, "#issue-chat-running")
+        assert has_element?(watching, "#issue-chat-text[disabled]")
+      end)
+
+      expect(Tools, :run_agent, fn _role, _argv, _opts ->
+        File.write!(result_path, Jason.encode!(%{"message" => "Still needed. No other ticket covers it."}))
+        {:ok, ""}
+      end)
+
+      assert :ok = Issues.run_issue_chat(issue)
+
+      eventually(fn ->
+        assert has_element?(watching, "#issue-chat [data-qa=issue-chat-line]", "No other ticket covers it.")
+        refute has_element?(watching, "#issue-chat-running")
+      end)
+
+      send(watching.pid, {:issue_chat_changed, "iss_elsewhere"})
+      assert has_element?(watching, "#issue-chat [data-qa=issue-chat-line]", "No other ticket covers it.")
+    end
+
+    test "a pass that did not finish says why and leaves the ticket, and the next line runs it again", %{
+      conn: conn,
+      issue: %Issue{id: issue_id} = issue
+    } do
+      {:ok, view, _html} = live(conn, ~p"/issues/#{issue_id}")
+      render_async(view)
+      view |> form("#issue-chat-form", chat_message: %{text: "Make it 2 points."}) |> render_submit()
+
+      expect(Tools, :run_agent, fn _role, _argv, _opts -> {:error, :timeout} end)
+      assert :ok = Issues.run_issue_chat(issue)
+
+      assert has_element?(view, "#issue-chat-error[role=alert]", "The agent did not finish.")
+      assert has_element?(view, "#issue-chat-error", "It was still running after 30 minutes, so it was stopped.")
+      assert has_element?(view, "#issue-chat-error", "Send a message to run it again.")
+      assert has_element?(view, "#issue-estimate", "3 Points")
+
+      view |> form("#issue-chat-form", chat_message: %{text: "Try again."}) |> render_submit()
+
+      refute has_element?(view, "#issue-chat-error")
+      assert has_element?(view, "#issue-chat-running")
+      assert_enqueued(worker: Rail.Issues.Workers.RunIssueChat, args: %{"issue_id" => issue_id})
+    end
+
+    test "a blank line stays in the box and asks for nothing", %{conn: conn, issue: %Issue{id: issue_id}} do
+      {:ok, view, _html} = live(conn, ~p"/issues/#{issue_id}")
+
+      view |> form("#issue-chat-form", chat_message: %{text: "   "}) |> render_submit()
+      render_change(view, "chat_change", %{})
+
+      refute has_element?(view, "#issue-chat-running")
+      assert %Issue{chat_requested_at: nil} = Repo.get!(Issue, issue_id)
+    end
+
+    test "Start while the agent answers starts the task and closes the chat", %{
+      conn: conn,
+      issue: %Issue{id: issue_id} = issue,
+      user: user
+    } do
+      {:ok, _line} = Issues.send_issue_chat(Scope.for_user(user), issue, %{"text" => "Still needed?"})
+
+      expect(Pipeline, :start_task, fn _scope, %Issue{id: ^issue_id} = started ->
+        Pipeline.create_task(started, :plan)
+      end)
+
+      {:ok, view, _html} = live(conn, ~p"/issues/#{issue_id}")
+      allow(Pipeline, self(), view.pid)
+      render_async(view)
+      refute has_element?(view, "#issue-start-plan[disabled]")
+
+      render_hook(view, "start_task", %{})
+
+      refute has_element?(view, "#flash-error")
+      assert %Task{id: task_id} = Repo.get_by(Task, issue_id: issue_id)
+      assert has_element?(view, "#issue-chat-task-link[href='/tasks/#{task_id}']")
+      assert has_element?(view, "#issue-chat-running")
+    end
+
+    test "once the issue has a task the chat stays readable, takes no line and links to the task", %{
+      conn: conn,
+      user: user,
+      chat_project: chat_project,
+      issue: %Issue{id: issue_id} = issue
+    } do
+      Repo.insert!(%ChatMessage{issue_id: issue_id, author: :agent, text: "It still applies."})
+      {:ok, view, _html} = live(conn, ~p"/issues/#{issue_id}")
+      render_async(view)
+      assert has_element?(view, "#issue-chat-form")
+
+      %Task{id: task_id} =
+        %Task{id: UXID.generate!(prefix: "tsk")}
+        |> Task.changeset(
+          %{
+            issue_id: issue_id,
+            stage: :plan,
+            branch_name: "chat-live-#{issue_id}",
+            checkout_path: "/tmp/chat-live-#{issue_id}/checkout",
+            scratch_path: "/tmp/chat-live-#{issue_id}/scratch"
+          },
+          chat_project.id
+        )
+        |> Repo.insert!()
+
+      view |> form("#issue-chat-form", chat_message: %{text: "Is this still needed?"}) |> render_submit()
+
+      assert has_element?(view, "#issue-chat [data-qa=issue-chat-line]", "It still applies.")
+      assert has_element?(view, "#issue-chat-closed", "The task has started, so this chat is closed.")
+      assert has_element?(view, "#issue-chat-task-link[href='/tasks/#{task_id}']", "Open the task")
+      refute has_element?(view, "#issue-chat-form")
+      refute has_element?(view, "#issue-chat [data-qa=issue-chat-line]", "Is this still needed?")
+      assert {:error, :task_started} = Issues.send_issue_chat(Scope.for_user(user), issue, %{"text" => "Again"})
+    end
+
+    test "someone without GitHub reads the chat but cannot send to it", %{
+      conn: conn,
+      user: user,
+      issue: %Issue{id: issue_id}
+    } do
+      Repo.insert!(%ChatMessage{issue_id: issue_id, author: :agent, text: "It still applies."})
+      {:ok, _user} = Users.unlink_github(Scope.for_user(user))
+      {:ok, view, _html} = live(conn, ~p"/issues/#{issue_id}")
+
+      assert has_element?(view, "#issue-chat [data-qa=issue-chat-line]", "It still applies.")
+      assert has_element?(view, "#issue-chat-github", "to message the agent.")
+      assert has_element?(view, "#issue-chat-github a[href='/settings/connected-accounts']")
+      refute has_element?(view, "#issue-chat-form")
+
+      render_hook(view, "chat", %{"chat_message" => %{"text" => "Sent anyway"}})
+
+      assert has_element?(view, "#flash-error", "Connect GitHub in Connected accounts to work on this issue.")
+      assert %Issue{chat_requested_at: nil} = Repo.get!(Issue, issue_id)
+      assert [%{author: :agent}] = Repo.all(from(m in ChatMessage, where: m.issue_id == ^issue_id))
+    end
+
+    test "a started issue nobody asked about, or whose last pass failed, asks for nothing", %{
+      conn: conn,
+      chat_project: chat_project,
+      issue: %Issue{id: issue_id}
+    } do
+      Repo.update_all(from(i in Issue, where: i.id == ^issue_id),
+        set: [chat_error: "Dispatch is switched off, so the agent did not run."]
+      )
+
+      %Task{id: UXID.generate!(prefix: "tsk")}
+      |> Task.changeset(
+        %{
+          issue_id: issue_id,
+          stage: :plan,
+          branch_name: "chat-started-#{issue_id}",
+          checkout_path: "/tmp/chat-started-#{issue_id}/checkout",
+          scratch_path: "/tmp/chat-started-#{issue_id}/scratch"
+        },
+        chat_project.id
+      )
+      |> Repo.insert!()
+
+      {:ok, view, _html} = live(conn, ~p"/issues/#{issue_id}")
+
+      assert has_element?(view, "#issue-chat-empty", "Nobody asked the agent about this issue before its task started.")
+      refute has_element?(view, "#issue-chat-error")
+      assert has_element?(view, "#issue-chat-closed")
+    end
+
+    test "someone without GitHub sees why the last pass failed, with no nudge to send", %{
+      conn: conn,
+      user: user,
+      issue: %Issue{id: issue_id}
+    } do
+      Repo.update_all(from(i in Issue, where: i.id == ^issue_id),
+        set: [chat_error: "Dispatch is switched off, so the agent did not run."]
+      )
+
+      {:ok, _user} = Users.unlink_github(Scope.for_user(user))
+      {:ok, view, _html} = live(conn, ~p"/issues/#{issue_id}")
+
+      assert has_element?(view, "#issue-chat-empty", "Nobody has asked the agent about this issue yet.")
+      assert has_element?(view, "#issue-chat-error", "Dispatch is switched off, so the agent did not run.")
+      refute has_element?(view, "#issue-chat-error", "Send a message to run it again.")
     end
   end
 end

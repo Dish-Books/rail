@@ -94,7 +94,6 @@ defmodule Rail.Mcp.Actions.ResolveAccessTokenTest do
     assert {:error, :not_authorized} = Mcp.resolve_access_token(access_token)
     assert [%OauthAccessToken{last_used_at: nil}] = Repo.all(where(OauthAccessToken, user_id: ^user_id))
 
-    # The role is checked before GitHub, so support is never told to connect it.
     {:ok, user} = Users.unlink_github(Scope.for_user(user))
     assert {:error, :not_authorized} = Mcp.resolve_access_token(access_token)
 

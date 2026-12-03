@@ -7,6 +7,7 @@ defmodule RailWeb.OverviewLive do
 
   alias Rail.Issues
   alias Rail.Pipeline
+  alias Rail.Pipeline.Schemas.CoderabbitReview
   alias Rail.Pipeline.Schemas.Run
   alias Rail.Pipeline.Schemas.Task
   alias Rail.Roles.Schemas.Role
@@ -17,7 +18,6 @@ defmodule RailWeb.OverviewLive do
 
   @throughput_days 30
   @activity_limit 8
-  # Waiting on you, then broken, then working or in line to, then not started.
   @attention_rank %{done: 0, blocked: 0, failed: 1, stopped: 1, running: 2, waiting: 2, queued: 3}
 
   def mount(_params, _session, socket) do
@@ -31,19 +31,13 @@ defmodule RailWeb.OverviewLive do
       socket
       |> assign(:page_title, "Overview")
       |> assign(:current_section, :overview)
+      |> assign(:up_next_refusal, nil)
 
     {:ok, socket}
   end
 
-  # Whose work is in the URL, so it can be linked to and survive a reload; the
-  # project is the switcher's.
   def handle_params(params, _uri, socket) do
-    everyone = params["everyone"] == "true"
-
-    socket =
-      socket
-      |> assign(:view, if(everyone, do: :everyone, else: :mine))
-      |> load_overview_state(socket.assigns.project_filter, everyone)
+    socket = socket |> assign(:view, if(params["everyone"] == "true", do: :everyone, else: :mine)) |> reload()
 
     {:noreply, socket}
   end
@@ -88,7 +82,7 @@ defmodule RailWeb.OverviewLive do
             <h2 class="mb-3 text-xs font-medium uppercase tracking-[0.14em] text-slate-500 dark:text-slate-400">
               Up next
             </h2>
-            <.up_next runs={@waiting} blocked={@blocked} />
+            <.up_next runs={@waiting} blocked={@blocked} refusal={@up_next_refusal} />
           </section>
 
           <.plan_queue tasks={@plan_queue} now={@now} />
@@ -107,14 +101,6 @@ defmodule RailWeb.OverviewLive do
           id="overview-sidebar"
           class="space-y-8 lg:border-l lg:border-slate-200 lg:dark:border-slate-700/70 lg:pl-8"
         >
-          <.sandbox_meters
-            :if={@sandboxes.capacity}
-            capacity={@sandboxes.capacity}
-            running={@sandboxes.running}
-            waiting={length(@sandboxes.waiting)}
-            oldest_waiting={@stats.oldest_waiting_for_resources}
-          />
-
           <.in_progress_tasks
             groups={@in_progress_groups}
             count={@stats.in_progress}
@@ -137,35 +123,36 @@ defmodule RailWeb.OverviewLive do
     {:noreply, push_patch(socket, to: overview_path(socket.assigns, everyone: view == "everyone"))}
   end
 
-  # Every section comes from the one reload, so they never disagree; reassigning
-  # without a patch keeps the view, the open switcher and the scroll where they were.
-  def handle_info({:pipeline_changed, _task_id}, socket) do
-    {:noreply, load_overview_state(socket, socket.assigns.project_filter, socket.assigns.view == :everyone)}
+  def handle_event("mark_ready", %{"task_id" => task_id}, socket) do
+    %{current_scope: scope, waiting: waiting, project_filter: project_filter, view: view} = socket.assigns
+
+    case Enum.find(waiting, &(&1.task_id == task_id)) do
+      %Run{task: task} ->
+        result = Pipeline.mark_ready(scope, task)
+        socket = socket |> assign(:up_next_refusal, nil) |> load_overview_state(project_filter, view == :everyone)
+        {:noreply, assign(socket, :up_next_refusal, refusal(result, task, socket.assigns.waiting))}
+
+      nil ->
+        {:noreply, socket}
+    end
   end
 
-  def handle_info(:sandboxes_changed, socket) do
-    {:noreply, load_overview_state(socket, socket.assigns.project_filter, socket.assigns.view == :everyone)}
-  end
+  def handle_info({:pipeline_changed, _task_id}, socket), do: {:noreply, reload(socket)}
 
-  def handle_info({:issue_changed, _issue_id}, socket) do
-    {:noreply, load_overview_state(socket, socket.assigns.project_filter, socket.assigns.view == :everyone)}
-  end
+  def handle_info(:sandboxes_changed, socket), do: {:noreply, reload(socket)}
 
-  # Neither moves a task.
+  def handle_info({:issue_changed, _issue_id}, socket), do: {:noreply, reload(socket)}
+
   def handle_info({:issue_created, _issue_id}, socket), do: {:noreply, socket}
   def handle_info({:issue_comments_changed, _issue_id}, socket), do: {:noreply, socket}
   def handle_info({:issue_relations_changed, _issue_ids}, socket), do: {:noreply, socket}
 
-  # The overview is the tasks in flight and the runs behind them; a task stands
-  # where the latest run at its own stage left it.
   defp load_overview_state(socket, project_id, everyone) do
     now = DateTime.utc_now()
     user_id = socket.assigns.current_scope.user.id
-    # A nil owner means no filter, so the own view must always name the user.
     owner_user_id = if everyone, do: nil, else: user_id
-    preload = [:role, :questions, task: [:project, :issue, :rounds, parent_task: :issue]]
+    preload = [:role, :questions, task: [:project, :issue, :rounds, :coderabbit_reviews, parent_task: :issue]]
 
-    # A reload that overlaps an issue's deletion can read a task or run whose issue is already gone.
     runs =
       [project_id: project_id, owner_user_id: owner_user_id, preload: preload]
       |> Pipeline.list_runs()
@@ -173,7 +160,6 @@ defmodule RailWeb.OverviewLive do
 
     {tasks, children} = load_tasks(project_id, owner_user_id)
 
-    # The stat and the list both read this one list, so they cannot disagree.
     in_progress =
       Enum.filter(tasks, &(is_nil(&1.merged_at) and &1.stage != :merged and is_nil(&1.issue.completed_at)))
 
@@ -181,13 +167,10 @@ defmodule RailWeb.OverviewLive do
 
     waiting = waiting_runs(stage_runs)
 
-    # Waiting on you is the user's own in either view; Up next follows the view.
     waiting_on_user = Enum.filter(waiting, &(&1.task.issue.owner_user_id == user_id))
     blocked = blocked_children(in_progress, children)
     blocked_on_user = Enum.count(blocked, &(&1.status.task.issue.owner_user_id == user_id))
 
-    # Shipped means the tracker completed the issue. Sixty days covers this month's
-    # count and the month it is compared with, by which time the tracker may have archived it.
     %{issues: completed} =
       Issues.list_issues(
         project_id: project_id,
@@ -197,9 +180,8 @@ defmodule RailWeb.OverviewLive do
         completed_after: DateTime.shift(now, day: -60)
       )
 
-    sandboxes = load_sandboxes()
+    waiting_for_resources = Tools.list_os_processes(status: [:waiting_for_resources], order: :queue)
 
-    # Every ready task in the switcher's projects, whoever owns it, so My work and Everyone show one queue.
     review_queue =
       Pipeline.list_tasks(project_id: project_id, ready: true, preload: [:project, :issue, :marked_ready_by])
 
@@ -209,22 +191,46 @@ defmodule RailWeb.OverviewLive do
     |> assign(:waiting, waiting)
     |> assign(:blocked, blocked)
     |> assign(:review_queue, review_queue)
-    |> assign(:sandboxes, sandboxes)
-    |> assign(:stats, stats(in_progress, completed, {waiting_on_user, blocked_on_user}, sandboxes.waiting, now))
+    |> assign(:stats, stats(in_progress, completed, {waiting_on_user, blocked_on_user}, waiting_for_resources, now))
     |> assign(:activity, activity(runs, completed, splits(tasks, children), DateTime.shift(now, day: -1)))
     |> assign(:in_progress_groups, build_in_progress_groups(in_progress, stage_runs, children, user_id, now))
     |> assign(:throughput, throughput(completed, DateTime.to_date(now)))
     |> assign(:dispatch_disabled, Application.get_env(:rail, :no_dispatch, false))
-    # The rail badge sits beside these stats, so it comes from the same reload.
     |> assign(
       :attention_count,
       Pipeline.count_attention(project_id: Scope.project_ids(socket.assigns.current_scope), owner_user_id: user_id)
     )
   end
 
-  # A split is one piece of work, so its children are read through their parent, which they are cleaned up with.
+  defp refusal({:ok, _marked}, _task, _waiting), do: nil
+
+  defp refusal({:error, reason}, %Task{} = task, waiting) do
+    %{task_id: task.id, identifier: task.issue.identifier, reason: reason, basis: refusal_basis(waiting, task.id)}
+  end
+
+  defp reload(socket) do
+    socket = load_overview_state(socket, socket.assigns.project_filter, socket.assigns.view == :everyone)
+
+    case socket.assigns.up_next_refusal do
+      %{task_id: task_id, basis: basis} ->
+        if refusal_basis(socket.assigns.waiting, task_id) == basis,
+          do: socket,
+          else: assign(socket, :up_next_refusal, nil)
+
+      nil ->
+        socket
+    end
+  end
+
+  defp refusal_basis(waiting, task_id) do
+    case Enum.find(waiting, &(&1.task_id == task_id)) do
+      %Run{} = run -> {run.id, run.updated_at, run.task.updated_at}
+      nil -> nil
+    end
+  end
+
   defp load_tasks(project_id, owner_user_id) do
-    preload = [:project, :issue, :rounds, runs: [:role, :questions]]
+    preload = [:project, :issue, :rounds, :coderabbit_reviews, runs: [:role, :questions]]
 
     tasks =
       [project_id: project_id, owner_user_id: owner_user_id, preload: preload]
@@ -235,7 +241,6 @@ defmodule RailWeb.OverviewLive do
     {tasks, Enum.group_by(children, & &1.parent_task_id)}
   end
 
-  # A task with no run at its stage yet is queued, so it has no entry.
   defp latest_stage_runs(runs) do
     for {task_id, [%Run{task: task} | _rest] = task_runs} <- Enum.group_by(runs, & &1.task_id),
         %Run{} = run <- [Task.stage_run(%{task | runs: task_runs})],
@@ -243,7 +248,6 @@ defmodule RailWeb.OverviewLive do
         do: {task_id, run}
   end
 
-  # Defaults stay out of the URL, so the user's own work is still just /.
   defp overview_path(assigns, changes) do
     params =
       [everyone: assigns.view == :everyone]
@@ -254,19 +258,6 @@ defmodule RailWeb.OverviewLive do
       [] -> ~p"/"
       params -> ~p"/?#{params}"
     end
-  end
-
-  # The machine is shared, so what waits for it is counted whichever project is picked.
-  defp load_sandboxes do
-    %{
-      capacity:
-        case Tools.get_sandbox_capacity() do
-          {:ok, capacity} -> capacity
-          _unknown -> nil
-        end,
-      running: Tools.list_os_processes(status: [:starting, :running], sandboxed: true),
-      waiting: Tools.list_os_processes(status: [:waiting_for_resources], order: :queue)
-    }
   end
 
   defp stats(in_progress, completed, {waiting, blocked}, waiting_for_resources, now) do
@@ -303,15 +294,12 @@ defmodule RailWeb.OverviewLive do
     |> Enum.map(&%{date: &1, count: Map.get(shipped_on, &1, 0)})
   end
 
-  # Every run says when it started and, once it is not working, how it ended; an
-  # issue says when it shipped. The feed is those moments, newest first.
   defp activity(runs, completed, splits, since) do
     shipped =
       for issue <- completed do
         %{id: "shipped-#{issue.id}", at: issue.completed_at, actor: nil, text: "#{issue.identifier} shipped"}
       end
 
-    # QA and the code reviewer start a round together, so the later of their starts is when a task's round began.
     round_starts =
       for %Run{role: %Role{stage: stage}} = run <- runs, stage in [:qa, :review], reduce: %{} do
         starts -> Map.update(starts, run.task_id, run.started_at, &Enum.max([&1, run.started_at], DateTime))
@@ -330,12 +318,10 @@ defmodule RailWeb.OverviewLive do
     key = run.task.issue.identifier
     entry = &%{id: "#{&1}-#{run.id}", at: &2, actor: run.role.name, text: &3}
 
-    # A round reopens the checks and the review agent, so one that ended before it began had finished, not stopped.
     reopened? =
       run.role.stage in [:review_lead | Task.check_stages()] and is_struct(round_start, DateTime) and
         is_struct(run.completed_at, DateTime) and DateTime.before?(run.completed_at, round_start)
 
-    # A custom stage's agent stops once its file is saved, which hands the file over as Plan's does.
     state =
       cond do
         reopened? and Run.state(run) == :stopped -> :done
@@ -356,8 +342,6 @@ defmodule RailWeb.OverviewLive do
     Enum.reject([entry.("started", run.started_at, "started on #{key}"), ended], &is_nil/1)
   end
 
-  # A run at a stage a human signs off has handed its work over when it is done,
-  # whether or not the human has since reviewed it and moved the task on.
   defp done_text(run, key) do
     if run.role.stage in [:plan, :engineer, :review_lead] or is_binary(run.role.custom_stage),
       do: "says #{key} is ready for review",
@@ -367,7 +351,6 @@ defmodule RailWeb.OverviewLive do
   defp questions(%Run{questions: [_one]}), do: "a question"
   defp questions(%Run{questions: questions}), do: "#{length(questions)} questions"
 
-  # A split is split when its plan was approved, which is when its children were made.
   defp splits(tasks, children) do
     for %{rounds: [%{approved_at: %DateTime{} = at} | _later]} = task <- tasks, split = children[task.id] do
       %{
@@ -379,8 +362,6 @@ defmodule RailWeb.OverviewLive do
     end
   end
 
-  # A task waits on a human once, whatever its stage: the run of the stage it is
-  # in is the one thing to do about it.
   defp waiting_runs(stage_runs) do
     stage_runs
     |> Map.values()
@@ -388,7 +369,6 @@ defmodule RailWeb.OverviewLive do
     |> Enum.sort_by(&Run.waiting_since/1, DateTime)
   end
 
-  # A child that a canceled or deleted sibling keeps from starting has no run to wait with, so it is listed apart.
   defp blocked_children(in_progress, children) do
     for parent <- in_progress,
         split = children[parent.id],
@@ -424,26 +404,39 @@ defmodule RailWeb.OverviewLive do
         _ended -> Run.waiting_since(run)
       end
 
-    %{
-      task: task,
-      state: state,
-      label: stage_label(task, run),
-      style: run_state_style(run, task),
-      # Amber is the viewer's share of what the Waiting on you stat counts, less a failed or stopped run,
-      # which reads as broken instead.
-      is_waiting: state in [:done, :blocked] and Run.needs_attention?(run) and task.issue.owner_user_id == user_id,
-      changed_at: changed_at,
-      age: format_age(DateTime.diff(now, changed_at))
-    }
+    coderabbit =
+      if task.stage == :review and state == :done, do: Enum.find(task.coderabbit_reviews, &CoderabbitReview.pending?/1)
+
+    case coderabbit do
+      %CoderabbitReview{inserted_at: asked_at} ->
+        %{
+          task: task,
+          state: :running,
+          label: "CodeRabbit reviewing",
+          style: %{icon: "pi-rabbit", text_class: "text-blue-600 dark:text-blue-500"},
+          is_waiting: false,
+          changed_at: asked_at,
+          age: format_age(DateTime.diff(now, asked_at))
+        }
+
+      nil ->
+        %{
+          task: task,
+          state: state,
+          label: stage_label(task, run),
+          style: run_state_style(run, task),
+          is_waiting: state in [:done, :blocked] and Run.needs_attention?(run) and task.issue.owner_user_id == user_id,
+          changed_at: changed_at,
+          age: format_age(DateTime.diff(now, changed_at))
+        }
+    end
   end
 
-  # A split parent waits on the viewer when any of its children does, and stands as long as its oldest child.
   defp build_split_entry(task, children, user_id, now) do
     statuses = Enum.map(children, &child_status(&1, children))
     waiting = Enum.count(statuses, & &1.needs_attention)
     is_waiting = waiting > 0 and task.issue.owner_user_id == user_id
 
-    # "You" and amber are for the split's owner; anyone else is told it needs attention.
     label =
       cond do
         is_waiting -> "#{waiting} need you"
@@ -466,7 +459,6 @@ defmodule RailWeb.OverviewLive do
     }
   end
 
-  # Plans waiting on a tech lead, for the tech leads, who are the ones to approve them.
   defp plan_queue(scope, project_id) do
     if Scope.tech_lead?(scope),
       do: Pipeline.list_tasks(project_id: project_id, plan_ready: true, preload: [:project, :issue]),

@@ -1,0 +1,111 @@
+defmodule Rail.Git.Actions.FastForwardBranch do
+  @moduledoc """
+  Moves a task's branch up to the default branch its project's clone last fetched, when the branch has nothing of its
+  own on top of where it forked: a fast-forward, which cannot conflict. Uncommitted work comes along, merged as git
+  would merge it, and stays uncommitted.
+
+  A running sandbox moves its checkout itself and then syncs, so no later sync puts the old branch back. With no
+  sandbox running, the repository moves and its snapshot of the work with it; the sandbox's checkout follows on its
+  next connection, as `checkout` brings a branch that is behind up to Rail's.
+  """
+
+  import Rail.Git.Utils.TaskBranch
+
+  alias Rail.Git
+  alias Rail.Pipeline.Schemas.Task
+  alias Rail.Projects.Schemas.Project
+  alias Rail.Tools
+
+  @wip "refs/rail/wip"
+
+  @wip_identity %{
+    "GIT_AUTHOR_NAME" => "Rail",
+    "GIT_AUTHOR_EMAIL" => "rail@localhost",
+    "GIT_COMMITTER_NAME" => "Rail",
+    "GIT_COMMITTER_EMAIL" => "rail@localhost"
+  }
+
+  @doc """
+  Fast-forwards `task`'s branch to `origin/<default branch>`. Returns `{:ok, :up_to_date}`, `{:ok, %{from: sha, to:
+  sha}}` once moved, or `{:error, reason}` with nothing moved: `:own_commits` when the branch has commits the default
+  branch lacks, `{:conflicts, paths}` when its uncommitted work conflicts with what the default branch changed, or
+  what git or the sandbox said.
+  """
+  def fast_forward_branch(%Project{default_branch: base} = project, %Task{} = task) do
+    repo = Task.repo_path(task)
+
+    with :ok <- Git.sync_checkout(task, fresh: true),
+         _copied = Git.copy_default_branch(project, task),
+         {:ok, head} <- git(repo, ["rev-parse", "--verify", "refs/heads/#{task_branch(task)}^{commit}"]),
+         {:ok, target} <- git(repo, ["rev-parse", "--verify", "refs/remotes/origin/#{base}^{commit}"]) do
+      cond do
+        ancestor?(repo, target, head) -> {:ok, :up_to_date}
+        not ancestor?(repo, head, target) -> {:error, :own_commits}
+        true -> with :ok <- move(project, task, head, target), do: {:ok, %{from: head, to: target}}
+      end
+    end
+  end
+
+  defp move(%Project{} = project, %Task{} = task, head, target) do
+    with {:ok, params} <- Git.checkout_params(project, task) do
+      case Tools.call_sandbox(task, "checkout", %{params | "head" => target}) do
+        {:ok, %{"kept" => "diverged"}} -> {:error, :own_commits}
+        {:ok, %{"kept" => "conflicts", "paths" => paths}} -> {:error, {:conflicts, paths}}
+        {:ok, %{"head" => ^target}} -> Git.sync_checkout(task, fresh: true)
+        {:ok, %{} = stayed} -> {:error, "the sandbox's checkout stayed at #{stayed["head"] || "its commit"}"}
+        {:error, :not_running} -> move_repo(task, head, target)
+        {:error, reason} -> {:error, reason}
+      end
+    end
+  end
+
+  defp move_repo(%Task{} = task, head, target) do
+    repo = Task.repo_path(task)
+
+    carried =
+      case git(repo, ["rev-parse", @wip, "#{@wip}^"]) do
+        {:ok, shas} -> carry(repo, String.split(shas), head, target)
+        {:error, _no_snapshot} -> {:ok, nil}
+      end
+
+    with {:ok, moved} <- carried,
+         {:ok, _branch} <- git(repo, ["update-ref", "refs/heads/#{task_branch(task)}", target, head]) do
+      case moved do
+        {wip, carried_wip} -> with {:ok, _wip} <- git(repo, ["update-ref", @wip, carried_wip, wip]), do: :ok
+        nil -> :ok
+      end
+    end
+  end
+
+  defp carry(repo, [wip, head], head, target) do
+    with {:ok, tree} <- merge_work(repo, head, target, wip),
+         {:ok, carried} <-
+           git(repo, ["commit-tree", "--no-gpg-sign", "-p", target, "-m", "Uncommitted work", tree], @wip_identity),
+         do: {:ok, {wip, carried}}
+  end
+
+  defp carry(_repo, _earlier_snapshot, _head, _target), do: {:ok, nil}
+
+  defp merge_work(repo, head, target, work) do
+    case Tools.run(
+           "git",
+           ["merge-tree", "--write-tree", "--name-only", "--no-messages", "--merge-base=#{head}", target, work],
+           cd: repo,
+           stderr_to_stdout: true
+         ) do
+      {output, 0} -> {:ok, String.trim(output)}
+      {output, 1} -> {:error, {:conflicts, output |> String.split("\n", trim: true) |> Enum.drop(1) |> Enum.uniq()}}
+      {output, _code} -> {:error, String.trim(output)}
+    end
+  end
+
+  defp ancestor?(repo, ancestor, commit),
+    do: match?({_output, 0}, Tools.run("git", ["merge-base", "--is-ancestor", ancestor, commit], cd: repo))
+
+  defp git(path, args, env \\ %{}) do
+    case Tools.run("git", args, cd: path, env: env, stderr_to_stdout: true) do
+      {output, 0} -> {:ok, String.trim(output)}
+      {output, _code} -> {:error, String.trim(output)}
+    end
+  end
+end

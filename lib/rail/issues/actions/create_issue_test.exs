@@ -8,11 +8,11 @@ defmodule Rail.Issues.Actions.CreateIssueTest do
   alias Rail.Issues.Workers.AdvanceTrackerState
   alias Rail.Issues.Workers.SyncIssue
   alias Rail.Projects
+  alias Rail.Repo
   alias Rail.Users
   alias Rail.Workflows.Schemas.Workflow
   alias Rail.Workflows.Schemas.WorkflowDefinition
 
-  # Each test makes its own project, since a shared one would hold the numbering lock across tests.
   setup do
     key = "Loc#{System.unique_integer([:positive])}"
 
@@ -22,11 +22,27 @@ defmodule Rail.Issues.Actions.CreateIssueTest do
         github_repo: "example/#{key}",
         github_installation_id: 1,
         key: key,
-        default_branch: "main",
-        clone_path: "/tmp/#{key}"
+        default_branch: "main"
       })
 
     %{project: project, key: key}
+  end
+
+  test "an issue created with an id drawn first keeps it in its row and URL, and one without gets its own", %{
+    project: project
+  } do
+    drawn_id = UXID.generate!(prefix: "iss")
+    url = RailWeb.Endpoint.url() <> "/issues/" <> drawn_id
+
+    assert {:ok, %Issue{id: ^drawn_id, url: ^url}} =
+             Issues.create_issue(system_scope(), project, %{id: drawn_id, title: "Pasted into before saving"})
+
+    assert %Issue{id: ^drawn_id, url: ^url} = Repo.get!(Issue, drawn_id)
+
+    assert {:ok, %Issue{id: "iss_" <> _other = other_id}} =
+             Issues.create_issue(system_scope(), project, %{title: "Nothing pasted"})
+
+    refute other_id == drawn_id
   end
 
   test "numbers each issue one past the last, and names and branches it from that number", %{
@@ -80,8 +96,7 @@ defmodule Rail.Issues.Actions.CreateIssueTest do
         github_repo: "example/#{other_key}",
         github_installation_id: 1,
         key: other_key,
-        default_branch: "main",
-        clone_path: "/tmp/#{other_key}"
+        default_branch: "main"
       })
 
     identifier = "#{key}-2"
@@ -148,6 +163,16 @@ defmodule Rail.Issues.Actions.CreateIssueTest do
                parent: parent,
                cycle_id: cycle_id
              })
+  end
+
+  test "opens a ticket in the initiative given", %{project: project} do
+    {:ok, %{id: initiative_id}} =
+      Rail.Initiatives.create_initiative(system_scope(), [project], %{name: "Credo #{project.key}"})
+
+    assert {:ok, %Issue{id: id, initiative_id: ^initiative_id}} =
+             Issues.create_issue(system_scope(), project, %{title: "Grouped", initiative_id: initiative_id})
+
+    assert %Issue{initiative_id: ^initiative_id} = Repo.get!(Issue, id)
   end
 
   test "defaults to medium priority", %{project: project} do

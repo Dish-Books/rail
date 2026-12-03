@@ -39,16 +39,10 @@ defmodule Rail.Tools.BrowserSession do
 
   @screencast %{format: "jpeg", quality: 80, maxWidth: 1920, maxHeight: 1080, everyNthFrame: 1}
 
-  # Encoding frames is most of what Chrome spends on a busy tab, and the panel
-  # shows four a second. Chrome keeps two frames in flight, so holding each ack
-  # this long keeps a busy tab to about eighteen a second and half the CPU.
   @ack_after_ms 133
   @settled_after_ms 250
-  # How often a held ack looks again for somebody to show the frame to.
   @unwatched_poll_ms 250
 
-  # Added on every document so the page reports each trusted action: a wheel, not a scroll, since a page scrolls
-  # itself as it streams. The flag stops a tab attached to again from listening twice.
   @binding "__railAction"
   @listener """
   (() => {
@@ -159,9 +153,6 @@ defmodule Rail.Tools.BrowserSession do
       name: Keyword.fetch!(opts, :name)
     }
 
-    # Opening here rather than in a continue, so that a caller holding the pid
-    # holds a tab it can drive. A session still opening its tab is not a session
-    # anyone can use, and the host's own ready timeout bounds how long this takes.
     case open(state, opts) do
       {:ok, state} -> {:ok, state}
       {:error, reason} -> {:stop, {:browser_unavailable, reason}}
@@ -214,20 +205,11 @@ defmodule Rail.Tools.BrowserSession do
     {:reply, state.url, state}
   end
 
-  # The connection going down means the browser did, so the session goes with it
-  # rather than answering calls against a Chrome that is not there.
   @impl true
   def handle_info({:EXIT, browser, reason}, %__MODULE__{browser: browser} = state) do
     {:stop, {:browser_gone, reason}, state}
   end
 
-  # Chrome sends no frame until the last one is acknowledged, so holding the ack
-  # is what sets the frame rate. The frame is broadcast whether or not anybody is
-  # listening, which on a local PubSub with no subscribers is a lookup and
-  # nothing else; it is the ack that waits for a listener.
-  #
-  # The frame a screenshot of our own paints is let straight through, or every
-  # screenshot would be followed by another.
   def handle_info(
         {:cdp_event, "Page.screencastFrame", %{"data" => data, "sessionId" => ack}},
         %__MODULE__{screenshot_echo?: true} = state
@@ -244,11 +226,6 @@ defmodule Rail.Tools.BrowserSession do
     {:noreply, %{show(state, data) | frame_seq: seq}}
   end
 
-  # A tab stays open for as long as its subagent works, and a page that keeps
-  # repainting would have Chrome encode frames for nobody all that time. So with nobody
-  # listening the ack waits, and Chrome stops. Once somebody is, the page is
-  # photographed when it settles, as after any frame, so they start on the page
-  # as it is rather than as it was when the frames stopped.
   def handle_info({:ack_frame, ack, seq} = held, %__MODULE__{} = state) do
     if watched?(state) do
       ack(state, ack)
@@ -262,14 +239,6 @@ defmodule Rail.Tools.BrowserSession do
     end
   end
 
-  # Whatever the page painted while an ack was held was never sent, and a page
-  # that has since gone still will not paint again. So once the frames stop, the
-  # page is photographed as it is, and that is the frame everyone ends on.
-  #
-  # Asked for rather than waited on: a busy Chrome can take half a minute over
-  # a screenshot, and everyone else calling this session - the agent's tools, a
-  # panel wanting the last frame - would wait that long behind it. The frame it
-  # paints doing so is the echo, whichever of the two arrives first.
   def handle_info({:settled, seq}, %__MODULE__{frame_seq: seq} = state) do
     params = %{format: "jpeg", quality: @screencast.quality, session: state.cdp_session_id}
     request = Browser.send_request(state.browser, "Page.captureScreenshot", params)
@@ -279,8 +248,6 @@ defmodule Rail.Tools.BrowserSession do
 
   def handle_info({:settled, _since_moved}, %__MODULE__{} = state), do: {:noreply, state}
 
-  # The tab said it navigated. Only the main frame counts: an iframe going
-  # somewhere is not the page going somewhere.
   def handle_info({:cdp_event, "Page.frameNavigated", %{"frame" => %{"url" => url} = frame}}, %__MODULE__{} = state)
       when not is_map_key(frame, "parentId") do
     acted(state, "navigate")
@@ -288,7 +255,6 @@ defmodule Rail.Tools.BrowserSession do
     {:noreply, %{state | url: url}}
   end
 
-  # The page's own scripts can call the binding too, so only the kinds the listener sends count.
   def handle_info({:cdp_event, "Runtime.bindingCalled", %{"name" => @binding, "payload" => kind}}, %__MODULE__{} = state)
       when kind in @actions do
     acted(state, kind)
@@ -296,9 +262,6 @@ defmodule Rail.Tools.BrowserSession do
     {:noreply, state}
   end
 
-  # What the browser says without being asked. Most of it is noise; what is kept
-  # is what a person doing QA would write down - an exception, an error in the
-  # console, a request that failed, a renderer that died.
   def handle_info({:cdp_event, method, params}, %__MODULE__{} = state) do
     case problem(method, params) do
       %{} = problem -> {:noreply, %{state | problems: [problem | state.problems]}}
@@ -306,8 +269,6 @@ defmodule Rail.Tools.BrowserSession do
     end
   end
 
-  # The screenshot asked for once the frames stopped. A page that has moved since
-  # has newer frames than the photograph, which is then thrown away.
   def handle_info(message, %__MODULE__{capture: {request, seq}} = state) do
     case :gen_server.check_response(message, request) do
       {:reply, {:ok, %{"data" => data}}} when seq == state.frame_seq ->
@@ -323,9 +284,6 @@ defmodule Rail.Tools.BrowserSession do
 
   def handle_info(_message, %__MODULE__{} = state), do: {:noreply, state}
 
-  # Only a stop that was asked for closes the tab. Rail shutting down is
-  # `:shutdown`, and the tab is left for the next session to attach to; a crash
-  # leaves it for reconcile, which knows whether the task still wants it.
   @impl true
   def terminate(reason, %__MODULE__{} = state) do
     if reason == :normal and state.browser_context_id, do: dispose(state)
@@ -344,7 +302,6 @@ defmodule Rail.Tools.BrowserSession do
     Phoenix.PubSub.broadcast(Rail.PubSub, topic(state), {:browser_action, state.task_id, state.name, kind})
   end
 
-  # Phoenix.PubSub keeps its local subscribers in a Registry of its own name.
   defp watched?(%__MODULE__{} = state), do: Registry.count_match(Rail.PubSub, topic(state), :_) > 0
 
   defp topic(%__MODULE__{task_id: task_id, name: name}), do: "browser:#{task_id}:#{name}"
@@ -392,10 +349,6 @@ defmodule Rail.Tools.BrowserSession do
     end
   end
 
-  # A tab an earlier session opened is attached to where it is. One that is not
-  # there any more - Chrome restarted, the context was closed - is an error rather
-  # than a quiet new tab, because the caller is the one who settles the row that
-  # pointed at it.
   defp tab(%__MODULE__{} = state, %{browser_context_id: context, target_id: target} = resume)
        when is_binary(context) and is_binary(target) do
     state = %{
@@ -406,8 +359,6 @@ defmodule Rail.Tools.BrowserSession do
         account: resume[:account]
     }
 
-    # Where the tab is comes from its main frame, as a navigation reports it: the
-    # target's own info catches up later, and reads blank in between.
     with {:ok, %{"sessionId" => cdp}} <-
            Browser.call(state.browser, "Target.attachToTarget", %{targetId: target, flatten: true}),
          state = %{state | cdp_session_id: cdp},
@@ -430,22 +381,12 @@ defmodule Rail.Tools.BrowserSession do
     end
   end
 
-  # Closing the context closes its tab and forgets everything signed into it.
-  # Chrome refusing because it is already gone is the same outcome.
   defp dispose(%__MODULE__{} = state) do
     _disposed = Browser.call(state.browser, "Target.disposeBrowserContext", %{browserContextId: state.browser_context_id})
 
     :ok
   end
 
-  # A tab Rail drives is a fixed size so a narrow-viewport check means something,
-  # and renders while it is in the background so animations and menus behave the
-  # way they would in front of somebody.
-  #
-  # The size is the window's own, not only an override: Chrome drops every
-  # override when a connection that set one goes, and the agent's driver resizes
-  # over a connection of its own. A headless window is 756x469 inside, so without
-  # this the page stays laid out at 1920 while the screencast shows its corner.
   defp prepare(%__MODULE__{} = state) do
     metrics = Map.merge(@viewport, %{deviceScaleFactor: 1, mobile: false})
 
@@ -458,16 +399,12 @@ defmodule Rail.Tools.BrowserSession do
          {:ok, _bound} <- command(state, "Runtime.addBinding", %{name: @binding}),
          {:ok, _added} <- command(state, "Page.addScriptToEvaluateOnNewDocument", %{source: @listener}),
          {:ok, _casting} <- command(state, "Page.startScreencast", @screencast) do
-      # The document already open gets it too. A page with nowhere to run it is listened to from its next one.
       _listening = command(state, "Runtime.evaluate", %{expression: @listener})
 
       {:ok, state}
     end
   end
 
-  # Nothing is reported until it is asked for. These are what turn an ordinary
-  # browser into one that says when the page threw, logged an error, or asked for
-  # something the server refused.
   defp listen(%__MODULE__{} = state) do
     Enum.reduce_while(["Runtime.enable", "Log.enable", "Network.enable", "Page.enable"], :ok, fn domain, :ok ->
       case command(state, domain, %{}) do
@@ -475,7 +412,6 @@ defmodule Rail.Tools.BrowserSession do
           {:cont, :ok}
 
         # coveralls-ignore-start (a Chrome that accepted the connection and then
-        # refused one of its own standard domains; no test can ask for it)
         {:error, reason} ->
           {:halt, {:error, reason}}
           # coveralls-ignore-stop
@@ -483,8 +419,6 @@ defmodule Rail.Tools.BrowserSession do
     end)
   end
 
-  # Addressed to this session's own tab. Setup runs inside `handle_continue`,
-  # where the process cannot call itself, so it goes straight to the connection.
   defp command(%__MODULE__{} = state, method, params) do
     Browser.call(state.browser, method, Map.put(Map.new(params), :session, state.cdp_session_id))
   end

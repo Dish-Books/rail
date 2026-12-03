@@ -12,7 +12,6 @@ defmodule RailWeb.IssueAssetController do
       conn
       |> put_resp_content_type(content_type)
       |> put_resp_header("cache-control", "private, max-age=3600")
-      # People upload these files, so none may run script as Rail when opened on its own.
       |> put_resp_header("x-content-type-options", "nosniff")
       |> put_resp_header("content-security-policy", "sandbox")
       |> download_pdf(content_type)
@@ -22,7 +21,6 @@ defmodule RailWeb.IssueAssetController do
     end
   end
 
-  # The sandbox keeps a browser from showing a PDF in place, so it is downloaded.
   defp download_pdf(conn, "application/pdf"), do: put_resp_header(conn, "content-disposition", "attachment")
   defp download_pdf(conn, _shown), do: conn
 end

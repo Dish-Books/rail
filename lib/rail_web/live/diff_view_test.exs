@@ -13,15 +13,7 @@ defmodule RailWeb.Live.DiffViewTest do
   alias Rail.Users
   alias RailWeb.Live.DiffView
 
-  # The branch has the engineer's commit, a merge of main and a fix on top, newest last.
-  #
-  # Git is only ever asked through Rail.Git, so the worktree is a directory holding the patches the stubs answer
-  # from: branch.diff, what the branch changed against main, uncommitted work included, uncommitted.diff, that
-  # work alone, and <sha>.diff for each commit, against its first parent. A commit is on the branch while its
-  # patch is there, so a test moves the branch on by writing or removing one.
   setup %{conn: conn, project: project} do
-    # What is merged is read from the project's clone, which another test may have made, so reading it here
-    # would spawn git: these pages see nothing on the default branch, as when there is no clone.
     stub(Git, :read_default_branch_file, fn _project, path -> {:error, "fatal: path '#{path}' does not exist"} end)
     stub(Git, :list_default_branch_paths, fn _project, paths -> if paths == [], do: MapSet.new() end)
 
@@ -38,8 +30,8 @@ defmodule RailWeb.Live.DiffViewTest do
     {:ok, user} = Users.update_user(system_scope(), user, %{project_ids: [project.id]})
 
     task = learnings_task(project, "DVW-1")
-    repo = Path.join(task.scratch_path, "worktree")
-    File.mkdir_p!(repo)
+    repo = Path.join(task.scratch_path, "checkout")
+    Enum.each([repo, repo <> ".git"], &File.mkdir_p!/1)
 
     engineer = String.duplicate("e", 40)
     merge = String.duplicate("b", 40)
@@ -67,11 +59,9 @@ defmodule RailWeb.Live.DiffViewTest do
     +landed on main
     """)
 
-    # Main's file came in by the merge, so against main the branch is still only the engineer's.
     File.write!(Path.join(repo, "branch.diff"), rows)
     File.write!(Path.join(repo, "uncommitted.diff"), "")
 
-    # Newest first, as git logs them.
     commits = [
       %{
         sha: fix,
@@ -121,8 +111,8 @@ defmodule RailWeb.Live.DiffViewTest do
     ]
 
     stub(Git, :load_branch_history, fn task, _rounds ->
-      on_branch = Enum.filter(commits, &File.exists?(Path.join(task.worktree_path, "#{&1.sha}.diff")))
-      files = parse_diff(File.read!(Path.join(task.worktree_path, "branch.diff")))
+      on_branch = Enum.filter(commits, &File.exists?(Path.join(task.checkout_path, "#{&1.sha}.diff")))
+      files = parse_diff(File.read!(Path.join(task.checkout_path, "branch.diff")))
 
       %{
         base: "main",
@@ -134,7 +124,6 @@ defmodule RailWeb.Live.DiffViewTest do
       }
     end)
 
-    # Rows come back unhighlighted, which the pane draws as their text.
     stub(Git, :load_diff, fn scope, task, filter, _previous ->
       viewed = Git.list_viewed_files(scope, task, :diff)
 
@@ -145,22 +134,23 @@ defmodule RailWeb.Live.DiffViewTest do
         end
 
       {:ok,
-       for file <- parse_diff(File.read!(Path.join(task.worktree_path, patch))) do
+       for file <- parse_diff(File.read!(Path.join(task.checkout_path, patch))) do
          rows = Enum.map(file.rows, &Map.put(&1, :html, nil))
          Map.merge(file, %{rows: rows, viewed?: viewed[file.path] == file.digest})
        end}
     end)
 
-    stub(Git, :branch_fingerprint, fn worktree_path ->
-      %{sha: head_sha} = Enum.find(commits, &File.exists?(Path.join(worktree_path, "#{&1.sha}.diff")))
-      dirty = File.read!(Path.join(worktree_path, "uncommitted.diff"))
+    stub(Git, :branch_fingerprint, fn %{checkout_path: checkout_path} ->
+      %{sha: head_sha} = Enum.find(commits, &File.exists?(Path.join(checkout_path, "#{&1.sha}.diff")))
+      dirty = File.read!(Path.join(checkout_path, "uncommitted.diff"))
       %{head_sha: head_sha, dirty_digest: :sha256 |> :crypto.hash(dirty) |> Base.encode16(case: :lower)}
     end)
 
-    stub(Git, :worktree_dirty?, fn worktree_path -> File.read!(Path.join(worktree_path, "uncommitted.diff")) != "" end)
+    stub(Git, :checkout_dirty?, fn %{checkout_path: checkout_path} ->
+      File.read!(Path.join(checkout_path, "uncommitted.diff")) != ""
+    end)
 
-    # Round 1 read the branch up to the merge, so what came after is the fix round it led to.
-    {:ok, task} = Pipeline.update_task(task, %{stage: :engineer, worktree_path: repo})
+    {:ok, task} = Pipeline.update_task(task, %{stage: :engineer, checkout_path: repo})
     {:ok, %{round: 1, head: ^merge}} = Pipeline.save_review(task)
 
     File.write!(Path.join(repo, "#{fix}.diff"), """
@@ -187,7 +177,6 @@ defmodule RailWeb.Live.DiffViewTest do
     }
   end
 
-  # A link names the commit a round read, which need not be the one that wrote the file it was sent for.
   test "the picker offers the whole branch, then each commit newest first, labeled by what made it, and a link to a commit that does not touch its file opens the whole branch at the file",
        %{conn: conn, task: task, engineer: engineer, fix: fix} do
     {:ok, view, _html} = live(conn, ~p"/tasks/#{task.id}")
@@ -321,13 +310,11 @@ defmodule RailWeb.Live.DiffViewTest do
              "Name the third."
            )
 
-    # In the whole branch the commit's line numbers are not the branch's, so it is lifted above its file.
     view |> element("#diff-commit-option-branch") |> render_click()
 
     assert has_element?(view, "[data-qa='diff_comments_lifted'] [data-qa='diff_comment']", "Name the third.")
   end
 
-  # Review's tray sends the reader's comments; a sent one stays under its line with Resolve.
   test "in Review a sent comment stays under its line with Resolve, and an unsent one reads Not sent", %{
     conn: conn,
     user: user,
@@ -337,7 +324,6 @@ defmodule RailWeb.Live.DiffViewTest do
     scope = user_scope(user: user)
     comment = %{path: "rows.ex", line_kind: :added, line: 3, line_text: "line 3", filter: :branch}
     {:ok, _sent} = Pipeline.create_diff_comment(scope, task, Map.put(comment, :body, "Sent before Review."))
-    # As the Review tray's Send leaves them.
     Repo.update_all(from(c in DiffComment, where: c.task_id == ^task.id and c.status == :unsent), set: [status: :sent])
     {:ok, _unsent} = Pipeline.create_diff_comment(scope, task, Map.put(comment, :body, "Waits in the tray."))
     {:ok, _review} = Pipeline.update_task(task, %{stage: :review})
@@ -361,8 +347,6 @@ defmodule RailWeb.Live.DiffViewTest do
     assert has_element?(view, "[data-qa=diff_comment] [data-qa=diff_comment_unsent]")
   end
 
-  # The path comes from the page, so one the pane never drew is not read at all: the one read expected is the
-  # commit's, and any other would fail the view.
   test "a commit's gap is read as the file was at that commit, and a gap asked for in a file the diff does not show reads nothing",
        %{conn: conn, task: task, fix: fix} do
     {:ok, view, _html} = live(conn, ~p"/tasks/#{task.id}")
@@ -386,7 +370,6 @@ defmodule RailWeb.Live.DiffViewTest do
     })
   end
 
-  # A page drawn before a rebase can still name a commit the branch no longer has.
   test "a commit the branch does not have is not picked, and one that vanished is the whole branch again", %{
     conn: conn,
     task: task,
@@ -400,7 +383,6 @@ defmodule RailWeb.Live.DiffViewTest do
     assert has_element?(view, "#diff-commit-picker", "Whole branch")
 
     view |> element("#diff-commit-option-#{String.slice(fix, 0, 7)}") |> render_click()
-    # The fix is reset away, and the branch is the engineer's work again.
     File.rm!(Path.join(repo, "#{fix}.diff"))
     File.cp!(Path.join(repo, "#{engineer}.diff"), Path.join(repo, "branch.diff"))
     Phoenix.LiveView.send_update(view.pid, DiffView, id: "diff-view", reload: true)
@@ -456,10 +438,8 @@ defmodule RailWeb.Live.DiffViewTest do
     assert %DiffComment{filter: :branch, commit: nil, context_text: ^expected} =
              Repo.get_by!(DiffComment, body: "Name the eighth.")
 
-    # As the Review tray's Send leaves them, and tells the page.
     Repo.update_all(from(c in DiffComment, where: c.task_id == ^task.id and c.status == :unsent), set: [status: :sent])
     send(view.pid, {:diff_comments_changed, task.id})
-    # Two send_updates, the page's to the pane and the pane's to the file, each queued behind a render.
     _pane_settled = render(view)
     _file_settled = render(view)
 
@@ -492,6 +472,53 @@ defmodule RailWeb.Live.DiffViewTest do
     assert %DiffComment{filter: :uncommitted, context_text: uncommitted} = Repo.get_by!(DiffComment, body: "Why another?")
     assert uncommitted =~ "> + line 11"
     assert uncommitted =~ "    line 10"
+  end
+
+  test "a comment takes pictures, which a picture's remove takes out, and is saved with pictures alone and shown once sent",
+       %{conn: conn, task: task} do
+    bucket = stub_bucket()
+    {:ok, view, _html} = live(conn, ~p"/tasks/#{task.id}")
+    diff = with_target(view, "#diff-view")
+
+    render_click(diff, "open_diff_comment", %{"path" => "rows.ex", "kind" => "added", "old_line" => "", "new_line" => "8"})
+
+    picture = [%{name: "row.png", content: "PNG", type: "image/png"}]
+    view |> file_input("[data-qa='diff_comment_form']", :comment_images, picture) |> render_upload("row.png")
+    assert has_element?(view, "[data-qa='diff_comment_attachments'] [title='row.png']")
+
+    view |> element("[data-qa='diff_comment_attachments'] [data-qa='image-chip-remove']") |> render_click()
+    _file_settled = render(view)
+    refute has_element?(view, "[data-qa='diff_comment_attachments']")
+
+    view
+    |> file_input("[data-qa='diff_comment_form']", :comment_images, [
+      %{name: "notes.txt", content: "text", type: "text/plain"}
+    ])
+    |> preflight_upload()
+
+    view |> form("[data-qa='diff_comment_form']") |> render_change(%{"_target" => ["comment_images"]})
+    _file_settled = render(view)
+    assert has_element?(view, "[data-qa='diff_comment_form'] [role='alert']", "notes.txt is not a PNG")
+    refute has_element?(view, "[data-qa='diff_comment_attachments']")
+
+    view |> file_input("[data-qa='diff_comment_form']", :comment_images, picture) |> render_upload("row.png")
+    view |> form("[data-qa='diff_comment_form']", %{"body" => " "}) |> render_submit()
+
+    refute has_element?(view, "[data-qa='diff_comment_form']")
+
+    assert [%DiffComment{id: id, body: "", images: [file]}] =
+             Repo.all(from c in DiffComment, where: c.task_id == ^task.id)
+
+    assert bucket_objects(bucket)["tasks/#{task.id}/attachments/#{file}"] == {"image/png", "PNG"}
+    assert has_element?(view, "#diff-comment-#{id} img[src='/tasks/#{task.id}/attachments/#{file}']")
+
+    Repo.update_all(from(c in DiffComment, where: c.id == ^id), set: [status: :sent])
+    send(view.pid, {:diff_comments_changed, task.id})
+    _pane_settled = render(view)
+    _file_settled = render(view)
+
+    assert has_element?(view, "#diff-comment-#{id}", "Sent")
+    assert has_element?(view, "#diff-comment-#{id}-images img[src='/tasks/#{task.id}/attachments/#{file}']")
   end
 
   test "marking a file reviewed on the diff leaves the plan's card for that path as it was, and the other way round", %{
@@ -612,7 +639,6 @@ defmodule RailWeb.Live.DiffViewTest do
                ["true"]
     end
 
-    # The browser holds the choice, so its hook says so as the tab mounts.
     test "the choice this browser remembers is pressed once its hook says so, and a wrapped line still opens a comment under it",
          %{conn: conn, task: task} do
       {:ok, view, _html} = live(conn, ~p"/tasks/#{task.id}")

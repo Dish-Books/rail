@@ -90,7 +90,6 @@ defmodule RailWeb.Components.SupportConversation do
         </h2>
       </div>
 
-      <%!-- Opens at the newest message, and follows new ones unless the reader scrolled up. --%>
       <div
         id="support-messages"
         data-run-id={@conversation.id}

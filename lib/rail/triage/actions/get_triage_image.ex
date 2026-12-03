@@ -25,7 +25,6 @@ defmodule Rail.Triage.Actions.GetTriageImage do
     query = if ids = Scope.project_ids(scope), do: where(query, [_m, t], t.project_id in ^ids), else: query
 
     with %Message{} = message <- Repo.one(query),
-         # A file Slack withheld has no address, so it never reaches Slack.
          %Message.Image{url: url, mimetype: mimetype} when is_binary(url) <-
            Enum.find(message.images, &(&1.external_id == file_id)),
          {:ok, body} <- fetch(message.thread, file_id, url) do
@@ -53,8 +52,6 @@ defmodule Rail.Triage.Actions.GetTriageImage do
     end
   end
 
-  # The triage agent can write in the thread's scratch, so only a plain file reached
-  # through no link is read, and the file opened must be the one that was checked.
   defp read_kept(dir, path) do
     with {:ok, %File.Stat{type: :directory}} <- File.lstat(dir),
          {:ok, %File.Stat{type: :regular} = checked} <- File.lstat(path),
@@ -76,8 +73,6 @@ defmodule Rail.Triage.Actions.GetTriageImage do
     end
   end
 
-  # Written aside and renamed into place, so a reader never sees half a file and a
-  # link planted where it goes is replaced rather than written through.
   defp keep(dir, path, body) do
     File.mkdir_p(dir)
 

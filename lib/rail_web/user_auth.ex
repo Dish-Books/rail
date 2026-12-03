@@ -46,7 +46,6 @@ defmodule RailWeb.UserAuth do
       RailWeb.Endpoint.broadcast(live_socket_id, "disconnect", %{})
     end
 
-    # Under Access the next visit would sign straight back in, so Cloudflare's session ends too.
     conn
     |> renew_session(nil)
     |> redirect(to: if(Rail.cloudflare_access(), do: "/cdn-cgi/access/logout", else: ~p"/sign-in"))
@@ -150,7 +149,6 @@ defmodule RailWeb.UserAuth do
       else: {:halt, Phoenix.LiveView.redirect(socket, to: home_path(scope))}
   end
 
-  # The task page: someone without GitHub is sent to connect it, and so is an open page once they disconnect.
   def on_mount(
         :require_github,
         _params,
@@ -163,7 +161,6 @@ defmodule RailWeb.UserAuth do
     {:cont, Phoenix.LiveView.attach_hook(socket, :require_github, :handle_info, &recheck_github/2)}
   end
 
-  # Removal deletes the session's token, so the full page load this redirect makes finds no one signed in.
   defp leave_when_removed({:user_removed, _id}, socket), do: {:halt, Phoenix.LiveView.redirect(socket, to: ~p"/sign-in")}
   defp leave_when_removed(_message, socket), do: {:cont, socket}
 
@@ -202,8 +199,6 @@ defmodule RailWeb.UserAuth do
       |> renew_session(user)
       |> put_token_in_session(token)
 
-    # The superseded token would otherwise stay valid for the rest of its 14 days,
-    # surviving both rotation and a later logout.
     if previous_token && previous_token != token do
       Users.delete_user_session_token(previous_token)
     end

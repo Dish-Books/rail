@@ -7,7 +7,7 @@ defmodule Rail.Pipeline.Actions.AdoptPullRequest do
   import Ecto.Query
   import Rail.Pipeline.Utils.BuildTask
   import Rail.Pipeline.Utils.ClaimForStarter
-  import Rail.Pipeline.Utils.PrepareWorktree
+  import Rail.Pipeline.Utils.PrepareCheckout
   import Rail.Pipeline.Utils.StartChecks
 
   alias Rail.Git
@@ -35,22 +35,19 @@ defmodule Rail.Pipeline.Actions.AdoptPullRequest do
          {:ok, branch} <- adoptable(pull_request, project),
          attrs = %{
            stage: :review,
-           worktree_name: branch,
+           branch_name: branch,
            pr_number: pull_request["number"],
            pr_url: pull_request["html_url"],
            pr_is_draft: pull_request["draft"]
          },
-         # The clone comes first, as no transaction may wait on a git fetch.
-         {:ok, _worktree_path} <-
-           Git.get_or_create_worktree(project, project |> build_task(issue, attrs) |> Ecto.Changeset.apply_changes()),
+         {:ok, _checkout_path} <-
+           Git.get_or_create_checkout(project, project |> build_task(issue, attrs) |> Ecto.Changeset.apply_changes()),
          {:ok, task} <- insert(scope, project, issue, attrs),
          Phoenix.PubSub.broadcast(Rail.PubSub, "issues", {:issue_changed, issue.id}),
-         # Claimed before the checks start, so they share one slot rather than each claiming its own.
-         {:ok, task, _worktree_path} <- prepare_worktree(project, task) do
+         {:ok, task, _checkout_path} <- prepare_checkout(project, task) do
       {:ok, task} = Pipeline.enter_stage(task, :review, start: false)
       {:ok, task} = Pipeline.check_base(task)
       :ok = start_checks(task)
-      # Again now the checks' runs exist, so an open page reads them rather than Queued.
       Phoenix.PubSub.broadcast(Rail.PubSub, "issues", {:issue_changed, issue.id})
       {:ok, task}
     end
@@ -64,7 +61,6 @@ defmodule Rail.Pipeline.Actions.AdoptPullRequest do
     end
   end
 
-  # Rail pushes the review's fixes to the branch and reads it against the default branch.
   defp adoptable(%{"head" => head, "base" => base}, %Project{} = project) do
     cond do
       not same_repo?(get_in(head, ["repo", "full_name"]), project.github_repo) -> {:error, :pull_request_from_fork}
@@ -76,7 +72,7 @@ defmodule Rail.Pipeline.Actions.AdoptPullRequest do
 
   defp taken?(%Project{id: project_id}, branch) do
     Repo.exists?(
-      from t in Task, where: t.project_id == ^project_id and t.worktree_name == ^branch and is_nil(t.cleaned_up_at)
+      from t in Task, where: t.project_id == ^project_id and t.branch_name == ^branch and is_nil(t.cleaned_up_at)
     )
   end
 
@@ -84,7 +80,6 @@ defmodule Rail.Pipeline.Actions.AdoptPullRequest do
     Repo.transaction(fn ->
       with {:ok, task} <- project |> build_task(issue, attrs) |> Repo.insert(),
            {:ok, round} <- Pipeline.create_round(task),
-           # Whoever adopts it vouches for the change in place of a plan, so Merge does not wait on one.
            {:ok, _approved} <-
              round
              |> Round.approve_changeset(user && user.id)
@@ -95,7 +90,6 @@ defmodule Rail.Pipeline.Actions.AdoptPullRequest do
                estimate: issue.estimate
              })
              |> Repo.update(),
-           # Last, because it locks the issue's row, which no git fetch should hold.
            :ok <- claim_for_starter(scope, issue) do
         task
       else

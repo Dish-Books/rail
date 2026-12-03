@@ -17,6 +17,11 @@ defmodule Rail.Triage.Schemas.ChatMessageTest do
              })
   end
 
+  test "a line of pictures alone needs no words" do
+    assert %Ecto.Changeset{valid?: true, data: %ChatMessage{text: "", images: ["a.png"]}} =
+             ChatMessage.person_changeset(%Thread{id: "tth_1"}, %User{id: "usr_1"}, %{}, ["a.png"])
+  end
+
   test "a blank or overlong line is refused" do
     assert %{text: ["can't be blank"]} =
              errors_on(ChatMessage.person_changeset(%Thread{id: "tth_1"}, %User{id: "usr_1"}, %{"text" => "  "}))

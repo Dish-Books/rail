@@ -605,8 +605,6 @@ defmodule RailWeb.Settings.BackendsLive do
     {:noreply, put_draft(socket, params["key"], params)}
   end
 
-  # A new backend is only a draft until it is saved, keyed so it cannot collide
-  # with a saved row's id, and shown open on top so it can be filled in.
   def handle_event("add_backend", _params, socket) do
     key = "new-#{System.unique_integer([:positive])}"
 
@@ -623,8 +621,6 @@ defmodule RailWeb.Settings.BackendsLive do
     {:noreply, update_draft(socket, key, &Map.put(&1, "adding_model", true))}
   end
 
-  # The model typed into the add row is already on the draft: every keystroke
-  # validates the form it sits in.
   def handle_event("add_model", %{"key" => key}, socket) do
     socket =
       update_draft(socket, key, fn draft ->
@@ -693,7 +689,6 @@ defmodule RailWeb.Settings.BackendsLive do
     end
   end
 
-  # The session is this view's, so leaving the page ends a sign-in left half done.
   def handle_event("start_login", %{"key" => key}, socket) do
     %{current_scope: scope, accounts: accounts} = socket.assigns
     backend = Map.fetch!(accounts, key)
@@ -708,7 +703,6 @@ defmodule RailWeb.Settings.BackendsLive do
     {:noreply, socket}
   end
 
-  # Kept as typed, so a re-render while the code is being pasted cannot lose it.
   def handle_event("change_login_code", %{"key" => key, "code" => code}, socket) do
     {:noreply, put_login(socket, key, %{Map.fetch!(socket.assigns.logins, key) | code: code})}
   end
@@ -717,7 +711,6 @@ defmodule RailWeb.Settings.BackendsLive do
     %{current_scope: scope, logins: logins} = socket.assigns
     %{session: session} = login = Map.fetch!(logins, key)
 
-    # A signed-in account is only worth showing once its usage has been read.
     submit = fn ->
       with :ok <- Tools.submit_backend_login_code(scope, session, code), do: Tools.refresh_usage()
     end
@@ -768,14 +761,10 @@ defmodule RailWeb.Settings.BackendsLive do
     end
   end
 
-  # Nothing announces new usage any more, so the tick only moves the clock the
-  # ages are measured against. Refreshing is the button's job.
   def handle_info(:tick, socket) do
     {:noreply, assign(socket, :now, DateTime.utc_now())}
   end
 
-  # The CLI finished signing in by itself, through the browser it opened, so
-  # there is no code to wait for: what is left is reading the account.
   def handle_info({:backend_login_exited, session, result}, socket) do
     case Enum.find(socket.assigns.logins, fn {_key, login} -> login.session == session end) do
       {key, login} when result == :ok ->
@@ -795,7 +784,6 @@ defmodule RailWeb.Settings.BackendsLive do
     end
   end
 
-  # The navigation hook subscribes this view to pipeline events it does not use.
   def handle_info(_message, socket) do
     {:noreply, socket}
   end
@@ -822,7 +810,6 @@ defmodule RailWeb.Settings.BackendsLive do
     {:noreply, put_login(socket, key, %{step: :failed, session: nil, url: nil, code: "", error: login_error(result)})}
   end
 
-  # A failed code leaves the CLI gone, so the next try starts a fresh sign-in.
   def handle_async({:submit_login_code, key}, {:ok, {:ok, _refreshed}}, socket) do
     socket =
       socket
@@ -844,9 +831,6 @@ defmodule RailWeb.Settings.BackendsLive do
     Tools.update_backend(scope, backend, attrs)
   end
 
-  # One read feeds both the probe status the cards show and the form drafts, so
-  # the two can never disagree about what is configured. Unsaved drafts are
-  # dropped: a reload follows a save, and only the saved one survives it.
   defp load_backends(socket) do
     socket
     |> assign(:drafts, %{})
@@ -854,14 +838,11 @@ defmodule RailWeb.Settings.BackendsLive do
     |> merge_backends(Tools.list_backends())
   end
 
-  # A refresh brings in probe results without clobbering a form mid-edit: only a
-  # backend with no card yet gets a draft.
   defp merge_backends(socket, backends) do
     %{drafts: drafts, draft_keys: draft_keys} = socket.assigns
     added = Enum.reject(backends, &Map.has_key?(drafts, &1.id))
     {saved_keys, new_keys} = Enum.split_with(draft_keys, &(not String.starts_with?(&1, "new-")))
 
-    # A sign-in or sign-out changes what every page's banner says, as well as this card.
     socket
     |> assign(:accounts, Map.new(backends, &{&1.id, &1}))
     |> assign(:lost_backends, Enum.filter(backends, & &1.session_lost_at))
@@ -893,7 +874,6 @@ defmodule RailWeb.Settings.BackendsLive do
 
   defp blank_model, do: %{"id" => "", "display_name" => ""}
 
-  # The name is fixed when the draft is added, so the form never changes it.
   defp put_draft(socket, key, params) do
     update_draft(socket, key, fn draft ->
       Map.merge(draft, %{
@@ -941,13 +921,10 @@ defmodule RailWeb.Settings.BackendsLive do
   defp account_subtitle(%Backend{account_label: label}) when label not in [nil, ""], do: label
   defp account_subtitle(%Backend{}), do: "Not signed in"
 
-  # A backend waiting on an account: signed out, or with a CLI that is in place
-  # but has not been asked who is signed in yet.
   defp needs_sign_in?(%Backend{status: :signed_out}), do: true
   defp needs_sign_in?(%Backend{status: :not_configured, executable_path: path}), do: executable?(path)
   defp needs_sign_in?(_other), do: false
 
-  # A path is only worth running if it is a regular file with an execute bit.
   defp executable?(path) do
     case File.stat(path) do
       {:ok, %File.Stat{type: :regular, mode: mode}} -> Bitwise.band(mode, 0o111) != 0
@@ -973,7 +950,6 @@ defmodule RailWeb.Settings.BackendsLive do
   defp default_reason(:not_configured), do: "Executable not found or not executable. Check the path below."
   defp default_reason(_other), do: "Failed to fetch usage data from the backend CLI."
 
-  # Signed out is said by the card itself, and a draft has nothing to report.
   defp status_badge(:ready) do
     %{label: "Active", class: "bg-emerald-100 text-emerald-800 dark:bg-emerald-400/90 dark:text-emerald-950"}
   end
@@ -988,9 +964,6 @@ defmodule RailWeb.Settings.BackendsLive do
 
   defp status_badge(_signed_out_or_draft), do: nil
 
-  # A group is named only when its windows do not already say what they
-  # measure: "Weekly · Fable" under "Weekly" needs no heading, "5-hour" under
-  # "Gemini Models" does.
   defp group_heading?(%Backend.Usage{name: name} = group) do
     prefix = String.downcase(name || "")
 
@@ -1027,8 +1000,6 @@ defmodule RailWeb.Settings.BackendsLive do
     end
   end
 
-  # The wording below is in UTC; `LocalResetTime` rewrites it on the viewer's
-  # own clock from this instant, and has nothing to rewrite without it.
   defp reset_iso(resets_at) do
     case parse_datetime(resets_at) do
       %DateTime{} = dt -> DateTime.to_iso8601(dt)

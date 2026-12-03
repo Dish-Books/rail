@@ -16,10 +16,16 @@ defmodule Rail.Pipeline.Actions.ListScreenCommentsTest do
     other = learnings_task(project, "LSM-2", :review)
     on_exit(fn -> Enum.each([task, other], &File.rm_rf(&1.scratch_path)) end)
 
-    for %{scratch_path: scratch} = shot_task <- [task, other] do
-      File.mkdir_p!(Path.join([scratch, "qa", "screens", "toolbar"]))
-      File.write!(Path.join([scratch, "qa", "screens", "toolbar", "1.jpg"]), "jpeg")
-      {:ok, _shot} = Pipeline.save_screen(shot_task, %{key: "toolbar", label: "Toolbar", file: "screens/toolbar/1.jpg"})
+    for shot_task <- [task, other] do
+      Req.Test.stub(Rail.Storage.Clients.ObjectStorage, &Plug.Conn.send_resp(&1, 200, ""))
+
+      {:ok, _shot} =
+        Pipeline.save_screen(shot_task, %{
+          key: "toolbar",
+          label: "Toolbar",
+          file: "screens/toolbar/1.jpg",
+          picture: "jpeg"
+        })
     end
 
     {:ok, ada} =

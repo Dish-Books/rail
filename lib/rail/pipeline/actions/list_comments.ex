@@ -17,7 +17,6 @@ defmodule Rail.Pipeline.Actions.ListComments do
   alias Rail.Users
 
   @sender ~r/\A\[human:([^\]\s]+)\] ?/
-  # The one line `PickDesignOption` sends for the person who picked; nobody typed it.
   @pick ~r/\AI picked [^\n]+ \([a-z0-9-]+\)\.\z/
 
   @doc """
@@ -38,8 +37,6 @@ defmodule Rail.Pipeline.Actions.ListComments do
   defp entry(kind, comment),
     do: %{kind: kind, id: comment.id, at: comment.inserted_at, user: comment.user, comment: comment}
 
-  # One send writes every line of a message at one time, and a plan comment round or a round of answers is listed as
-  # its comments or not at all. A design pick is not listed either.
   defp messages(scope, %Task{id: task_id} = task) do
     lines =
       Repo.all(
@@ -47,7 +44,6 @@ defmodule Rail.Pipeline.Actions.ListComments do
           join: r in Run,
           on: r.id == e.run_id,
           join: role in assoc(r, :role),
-          # The same pattern as `@sender`, so every line read names its sender.
           where: r.task_id == ^task_id and fragment("? ~ ?", e.line, "^\\[human:[^]\\s]+\\]"),
           order_by: [asc: e.run_id, asc: e.seq],
           select: {e, role}

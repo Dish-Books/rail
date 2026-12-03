@@ -234,6 +234,26 @@ defmodule Rail.GitHub.Client do
     end
   end
 
+  @doc """
+  Posts `body` as a top-level comment on issue or pull request `number` in `repo`, as the token's holder, and returns
+  the comment. A refusal carries GitHub's status and body.
+  """
+  def create_issue_comment(token, repo, number, body, opts \\ []) do
+    opts
+    |> build_req()
+    |> Req.post(
+      url: "/repos/#{repo}/issues/#{number}/comments",
+      auth: {:bearer, token},
+      headers: headers(),
+      json: %{body: body}
+    )
+    |> case do
+      {:ok, %{status: 201, body: %{"id" => _id} = comment}} -> {:ok, comment}
+      {:ok, %{status: status, body: body}} -> {:error, {:github_api_error, status, body}}
+      {:error, reason} -> {:error, reason}
+    end
+  end
+
   @doc "Reads one pull request in `repo` by its number."
   def get_pull_request(token, repo, number, opts \\ []) do
     opts
@@ -295,7 +315,6 @@ defmodule Rail.GitHub.Client do
     end
   end
 
-  # An App never granted Issues, and a repository with Issues turned off, each need a person to act.
   defp app_id do
     case config()[:app_id] do
       id when is_binary(id) and id != "" -> {:ok, id}
@@ -304,8 +323,6 @@ defmodule Rail.GitHub.Client do
     end
   end
 
-  # The key is configured either as the PEM itself or as a path to it, because
-  # one deployment mounts a file and another sets an environment variable.
   defp private_key do
     case config()[:private_key] do
       key when is_binary(key) and key != "" ->

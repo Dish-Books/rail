@@ -12,7 +12,6 @@ defmodule Rail.Slack.Client do
   @api_url "https://slack.com/api"
   @authorize_url "https://slack.com/oauth/v2/authorize"
   @page_size 200
-  # A page waits on this lookup, so a slow or rate-limiting Slack shows the channel's id instead.
   @channel_info_timeout 2_000
 
   def auth_test(%SlackWorkspace{token: token}), do: get(token, "auth.test", [])
@@ -154,7 +153,6 @@ defmodule Rail.Slack.Client do
     |> answer()
   end
 
-  # Without files:read, Slack answers a file URL with its HTML sign-in page, not an error.
   defp image({:ok, %{status: 200} = response}) do
     case Req.Response.get_header(response, "content-type") do
       ["image/" <> _subtype | _rest] -> {:ok, response.body}

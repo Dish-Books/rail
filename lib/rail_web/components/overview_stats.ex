@@ -79,7 +79,6 @@ defmodule RailWeb.Components.OverviewStats do
         </p>
       </div>
 
-      <%!-- Violet, not amber: none of it is waiting on a person. --%>
       <.link
         navigate={~p"/sandboxes"}
         id="stat-waiting-for-resources"

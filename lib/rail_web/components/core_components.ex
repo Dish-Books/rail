@@ -22,6 +22,7 @@ defmodule RailWeb.CoreComponents do
   defdelegate comment_body(assigns), to: Components.CommentEdit
   defdelegate comment_box(assigns), to: Components.CommentBox
   defdelegate comment_edit_button(assigns), to: Components.CommentEdit
+  defdelegate comment_images(assigns), to: Components.CommentImages
   defdelegate comment_list(assigns), to: Components.CommentList
   defdelegate commentable_line(assigns), to: Components.CommentableLine
   defdelegate commit_picker(assigns), to: Components.CommitPicker
@@ -35,11 +36,14 @@ defmodule RailWeb.CoreComponents do
   defdelegate diff_pane(assigns), to: Components.DiffPane
   defdelegate diff_row(assigns), to: Components.DiffRow
   defdelegate diff_stat(assigns), to: Components.DiffStat
+  defdelegate due_label(assigns), to: Components.DueLabel
   defdelegate demo_player(assigns), to: Components.DemoPlayer
   defdelegate discard_dialog(assigns), to: Components.DiscardDialog
+  defdelegate coderabbit_dialog(assigns), to: Components.CoderabbitDialog
   defdelegate dispatch_banner(assigns), to: Components.DispatchBanner
   defdelegate document_comment(assigns), to: Components.DocumentComment
   defdelegate element_preview(assigns), to: Components.ElementPreview
+  defdelegate env_file_table(assigns), to: Components.EnvFileTable
   defdelegate finding_code(assigns), to: Components.FindingCode
   defdelegate finding_detail(assigns), to: Components.FindingDetail
   defdelegate finding_issue(assigns), to: Components.FindingIssue
@@ -68,7 +72,9 @@ defmodule RailWeb.CoreComponents do
   defdelegate plan_cards(assigns), to: Components.PlanCards
   defdelegate plan_sheet(assigns), to: Components.PlanSheet
   defdelegate priority_icon(assigns), to: Components.IssueIcons
+  defdelegate progress_bar(assigns), to: Components.ProgressBar
   defdelegate project_badge(assigns), to: Components.ProjectBadge
+  defdelegate remove_scenario_dialog(assigns), to: Components.RemoveScenarioDialog
   defdelegate review_comment_tray(assigns), to: Components.ReviewCommentTray
   defdelegate review_items(assigns), to: Components.ReviewItems
   defdelegate task_learnings(assigns), to: Components.TaskLearnings
@@ -79,11 +85,11 @@ defmodule RailWeb.CoreComponents do
   defdelegate review_status(assigns), to: Components.ReviewStatus
   defdelegate reviewed_toggle(assigns), to: Components.ReviewedToggle
 
-  defdelegate sandbox_meters(assigns), to: Components.SandboxMeters
-  defdelegate sandbox_stats(assigns), to: Components.SandboxStats
-  defdelegate sandbox_usage_meter(assigns), to: Components.SandboxUsageMeter
   defdelegate screen_comment(assigns), to: Components.ScreenComment
   defdelegate screen_grid(assigns), to: Components.ScreenGrid
+  defdelegate task_platforms(assigns), to: Components.TaskPlatforms
+  defdelegate qa_verdicts(assigns), to: Components.QaVerdicts
+  defdelegate demo_platforms(assigns), to: Components.DemoPlatforms
   defdelegate screen_view(assigns), to: Components.ScreenView
   defdelegate segmented_control(assigns), to: Components.SegmentedControl
   defdelegate settings_nav(assigns), to: Components.SettingsNav
@@ -102,10 +108,12 @@ defmodule RailWeb.CoreComponents do
   defdelegate support_conversation(assigns), to: Components.SupportConversation
   defdelegate support_draft(assigns), to: Components.SupportDraft
   defdelegate support_message(assigns), to: Components.SupportMessage
+  defdelegate support_rule(assigns), to: Components.SupportRule
   defdelegate support_queue(assigns), to: Components.SupportQueue
   defdelegate triage_image(assigns), to: Components.TriageImage
   defdelegate triage_image_view(assigns), to: Components.TriageImageView
   defdelegate triage_queue(assigns), to: Components.TriageQueue
+  defdelegate triage_channel_list(assigns), to: Components.TriageChannelList
   defdelegate triage_reply(assigns), to: Components.TriageReply
   defdelegate triage_send_bar(assigns), to: Components.TriageSendBar
   defdelegate triage_thread(assigns), to: Components.TriageThread

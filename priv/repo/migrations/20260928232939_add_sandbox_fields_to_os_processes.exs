@@ -8,7 +8,6 @@ defmodule Rail.Repo.Migrations.AddSandboxFieldsToOsProcesses do
       add :reserved_cpus, :integer
       add :reserved_memory_gb, :integer
       add :queued_at, :utc_datetime_usec
-      # Encrypted: it carries the turn's MCP token and CI's git credentials.
       add :launch, :binary
       add :ended_at, :utc_datetime_usec
       add :ended_reason, :text

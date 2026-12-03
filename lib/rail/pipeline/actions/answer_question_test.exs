@@ -12,7 +12,7 @@ defmodule Rail.Pipeline.Actions.AnswerQuestionTest do
 
   setup %{project: project} do
     stub(Git, :read_default_branch_file, fn _project, path -> {:error, "fatal: path '#{path}' does not exist"} end)
-    stub(Git, :get_or_create_worktree, fn _project, task -> {:ok, task.worktree_path} end)
+    stub(Git, :get_or_create_checkout, fn _project, task -> {:ok, task.checkout_path} end)
 
     {:ok, role} = Roles.get_role(project_id: project.id, stage: :engineer)
 
@@ -30,8 +30,6 @@ defmodule Rail.Pipeline.Actions.AnswerQuestionTest do
 
     test_pid = self()
 
-    # A sent round resumes the run in the background, which each test that sends one waits for, so it never outlives
-    # the test's stubs.
     stub(Tools, :start_os_process, fn spawned, _argv ->
       send(test_pid, {:resumed, spawned.id})
       {:ok, %OsProcess{run: spawned}}
@@ -49,6 +47,42 @@ defmodule Rail.Pipeline.Actions.AnswerQuestionTest do
              Pipeline.answer_question(system_scope(), question, "Postgres")
 
     assert Pipeline.list_run_events(run) == []
+  end
+
+  test "an answer can be pictures alone, kept in the bucket for the task's agents", %{run: run} do
+    bucket = stub_bucket()
+    question = Repo.insert!(%Question{task_id: run.task_id, run_id: run.id, prompt: "Which layout?"})
+
+    assert {:ok, %Question{status: :answered, answer: nil, images: [file]}} =
+             Pipeline.answer_question(system_scope(), question, " ", images: [%{name: "Mock.PNG", data: "PNG"}])
+
+    assert file =~ ~r/\A[0-9a-f-]{36}\.png\z/
+    assert bucket_objects(bucket) == %{"tasks/#{run.task_id}/attachments/#{file}" => {"image/png", "PNG"}}
+
+    assert {:error, :not_an_image} =
+             Pipeline.answer_question(system_scope(), question, "See", images: [%{name: "spec.pdf", data: "PDF"}])
+  end
+
+  test "a changed answer keeps the pictures it is told to and adds new ones after them", %{run: run} do
+    stub_bucket()
+    question = Repo.insert!(%Question{task_id: run.task_id, run_id: run.id, prompt: "Which layout?"})
+    images = [%{name: "a.png", data: "A"}, %{name: "b.png", data: "B"}]
+
+    {:ok, %Question{images: [a, _b]} = answered} =
+      Pipeline.answer_question(system_scope(), question, "This", images: images)
+
+    assert {:ok, ^answered} = Pipeline.answer_question(system_scope(), answered, "This", attachments: answered.images)
+
+    assert {:ok, %Question{images: [^a, c]}} =
+             Pipeline.answer_question(system_scope(), answered, "This",
+               attachments: [a],
+               images: [%{name: "c.webp", data: "C"}]
+             )
+
+    assert c =~ ~r/\.webp\z/
+
+    assert {:error, :attachment_not_found} =
+             Pipeline.answer_question(system_scope(), answered, "This", attachments: ["../../etc/passwd"])
   end
 
   test "an empty answer is not an answer", %{run: run} do

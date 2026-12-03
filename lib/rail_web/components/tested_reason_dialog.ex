@@ -8,7 +8,6 @@ defmodule RailWeb.Components.TestedReasonDialog do
   attr :identifier, :string, required: true
   attr :error, :string, default: nil
 
-  # A remount closes the dialog, so there is no form left for recovery to refill.
   def tested_reason_dialog(assigns) do
     ~H"""
     <div

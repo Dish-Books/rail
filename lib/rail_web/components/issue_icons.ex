@@ -8,8 +8,6 @@ defmodule RailWeb.Components.IssueIcons do
 
   attr :priority, :atom, required: true
 
-  # An exclamation in a filled square for urgent, otherwise three bars with one,
-  # two or three lit for low, medium and high.
   def priority_icon(%{priority: :urgent} = assigns) do
     ~H"""
     <svg viewBox="0 0 16 16" class="h-4 w-4 text-orange-500" aria-hidden="true">
@@ -49,8 +47,6 @@ defmodule RailWeb.Components.IssueIcons do
 
   attr :user, :any, required: true
 
-  # Who the issue belongs to, as their avatar or initials; an empty circle when
-  # nobody does, so a column of them still lines up.
   def assignee(%{user: %{avatar_url: url}} = assigns) when is_binary(url) and url != "" do
     ~H"""
     <img
@@ -102,7 +98,6 @@ defmodule RailWeb.Components.IssueIcons do
   defp status_icon_name(:done), do: "pi-check-circle-fill"
   defp status_icon_name(:canceled), do: "pi-x-circle-fill"
 
-  # In Review is green, so amber stays In Progress's alone.
   defp status_color(:in_review), do: "text-emerald-500"
   defp status_color(:in_progress), do: "text-amber-500"
   defp status_color(:done), do: "text-indigo-500"

@@ -9,24 +9,16 @@ defmodule Rail.Issues.Actions.WriteTestScenariosTest do
   alias Rail.Tools
 
   setup %{project: project} do
-    test = self()
-    stub(Git, :checkout_detached_worktree, fn _project, worktree_path -> {:ok, worktree_path} end)
-
-    stub(Git, :remove_worktree, fn _clone_path, worktree_path ->
-      send(test, {:removed, worktree_path})
-      :ok
-    end)
+    stub(Git, :read_merged_change, fn _project, "3c9a1f0e2b" -> {:ok, "commit 3c9a1f0e2b\n+six icons\n"} end)
 
     {:ok, issue} =
       Issues.create_issue(system_scope(), project, %{title: "Export keeps icons", description: "Six icons fit."})
 
     {:ok, done} = Issues.set_issue_status(system_scope(), issue, %{id: "done", name: "Done", state: :done})
-    # A scenario the tester added before the ticket was reopened and merged again.
     {:ok, earlier} = Issues.add_testing_scenario(system_scope(), done, "Kept from before")
     {:ok, requested} = Issues.request_test_scenarios(earlier, "3c9a1f0e2b")
     Phoenix.PubSub.subscribe(Rail.PubSub, "testing")
 
-    # The pass's folder is named by its claim, which it stamps as it starts.
     dir = fn %Issue{id: id, project_id: project_id} ->
       %Issue{scenarios_started_at: claimed} = Repo.get!(Issue, id)
       Path.join([Rail.scratch_root(), project_id, "testing", "#{id}-#{DateTime.to_unix(claimed)}"])
@@ -43,7 +35,12 @@ defmodule Rail.Issues.Actions.WriteTestScenariosTest do
 
     expect(Tools, :run_agent, fn %{stage: :qa}, _argv, opts ->
       folder = dir.(issue)
-      send(test, {:ran, folder, opts[:cd], File.read!(Path.join(folder, "ticket.md"))})
+
+      send(
+        test,
+        {:ran, folder, opts[:cd], opts[:mounts], opts[:result_path], File.read!(Path.join(folder, "ticket.md")),
+         File.read!(Path.join(folder, "change.diff"))}
+      )
 
       File.write!(
         Path.join(folder, "result.json"),
@@ -55,11 +52,12 @@ defmodule Rail.Issues.Actions.WriteTestScenariosTest do
 
     assert :ok = Issues.write_test_scenarios(issue, "3c9a1f0e2b")
 
-    assert_received {:ran, folder, worktree, "# " <> ticket}
+    assert_received {:ran, folder, cd, mounts, result_path, "# " <> ticket, "commit 3c9a1f0e2b\n+six icons\n"}
     assert ticket =~ "Export keeps icons\n\nSix icons fit."
-    assert worktree =~ ~r{/\.worktrees/testing-#{issue_id}-\d+\z}
     assert folder =~ ~r{/testing/#{issue_id}-\d+\z}
-    assert_received {:removed, ^worktree}
+    assert cd == Rail.k8s().seed_checkout
+    assert mounts == [folder]
+    assert result_path == Path.join(folder, "result.json")
 
     assert %Issue{
              testing_state: :testing,
@@ -140,7 +138,6 @@ defmodule Rail.Issues.Actions.WriteTestScenariosTest do
     assert %Issue{scenarios_requested_at: nil, scenarios_started_at: nil, testing_scenarios: [_kept]} =
              Repo.get!(Issue, issue_id)
 
-    assert_received {:removed, _worktree}
     assert_received {:testing_changed, ^issue_id}
   end
 
@@ -176,10 +173,10 @@ defmodule Rail.Issues.Actions.WriteTestScenariosTest do
     end
   end
 
-  test "a checkout that fails, or a project with no QA role, ends the wait with no scenarios", %{
+  test "a merged change Rail cannot read, or a project with no QA role, ends the wait with no scenarios", %{
     issue: %Issue{id: issue_id} = issue
   } do
-    expect(Git, :checkout_detached_worktree, fn _project, _path -> {:error, "fatal: no origin"} end)
+    expect(Git, :read_merged_change, fn _project, _sha -> {:error, "fatal: bad revision"} end)
     reject(&Tools.run_agent/3)
 
     assert :ok = Issues.write_test_scenarios(issue, "3c9a1f0e2b")
@@ -193,8 +190,7 @@ defmodule Rail.Issues.Actions.WriteTestScenariosTest do
         github_repo: "example/#{key}",
         github_installation_id: 1,
         key: key,
-        default_branch: "main",
-        clone_path: "/tmp/#{key}"
+        default_branch: "main"
       })
 
     {:ok, other} = Issues.create_issue(system_scope(), bare, %{title: "No QA"})

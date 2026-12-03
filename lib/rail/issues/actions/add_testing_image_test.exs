@@ -2,11 +2,11 @@ defmodule Rail.Issues.Actions.AddTestingImageTest do
   use Rail.DataCase, async: true
 
   alias Rail.Issues
-  alias Rail.Issues.Clients.R2
   alias Rail.Issues.Schemas.Issue
   alias Rail.Issues.Schemas.TestingImage
   alias Rail.Issues.Schemas.TestingScenario
   alias Rail.Projects
+  alias Rail.Storage.Clients.ObjectStorage
 
   setup {Req.Test, :verify_on_exit!}
 
@@ -19,8 +19,7 @@ defmodule Rail.Issues.Actions.AddTestingImageTest do
         github_repo: "example/#{key}",
         github_installation_id: 1,
         key: key,
-        default_branch: "main",
-        clone_path: "/tmp/#{key}"
+        default_branch: "main"
       })
 
     {:ok, issue} = Issues.create_issue(system_scope(), project, %{title: "Export keeps icons"})
@@ -35,12 +34,13 @@ defmodule Rail.Issues.Actions.AddTestingImageTest do
     %{issue: written, failed: failed, scope: scope, project: project}
   end
 
-  test "a picture is stored in R2, added to its scenario after the others and moves a Waiting ticket to In testing", %{
-    issue: %Issue{id: issue_id} = issue,
-    failed: %{id: failed_id},
-    scope: scope
-  } do
-    Req.Test.expect(R2, 2, fn conn ->
+  test "a picture is stored in the bucket, added to its scenario after the others and moves a Waiting ticket to In testing",
+       %{
+         issue: %Issue{id: issue_id} = issue,
+         failed: %{id: failed_id},
+         scope: scope
+       } do
+    Req.Test.expect(ObjectStorage, 2, fn conn ->
       assert ["image/png"] = Plug.Conn.get_req_header(conn, "content-type")
       Plug.Conn.send_resp(conn, 200, "")
     end)
@@ -99,7 +99,7 @@ defmodule Rail.Issues.Actions.AddTestingImageTest do
     failed: %{id: failed_id},
     scope: scope
   } do
-    Req.Test.expect(R2, fn conn ->
+    Req.Test.expect(ObjectStorage, fn conn ->
       {:ok, _requested} = Issues.request_test_scenarios(issue, "abc123")
       Plug.Conn.send_resp(conn, 200, "")
     end)
@@ -113,12 +113,12 @@ defmodule Rail.Issues.Actions.AddTestingImageTest do
     failed: %{id: failed_id},
     scope: scope
   } do
-    Req.Test.expect(R2, fn conn ->
+    Req.Test.expect(ObjectStorage, fn conn ->
       {:ok, _removed} = Issues.remove_testing_scenario(scope, issue, failed_id)
       Plug.Conn.send_resp(conn, 200, "")
     end)
 
-    assert {:error, :not_found} = Issues.add_testing_image(scope, issue, failed_id, "shot.png", "PNG")
+    assert {:error, :scenario_gone} = Issues.add_testing_image(scope, issue, failed_id, "shot.png", "PNG")
   end
 
   test "a ticket deleted while its picture was stored finds nothing", %{
@@ -126,7 +126,7 @@ defmodule Rail.Issues.Actions.AddTestingImageTest do
     failed: %{id: failed_id},
     scope: scope
   } do
-    Req.Test.expect(R2, fn conn ->
+    Req.Test.expect(ObjectStorage, fn conn ->
       Repo.delete!(issue)
       Plug.Conn.send_resp(conn, 200, "")
     end)

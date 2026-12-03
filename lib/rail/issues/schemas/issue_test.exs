@@ -35,7 +35,6 @@ defmodule Rail.Issues.Schemas.IssueTest do
     errors = errors_on(changeset)
 
     assert errors[:project_id] == ["can't be blank"]
-    # Postgres names an issue as it inserts it.
     refute Map.has_key?(errors, :identifier)
     assert errors[:title] == ["can't be blank"]
     assert errors[:state] == ["can't be blank"]
@@ -61,8 +60,7 @@ defmodule Rail.Issues.Schemas.IssueTest do
         github_repo: "org/issue-schema",
         github_installation_id: 5001,
         key: "ISS",
-        default_branch: "main",
-        clone_path: "/tmp/repos/issue-schema"
+        default_branch: "main"
       })
 
     issue_attrs = %{
@@ -403,7 +401,6 @@ defmodule Rail.Issues.Schemas.IssueTest do
       middle = %Issue{id: "iss_m", project_id: "prj_a", parent: grandparent}
       grandchild = %Issue{id: "iss_gc", project_id: "prj_a", parent: middle}
 
-      # The child comes first, newest first, so its tree takes the child's place.
       assert [
                %{issue: %Issue{id: "iss_p"}, key: "iss_p", dimmed: false, sub_issues: [%{issue: %Issue{id: "iss_c"}}]},
                %{issue: %Issue{id: "iss_g"}, key: "iss_g-above-iss_s", dimmed: true, sub_issues: [_apart, _middle]},
@@ -434,7 +431,6 @@ defmodule Rail.Issues.Schemas.IssueTest do
         issue.("iss_6", :done, 5)
       ]
 
-      # Backlog and Ready for Dev hold no issue, so they have no group; a Triage kind shows Todo's icon.
       assert [
                %{label: "In Review", state: :in_review, count: 1, points: 3},
                %{label: "In Progress", state: :in_progress, count: 1, points: 2},

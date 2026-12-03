@@ -21,20 +21,28 @@ defmodule Rail.Pipeline.Utils.WithdrawPlanComments do
         set: [status: :unsent, updated_at: DateTime.utc_now()]
       )
 
-    design = Pipeline.read_design(task, pages: false)
+    design = Pipeline.read_design(task)
 
-    # Each author's round went out as one message written from their comments, so it is written again to find it.
     rest =
       comments
       |> Enum.group_by(& &1.user_id)
       |> Enum.reduce(queued, fn {user_id, round}, text ->
         broadcast_plan_comments(task_id, user_id)
-        String.replace(text, PlanComment.calculate_message(PlanComment.calculate_round(round), design), "")
+        String.replace(text, sent_text(task, PlanComment.calculate_round(round), design), "")
       end)
 
     case ~r/\n{3,}/ |> Regex.replace(rest, "\n\n") |> String.trim() do
       "" -> nil
       text -> text
     end
+  end
+
+  defp sent_text(%Task{scratch_path: scratch_path}, round, design) do
+    pictures =
+      for comment <- round,
+          file <- comment.images,
+          do: "[Attached image, open it with Read: #{Path.join([scratch_path, "attachments", file])}]"
+
+    Enum.join([PlanComment.calculate_message(round, design) | pictures], "\n")
   end
 end

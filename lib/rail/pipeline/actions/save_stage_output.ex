@@ -4,11 +4,9 @@ defmodule Rail.Pipeline.Actions.SaveStageOutput do
   person approving it reads it, and every later stage is given it.
   """
 
-  import Rail.Pipeline.Utils.StageOutputPath
-  import Rail.Pipeline.Utils.WriteScratchFile
-
   alias Rail.Issues.Schemas.IssueStage
   alias Rail.Pipeline
+  alias Rail.Pipeline.Schemas.StageOutput
   alias Rail.Pipeline.Schemas.Task
   alias Rail.Repo
 
@@ -17,12 +15,23 @@ defmodule Rail.Pipeline.Actions.SaveStageOutput do
   `{:error, :empty_output}`, or `{:error, {:invalid_stage, stage}}` once the task is at any other stage.
   """
   def save_stage_output(%Task{} = task, %{markdown: markdown}) when is_binary(markdown) do
-    # Read again, so a turn still going after its stage was approved cannot write over what was approved.
     task = Task |> Repo.get!(task.id) |> Repo.preload(:issue)
 
     with {:ok, position} <- position(task),
          trimmed when trimmed != "" <- String.trim(markdown) do
-      write_scratch_file(stage_output_path(task, position, task.custom_stage), trimmed <> "\n")
+      {:ok, _saved} =
+        Repo.insert(
+          %StageOutput{
+            project_id: task.project_id,
+            task_id: task.id,
+            position: position,
+            name: task.custom_stage,
+            markdown: trimmed
+          },
+          on_conflict: {:replace, [:name, :markdown, :updated_at]},
+          conflict_target: [:task_id, :position]
+        )
+
       Pipeline.broadcast_output_saved(task)
       {:ok, trimmed}
     else

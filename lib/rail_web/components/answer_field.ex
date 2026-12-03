@@ -3,7 +3,8 @@ defmodule RailWeb.Components.AnswerField do
   Renders a run's unsent round in the composer's place: a numbered chip per question and one answer box.
 
   The box holds whatever the open question has, its saved answer, Rail's or a likely past one, and nothing is saved
-  until its check. Send answers shows once no question is open and the box holds nothing unsaved.
+  until its check. Pictures pasted, dropped or attached sit in the box above the text and are saved with it. Send
+  answers shows once no question is open and the box holds nothing unsaved.
   """
   use RailWeb, :html
 
@@ -11,13 +12,22 @@ defmodule RailWeb.Components.AnswerField do
   attr :questions, :list, default: []
   attr :suggestions, :map, default: %{}, doc: "question id to the past answer matched to it"
   attr :answer_text, :string, default: ""
+  attr :upload, :any, default: nil, doc: "the box's picture upload; without one the box takes words only"
+  attr :held_images, :list, default: [], doc: "names of the pictures the saved answer holds that stay with it"
+  attr :image_error, :string, default: nil
+  attr :task_id, :string, default: nil, doc: "the task whose attachments the held pictures are read from"
   attr :target, :any, default: nil
 
   def answer_field(assigns) do
     question = assigns.question
     questions = if assigns.questions == [], do: [question], else: assigns.questions
     status = status_of(question)
-    unsaved? = String.trim(assigns.answer_text) != (get_field(question, :answer) || "")
+    pending_images? = assigns.upload != nil and assigns.upload.entries != []
+
+    unsaved? =
+      String.trim(assigns.answer_text) != (get_field(question, :answer) || "") or pending_images? or
+        assigns.held_images != held_of(question)
+
     all_dismissed? = Enum.all?(questions, &(status_of(&1) == :dismissed))
     settled? = not Enum.any?(questions, &(status_of(&1) == :pending)) and not unsaved?
 
@@ -77,7 +87,6 @@ defmodule RailWeb.Components.AnswerField do
       >
         Dismiss
       </button>
-      <!-- Nothing reaches the agent until the human says the round is done. -->
       <button
         :if={@show_send?}
         type="button"
@@ -89,7 +98,6 @@ defmodule RailWeb.Components.AnswerField do
       >
         <.icon name="pi-paper-plane-tilt" class="h-4 w-4 shrink-0" />Send answers
       </button>
-      <!-- With nothing answered there is nothing to send, so the round closes without a message. -->
       <button
         :if={@show_dismiss_round?}
         type="button"
@@ -167,17 +175,63 @@ defmodule RailWeb.Components.AnswerField do
       class="flex items-end gap-2"
     >
       <input type="hidden" name="question_id" value={@selected_id} />
-      <%!-- Kept on one line: a textarea renders the template's own indentation. --%>
-      <textarea
-        id="answer-textarea"
-        name="answer"
-        data-qa="answer-textarea"
-        rows="1"
-        aria-label="Answer"
-        placeholder="Type your answer..."
-        phx-no-format
-        class="flex-1 min-w-0 resize-none field-sizing-content max-h-40 px-3 py-2 text-sm rounded-lg border border-slate-500 dark:border-slate-400 bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 placeholder-slate-500 dark:placeholder-slate-400 focus:outline-none focus:ring-1 focus:ring-blue-600 dark:focus:ring-blue-500"
-      >{@answer_text}</textarea>
+      <div
+        id="answer-input-box"
+        phx-drop-target={@upload && @upload.ref}
+        class="flex-1 min-w-0 rounded-lg border border-slate-500 dark:border-slate-400 bg-white dark:bg-slate-900 focus-within:ring-1 focus-within:ring-blue-600 dark:focus-within:ring-blue-500"
+      >
+        <div
+          :if={@held_images != [] or (@upload && @upload.entries != [])}
+          id="answer-attachments"
+          data-qa="answer-attachments"
+          class="flex flex-wrap gap-2 px-2 pt-2"
+        >
+          <.image_chip
+            :for={file <- @held_images}
+            id={"answer-held-#{file}"}
+            name="Picture saved with the answer"
+            src={~p"/tasks/#{@task_id}/attachments/#{file}"}
+            phx-click="remove_held_answer_image"
+            phx-value-file={file}
+            phx-target={@target}
+          />
+          <.image_chip
+            :for={entry <- (@upload && @upload.entries) || []}
+            id={"answer-attachment-#{entry.ref}"}
+            name={entry.client_name}
+            entry={entry}
+            busy={entry.progress > 0 and not entry.done?}
+            phx-click="remove_answer_image"
+            phx-value-ref={entry.ref}
+            phx-target={@target}
+          />
+        </div>
+        <textarea
+          id="answer-textarea"
+          name="answer"
+          data-qa="answer-textarea"
+          rows="1"
+          aria-label="Answer"
+          placeholder={
+            if @upload, do: "Type your answer, or paste a picture...", else: "Type your answer..."
+          }
+          phx-hook={@upload && "ImagePaste"}
+          data-upload-name={@upload && "answer_images"}
+          phx-no-format
+          class="block w-full resize-none field-sizing-content max-h-40 border-0 px-3 py-2 text-sm rounded-lg bg-transparent text-slate-900 dark:text-slate-100 placeholder-slate-500 dark:placeholder-slate-400 focus:outline-none"
+        >{@answer_text}</textarea>
+      </div>
+      <label
+        :if={@upload}
+        id="answer-attach-image"
+        data-qa="answer-attach-image"
+        title="Attach pictures"
+        class="inline-flex items-center justify-center h-9 w-9 shrink-0 rounded-lg border border-slate-300 dark:border-slate-600 text-slate-600 dark:text-slate-300 cursor-pointer hover:bg-slate-100 dark:hover:bg-slate-800 focus-within:ring-1 focus-within:ring-blue-600"
+      >
+        <.live_file_input upload={@upload} class="sr-only" />
+        <span class="sr-only">Attach pictures</span>
+        <.icon name="pi-image" class="h-4 w-4 shrink-0" />
+      </label>
       <button
         type="submit"
         id="save-answer-button"
@@ -189,6 +243,15 @@ defmodule RailWeb.Components.AnswerField do
         <.icon name="pi-check-bold" class="h-4 w-4" />
       </button>
     </form>
+    <p
+      :if={@image_error}
+      id="answer-image-error"
+      role="alert"
+      class="flex items-start gap-2 text-xs text-red-700 dark:text-red-300"
+    >
+      <.icon name="pi-warning-circle" class="size-4 shrink-0 text-red-600 dark:text-red-400" />
+      <span class="min-w-0 break-words">{@image_error}</span>
+    </p>
     """
   end
 
@@ -210,7 +273,6 @@ defmodule RailWeb.Components.AnswerField do
     }
   end
 
-  # The one line under the prompt says whose answer the box starts from; a person's own needs no line.
   defp calculate_meta(question, :answered, source) do
     if get_field(question, :answered_by_rail) == true do
       Map.merge(
@@ -228,7 +290,6 @@ defmodule RailWeb.Components.AnswerField do
 
   defp calculate_meta(_question, :pending, nil), do: nil
 
-  # Split around the issue it names, which links to the task it was answered on.
   defp calculate_said(lead, nil), do: %{before: "#{lead} a past answer", identifier: nil, task_id: nil, after: nil}
 
   defp calculate_said(lead, %{identifier: nil} = source),
@@ -245,7 +306,10 @@ defmodule RailWeb.Components.AnswerField do
 
   defp date(%{date: date}), do: Calendar.strftime(date, "%b %-d")
 
-  # A question built before it is saved, or a bare map, has no status yet and is still open.
+  defp held_of(question) do
+    if status_of(question) == :answered, do: get_field(question, :images) || [], else: []
+  end
+
   defp status_of(question), do: get_field(question, :status) || :pending
 
   defp get_field(%_struct{} = struct, field), do: Map.get(struct, field)

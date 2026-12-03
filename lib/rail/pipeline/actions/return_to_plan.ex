@@ -7,22 +7,30 @@ defmodule Rail.Pipeline.Actions.ReturnToPlan do
   import Ecto.Query
   import Rail.Pipeline.Utils.BroadcastPipelineChanged
   import Rail.Pipeline.Utils.ClearBranch
-  import Rail.Pipeline.Utils.DropWorktreeDatabases
-  import Rail.Pipeline.Utils.StageOutputPath
 
   alias Rail.Git
   alias Rail.Issues
   alias Rail.Issues.Schemas.Issue
-  alias Rail.Issues.Schemas.IssueStage
   alias Rail.Pipeline
+  alias Rail.Pipeline.Schemas.Demo
+  alias Rail.Pipeline.Schemas.DemoBeat
   alias Rail.Pipeline.Schemas.DiffComment
   alias Rail.Pipeline.Schemas.Finding
   alias Rail.Pipeline.Schemas.FindingComment
+  alias Rail.Pipeline.Schemas.FixPlan
   alias Rail.Pipeline.Schemas.PlanComment
+  alias Rail.Pipeline.Schemas.QaChecklist
+  alias Rail.Pipeline.Schemas.QaShot
+  alias Rail.Pipeline.Schemas.Report
+  alias Rail.Pipeline.Schemas.ReviewPass
   alias Rail.Pipeline.Schemas.Round
   alias Rail.Pipeline.Schemas.Run
+  alias Rail.Pipeline.Schemas.Screen
   alias Rail.Pipeline.Schemas.ScreenComment
+  alias Rail.Pipeline.Schemas.StageOutput
   alias Rail.Pipeline.Schemas.Task
+  alias Rail.Pipeline.Schemas.TaskAttachment
+  alias Rail.Pipeline.Workers.DeleteObjects
   alias Rail.Repo
   alias Rail.Roles.Schemas.Role
   alias Rail.Scope
@@ -42,8 +50,6 @@ defmodule Rail.Pipeline.Actions.ReturnToPlan do
       else: {:error, :not_discardable}
   end
 
-  # Retry and Re-record start runs without the task's lock, so one may have started while GitHub answered.
-  # What is on disk cannot be rolled back, so it goes next; the rows then land together or not at all.
   defp rewind(scope, %Task{id: task_id, issue: issue} = task) do
     for run <- Repo.preload(task, :runs, force: true).runs,
         Run.running?(run),
@@ -52,23 +58,26 @@ defmodule Rail.Pipeline.Actions.ReturnToPlan do
     :ok = Tools.stop_browser_session(task)
     sequence = Issue.calculate_stages(issue)
 
-    # A custom stage before Plan is what Plan was given, so its approved run, file and comments stay, as the design does.
     kept =
       if :plan in sequence, do: for({:custom, name} <- Enum.take_while(sequence, &(&1 != :plan)), do: name), else: []
 
-    remove_work(task, kept)
+    remove_work(task)
 
     {:ok, planning} =
       Repo.transaction(fn ->
         kept_roles =
           from(role in Role, where: role.project_id == ^task.project_id and role.custom_stage in ^kept, select: role.id)
 
-        # A run's processes, events, questions and retrievals cascade from it.
         Repo.delete_all(from(r in Run, where: r.task_id == ^task_id and r.role_id not in subquery(kept_roles)))
         Repo.delete_all(from(r in Round, where: r.task_id == ^task_id and r.number > 1))
         task.rounds |> Enum.find(&(&1.number == 1)) |> Round.return_to_plan_changeset() |> Repo.update!()
 
-        for schema <- [FindingComment, DiffComment, ScreenComment, Finding],
+        for schema <- [FindingComment, DiffComment, ScreenComment, Finding, Report, ReviewPass, FixPlan, QaChecklist],
+            do: Repo.delete_all(from(row in schema, where: row.task_id == ^task_id))
+
+        Repo.delete_all(from(o in StageOutput, where: o.task_id == ^task_id and o.name not in ^kept))
+
+        for schema <- [Screen, QaShot, Demo, DemoBeat, TaskAttachment],
             do: Repo.delete_all(from(row in schema, where: row.task_id == ^task_id))
 
         Repo.delete_all(
@@ -84,31 +93,25 @@ defmodule Rail.Pipeline.Actions.ReturnToPlan do
         task |> Task.return_to_plan_changeset() |> Repo.update!()
       end)
 
-    # The cleared slot and setup are what the Planner's start reads, so the checkout is made and set up afresh, a
-    # clone of its own at the same path even for a task that was on a worktree.
     {:ok, %Run{}} = Pipeline.enter_stage(planning, :plan, fresh: true)
     Phoenix.PubSub.broadcast(Rail.PubSub, "issues", {:issue_changed, issue.id})
     broadcast_pipeline_changed(planning)
     Phoenix.PubSub.broadcast(Rail.PubSub, "sandboxes", :sandboxes_changed)
-    # An adopted pull request is closed now, so the issue lets its link go.
     if is_integer(issue.pr_number), do: Issues.link_pull_request(scope, Repo.reload!(issue))
     {:ok, Repo.reload!(planning)}
   end
 
-  # The design folder is the picked design's pages, which Plan carries on from, as it does the kept stages' files.
-  defp remove_work(%Task{project: project, scratch_path: scratch_path} = task, kept) do
-    if is_binary(project.clone_path), do: Git.remove_task_checkout(project, task)
-
-    # The slot goes with the worktree, and the Planner's start sets a new one up from scratch.
-    drop_worktree_databases(task)
+  defp remove_work(%Task{project: project, scratch_path: scratch_path} = task) do
+    :ok = Git.remove_task_checkout(project, task)
 
     for path <- Path.wildcard(Path.join(scratch_path, "*"), match_dot: true),
-        Path.basename(path) not in ["design", "stages"],
+        Path.basename(path) != "design",
         do: File.rm_rf!(path)
 
-    for {%IssueStage{stage: :custom, name: name}, position} <- Enum.with_index(task.issue.stages, 1),
-        name not in kept,
-        do: File.rm_rf!(stage_output_path(task, position, name))
+    {:ok, _job} =
+      %{prefixes: Enum.map(["qa", "demo", "attachments", "evidence"], &"tasks/#{task.id}/#{&1}/")}
+      |> DeleteObjects.new()
+      |> Oban.insert()
   end
 
   defp reset_ticket(%Issue{state: state} = issue) do

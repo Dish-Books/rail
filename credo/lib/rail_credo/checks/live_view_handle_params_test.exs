@@ -60,9 +60,6 @@ defmodule RailCredo.Checks.LiveViewHandleParamsTest do
   end
 
   test "skips hook modules under RailWeb.Hooks.*" do
-    # Hooks use `:live_view` to bring in helpers (e.g. date_picker.ex) but
-    # Phoenix only calls handle_params/3 on the actual LiveView, never on
-    # attached hooks, so requiring it on hooks would just be dead code.
     """
     defmodule RailWeb.Hooks.SomeHook do
       use RailWeb, :live_view
@@ -76,8 +73,6 @@ defmodule RailCredo.Checks.LiveViewHandleParamsTest do
   end
 
   test "skips util modules under RailWeb.Utils.*" do
-    # Utils use `:live_view` only to bring in helpers like assign/2 - they're
-    # never mounted as a LiveView, so handle_params/3 is dead code on them.
     """
     defmodule RailWeb.Utils.SomeHelper do
       use RailWeb, :live_view
@@ -122,8 +117,6 @@ defmodule RailCredo.Checks.LiveViewHandleParamsTest do
   end
 
   test "flags LiveView missing handle_params/3 when a later `use` follows `:live_view`" do
-    # Regression: detection must not be reset by a `use` that comes after the
-    # `use RailWeb, :live_view` line (e.g. `use LiveSync, ...`).
     """
     defmodule RailWeb.Live.Settings.Roles do
       use RailWeb, :live_view

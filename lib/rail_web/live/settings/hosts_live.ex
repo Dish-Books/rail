@@ -1,0 +1,677 @@
+defmodule RailWeb.Settings.HostsLive do
+  @moduledoc false
+  use RailWeb, :live_view
+
+  alias Rail.Tools
+  alias Rail.Tools.Schemas.SandboxHost
+
+  @setup_url "https://github.com/Dish-Books/rail/blob/main/docs/sandbox-hosts.md"
+  @platforms [ios: {"pi-apple-logo", "iOS"}, android: {"pi-android-logo", "Android"}]
+
+  def mount(_params, _session, socket) do
+    if connected?(socket) do
+      Phoenix.PubSub.subscribe(Rail.PubSub, "sandbox_hosts")
+      Phoenix.PubSub.subscribe(Rail.PubSub, "sandboxes")
+    end
+
+    socket =
+      socket
+      |> assign(:page_title, "Hosts")
+      |> assign(:current_section, :hosts)
+      |> assign(:statuses, nil)
+      |> assign(:sheet, nil)
+      |> assign(:sheet_host_id, nil)
+      |> assign(:changeset, nil)
+      |> assign(:token, nil)
+      |> assign(:modal, nil)
+      |> assign(:error_message, nil)
+      |> assign_sheet_status()
+      |> start_async(:statuses, &Tools.list_sandbox_hosts/0)
+
+    {:ok, socket}
+  end
+
+  def handle_params(_params, _uri, socket), do: {:noreply, socket}
+
+  def render(assigns) do
+    ~H"""
+    <Layouts.app
+      flash={@flash}
+      current_section={@current_section}
+      current_scope={@current_scope}
+      attention_count={@attention_count}
+      triage_count={@triage_count}
+      support_count={@support_count}
+      current_project_id={@current_project_id}
+      projects={@projects}
+      theme={@theme}
+      show_project_switcher={@show_project_switcher}
+      lost_backends={@lost_backends}
+    >
+      <div class={[@sheet && "2xl:pr-[440px]"]}>
+        <div class="max-w-[90rem] mx-auto py-10 px-4 sm:px-6 lg:px-8 space-y-10" id="hosts-settings">
+          <div>
+            <h1 class="text-2xl font-bold tracking-tight text-slate-900 dark:text-slate-100">
+              Hosts
+            </h1>
+            <p class="mt-1 text-sm text-slate-500 dark:text-slate-400">
+              Macs that lend their iOS Simulator and Android emulator to tasks, over SSH that Rail tunnels to them.
+            </p>
+          </div>
+
+          <.settings_nav current_scope={@current_scope} active_tab={:hosts} />
+
+          <div
+            :if={@error_message}
+            id="hosts-error-banner"
+            class="rounded-md bg-red-50 p-4 border border-red-200 text-sm text-red-700 flex items-center justify-between"
+          >
+            <span id="hosts-error-text">{@error_message}</span>
+            <button
+              type="button"
+              phx-click="clear_error"
+              id="clear-hosts-error-button"
+              class="text-red-500 hover:text-red-700 font-bold"
+            >
+              ✕
+            </button>
+          </div>
+
+          <section id="hosts-section">
+            <div class="mb-3 flex items-end justify-between gap-4">
+              <h2
+                id="hosts-count"
+                class="text-xs font-medium uppercase tracking-[0.14em] text-slate-500 dark:text-slate-400"
+              >
+                Hosts<span :if={@statuses}> · {length(@statuses)}</span>
+              </h2>
+              <.button size="sm" variant="primary" id="add-host-button" phx-click="open_add">
+                <.icon name="pi-plus" class="h-3.5 w-3.5" /> Add host
+              </.button>
+            </div>
+            <div class="rounded-xl border border-slate-200 dark:border-slate-700/70 overflow-x-auto bg-slate-50 dark:bg-slate-800/40">
+              <table class="w-full min-w-[36rem] table-fixed" id="hosts-list">
+                <colgroup>
+                  <col class="w-[34%]" />
+                  <col class="w-40" />
+                  <col />
+                  <col class="w-12" />
+                </colgroup>
+                <thead class="bg-slate-50 dark:bg-slate-800/60">
+                  <tr>
+                    <.th>Host</.th>
+                    <.th>Platforms</.th>
+                    <.th>Status</.th>
+                    <th></th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr
+                    :if={!@statuses}
+                    id="hosts-loading"
+                    class="border-t border-slate-200 dark:border-slate-700/70"
+                  >
+                    <td colspan="4" class="px-4 py-3 text-sm text-slate-500 dark:text-slate-400">
+                      Reading the hosts…
+                    </td>
+                  </tr>
+                  <.host_row
+                    :for={status <- @statuses || []}
+                    status={status}
+                    selected={@sheet == :host and status.host.id == @sheet_host_id}
+                  />
+                </tbody>
+              </table>
+            </div>
+            <p id="hosts-note" class="mt-2 text-xs text-slate-500 dark:text-slate-400">
+              Every task runs in a pod in Rail's cluster. An iOS or Android check takes a Mac's simulators for as long as it runs, one task at a time on each Mac.
+            </p>
+          </section>
+        </div>
+      </div>
+
+      <.side_sheet :if={@sheet == :add} id="add-host-sheet" label="Add host" on_close="close_sheet">
+        <:header>
+          <p class="py-1 text-base font-semibold text-slate-900 dark:text-slate-100">Add host</p>
+        </:header>
+
+        <.form
+          for={@changeset}
+          id="add-host-form"
+          phx-change="validate"
+          phx-submit="save"
+          class="space-y-5"
+        >
+          <.host_fields changeset={@changeset} placeholders={true} />
+          <.button
+            type="submit"
+            variant="primary"
+            id="save-new-host-button"
+            phx-disable-with="Adding…"
+            class="w-full"
+          >
+            <.icon name="pi-plus" class="h-3.5 w-3.5" /> Add host
+          </.button>
+          <p class="text-xs text-slate-500 dark:text-slate-400">
+            Rail makes the host a token for its control socket and shows it next, once.
+            <.setup_link id="add-host-setup-link" />
+          </p>
+        </.form>
+      </.side_sheet>
+
+      <.side_sheet
+        :if={@sheet == :host and @sheet_status != nil}
+        id="host-sheet"
+        label={@sheet_status.host.name}
+        on_close="close_sheet"
+      >
+        <:header>
+          <p
+            class="text-base font-semibold text-slate-900 dark:text-slate-100 truncate"
+            title={@sheet_status.host.name}
+          >
+            {@sheet_status.host.name}
+          </p>
+          <p class="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
+            Mac, run by rail-host
+          </p>
+          <div class="mt-1"><.status_line id="host-sheet-status" status={@sheet_status} /></div>
+        </:header>
+
+        <div
+          :if={@token}
+          id="host-sheet-token"
+          class="rounded-lg border border-indigo-200 dark:border-indigo-400/30 bg-indigo-50 dark:bg-indigo-400/10 p-4 space-y-2"
+        >
+          <p class="text-sm font-medium text-slate-900 dark:text-slate-100">Control token</p>
+          <p class="text-xs text-slate-600 dark:text-slate-300">
+            Put it in rail-host's config on {@sheet_status.host.name}. Rail keeps only its hash, so this is the one time it is shown.
+          </p>
+          <p
+            id="host-sheet-token-value"
+            class="rounded-md bg-white dark:bg-slate-950/60 px-3 py-2 font-mono text-[12px] text-slate-800 dark:text-slate-200 break-all"
+          >
+            {@token}
+          </p>
+          <button
+            type="button"
+            id="copy-host-token"
+            phx-hook="CopyText"
+            data-copy-text={@token}
+            class="group inline-flex items-center gap-1 text-xs font-medium text-indigo-600 dark:text-indigo-300 hover:underline rounded cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-500"
+          >
+            <.icon name="pi-copy" class="size-3.5" />
+            <span class="group-data-[copied]:hidden">Copy token</span>
+            <span class="hidden group-data-[copied]:inline">Copied</span>
+          </button>
+        </div>
+
+        <dl id="host-sheet-figures" class="text-xs divide-y divide-slate-200 dark:divide-slate-700/70">
+          <div :if={@sheet_status.host.reported["version"]} class="flex justify-between gap-4 py-1.5">
+            <dt class="text-slate-500 dark:text-slate-400">
+              rail-host
+            </dt>
+            <dd
+              id="host-sheet-version"
+              class="font-mono text-slate-800 dark:text-slate-200 text-right"
+            >
+              {@sheet_status.host.reported["version"]}
+            </dd>
+          </div>
+          <div :if={@sheet_status.host.address} class="flex justify-between gap-4 py-1.5">
+            <dt class="text-slate-500 dark:text-slate-400">Last address</dt>
+            <dd
+              id="host-sheet-address"
+              class="font-mono text-slate-800 dark:text-slate-200 text-right"
+            >
+              {@sheet_status.host.address}
+            </dd>
+          </div>
+        </dl>
+
+        <.form
+          for={@changeset}
+          id="edit-host-form"
+          phx-change="validate"
+          phx-submit="save"
+          class="space-y-5 border-t border-slate-200 dark:border-slate-700 pt-5"
+        >
+          <.host_fields changeset={@changeset} placeholders={false} />
+
+          <div class="flex items-center justify-between gap-3">
+            <.button
+              type="submit"
+              variant="primary"
+              id="save-host-button"
+              phx-disable-with="Saving…"
+            >
+              Save
+            </.button>
+            <div class="flex items-center gap-1">
+              <.button
+                variant="ghost"
+                id="new-token-button"
+                phx-click="confirm_token"
+              >
+                <.icon name="pi-key" class="h-3.5 w-3.5" /> New token
+              </.button>
+              <.button variant="ghost_danger" id="remove-host-button" phx-click="confirm_remove">
+                <.icon name="pi-trash" class="h-3.5 w-3.5" /> Remove
+              </.button>
+            </div>
+          </div>
+        </.form>
+        <.setup_link id="host-sheet-setup-link" />
+      </.side_sheet>
+    </Layouts.app>
+
+    <div
+      :if={@modal != nil and @sheet_status != nil}
+      class="fixed inset-0 z-50 flex items-center justify-center bg-zinc-900/50 p-4"
+      id="host-modal"
+    >
+      <div
+        class="w-full max-w-md rounded-lg bg-slate-50 dark:bg-slate-800 p-6 shadow-xl space-y-4"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="host-modal-title"
+      >
+        <h2
+          id="host-modal-title"
+          class="text-base font-semibold text-slate-900 dark:text-slate-100 break-words"
+        >
+          {modal_title(@modal, @sheet_status.host)}
+        </h2>
+        <p id="host-modal-body" class="text-sm text-slate-500 dark:text-slate-400 break-words">
+          {modal_body(@modal, @sheet_status.host)}
+        </p>
+        <div class="flex items-center justify-end space-x-3 pt-4 border-t border-slate-200 dark:border-slate-700">
+          <.button phx-click="close_modal" id="cancel-host-modal-button" phx-mounted={JS.focus()}>
+            Cancel
+          </.button>
+          <.button
+            variant={if @modal == :remove, do: "danger_solid", else: "primary"}
+            phx-click={Atom.to_string(@modal)}
+            id="confirm-host-modal-button"
+            phx-disable-with="Working…"
+          >
+            {modal_title(@modal, nil)}
+          </.button>
+        </div>
+      </div>
+    </div>
+    """
+  end
+
+  def handle_event("open_add", _params, socket) do
+    socket =
+      socket
+      |> assign(:sheet, :add)
+      |> assign(:sheet_host_id, nil)
+      |> assign(:token, nil)
+      |> assign(:changeset, SandboxHost.create_changeset(%SandboxHost{platforms: [:ios, :android]}, %{}))
+      |> assign_sheet_status()
+
+    {:noreply, socket}
+  end
+
+  def handle_event("open_host", %{"host_id" => host_id}, socket) do
+    socket =
+      case Enum.find(socket.assigns.statuses || [], &(&1.host.id == host_id)) do
+        %{host: host} ->
+          socket
+          |> assign(:sheet, :host)
+          |> assign(:sheet_host_id, host.id)
+          |> assign(:token, nil)
+          |> assign(:changeset, SandboxHost.changeset(host, %{}))
+          |> assign_sheet_status()
+
+        nil ->
+          socket
+      end
+
+    {:noreply, socket}
+  end
+
+  def handle_event("close_sheet", _params, %{assigns: %{modal: modal}} = socket) when modal != nil do
+    {:noreply, assign(socket, :modal, nil)}
+  end
+
+  def handle_event("close_sheet", _params, socket) do
+    socket =
+      socket
+      |> assign(:sheet, nil)
+      |> assign(:sheet_host_id, nil)
+      |> assign(:changeset, nil)
+      |> assign(:token, nil)
+      |> assign_sheet_status()
+
+    {:noreply, socket}
+  end
+
+  def handle_event("validate", %{"sandbox_host" => params}, %{assigns: %{sheet: :add}} = socket) do
+    changeset = %SandboxHost{} |> SandboxHost.create_changeset(params) |> Map.put(:action, :validate)
+    {:noreply, assign(socket, :changeset, changeset)}
+  end
+
+  def handle_event("validate", %{"sandbox_host" => params}, socket) do
+    changeset = socket.assigns.changeset.data |> SandboxHost.changeset(params) |> Map.put(:action, :validate)
+    {:noreply, assign(socket, :changeset, changeset)}
+  end
+
+  def handle_event("save", %{"sandbox_host" => params}, %{assigns: %{sheet: :add}} = socket) do
+    case Tools.create_sandbox_host(socket.assigns.current_scope, params) do
+      {:ok, %{host: host, token: token}} ->
+        socket =
+          socket
+          |> assign(:sheet, :host)
+          |> assign(:sheet_host_id, host.id)
+          |> assign(:token, token)
+          |> assign(:changeset, SandboxHost.changeset(host, %{}))
+          |> reload_statuses()
+
+        {:noreply, socket}
+
+      {:error, reason} ->
+        {:noreply, refused(socket, reason)}
+    end
+  end
+
+  def handle_event("save", %{"sandbox_host" => params}, %{assigns: %{sheet: :host, sheet_status: %{host: host}}} = socket) do
+    case Tools.update_sandbox_host(socket.assigns.current_scope, host, params) do
+      {:ok, updated} ->
+        socket =
+          socket
+          |> assign(:changeset, SandboxHost.changeset(updated, %{}))
+          |> reload_statuses()
+
+        {:noreply, socket}
+
+      {:error, reason} ->
+        {:noreply, refused(socket, reason)}
+    end
+  end
+
+  def handle_event("confirm_remove", _params, socket), do: {:noreply, assign(socket, :modal, :remove)}
+  def handle_event("confirm_token", _params, socket), do: {:noreply, assign(socket, :modal, :token)}
+
+  def handle_event("remove", _params, %{assigns: %{modal: :remove, sheet_status: %{host: host}}} = socket) do
+    case Tools.remove_sandbox_host(socket.assigns.current_scope, host) do
+      {:ok, _removed} ->
+        socket =
+          socket
+          |> assign(:modal, nil)
+          |> assign(:sheet, nil)
+          |> assign(:sheet_host_id, nil)
+          |> assign(:changeset, nil)
+          |> assign(:token, nil)
+          |> reload_statuses()
+
+        {:noreply, socket}
+
+      {:error, reason} ->
+        socket = socket |> assign(:modal, nil) |> refused(reason)
+        {:noreply, socket}
+    end
+  end
+
+  def handle_event("token", _params, %{assigns: %{modal: :token, sheet_status: %{host: host}}} = socket) do
+    case Tools.reset_sandbox_host_token(socket.assigns.current_scope, host) do
+      {:ok, %{token: token}} ->
+        socket = socket |> assign(:modal, nil) |> assign(:token, token) |> reload_statuses()
+        {:noreply, socket}
+
+      {:error, reason} ->
+        socket = socket |> assign(:modal, nil) |> refused(reason)
+        {:noreply, socket}
+    end
+  end
+
+  def handle_event(event, _params, socket) when event in ["remove", "token", "save"], do: {:noreply, socket}
+
+  def handle_event("close_modal", _params, socket), do: {:noreply, assign(socket, :modal, nil)}
+
+  def handle_event("clear_error", _params, socket), do: {:noreply, assign(socket, :error_message, nil)}
+
+  def handle_info({:sandbox_host_changed, _host_id}, socket) do
+    {:noreply, start_async(socket, :statuses, &Tools.list_sandbox_hosts/0)}
+  end
+
+  def handle_info(:sandboxes_changed, socket) do
+    {:noreply, start_async(socket, :statuses, &Tools.list_sandbox_hosts/0)}
+  end
+
+  def handle_async(:statuses, {:ok, statuses}, socket) do
+    socket = socket |> assign(:statuses, statuses) |> assign_sheet_status()
+    {:noreply, socket}
+  end
+
+  attr :status, :map, required: true
+  attr :selected, :boolean, required: true
+
+  defp host_row(assigns) do
+    ~H"""
+    <tr
+      id={"host-row-#{@status.host.id}"}
+      tabindex="0"
+      phx-click="open_host"
+      phx-keydown="open_host"
+      phx-key="Enter"
+      phx-value-host_id={@status.host.id}
+      aria-selected={to_string(@selected)}
+      class={[
+        "border-t border-slate-200 dark:border-slate-700/70 cursor-pointer focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-indigo-500",
+        @selected && "bg-blue-50 dark:bg-blue-950/50 shadow-[inset_3px_0_0_0_var(--color-blue-500)]",
+        !@selected && "hover:bg-slate-100 dark:hover:bg-slate-700/40"
+      ]}
+    >
+      <td class="px-4 py-3 max-w-0">
+        <p
+          class="text-sm font-medium text-slate-900 dark:text-slate-100 truncate"
+          title={@status.host.name}
+        >
+          {@status.host.name}
+        </p>
+        <p class="text-xs text-slate-500 dark:text-slate-400 truncate">Mac, run by rail-host</p>
+      </td>
+      <td class="px-4 py-3">
+        <.platforms id={"host-platforms-#{@status.host.id}"} platforms={@status.host.platforms} />
+      </td>
+      <td class="px-4 py-3 max-w-0">
+        <.status_line id={"host-status-#{@status.host.id}"} status={@status} />
+      </td>
+      <td class="px-4 py-3 text-right">
+        <.icon name="pi-caret-right" class="h-4 w-4 text-slate-400" />
+      </td>
+    </tr>
+    """
+  end
+
+  attr :id, :string, required: true
+  attr :platforms, :list, required: true
+
+  defp platforms(assigns) do
+    assigns = assign(assigns, :chips, for({platform, chip} <- @platforms, platform in assigns.platforms, do: chip))
+
+    ~H"""
+    <span id={@id} class="flex flex-wrap gap-1">
+      <span
+        :for={{icon, label} <- @chips}
+        class="inline-flex items-center gap-1 rounded-md bg-slate-200/70 dark:bg-slate-700/60 px-1.5 py-0.5 text-[11px] text-slate-700 dark:text-slate-200"
+      >
+        <.icon name={icon} class="size-3" />{label}
+      </span>
+    </span>
+    """
+  end
+
+  attr :id, :string, required: true
+  attr :status, :map, required: true
+
+  defp status_line(assigns) do
+    assigns = assign(assigns, :state, state(assigns.status))
+
+    ~H"""
+    <div id={@id} class="min-w-0">
+      <p class="flex items-center gap-1.5 text-xs">
+        <span class={["size-1.5 shrink-0 rounded-full", @state.dot]}></span>
+        <span class="text-slate-700 dark:text-slate-200 truncate">{@state.label}</span>
+      </p>
+      <p :if={@state.since} class="mt-0.5 text-[11px] text-slate-500 dark:text-slate-400 truncate">
+        {@state.since_label} <.local_time id={"#{@id}-since"} at={@state.since} />
+      </p>
+    </div>
+    """
+  end
+
+  attr :changeset, Ecto.Changeset, required: true
+  attr :placeholders, :boolean, required: true
+
+  defp host_fields(assigns) do
+    assigns =
+      assigns
+      |> assign(:chosen, Ecto.Changeset.get_field(assigns.changeset, :platforms))
+      |> assign(:platform_options, @platforms)
+
+    ~H"""
+    <.input
+      label="Name"
+      name="sandbox_host[name]"
+      id="host-name-input"
+      value={Ecto.Changeset.get_field(@changeset, :name)}
+      class="font-mono"
+      errors={errors(@changeset, :name)}
+      phx-debounce="300"
+    />
+    <fieldset id="host-platforms-input">
+      <legend class="mb-1.5 block text-sm font-medium text-slate-700 dark:text-slate-200">
+        Platforms
+      </legend>
+      <input type="hidden" name="sandbox_host[platforms][]" value="" />
+      <div class="flex flex-wrap gap-4">
+        <label
+          :for={{platform, {icon, label}} <- @platform_options}
+          class="flex items-center gap-2 cursor-pointer"
+        >
+          <input
+            type="checkbox"
+            id={"host-platform-#{platform}"}
+            name="sandbox_host[platforms][]"
+            value={platform}
+            checked={platform in @chosen}
+            class="h-4 w-4 rounded border-slate-300 dark:border-slate-600 accent-indigo-500 cursor-pointer"
+          />
+          <.icon name={icon} class="size-3.5 text-slate-500" />
+          <span class="text-sm text-slate-800 dark:text-slate-200">{label}</span>
+        </label>
+      </div>
+      <p
+        :for={error <- errors(@changeset, :platforms)}
+        id="host-platforms-error"
+        class="mt-1.5 text-xs text-red-600"
+      >
+        Platforms: {error}
+      </p>
+      <p class="mt-1.5 text-xs text-slate-500 dark:text-slate-400">
+        A task's iOS or Android checks go to a Mac that offers the platform.
+      </p>
+    </fieldset>
+    <div>
+      <.input
+        type="select"
+        label="Connects"
+        name="sandbox_host[connection]"
+        id="host-connection-input"
+        value={Ecto.Changeset.get_field(@changeset, :connection)}
+        options={[
+          {"Through Cloudflare Access", "access"},
+          {"Directly, on a private address", "private"}
+        ]}
+      />
+      <p class="mt-1.5 text-xs text-slate-500 dark:text-slate-400">
+        A host outside Rail's network reaches it only through the tunnel, with its service token, from its allowed IP.
+      </p>
+    </div>
+    <div :if={Ecto.Changeset.get_field(@changeset, :connection) == :access}>
+      <.input
+        label="Access client ID"
+        name="sandbox_host[access_client_id]"
+        id="host-access-client-id-input"
+        value={Ecto.Changeset.get_field(@changeset, :access_client_id)}
+        placeholder={@placeholders && "0123abcd.access"}
+        class="font-mono"
+        phx-debounce="300"
+      />
+      <p class="mt-1.5 text-xs text-slate-500 dark:text-slate-400">
+        The client ID of the host's own service token, so no other host's token can speak for it.
+      </p>
+    </div>
+    """
+  end
+
+  attr :id, :string, required: true
+
+  defp setup_link(assigns) do
+    assigns = assign(assigns, :url, @setup_url)
+
+    ~H"""
+    <a
+      id={@id}
+      href={@url}
+      target="_blank"
+      rel="noopener"
+      class="inline-flex items-center gap-1 text-xs font-semibold text-indigo-600 dark:text-indigo-300 hover:underline rounded focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-500"
+    >
+      <.icon name="pi-book-open" class="size-3.5" />How hosts connect
+    </a>
+    """
+  end
+
+  slot :inner_block, required: true
+
+  defp th(assigns) do
+    ~H"""
+    <th class="px-4 py-2.5 text-left text-[11px] font-medium uppercase tracking-[0.14em] text-slate-500 dark:text-slate-400 whitespace-nowrap">
+      {render_slot(@inner_block)}
+    </th>
+    """
+  end
+
+  defp state(%{host: %SandboxHost{} = host, online?: true}),
+    do: %{dot: "bg-emerald-500", label: "Connected", since: host.connected_at, since_label: "since"}
+
+  defp state(%{host: %SandboxHost{connected_at: nil}}),
+    do: %{dot: "bg-slate-400", label: "Never connected", since: nil, since_label: nil}
+
+  defp state(%{host: %SandboxHost{} = host}),
+    do: %{dot: "bg-amber-500", label: "Disconnected", since: host.seen_at, since_label: "last seen"}
+
+  defp modal_title(:remove, nil), do: "Remove host"
+  defp modal_title(:remove, host), do: "Remove #{host.name}"
+  defp modal_title(:token, nil), do: "Make new token"
+  defp modal_title(:token, host), do: "New token for #{host.name}"
+
+  defp modal_body(:remove, host), do: "Rail drops #{host.name}'s connection and lends nothing more of it to tasks."
+
+  defp modal_body(:token, host),
+    do: "#{host.name}'s current token stops working at once and its connection drops, until rail-host has the new one."
+
+  defp reload_statuses(socket) do
+    socket
+    |> assign(:error_message, nil)
+    |> assign(:statuses, Tools.list_sandbox_hosts())
+    |> assign_sheet_status()
+  end
+
+  defp assign_sheet_status(socket) do
+    %{statuses: statuses, sheet_host_id: id} = socket.assigns
+    assign(socket, :sheet_status, Enum.find(statuses || [], &(&1.host.id == id)))
+  end
+
+  defp refused(socket, %Ecto.Changeset{} = changeset), do: assign(socket, :changeset, changeset)
+  defp refused(socket, :not_authorized), do: assign(socket, :error_message, "Only admins can change hosts.")
+
+  defp errors(%Ecto.Changeset{action: nil}, _field), do: []
+
+  defp errors(changeset, field), do: changeset.errors |> Keyword.get_values(field) |> Enum.map(&elem(&1, 0))
+end

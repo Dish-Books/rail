@@ -7,7 +7,6 @@ defmodule Rail.Workflows.Schemas.WorkflowTest do
   test "a weekly schedule is next due at its time on its weekday" do
     weekly = %Workflow{definition: %WorkflowDefinition{schedule: "0 9 * * 1"}}
 
-    # 2026-10-12 is a Monday.
     assert ~U[2026-10-12 09:00:00Z] = Workflow.calculate_next_run_at(weekly, ~U[2026-10-12 08:59:30.123456Z])
     assert ~U[2026-10-19 09:00:00Z] = Workflow.calculate_next_run_at(weekly, ~U[2026-10-12 09:00:00Z])
     assert ~U[2026-10-19 09:00:00Z] = Workflow.calculate_next_run_at(weekly, ~U[2026-10-14 12:00:00Z])

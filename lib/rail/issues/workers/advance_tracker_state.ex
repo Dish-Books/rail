@@ -28,22 +28,17 @@ defmodule Rail.Issues.Workers.AdvanceTrackerState do
     end
   end
 
-  # The target comes from where the task is now, not from when the job was queued,
-  # so jobs for one issue that run together all aim at the same status.
   defp advance(%Issue{task: %Task{stage: stage} = task} = issue)
        when stage in [:plan, :custom, :engineer, :review, :finalize, :merged] do
     target =
       case stage do
         :merged -> :done
-        # Finalize is still the pull request in review, waiting on a tech lead to merge it.
         stage when stage in [:review, :finalize] -> :in_review
         _plan_custom_or_engineer -> :in_progress
       end
 
     result = Tracker.advance_issue(issue, target)
 
-    # A stage entered while this ran was refused a job of its own, so run again for it.
-    # An error needs no check: Oban's retry reads the stage afresh anyway.
     cond do
       result != :ok -> result
       match?(%Task{stage: ^stage}, Repo.reload(task)) -> :ok
@@ -53,8 +48,6 @@ defmodule Rail.Issues.Workers.AdvanceTrackerState do
 
   defp advance(%Issue{}), do: :ok
 
-  # The issue's newest task whatever its cleanup, since a merged one may be cleaned up before this runs.
-  # When that newest task was cleaned up short of Merged, there is none, so an older merge moves nothing.
   defp task(%Issue{id: issue_id}) do
     case Repo.one(from(t in Task, where: t.issue_id == ^issue_id, order_by: [desc: t.inserted_at, desc: t.id], limit: 1)) do
       %Task{cleaned_up_at: nil} = task -> task

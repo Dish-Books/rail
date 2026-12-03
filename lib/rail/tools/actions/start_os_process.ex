@@ -51,7 +51,7 @@ defmodule Rail.Tools.Actions.StartOsProcess do
     run = Repo.preload(run, [:role, task: :project])
     %Run{task: %Task{} = task, role: %Role{}} = run
 
-    stream_path = prepare_stream_files(task, run)
+    stream_path = Path.join([task.scratch_path, "streams", "#{run.id}.ndjson"])
     {token, token_hash} = Mcp.issue_run_token()
     os_process = insert_os_process(run, stream_path, token_hash)
 
@@ -69,10 +69,6 @@ defmodule Rail.Tools.Actions.StartOsProcess do
     {:ok, %{os_process | run: run, task: task}}
   end
 
-  # A turn that never started, refused by the line or failed at launch, settles its
-  # run as failed, as one admitted later from the line does: a run left running with
-  # no process behind it is one nothing recovers. The run then keeps those words, as
-  # it keeps the missing binary check's, which settled it before returning here.
   defp fail(run, reason, %OsProcess{status: :failed, ended_reason: :failed_to_start} = os_process) do
     error = if is_binary(reason), do: reason, else: "Could not start its sandbox: #{inspect(reason)}"
     {:ok, _settled} = Pipeline.run_finished(os_process, %{exit_code: -1, error: error})
@@ -93,8 +89,14 @@ defmodule Rail.Tools.Actions.StartOsProcess do
     {:error, {:spawn_failed, reason, run}}
   end
 
-  defp insert_os_process(run, stream_path, token_hash) do
+  defp insert_os_process(%Run{task: %Task{} = task} = run, stream_path, token_hash) do
+    platform =
+      if match?(%Run{role: %Role{stage: stage}} when stage in [:qa, :demo], run),
+        do: run.platform || :web,
+        else: Task.sandbox_platform(task)
+
     attrs = %{
+      platform: platform,
       run_id: run.id,
       task_id: run.task_id,
       stream_path: stream_path,
@@ -106,15 +108,5 @@ defmodule Rail.Tools.Actions.StartOsProcess do
     %OsProcess{}
     |> OsProcess.changeset(attrs)
     |> Repo.insert!()
-  end
-
-  # One stream per run, under the task's scratch directory, so concurrent runs
-  # on a task cannot truncate each other's logs.
-  defp prepare_stream_files(%Task{scratch_path: scratch_path}, %Run{id: id}) do
-    stream_path = Path.join([scratch_path, "streams", "#{id}.ndjson"])
-    stream_path |> Path.dirname() |> File.mkdir_p!()
-    File.write!(stream_path, "")
-    File.write!("#{stream_path}.err", "")
-    stream_path
   end
 end

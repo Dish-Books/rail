@@ -1,9 +1,10 @@
 defmodule RailWeb.Utils.ChildStatusTest do
-  use ExUnit.Case, async: true
+  use Rail.DataCase, async: true
 
   import RailWeb.Utils.ChildStatus
 
   alias Rail.Issues.Schemas.Issue
+  alias Rail.Pipeline.Schemas.CoderabbitReview
   alias Rail.Pipeline.Schemas.Question
   alias Rail.Pipeline.Schemas.Run
   alias Rail.Pipeline.Schemas.Task
@@ -17,10 +18,12 @@ defmodule RailWeb.Utils.ChildStatusTest do
       struct(
         %Task{
           id: "tsk_#{position}",
+          project_id: "prj_child_status",
           split_position: position,
           builds_on: [],
           stage: :engineer,
           runs: [],
+          coderabbit_reviews: [],
           scratch_path: "/nonexistent/child_status",
           issue: %Issue{identifier: "SPL-#{position}", title: "Child #{position}"}
         },
@@ -150,19 +153,24 @@ defmodule RailWeb.Utils.ChildStatusTest do
              badge: :dot,
              action: %{label: "Review", params: [item: "findings"]}
            } = child_status(at_review, [at_review])
+
+    reviewing = %{at_review | coderabbit_reviews: [%CoderabbitReview{status: :reviewing}]}
+    assert %{needs_attention: false} = child_status(reviewing, [reviewing])
   end
 
   test "a child whose Review round waits on a person takes the Findings icon, until it is ready to merge", %{
+    project: project,
     child: child,
     run: run
   } do
-    scratch = Path.join(System.tmp_dir!(), "child_status_#{System.unique_integer([:positive])}")
-    on_exit(fn -> File.rm_rf(scratch) end)
+    saved = learnings_task(project, "SPL-1", :review)
+    on_exit(fn -> File.rm_rf(saved.scratch_path) end)
 
     at_review =
       child.(1,
+        id: saved.id,
+        project_id: saved.project_id,
         stage: :review,
-        scratch_path: scratch,
         runs: [run.(:review_lead, status: :finished, stage_outcome: :done)]
       )
 
@@ -177,12 +185,7 @@ defmodule RailWeb.Utils.ChildStatusTest do
     assert %{icon: "pi-chat-text", cells: [%{chip: %{label: "Diff", icon: "pi-chat-text"}}, _review, _finalize]} =
              child_status(diff_ready, [diff_ready])
 
-    File.mkdir_p!(Path.join(scratch, "reviews"))
-
-    File.write!(
-      Path.join(scratch, "reviews/SPL-1.json"),
-      ~s({"passes": [{"round": 1, "saved_at": "2026-10-01T10:00:00Z", "head": "abc", "finished_at": "2026-10-01T11:00:00Z"}]})
-    )
+    put_review(saved, [%{round: 1, saved_at: "2026-10-01T10:00:00Z", head: "abc", finished_at: "2026-10-01T11:00:00Z"}])
 
     assert %{
              label: "Ready to merge",
@@ -226,7 +229,6 @@ defmodule RailWeb.Utils.ChildStatusTest do
              child_status(running, [running])
   end
 
-  # The review agent's conversation is the one a task opens on, so its questions need no agent named.
   test "a child's review agent asking opens the plan's conversation as it is", %{child: child, run: run} do
     asked = [%Question{status: :pending}]
     blocked = child.(1, stage: :review, runs: [run.(:review_lead, status: :blocked_on_input, questions: asked)])

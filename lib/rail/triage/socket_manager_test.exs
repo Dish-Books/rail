@@ -1,6 +1,4 @@
 defmodule Rail.Triage.SocketManagerTest do
-  # Sockets run under the application's registry and reach Slack from processes
-  # no test owns, so the stubs are shared and nothing may run beside it.
   use Rail.DataCase, async: false
 
   import Rail.FakeSlack

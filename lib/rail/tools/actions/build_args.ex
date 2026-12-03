@@ -59,21 +59,12 @@ defmodule Rail.Tools.Actions.BuildArgs do
       resume_flags
   end
 
-  # Every run is pointed at Rail and given a token for it. What it may actually
-  # call is decided on Rail's side, per run, so there is nothing for the spawn to
-  # work out and no way for the flag and the token to disagree - a run told to
-  # connect without one gets a 401 on its first call.
-  #
-  # The token stays out of argv, where `ps` would show it: Claude expands
-  # `${RAIL_MCP_TOKEN}` from its own environment when it reads the config.
-  # `--strict-mcp-config` keeps the user's own MCP servers out of the run.
-  # Agents share Rail's host, so they dial its port: the public URL sits behind Cloudflare Access.
   defp claude_mcp_flags do
     config = %{
       "mcpServers" => %{
         "rail" => %{
           "type" => "http",
-          "url" => "http://localhost:#{RailWeb.Endpoint.config(:http)[:port]}/mcp/internal",
+          "url" => "${RAIL_MCP_URL}",
           "headers" => %{"Authorization" => "Bearer ${RAIL_MCP_TOKEN}"}
         }
       }

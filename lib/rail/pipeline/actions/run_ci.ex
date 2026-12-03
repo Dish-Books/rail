@@ -6,12 +6,12 @@ defmodule Rail.Pipeline.Actions.RunCi do
   over, and it says the work is ready: a pass sends it to review.
   """
 
+  import Rail.Pipeline.Utils.CiPlatforms
   import Rail.Pipeline.Utils.StartCi
 
   alias Rail.Git
   alias Rail.Pipeline.Schemas.Run
   alias Rail.Pipeline.Schemas.Task
-  alias Rail.Projects.Schemas.Project
   alias Rail.Repo
   alias Rail.Scope
 
@@ -24,7 +24,7 @@ defmodule Rail.Pipeline.Actions.RunCi do
     with :ok <- runnable(run) do
       {:ok, reset} = run |> Run.changeset(%{ci_failure_streak: 0, review_on_ci_pass: true}) |> Repo.update()
 
-      case start_ci(reset) do
+      case start_ci(reset, all: true) do
         {:ok, os_process} ->
           {:ok, os_process.run}
 
@@ -35,11 +35,11 @@ defmodule Rail.Pipeline.Actions.RunCi do
     end
   end
 
-  defp runnable(%Run{task: %Task{project: %Project{ci_command: command}} = task} = run) do
+  defp runnable(%Run{task: %Task{} = task} = run) do
     cond do
-      command in [nil, ""] -> {:error, :no_ci_command}
+      ci_platforms(task) == [] -> {:error, :no_ci_command}
       Run.running?(run) -> {:error, :stage_running}
-      Git.worktree_dirty?(task.worktree_path) -> {:error, :uncommitted_changes}
+      Git.checkout_dirty?(task) -> {:error, :uncommitted_changes}
       true -> :ok
     end
   end

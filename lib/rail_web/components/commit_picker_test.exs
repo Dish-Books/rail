@@ -61,7 +61,6 @@ defmodule RailWeb.Components.CommitPickerTest do
     refute Floki.text(html) =~ "Uncommitted"
   end
 
-  # What was pushed to the branch outside Rail and merged back in is none of main, so it says what it is.
   test "a merge of the branch's own remote reads as its label and its own subject", %{history: history, merge: merge} do
     branch_merge = %{
       merge
@@ -83,12 +82,10 @@ defmodule RailWeb.Components.CommitPickerTest do
     assert Floki.text(option) =~ "Merge remote-tracking branch 'origin/rail-52-"
     refute Floki.text(option) =~ "Merge main"
     refute Floki.text(option) =~ "9fb9877"
-    # A long branch name is cut short rather than run out of the list.
     assert [classes] = option |> Floki.find("[data-qa='diff_commit_title']") |> Floki.attribute("class")
     assert classes =~ "truncate"
   end
 
-  # A pick closes the list and tells the view, which keeps nothing a stale page could name.
   test "picking an option closes the list and sends what it is", %{history: history, merge: merge} do
     html =
       (&CommitPicker.commit_picker/1)

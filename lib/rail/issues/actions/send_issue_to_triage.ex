@@ -28,7 +28,6 @@ defmodule Rail.Issues.Actions.SendIssueToTriage do
     end
   end
 
-  # The tracker call sits inside the lock: a claim committed before it would strand the ticket on a crash.
   defp file(scope, id, project_id) do
     locked =
       Repo.one(
@@ -52,7 +51,6 @@ defmodule Rail.Issues.Actions.SendIssueToTriage do
     end
   end
 
-  # A Passed scenario's note and pictures, kept from when it failed, stay out: only failed ones carry details.
   defp description(%Issue{} = issue) do
     %{passed: passed, failed: failed_count, open: open} = Issue.calculate_testing_progress(issue)
 
@@ -90,7 +88,6 @@ defmodule Rail.Issues.Actions.SendIssueToTriage do
 
   defp picture(image), do: "![#{alt(image.name)}](#{image.url})"
 
-  # A bracket in the name would end the picture's markdown early.
   defp alt(name), do: String.replace(name, ["[", "]"], "")
 
   defp blank_to_nil(text) when is_binary(text), do: if(String.trim(text) == "", do: nil, else: String.trim(text))

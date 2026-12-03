@@ -60,6 +60,36 @@ defmodule Rail.Support.Actions.SendSupportChatTest do
     assert_enqueued(worker: RunSupportAgent, args: %{"conversation_id" => conversation_id})
   end
 
+  test "a message of pictures alone keeps each in the bucket under the conversation's chat", %{
+    conversation: %{id: conversation_id} = conversation,
+    user: user
+  } do
+    bucket = stub_bucket()
+
+    assert {:ok, %ChatMessage{text: "", images: [first, second]}} =
+             Support.send_support_chat(Scope.for_user(user), conversation, %{"text" => ""}, [
+               %{name: "a.png", data: "first"},
+               %{name: "b.jpg", data: "second"}
+             ])
+
+    assert bucket_objects(bucket) == %{
+             "chats/support/#{conversation_id}/#{first}" => {"image/png", "first"},
+             "chats/support/#{conversation_id}/#{second}" => {"image/jpeg", "second"}
+           }
+
+    assert String.ends_with?(second, ".jpg")
+    assert_enqueued(worker: RunSupportAgent, args: %{"conversation_id" => conversation_id})
+  end
+
+  test "a file that is not a picture is refused", %{conversation: conversation, user: user} do
+    assert {:error, :not_an_image} =
+             Support.send_support_chat(Scope.for_user(user), conversation, %{"text" => "Look"}, [
+               %{name: "a.pdf", data: "pdf"}
+             ])
+
+    assert Repo.all(ChatMessage) == []
+  end
+
   test "a blank message is refused and asks for nothing", %{conversation: conversation, user: user} do
     assert {:error, %Ecto.Changeset{} = changeset} =
              Support.send_support_chat(Scope.for_user(user), conversation, %{"text" => "   "})

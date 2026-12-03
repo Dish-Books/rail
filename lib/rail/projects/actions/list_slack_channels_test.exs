@@ -4,7 +4,6 @@ defmodule Rail.Projects.Actions.ListSlackChannelsTest do
   alias Rail.Projects
   alias Rail.Projects.Schemas.SlackChannel
 
-  # Its own projects and keys, not the seed or a shared key: async tests locking those rows deadlocked here.
   setup do
     unique = System.unique_integer([:positive])
     Req.Test.expect(Rail.Slack, &Req.Test.json(&1, %{"ok" => true, "team_id" => "T#{unique}"}))
@@ -16,8 +15,7 @@ defmodule Rail.Projects.Actions.ListSlackChannelsTest do
         github_repo: "example/mine-#{unique}",
         github_installation_id: 2,
         key: "MIN-#{unique}",
-        default_branch: "main",
-        clone_path: "/tmp/mine"
+        default_branch: "main"
       })
 
     {:ok, other} =
@@ -26,8 +24,7 @@ defmodule Rail.Projects.Actions.ListSlackChannelsTest do
         github_repo: "example/other-#{unique}",
         github_installation_id: 2,
         key: "OTH-#{unique}",
-        default_branch: "main",
-        clone_path: "/tmp/other"
+        default_branch: "main"
       })
 
     channel = fn id, name -> %{"external_id" => id, "name" => name, "slack_workspace_id" => workspace.id} end

@@ -5,7 +5,6 @@ defmodule RailWeb.Components.CycleDatesModal do
   """
   use RailWeb, :html
 
-  # The cycle as `Rail.Issues.get_cycles/1` reads it, for its name and status.
   attr :cycle, :map, required: true
   attr :changeset, Ecto.Changeset, required: true
 

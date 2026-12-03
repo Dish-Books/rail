@@ -1,14 +1,17 @@
 defmodule RailWeb.SupportLiveTest do
   use RailWeb.ConnCase, async: true
 
+  import Ecto.Query
   import Phoenix.LiveViewTest
 
-  alias Rail.Git
   alias Rail.Issues
   alias Rail.Issues.Schemas.Issue
+  alias Rail.Learnings.Schemas.Learning
+  alias Rail.Learnings.Schemas.LearningProposal
   alias Rail.Repo
   alias Rail.Scope
   alias Rail.Support
+  alias Rail.Support.Schemas.ChatMessage
   alias Rail.Support.Schemas.Conversation
   alias Rail.Support.Schemas.IntercomWorkspace
   alias Rail.Support.Schemas.Message
@@ -18,14 +21,10 @@ defmodule RailWeb.SupportLiveTest do
   alias Rail.Users
 
   setup %{conn: conn} do
-    stub(Git, :checkout_detached_worktree, fn _project, worktree_path -> {:ok, worktree_path} end)
-    stub(Git, :remove_worktree, fn _clone_path, _worktree_path -> :ok end)
-
     %{project: project} = triage_project()
     unique = System.unique_integer([:positive])
     app_id = "app#{unique}"
 
-    # Attachments a pass downloads; everything else a test expects by name.
     Req.Test.stub(Rail.Intercom, fn conn ->
       assert %{method: "GET", host: "downloads.intercomcdn.com"} = conn
       Plug.Conn.send_resp(conn, 200, "file-bytes")
@@ -286,13 +285,11 @@ defmodule RailWeb.SupportLiveTest do
     assert has_element?(view, "#support-chat-text[disabled]")
     assert has_element?(view, "#support-send-hint", "Send waits until the agent finishes.")
     assert has_element?(view, "#support-filter-drafting", "Drafting · 1")
-    # The badge counts what waits on a person, and a draft in progress waits on the agent.
     refute has_element?(view, "#support-badge")
 
     view |> form("#support-reply-form", %{"conversation" => %{"reply_text" => "Typed"}}) |> render_change()
     assert has_element?(view, "#support-send-failed", "The agent is still working on the draft.")
 
-    # A reconnect sends the disabled chat box back with no text.
     render_change(view, "chat_change", %{"_target" => ["chat_message", "text"]})
     assert has_element?(view, "#support-chat-running", "Running")
   end
@@ -567,6 +564,190 @@ defmodule RailWeb.SupportLiveTest do
     refute has_element?(view, "#support-chat-text", "Drop the")
   end
 
+  test "a picture alone goes to the agent and shows in the chat; a file that is not one comes back out", %{
+    conn: conn,
+    conversation: %{id: conversation_id},
+    pass: pass,
+    result: result
+  } do
+    pass.(result)
+    bucket = stub_bucket()
+    {:ok, view, _html} = live(conn, ~p"/support/#{conversation_id}")
+
+    view
+    |> file_input("#support-chat-form", :chat_images, [%{name: "notes.txt", content: "hi", type: "text/plain"}])
+    |> render_upload("notes.txt")
+
+    view |> form("#support-chat-form") |> render_change(%{"_target" => ["chat_images"]})
+
+    assert has_element?(view, "#support-chat-image-error", "notes.txt is not a PNG, JPEG, GIF or WebP picture.")
+    refute has_element?(view, "#support-chat-attachments")
+
+    picture =
+      file_input(view, "#support-chat-form", :chat_images, [
+        %{name: "shot.png", content: "png bytes", type: "image/png"}
+      ])
+
+    render_upload(picture, "shot.png")
+    view |> form("#support-chat-form") |> render_change(%{"_target" => ["chat_images"]})
+    assert has_element?(view, "#support-chat-attachments [data-qa='image-chip']")
+    refute has_element?(view, "#support-chat-image-error")
+
+    view |> form("#support-chat-form", %{"chat_message" => %{"text" => ""}}) |> render_submit()
+
+    assert [%ChatMessage{text: "", images: [file]}] = Repo.all(from c in ChatMessage, where: c.author == :person)
+    assert bucket_objects(bucket)["chats/support/#{conversation_id}/#{file}"] == {"image/png", "png bytes"}
+
+    assert has_element?(
+             view,
+             "[data-qa='support-chat-line-images'] img[src='/support/#{conversation_id}/chat-images/#{file}']"
+           )
+
+    refute has_element?(view, "#support-chat-attachments")
+    assert has_element?(view, "#support-drafting")
+  end
+
+  test "a picture waiting in the box is taken out by its remove button", %{conn: conn, conversation: conversation} do
+    {:ok, view, _html} = live(conn, ~p"/support/#{conversation.id}")
+
+    view
+    |> file_input("#support-chat-form", :chat_images, [%{name: "shot.png", content: "png", type: "image/png"}])
+    |> render_upload("shot.png")
+
+    view |> element("#support-chat-attachments [data-qa='image-chip-remove']") |> render_click()
+    refute has_element?(view, "#support-chat-attachments")
+  end
+
+  test "a rule the agent proposes takes the chat form's place on an open tab, and Approve brings the form back", %{
+    conn: conn,
+    conversation: conversation,
+    pass: pass,
+    result: result,
+    user: %{id: user_id}
+  } do
+    {:ok, view, _html} = live(conn, ~p"/support/#{conversation.id}")
+    assert has_element?(view, "#support-chat-form")
+
+    rule = %{
+      "key" => "print",
+      "title" => "Never offer printing for export",
+      "rule" => "Never suggest printing a recipe as a workaround for exporting it.",
+      "why" => "The print layout leaves out ingredient costs.",
+      "kind" => "product"
+    }
+
+    pass.(Map.put(result, "rules", [rule]))
+    [%LearningProposal{id: id, learning_id: draft_id}] = Repo.all(LearningProposal)
+
+    eventually(fn -> assert has_element?(view, "#support-rule-#{id}") end, 4_000)
+    assert has_element?(view, "#support-chat-composer #support-rule-hint", "Approve or reject this rule to keep chatting")
+    refute has_element?(view, "#support-rule-hint", "1 of")
+    assert has_element?(view, "#support-rule-#{id}", "New rule")
+    assert has_element?(view, "#support-rule-#{id} [data-qa='learning-kind']", "Product")
+    assert has_element?(view, "#support-rule-#{id}", "Triage")
+    assert has_element?(view, "#support-rule-#{id}", "Never suggest printing a recipe as a workaround for exporting it.")
+    assert has_element?(view, "#support-rule-#{id}", "The print layout leaves out ingredient costs.")
+    refute has_element?(view, "#support-chat-form")
+    assert has_element?(view, "[data-qa='support-chat-line']", "Proposed a rule")
+
+    view |> element("#approve-rule-#{id}") |> render_click()
+
+    assert has_element?(view, "#support-chat-form")
+    refute has_element?(view, "#support-chat-composer")
+    assert has_element?(view, "[data-qa='support-chat-line']", "Proposed a rule · Approved by Dana Whitfield")
+    assert %Learning{status: :active, roles: [:triage], approved_by_id: ^user_id} = Repo.get!(Learning, draft_id)
+  end
+
+  test "rules wait one at a time, oldest first, and Reject records who rejected it", %{
+    conn: conn,
+    conversation: conversation,
+    pass: pass,
+    result: result
+  } do
+    rules = [
+      %{"key" => "print", "title" => "No printing", "rule" => "Never offer printing.", "kind" => "product"},
+      %{"key" => "pdf", "title" => "No PDF", "rule" => "Never offer a PDF export.", "kind" => "product"}
+    ]
+
+    pass.(Map.put(result, "rules", rules))
+
+    [%LearningProposal{id: first_id, learning_id: draft_id}, %LearningProposal{id: second_id}] =
+      Repo.all(from p in LearningProposal, order_by: [asc: p.inserted_at, asc: p.id])
+
+    {:ok, view, _html} = live(conn, ~p"/support/#{conversation.id}")
+    assert has_element?(view, "#support-rule-hint", "Approve or reject this rule to keep chatting · 1 of 2")
+    assert has_element?(view, "#support-rule-#{first_id}")
+    refute has_element?(view, "#support-rule-#{second_id}")
+
+    view |> element("#reject-rule-#{first_id}") |> render_click()
+
+    assert has_element?(view, "#support-rule-#{second_id}")
+    refute has_element?(view, "#support-rule-hint", "1 of")
+    assert has_element?(view, "[data-qa='support-chat-line']", "Proposed 2 rules · Rejected by Dana Whitfield")
+    assert %Learning{status: :proposed} = Repo.get!(Learning, draft_id)
+  end
+
+  test "a second tab's Approve on a rule already decided changes nothing and shows the first decision", %{
+    conn: conn,
+    conversation: conversation,
+    pass: pass,
+    result: result
+  } do
+    rule = %{"key" => "print", "title" => "No printing", "rule" => "Never offer printing.", "kind" => "product"}
+    pass.(Map.put(result, "rules", [rule]))
+    [%LearningProposal{id: id}] = Repo.all(LearningProposal)
+
+    {:ok, first, _html} = live(conn, ~p"/support/#{conversation.id}")
+    {:ok, second, _html} = live(conn, ~p"/support/#{conversation.id}")
+
+    first |> element("#reject-rule-#{id}") |> render_click()
+    second |> element("#approve-rule-#{id}") |> render_click()
+
+    assert %LearningProposal{status: :rejected} = Repo.get!(LearningProposal, id)
+    assert has_element?(second, "#support-chat-form")
+    assert has_element?(second, "[data-qa='support-chat-line']", "Proposed a rule · Rejected by Dana Whitfield")
+    refute has_element?(second, "#support-send-failed")
+  end
+
+  test "Approve and Reject wait on the agent, and Send and Mark done do not wait on the rule", %{
+    conn: conn,
+    conversation: conversation,
+    pass: pass,
+    result: result,
+    user: user,
+    link: link
+  } do
+    rule = %{"key" => "print", "title" => "No printing", "rule" => "Never offer printing.", "kind" => "product"}
+    pass.(Map.put(result, "rules", [rule]))
+    [%LearningProposal{id: id}] = Repo.all(LearningProposal)
+    {:ok, _drafting} = Support.draft_support_reply(system_scope(), conversation)
+    link.(user)
+
+    {:ok, view, _html} = live(conn, ~p"/support/#{conversation.id}")
+    assert has_element?(view, "#approve-rule-#{id}[disabled]")
+    assert has_element?(view, "#reject-rule-#{id}[disabled]")
+
+    render_click(view, "approve_rule", %{"id" => id})
+    assert %LearningProposal{status: :pending} = Repo.get!(LearningProposal, id)
+    assert has_element?(view, "#support-rule-#{id}")
+
+    Repo.update_all(Conversation, set: [drafting_since: nil])
+    send(view.pid, :reload)
+    refute has_element?(view, "#approve-rule-#{id}[disabled]")
+
+    Req.Test.allow(Rail.Intercom, self(), view.pid)
+    Req.Test.expect(Rail.Intercom, &Req.Test.json(&1, %{"type" => "conversation"}))
+    view |> element("#support-send-button") |> render_click()
+    assert has_element?(view, "#support-sent", "Sent by Dana Whitfield")
+
+    view |> element("#mark-done-button") |> render_click()
+    assert has_element?(view, "#support-done", "Marked done by Dana Whitfield")
+
+    {:ok, reopened, _html} = live(conn, ~p"/support/#{conversation.id}?filter=done")
+    assert has_element?(reopened, "#support-chat-composer #support-rule-#{id}")
+    refute has_element?(reopened, "#support-chat-form")
+  end
+
   test "a chat from a tab that has lost the project finds the conversation gone", %{
     conn: conn,
     conversation: conversation,
@@ -574,7 +755,6 @@ defmodule RailWeb.SupportLiveTest do
   } do
     {:ok, view, _html} = live(conn, ~p"/support/#{conversation.id}")
 
-    # Access taken away before this tab heard of it.
     :sys.replace_state(view.pid, fn state ->
       put_in(state.socket.assigns.current_scope, Scope.for_user(%{user | project_ids: []}))
     end)
@@ -612,13 +792,11 @@ defmodule RailWeb.SupportLiveTest do
     assert has_element?(view, "#support-badge", "1")
 
     {:ok, _done} = Support.mark_support_done(Scope.for_user(user), conversation)
-    # A burst of changes, as an import sends, waits for the one recount already coming.
     Phoenix.PubSub.broadcast(Rail.PubSub, "support", {:support_changed, conversation.id})
     assert has_element?(view, "#support-badge", "1")
 
     eventually(fn -> refute has_element?(view, "#support-badge") end, 3_000)
 
-    # The Triage page's own messages still reach it.
     send(view.pid, {:triage_changed, "thr_elsewhere"})
     assert has_element?(view, "#triage-page")
   end
@@ -662,7 +840,6 @@ defmodule RailWeb.SupportLiveTest do
 
     Req.Test.expect(Rail.Intercom, &Req.Test.json(&1, payload))
     {:ok, _synced} = Support.sync_intercom_conversation(workspace, payload["id"])
-    # A second announcement while the first reload waits schedules no other.
     send(view.pid, {:intercom_workspace_changed, workspace.id})
 
     eventually(fn -> assert has_element?(view, "#support-conversation", "also shows on the menu card") end, 4_000)
@@ -725,7 +902,6 @@ defmodule RailWeb.SupportLiveTest do
     assert has_element?(view, "#support-drafting")
     assert has_element?(view, ~s(#support-message-text[placeholder="Message Marta Kowalczyk in Intercom as Dana W."]))
     refute has_element?(view, "#support-message-text[disabled]")
-    # LiveView puts a phx-disable-with button back by its text alone, which drops the icon.
     refute has_element?(view, "#support-message-send[phx-disable-with]")
     assert has_element?(view, "#support-message-send .pi-paper-plane-tilt-bold")
 

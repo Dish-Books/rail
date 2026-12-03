@@ -4,42 +4,49 @@ defmodule Rail.Mcp.Utils.RunToolDemoCutTest do
   import Rail.Mcp.Utils.RunToolDemoCut
   import Rail.Mcp.Utils.RunToolDemoStart
 
-  alias Rail.Issues.Schemas.Issue
-  alias Rail.Pipeline.Schemas.Task
+  alias Rail.Pipeline
+  alias Rail.Pipeline.Schemas.Demo
   alias Rail.Tools
+  alias Rail.Tools.Schemas.OsProcess
 
-  setup do
-    unique = System.unique_integer([:positive])
-    scratch = Path.join([System.tmp_dir!(), "rail_cut_test", to_string(unique)])
-    task = %Task{id: "tsk_cut_#{unique}", scratch_path: scratch, issue: %Issue{}}
-
-    stub(Tools, :start_browser_session, fn ^task, "demo", _opts -> {:ok, self()} end)
+  setup %{project: project} do
+    task = learnings_task(project, "CUT-1", :review)
+    stub(Tools, :start_browser_session, fn %{id: id}, "demo", _opts when id == task.id -> {:ok, self()} end)
 
     on_exit(fn ->
       Tools.stop_browser_recording(task)
-      File.rm_rf(scratch)
+      File.rm_rf(task.scratch_path)
     end)
 
-    %{task: task, cuts: Path.join([scratch, "demo", "cuts.jsonl"])}
+    %{task: task}
   end
 
-  test "a cut before the camera is on is refused and writes nothing", %{task: task, cuts: cuts} do
+  test "a cut before the camera is on is refused and keeps nothing", %{task: task} do
     assert {:refused, said} = run_tool_demo_cut(task, %{}, [])
     assert said =~ "Call demo_start first"
 
-    refute File.exists?(cuts)
+    assert Pipeline.get_demo(task) == nil
   end
 
-  test "a cut is written at the recorder's clock", %{task: task, cuts: cuts} do
+  test "a cut is kept at the recorder's clock", %{task: task} do
     {:ok, _rolling} = run_tool_demo_start(task, %{"browser" => "demo"}, stage: :demo)
 
-    # The clock starts at the first frame, and nothing has painted here.
     assert {:ok, "Cut at 0:00. What the page does from here to your next caption is left out of the video."} =
              run_tool_demo_cut(task, %{}, [])
 
     {:ok, _again} = run_tool_demo_cut(task, nil, [])
 
-    assert [%{"at_ms" => 0}, %{"at_ms" => 0}] =
-             cuts |> File.read!() |> String.split("\n", trim: true) |> Enum.map(&Jason.decode!/1)
+    assert %Demo{cuts: [0, 0]} = Pipeline.get_demo(task)
+  end
+
+  test "on a device a cut lands on the device take's clock, and none without a take", %{task: task} do
+    ios = %OsProcess{platform: :ios}
+    assert {:refused, _said} = run_tool_demo_cut(task, %{}, os_process: ios)
+
+    {:ok, _demo} = Pipeline.start_demo_take(task, :ios, DateTime.utc_now())
+
+    assert {:ok, "Cut at 0:0" <> _rest} = run_tool_demo_cut(task, %{}, os_process: ios)
+    assert %Demo{cuts: [_at]} = Pipeline.get_demo(task, :ios)
+    assert Pipeline.get_demo(task) == nil
   end
 end

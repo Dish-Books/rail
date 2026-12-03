@@ -18,17 +18,14 @@ defmodule Rail.Pipeline.Workers.AdvanceSplitTest do
 
   setup %{project: project} do
     stub(Rail.Git, :read_default_branch_file, fn _project, path -> {:error, "fatal: path '#{path}' does not exist"} end)
-    stub(Rail.Git, :branch_fingerprint, fn _worktree_path -> nil end)
-    stub(Rail.Git, :remove_worktree, fn _repo_path, _worktree_path -> :ok end)
-    stub(Rail.Git, :delete_branch, fn _repo_path, _branch -> :ok end)
+    stub(Rail.Git, :branch_fingerprint, fn _checkout_path -> nil end)
     stub(Tools, :start_os_process, fn spawned, _argv -> {:ok, %OsProcess{run: spawned}} end)
-    stub(Rail.Git, :get_or_create_worktree, fn _project, task -> {:ok, task.worktree_path} end)
+    stub(Rail.Git, :get_or_create_checkout, fn _project, task -> {:ok, task.checkout_path} end)
 
     {:ok, parent_issue} = Issues.create_issue(system_scope(), project, %{title: "Work on ASP-1"})
     {:ok, parent} = Pipeline.create_task(parent_issue, :split)
     parent = Repo.preload(parent, [:issue, :project])
 
-    # 1 and 2 start at once; 3 waits on both; 4 on 1 alone.
     children =
       for {{identifier, builds_on}, number} <-
             Enum.with_index([{"ASP-2", []}, {"ASP-3", []}, {"ASP-4", [1, 2]}, {"ASP-5", [1]}], 1) do
@@ -115,7 +112,6 @@ defmodule Rail.Pipeline.Workers.AdvanceSplitTest do
     assert_enqueued(worker: AdvanceTrackerState, args: %{issue_id: parent.issue_id})
   end
 
-  # Every child completed with no merge recorded in Rail, so only the parent's cleanup takes them.
   test "the parent at Merged queues its own cleanup, once however often it runs, and none for its children", %{
     parent: %Task{id: parent_id} = parent,
     children: children,
@@ -129,7 +125,6 @@ defmodule Rail.Pipeline.Workers.AdvanceSplitTest do
     assert [%Oban.Job{args: %{"task_id" => ^parent_id}}] = all_enqueued(worker: CleanupMergedTask)
   end
 
-  # The job that moved it died before queueing the cleanup.
   test "a parent already at Merged with no cleanup queued gets one", %{
     parent: %Task{id: parent_id} = parent,
     children: children,
@@ -142,7 +137,6 @@ defmodule Rail.Pipeline.Workers.AdvanceSplitTest do
     assert [%Oban.Job{args: %{"task_id" => ^parent_id}}] = all_enqueued(worker: CleanupMergedTask)
   end
 
-  # Finalize records the merge on the task before the merged pull request completes the issue.
   test "a child merged through Finalize counts as merged before its issue completes", %{
     parent: parent,
     children: [first, second, third, fourth]
@@ -201,7 +195,6 @@ defmodule Rail.Pipeline.Workers.AdvanceSplitTest do
   } do
     merge.(first)
 
-    # The other child's merge lands while the waiting one is being started.
     expect(Tools, :start_os_process, fn spawned, _argv ->
       merge.(second)
       {:ok, %OsProcess{run: spawned}}

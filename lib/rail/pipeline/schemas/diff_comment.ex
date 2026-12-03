@@ -13,24 +13,22 @@ defmodule Rail.Pipeline.Schemas.DiffComment do
   """
   use Rail.Schema
 
+  import Rail.Pipeline.Utils.CommentImages
+
   alias Rail.Pipeline.Schemas.Task
   alias Rail.Users.Schemas.User
 
   @primary_key {:id, UXID, autogenerate: true, prefix: "dcm"}
   schema "diff_comments" do
     field :path, :string
-    # `line` is the old file's number for a removed line and the new file's otherwise.
     field :line_kind, Ecto.Enum, values: [:added, :deleted, :context]
     field :line, :integer
     field :line_text, :string, default: ""
     field :context_text, :string, default: ""
-    # Old-side numbers differ between the views, so a removed line is only the same
-    # line in the view it was written in; one commit's lines are only that commit's.
     field :filter, Ecto.Enum, values: [:branch, :uncommitted, :commit]
-    # The commit whose view it was written in, which a merge's never is.
     field :commit, :string
     field :body, :string
-    # Left out of the changeset, so only the actions that send or resolve move it.
+    field :images, {:array, :string}, default: []
     field :status, Ecto.Enum, values: [:unsent, :sent, :resolved], default: :unsent
 
     belongs_to :task, Task
@@ -42,7 +40,6 @@ defmodule Rail.Pipeline.Schemas.DiffComment do
   @cast_fields [:path, :line_kind, :line, :line_text, :filter, :body]
   @sha ~r/\A[0-9a-f]{7,40}\z/
 
-  # As much either side of the line as a finding's hunk shows beside it.
   @context 6
 
   @doc """
@@ -51,9 +48,9 @@ defmodule Rail.Pipeline.Schemas.DiffComment do
   def changeset(diff_comment, attrs) do
     diff_comment
     |> cast(attrs, [:commit | @cast_fields -- [:line_text]])
-    # A blank line is still a line, so its empty text is kept rather than nulled.
     |> cast(attrs, [:line_text, :context_text], empty_values: [])
-    |> validate_required(@cast_fields -- [:line_text])
+    |> validate_required(@cast_fields -- [:line_text, :body])
+    |> validate_comment_body()
     |> validate_number(:line, greater_than: 0)
     |> validate_commit()
     |> foreign_key_constraint(:task_id)
@@ -66,7 +63,7 @@ defmodule Rail.Pipeline.Schemas.DiffComment do
   def edit_changeset(%__MODULE__{} = comment, attrs) do
     comment
     |> cast(attrs, [:body])
-    |> validate_required([:body])
+    |> validate_comment_body()
   end
 
   @doc """
@@ -131,11 +128,9 @@ defmodule Rail.Pipeline.Schemas.DiffComment do
       else: put_change(changeset, :commit, nil)
   end
 
-  # A commit's line numbers are that commit's, so the reader is told which.
   defp in_commit(%__MODULE__{commit: commit}) when is_binary(commit), do: " in commit #{String.slice(commit, 0, 7)}"
   defp in_commit(%__MODULE__{}), do: ""
 
-  # A comment saved before blocks were kept has only its line to quote.
   defp quote_code(%__MODULE__{context_text: context}) when is_binary(context) and context != "", do: context
   defp quote_code(%__MODULE__{} = comment), do: "#{glyph(comment.line_kind)} #{String.trim_trailing(comment.line_text)}"
 

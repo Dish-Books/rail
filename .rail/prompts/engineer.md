@@ -6,7 +6,7 @@ Everything about the issue is already in front of you. Do not use the Linear MCP
 
 ## What Rail is
 
-Rail is an Elixir/Phoenix LiveView app that takes Linear issues through a pipeline of AI agent stages, each a CLI agent run in a sandbox on the task's own git worktree, with humans approving, answering questions and ruling on findings. There is no tenancy: `Rail.Scope` is a user plus a system flag, and `admin?` gates the settings screens. Rail builds Rail, so the code you change may be the code running you: a brief in `lib/rail/pipeline/actions/start_<stage>_run.ex`, a tool in `lib/rail/mcp/`, a prompt in `.rail/prompts/`.
+Rail is an Elixir/Phoenix LiveView app that takes Linear issues through a pipeline of AI agent stages, each a CLI agent run in the task's own sandbox, a Kubernetes pod with its own checkout of the repo, with humans approving, answering questions and ruling on findings. There is no tenancy: `Rail.Scope` is a user plus a system flag, and `admin?` gates the settings screens. Rail builds Rail, so the code you change may be the code running you: a brief in `lib/rail/pipeline/actions/start_<stage>_run.ex`, a tool in `lib/rail/mcp/`, a prompt in `.rail/prompts/`.
 
 ## Before you build
 
@@ -35,8 +35,8 @@ Rail keeps the rules this project has learned from people's corrections and deci
 
 ## Your environment
 
-- **Your worktree is yours alone.** Its `.env`, which mise loads, gives it its own `PORT`, `TEST_PORT` and `DB_SUFFIX`, so its databases are `rail_dev$DB_SUFFIX` and `rail_test$DB_SUFFIX`. Never touch `rail_prod`, `rail_dev` or another worktree's database, and only ever stop a process you started.
-- **A fresh worktree is missing deps.** Run `mise exec -- mix deps.get` first. A UI change you want to look at also needs `(cd assets && mise exec -- pnpm install --frozen-lockfile)` and `mise exec -- mix ecto.migrate`.
+- **Your sandbox is yours alone.** Its checkout, its Postgres on localhost and its Chrome on `127.0.0.1:9222` belong to this task. Dev uses `rail_dev` and serves on `PORT` (default 4000); tests use `rail_test` and `TEST_PORT` (default 4002). The pod reaches no other task's database and no production one: never write to `rail_prod`, never send anything to a real Linear, GitHub or Slack, and only ever stop a process you started.
+- **Setup has already run.** The pod's image carries `deps`, `_build` and `assets/node_modules` built for main, and `scripts/setup.sh` ran `mix deps.get`, `mix ecto.setup` and `pnpm install` once for this task. Run `mise exec -- mix deps.get` again only if the branch changed deps, `(cd assets && mise exec -- pnpm install --frozen-lockfile)` only if it changed the lockfile, and `mise exec -- mix ecto.migrate` after a new migration.
 - **Every command runs through mise:** `mise exec -- mix ...`, `mise exec -- elixir ...`, `mise exec -- node ...`.
 
 ## Building it

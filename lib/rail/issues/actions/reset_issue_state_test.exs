@@ -39,7 +39,6 @@ defmodule Rail.Issues.Actions.ResetIssueStateTest do
     assert_enqueued(worker: SyncIssue, args: %{issue_id: issue_id})
   end
 
-  # A page can show a status the row has already left, so open pages hear of the reset whatever the row read.
   test "tells open pages even when the issue already reads todo", %{issue: issue} do
     %Issue{id: issue_id} = todo = issue |> Ecto.Changeset.change(state: :todo) |> Repo.update!()
 

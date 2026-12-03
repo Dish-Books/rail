@@ -16,6 +16,7 @@ defmodule Rail.Pipeline.Actions.StartFixRoundTest do
   alias Rail.Pipeline.Schemas.Task
   alias Rail.Projects
   alias Rail.Roles
+  alias Rail.Storage.Clients.ObjectStorage
   alias Rail.Tools
   alias Rail.Tools.Schemas.OsProcess
   alias Rail.Users
@@ -25,11 +26,9 @@ defmodule Rail.Pipeline.Actions.StartFixRoundTest do
 
     {:ok, issue} = Issues.create_issue(system_scope(), project, %{title: "Issue", description: "Start Fix Round"})
     {:ok, task} = Pipeline.create_task(issue, :review)
-    # HEAD is asked of Rail.Git, so the worktree is a plain directory and the stub says which commit it is on.
-    # A test that moves the branch stubs it again with the new commit.
     worktree = Path.join(task.scratch_path, "worktree")
-    File.mkdir_p!(worktree)
-    {:ok, task} = Pipeline.update_task(task, %{worktree_path: worktree, pr_number: 9, pr_is_draft: true})
+    Enum.each([worktree, worktree <> ".git"], &File.mkdir_p!/1)
+    {:ok, task} = Pipeline.update_task(task, %{checkout_path: worktree, pr_number: 9, pr_is_draft: true})
     task = Repo.preload(task, :issue)
     on_exit(fn -> File.rm_rf(task.scratch_path) end)
     head = String.duplicate("a", 40)
@@ -72,7 +71,6 @@ defmodule Rail.Pipeline.Actions.StartFixRoundTest do
     {:ok, _ruled} = Pipeline.decide_finding(system_scope(), crash, :fix)
     {:ok, _ruled} = Pipeline.decide_finding(system_scope(), nit, :skip)
 
-    # Spawned as running, so a second click finds the stage busy and the page shows the fix round.
     expect(Tools, :start_os_process, fn %Run{id: ^run_id, stage_outcome: :in_progress, status: :running} = spawned,
                                         ["-p", prompt | _rest] ->
       assert prompt =~ "Start fix round 1. The human ruled these 1 findings Fix"
@@ -159,7 +157,6 @@ defmodule Rail.Pipeline.Actions.StartFixRoundTest do
     nit: nit
   } do
     {:ok, _ruled} = Pipeline.decide_finding(system_scope(), crash, :skip)
-    # Recommended Don't fix and never ruled: it is no fix, but nobody has said so.
     nit |> Ecto.Changeset.change(recommendation: :skip) |> Repo.update!()
 
     assert {:error, {:undecided_findings, 1}} = Pipeline.start_fix_round(system_scope(), run)
@@ -167,7 +164,6 @@ defmodule Rail.Pipeline.Actions.StartFixRoundTest do
     assert [%{finished_at: nil}] = Pipeline.read_review(task)
   end
 
-  # A filing cannot be undone, so a recommendation alone never files, and with nothing else to send the review waits.
   test "a Send leaves a finding only recommended New issue unruled and unfiled", %{
     task: task,
     run: run,
@@ -198,7 +194,6 @@ defmodule Rail.Pipeline.Actions.StartFixRoundTest do
     assert %Finding{decision: nil, issue_id: nil} = Repo.reload!(nit)
   end
 
-  # A chat turn that stopped or failed leaves the lead in progress with its error, which a finished review clears.
   test "Finish review after a stopped or failed chat turn saves the run done, with no error", %{
     task: task,
     run: run,
@@ -216,7 +211,6 @@ defmodule Rail.Pipeline.Actions.StartFixRoundTest do
     assert %Run{status: :finished, stage_outcome: :done, error: nil} = Repo.reload!(run)
   end
 
-  # A fix's commit not yet through CI is still waiting on it, however the findings were ruled.
   test "on a project with CI, nothing ruled Fix finishes only once CI passed on HEAD", %{
     project: project,
     task: task,
@@ -283,7 +277,7 @@ defmodule Rail.Pipeline.Actions.StartFixRoundTest do
     task: task,
     run: run
   } do
-    File.rm!(Path.join([task.scratch_path, "reviews", "TST-1.json"]))
+    put_review(task, [])
     assert {:error, :nothing_to_start} = Pipeline.start_fix_round(system_scope(), run)
 
     {:ok, merged} = Pipeline.update_task(task, %{stage: :merged})
@@ -309,7 +303,6 @@ defmodule Rail.Pipeline.Actions.StartFixRoundTest do
     end)
 
     assert {:ok, %Run{error: "Could not start"}} = Pipeline.start_fix_round(system_scope(), run)
-    # A failed spawn settles its run through run_finished, which this stub stands in for.
     {:ok, _settled} = run |> Repo.reload!() |> Pipeline.update_run(%{status: :finished})
 
     expect(Tools, :start_os_process, fn %Run{}, _argv -> {:error, :dispatch_disabled} end)
@@ -333,10 +326,15 @@ defmodule Rail.Pipeline.Actions.StartFixRoundTest do
           email: "grace-start-fix-round@example.com"
         })
 
-      folder = Path.join([task.scratch_path, "qa", "screens", "file-list"])
-      File.mkdir_p!(folder)
-      File.write!(Path.join(folder, "1.jpg"), "jpeg")
-      {:ok, _shot} = Pipeline.save_screen(task, %{key: "file-list", label: "File list", file: "screens/file-list/1.jpg"})
+      Req.Test.stub(ObjectStorage, &Plug.Conn.send_resp(&1, 200, ""))
+
+      {:ok, _shot} =
+        Pipeline.save_screen(task, %{
+          key: "file-list",
+          label: "File list",
+          file: "screens/file-list/1.jpg",
+          picture: "jpeg"
+        })
 
       %{
         ada: user_scope(user: ada),
@@ -403,7 +401,40 @@ defmodule Rail.Pipeline.Actions.StartFixRoundTest do
                run |> Pipeline.list_run_events() |> Enum.filter(&(&1.line =~ "[human] 2. On a screen:"))
     end
 
-    # The tray lists finding comments first among the comments, so the note numbers them the same.
+    test "a comment's pictures go under it by their paths, the lead is told to open them, and the plan and the card keep them",
+         %{task: task, run: run, crash: crash, ada: ada, diff: diff} do
+      stub_bucket()
+      {:ok, _ruled} = Pipeline.decide_finding(system_scope(), crash, :fix)
+
+      {:ok, %{images: [first, second]}} =
+        Pipeline.create_diff_comment(ada, task, Map.put(diff, :body, ""), [
+          %{name: "before.png", data: "PNG"},
+          %{name: "after.jpg", data: "JPEG"}
+        ])
+
+      attachments = Path.join(task.scratch_path, "attachments")
+      test_pid = self()
+
+      expect(Tools, :start_os_process, fn %Run{} = spawned, ["-p", prompt | _rest] ->
+        send(test_pid, {:prompt, prompt})
+        {:ok, %OsProcess{run: spawned}}
+      end)
+
+      assert {:ok, %Run{status: :running}} = Pipeline.start_fix_round(ada, run)
+      assert_received {:prompt, prompt}
+
+      assert prompt =~
+               "1. On the diff:\n<diff_comment>\nlib/a.ex, line 3\n+ x = 1\n\n</diff_comment>\n" <>
+                 "Image attached: #{Path.join(attachments, first)}\nImage attached: #{Path.join(attachments, second)}\n"
+
+      assert prompt =~ "open every picture a comment attaches, at each `Image attached:` path under it"
+
+      assert %FixPlan{comments: [%FixPlan.Comment{number: 1, text: nil, images: [^first, ^second]}]} =
+               Pipeline.read_fix_plan(task)
+
+      assert %{comments: [%{number: 1, text: "", images: [^first, ^second]}]} = FixPlan.parse_note(prompt)
+    end
+
     test "finding comments go after the Fix findings and before the diff's and the screens', numbered as the tray does",
          %{
            task: %{id: task_id} = task,
@@ -438,7 +469,6 @@ defmodule Rail.Pipeline.Actions.StartFixRoundTest do
 
       Phoenix.PubSub.subscribe(Rail.PubSub, "finding_comments:#{task_id}:#{ada.user.id}")
 
-      # Each marker is found after the one before it: the Fix finding, then each comment's number, key and body.
       expect(Tools, :start_os_process, fn %Run{id: ^run_id} = spawned, ["-p", prompt | _rest] ->
         Enum.reduce(
           [
@@ -478,7 +508,6 @@ defmodule Rail.Pipeline.Actions.StartFixRoundTest do
                Repo.all(from o in Observation, where: o.task_id == ^task_id and o.source_kind == :finding_comment)
     end
 
-    # The database's collation puts acme_web before acme/, which byte order does not.
     test "diff comments go in the order the tray lists them", %{
       task: task,
       run: run,
@@ -519,7 +548,6 @@ defmodule Rail.Pipeline.Actions.StartFixRoundTest do
       {:ok, _comment} =
         Pipeline.create_finding_comment(ada, task, %{"finding_id" => crash.id, "piece" => "why", "body" => "It does."})
 
-      # The comment's key, ruling, piece, quote and body, in that order, and no Fix finding's own fix.
       expect(Tools, :start_os_process, fn %Run{} = spawned, ["-p", prompt | _rest] ->
         Enum.reduce(["\n1. ", "nil-crash", "Don't fix", "Why fix", "It crashes.", "It does."], 0, fn marker, from ->
           assert {at, length} = :binary.match(prompt, marker, scope: {from, byte_size(prompt) - from})
@@ -534,7 +562,6 @@ defmodule Rail.Pipeline.Actions.StartFixRoundTest do
       assert [%{finished_at: nil}] = Pipeline.read_review(task)
     end
 
-    # Nothing delivers the note a failed start leaves, so its comments wait to be sent again.
     test "a lead that cannot be spawned puts its comments back unsent and learns nothing, its rulings included", %{
       project: project,
       task: %{id: task_id} = task,
@@ -605,8 +632,16 @@ defmodule Rail.Pipeline.Actions.StartFixRoundTest do
       {:ok, _comment} = Pipeline.create_screen_comment(ada, task, %{"key" => "file-list", "body" => "Fold it."})
       retaken = String.duplicate("b", 40)
       stub(Git, :branch_fingerprint, fn _path -> %{head_sha: retaken, dirty_digest: "clean"} end)
-      File.write!(Path.join([task.scratch_path, "qa", "screens/file-list/2.jpg"]), "jpeg")
-      {:ok, _shot} = Pipeline.save_screen(task, %{key: "file-list", label: "File list", file: "screens/file-list/2.jpg"})
+      Req.Test.stub(ObjectStorage, &Plug.Conn.send_resp(&1, 200, ""))
+
+      {:ok, _shot} =
+        Pipeline.save_screen(task, %{
+          key: "file-list",
+          label: "File list",
+          file: "screens/file-list/2.jpg",
+          picture: "jpeg"
+        })
+
       picture = Path.join([task.scratch_path, "qa", "screens/file-list/2.jpg"])
 
       expect(Tools, :start_os_process, fn %Run{} = spawned, ["-p", prompt | _rest] ->
@@ -649,7 +684,6 @@ defmodule Rail.Pipeline.Actions.StartFixRoundTest do
       assert [%ScreenComment{status: :unsent}] = Pipeline.list_screen_comments(grace, task)
     end
 
-    # Comments stay open until cleanup, and past Review they resume the lead without moving the task.
     test "after Finish review, at Finalize, a Send of comments resumes the lead on them, leaves the stage and unmarks ready",
          %{
            task: task,
@@ -676,7 +710,6 @@ defmodule Rail.Pipeline.Actions.StartFixRoundTest do
       {:ok, _marked} =
         Pipeline.update_task(task, %{marked_ready_at: DateTime.utc_now(), marked_ready_by_id: grace.user.id})
 
-      # The curator the mark started reads the task and changes nothing, so it holds no Send back.
       {:ok, curator} = Roles.get_role(project_id: task.project_id, stage: :curator)
 
       {:ok, _reading} =
@@ -684,16 +717,13 @@ defmodule Rail.Pipeline.Actions.StartFixRoundTest do
 
       assert {:ok, %Run{status: :running, completed_at: nil}} = Pipeline.start_fix_round(ada, run)
       assert [%{finished_at: %DateTime{}}] = Pipeline.read_review(task)
-      # Changes are coming, so the teammate's mark no longer holds.
       assert %Task{stage: :finalize, marked_ready_at: nil, marked_ready_by_id: nil} = Repo.reload!(task)
     end
 
-    # The merged branch stays until cleanup, so a comment still reaches the lead, whose commits only go onto it.
     test "after the merge a Send of comments resumes the lead and the task stays merged, and an empty one is refused",
          %{task: task, run: run, ada: ada, diff: diff} do
       {:ok, _merged} = Pipeline.update_task(task, %{stage: :merged, merged_at: DateTime.utc_now()})
 
-      # Merged with its last pass still open, the review is over all the same: an empty Send finishes nothing.
       assert {:error, :nothing_to_start} = Pipeline.start_fix_round(ada, run)
       assert [%{finished_at: nil}] = Pipeline.read_review(task)
 
@@ -708,7 +738,6 @@ defmodule Rail.Pipeline.Actions.StartFixRoundTest do
       assert %Task{stage: :merged} = Repo.reload!(task)
     end
 
-    # Nobody rules past Review, so a Fix finding a later turn marked not fixed is not sent as one there.
     test "at Finalize a Send carries the comments alone, never a Fix finding", %{
       task: task,
       run: run,
@@ -785,7 +814,6 @@ defmodule Rail.Pipeline.Actions.StartFixRoundTest do
 
       assert {:error, :dispatch_disabled} = Pipeline.start_fix_round(ada, run)
 
-      # The run reads as it did before the Send, not as a fix round that never started.
       assert %Run{status: :finished, stage_outcome: :in_progress, error: "The turn stopped.", completed_at: ^completed_at} =
                Repo.reload!(run)
 
@@ -796,7 +824,6 @@ defmodule Rail.Pipeline.Actions.StartFixRoundTest do
       refute Repo.exists?(from o in Observation, where: o.task_id == ^task.id)
     end
 
-    # Another Send moving the run to running between this one's gate and its own move is the race.
     test "a Send that loses the race to another finds the stage running and gets its comments back", %{
       task: task,
       run: run,
@@ -848,7 +875,6 @@ defmodule Rail.Pipeline.Actions.StartFixRoundTest do
         assert prompt =~ ~s(<finding key="nil-crash")
         assert prompt =~ ~s(<finding key="a-nit")
         assert prompt =~ "1. On the diff:"
-        # A planning turn merges nothing in.
         assert %FixPlan{plan: nil} = Pipeline.read_fix_plan(task)
         {:ok, %OsProcess{run: spawned}}
       end)
@@ -882,7 +908,7 @@ defmodule Rail.Pipeline.Actions.StartFixRoundTest do
       for stage <- [:review, :finalize, :merged] do
         {:ok, _staged} = Pipeline.update_task(task, %{stage: stage})
         {:ok, _idle} = run |> Repo.reload!() |> Pipeline.update_run(%{status: :finished, stage_outcome: :done})
-        File.rm_rf!(Path.join(task.scratch_path, "fix_plans"))
+        Repo.delete_all(from(f in FixPlan, where: f.task_id == ^task.id))
         {:ok, _comment} = Pipeline.create_diff_comment(ada, task, Map.put(diff, :body, "At #{stage}."))
 
         expect(Tools, :start_os_process, fn %Run{} = spawned, ["-p", prompt | _rest] ->
@@ -940,7 +966,6 @@ defmodule Rail.Pipeline.Actions.StartFixRoundTest do
              } = fix_plan = Pipeline.read_fix_plan(task)
 
       assert FixPlan.state(fix_plan, task, Pipeline.list_findings(task)) == :revising
-      # The newly Fix ruling is learned from as it is delivered.
       assert Repo.exists?(from o in Observation, where: o.source_id == ^nit.id and o.source_kind == :review_finding)
     end
 
@@ -961,7 +986,6 @@ defmodule Rail.Pipeline.Actions.StartFixRoundTest do
       reject(Tools, :start_os_process, 2)
       assert {:error, :fix_plan_waiting} = Pipeline.start_fix_round(ada, run)
 
-      # Changed and changed back is nothing changed.
       {:ok, _ruled} = Pipeline.decide_finding(system_scope(), nit, :fix)
       {:ok, _ruled} = Pipeline.decide_finding(system_scope(), nit, :skip)
       assert {:error, :fix_plan_waiting} = Pipeline.start_fix_round(ada, run)
@@ -999,14 +1023,12 @@ defmodule Rail.Pipeline.Actions.StartFixRoundTest do
       {:ok, _no_pr} = Pipeline.update_task(task, %{pr_number: nil})
       {:ok, _ruled} = Pipeline.decide_finding(system_scope(), crash, :skip)
       {:ok, _ruled} = Pipeline.decide_finding(system_scope(), nit, :skip)
-      path = Path.join([task.scratch_path, "fix_plans", "TST-1.json"])
-      File.mkdir_p!(Path.dirname(path))
-      File.write!(path, Jason.encode!(%{round: 1, version: 1, plan: "Nothing to fix.", findings: [], comments: []}))
+      put_fix_plan(task, %{round: 1, version: 1, plan: "Nothing to fix.", findings: [], comments: []})
       reject(Tools, :start_os_process, 2)
 
       assert {:ok, %Run{status: :finished, stage_outcome: :done}} = Pipeline.start_fix_round(ada, run)
       assert %Task{stage: :finalize} = Repo.reload!(task)
-      refute File.exists?(path)
+      assert Pipeline.read_fix_plan(task) == nil
     end
 
     test "Finish review on a round with no fix plan writes none", %{task: task, run: run, crash: crash, nit: nit} do
@@ -1049,7 +1071,7 @@ defmodule Rail.Pipeline.Actions.StartFixRoundTest do
       expect(Tools, :start_os_process, fn %Run{}, _argv -> {:error, :dispatch_disabled} end)
 
       assert {:error, :dispatch_disabled} = Pipeline.start_fix_round(ada, run)
-      assert Pipeline.read_fix_plan(task) == before
+      assert %{Pipeline.read_fix_plan(task) | updated_at: before.updated_at} == before
       assert [%DiffComment{status: :unsent}] = Pipeline.list_diff_comments(ada, task, unsent: true)
     end
   end
@@ -1147,7 +1169,6 @@ defmodule Rail.Pipeline.Actions.StartFixRoundTest do
       assert [%Finding{key: "nil-crash", issue: %{identifier: "TST-2"}}, %Finding{key: "a-nit", issue_id: nil}] =
                Pipeline.list_findings(task)
 
-      # The next Send files only the one left, and the comment goes with it.
       expect(Issues, :create_issue, &call_original(Issues, :create_issue, [&1, &2, &3]))
 
       expect(Tools, :start_os_process, fn %Run{} = spawned, ["-p", prompt | _rest] ->
@@ -1171,12 +1192,10 @@ defmodule Rail.Pipeline.Actions.StartFixRoundTest do
       {:ok, _ruled} = Pipeline.decide_finding(system_scope(), crash, :skip)
       {:ok, _ruled} = Pipeline.decide_finding(system_scope(), nit, :new_issue)
       {:ok, _comment} = Pipeline.create_diff_comment(ada, task, Map.put(diff, :body, "Name it."))
-      path = Path.join([task.scratch_path, "reviews", "#{task.issue.identifier}.json"])
 
-      # The other Send finishes the review while this one's filing waits on the issue's row.
       expect(Issues, :create_issue, fn scope, project, attrs ->
-        %{"passes" => [pass]} = path |> File.read!() |> Jason.decode!()
-        File.write!(path, Jason.encode!(%{"passes" => [Map.put(pass, "finished_at", DateTime.utc_now())]}))
+        [pass] = Pipeline.read_review(task)
+        put_review(task, [%{pass | finished_at: DateTime.utc_now()}])
         call_original(Issues, :create_issue, [scope, project, attrs])
       end)
 

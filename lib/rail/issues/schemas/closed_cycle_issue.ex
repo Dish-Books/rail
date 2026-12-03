@@ -11,7 +11,6 @@ defmodule Rail.Issues.Schemas.ClosedCycleIssue do
 
   @primary_key {:id, UXID, autogenerate: true, prefix: "ccl"}
   schema "closed_cycle_issues" do
-    # The issue's own type, since a coalesce of the two keeps a type only when both sides share it.
     field :state, Ecto.Enum, values: Issue.states()
 
     belongs_to :project, Project

@@ -17,7 +17,6 @@ defmodule Rail.Issues.Actions.SetIssueStatus do
   `"issues"`. Returns the row as it now reads, and sends nothing when the issue already has that status.
   """
   def set_issue_status(%Scope{} = scope, %Issue{id: id, project_id: project_id}, %{name: name} = status) do
-    # Read again: a queued click can arrive with the page's copy one pick behind.
     current = Repo.one(from(i in Issue, where: i.id == ^id and i.project_id == ^project_id, preload: :project))
 
     cond do

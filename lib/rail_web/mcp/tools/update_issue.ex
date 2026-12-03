@@ -12,7 +12,6 @@ defmodule RailWeb.Mcp.Tools.UpdateIssue do
   alias Rail.Issues
   alias RailWeb.Mcp.IssueJSON
 
-  # No defaults, so a field Claude leaves out is never sent as a change.
   schema do
     field :identifier, {:required, :string}, description: "The ticket's identifier, such as RAIL-12."
     field :title, :string
@@ -22,13 +21,13 @@ defmodule RailWeb.Mcp.Tools.UpdateIssue do
     field :parent, :string, description: "The identifier of its new parent, or empty for none."
     field :status, :string, description: "A status name, such as Todo or In Progress."
     field :cycle, :string, description: "`current`, `next`, a cycle's number, or `none`."
+    field :initiative, :string, description: "The name of an initiative spanning the ticket's project, or empty for none."
     field :assignee, :string, description: "A GitHub login, `me`, or empty for no one."
     field :blocked_by, {:list, :string}, description: "Every ticket that blocks this one, replacing the list."
   end
 
   @impl true
   def execute(%{identifier: identifier} = params, %{assigns: %{current_scope: scope}} = frame) do
-    # A field sent as null is left out, as the description says, rather than cleared.
     attrs = params |> Map.delete(:identifier) |> Map.reject(fn {_field, value} -> is_nil(value) end)
 
     with {:ok, %{issue: issue}} <- read_mcp_issue(scope, identifier),

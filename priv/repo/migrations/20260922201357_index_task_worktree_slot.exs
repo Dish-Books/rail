@@ -4,8 +4,6 @@ defmodule Rail.Repo.Migrations.IndexTaskWorktreeSlot do
   @disable_ddl_transaction true
   @disable_migration_lock true
 
-  # A slot is a block of ports on this machine, so no two tasks may hold one at
-  # once, whichever project they belong to.
   def change do
     create unique_index(:tasks, [:worktree_slot],
              where: "worktree_slot IS NOT NULL",

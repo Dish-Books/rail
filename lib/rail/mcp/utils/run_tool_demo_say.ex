@@ -12,14 +12,15 @@ defmodule Rail.Mcp.Utils.RunToolDemoSay do
   stamped against a recording that is not running. Saying so is what tells an
   agent that has forgotten the order.
 
-  Appended a line at a time rather than written whole, exactly as the QA
-  screenshots' captions are: a run that dies half way keeps every beat it had
-  already narrated, and the panel reads what is there.
+  Kept a row at a time as it is said: a run that dies half way keeps every beat
+  it had already narrated, and the panel reads what is there.
 
   The caption is never drawn on the video. It is read back beside it and rendered
   under it, so the recording stays a recording of the application and nothing
   else.
   """
+
+  import Rail.Mcp.Utils.DeviceTake
 
   alias Rail.Pipeline
   alias Rail.Pipeline.Schemas.DemoBeat
@@ -31,9 +32,14 @@ defmodule Rail.Mcp.Utils.RunToolDemoSay do
   Stamps `arguments["text"]` at the recording's current position and says where
   it landed.
   """
-  def run_tool_demo_say(%Task{} = task, %{"text" => text} = arguments, _opts) when is_binary(text) do
-    recorder = Tools.get_browser_recording(task)
-    # The caption is spoken word for word, and a symbol such as the hyphen in "Cash - Main" has no one spoken form.
+  def run_tool_demo_say(%Task{} = task, %{"text" => text} = arguments, opts) when is_binary(text) do
+    recorder =
+      case device_take(task, opts[:os_process]) do
+        {:recording, platform, elapsed_ms} -> {platform, elapsed_ms}
+        {:idle, _platform} -> nil
+        nil -> Tools.get_browser_recording(task)
+      end
+
     symbols = ~r/[^\p{L}\p{M}\p{Nd}\s.,;:?!'’]/u |> Regex.scan(text) |> List.flatten() |> Enum.uniq()
 
     cond do
@@ -54,18 +60,20 @@ defmodule Rail.Mcp.Utils.RunToolDemoSay do
   def run_tool_demo_say(%Task{}, _arguments, _opts), do: {:refused, "demo_say needs a `text`. Nothing was recorded."}
 
   defp said(%Task{} = task, recorder, text, criterion) do
-    at_ms = BrowserRecorder.elapsed_ms(recorder)
+    {platform, at_ms} =
+      case recorder do
+        {platform, elapsed_ms} -> {platform, elapsed_ms}
+        pid -> {:web, BrowserRecorder.elapsed_ms(pid)}
+      end
 
-    append(task, %{at_ms: at_ms, text: text, criterion: criterion})
-    Pipeline.broadcast_output_saved(task)
+    attrs = %{recorded_ms: at_ms, text: text, criterion: if(is_binary(criterion), do: criterion)}
 
-    {:ok, "Said at #{DemoBeat.stamp(at_ms)}. Do the thing you just described now, while the caption is up."}
-  end
+    case Pipeline.save_demo_beat(task, platform, attrs) do
+      {:ok, %DemoBeat{}} ->
+        {:ok, "Said at #{DemoBeat.stamp(at_ms)}. Do the thing you just described now, while the caption is up."}
 
-  defp append(%Task{scratch_path: scratch_path}, beat) do
-    path = Path.join([scratch_path, "demo", "captions.jsonl"])
-
-    File.mkdir_p!(Path.dirname(path))
-    File.write!(path, [Jason.encode_to_iodata!(beat), "\n"], [:append])
+      {:error, %Ecto.Changeset{}} ->
+        {:refused, "demo_say needs a `text` that says something. Nothing was recorded."}
+    end
   end
 end

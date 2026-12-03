@@ -1,7 +1,6 @@
 defmodule RailWeb.EndpointTest do
   use RailWeb.ConnCase, async: true
 
-  # prod.exs sets cache_static_manifest, so ~p links each icon under the name phx.digest gives it.
   test "serves every icon under the digested name production links", %{conn: conn} do
     static = Application.app_dir(:rail, "priv/static")
 
@@ -17,7 +16,6 @@ defmodule RailWeb.EndpointTest do
     end
   end
 
-  # A sandboxed frame or a file:// screenshot has no origin.
   test "serves the design kit to any origin, and Rail's own assets to none", %{conn: conn} do
     static = Application.app_dir(:rail, "priv/static")
     name = "endpoint-test-#{System.unique_integer([:positive])}.css"

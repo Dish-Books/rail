@@ -5,18 +5,17 @@ defmodule Rail.Tools.Claude do
   """
 
   import Rail.Tools.Utils.BackendEnv
+  import Rail.Tools.Utils.WithCredentials
 
   alias Rail.Tools
   alias Rail.Tools.Schemas.Backend
 
   @timeout 20_000
-  # `claude -p` waits on a stdin that is not a terminal in case something is
-  # piped in, and System.cmd leaves stdin an open pipe; /dev/null says nothing is.
+  @refresh_margin_ms 120_000
   @without_stdin ~s(exec "$0" "$@" </dev/null)
 
   @doc """
-  Probes the CLI at the backend's configured path, signed in to the account in
-  the backend's config directory.
+  Probes the CLI at the backend's configured path, signed in to the account stored on the backend's row.
 
   Returns the usage fields for `Backend.usage_changeset/2`. Every failure is
   reported as a status rather than raised, so one broken CLI cannot fail a
@@ -26,13 +25,50 @@ defmodule Rail.Tools.Claude do
     executable = backend.executable_path || ""
 
     if executable_file?(executable) do
-      check_auth(backend, executable)
+      with_credentials(backend, fn -> check_auth(backend, executable) end)
     else
       not_configured_result(executable)
     end
   end
 
-  # A path is only worth running if it is a regular file with an execute bit.
+  @doc """
+  The OAuth access token of the login stored on `backend`, which Rail's Claude proxy adds to a sandbox's requests. One
+  about to expire is refreshed first, by asking the CLI something beside Rail. Returns `{:ok, token}` or
+  `{:error, reason}`.
+  """
+  def access_token(%Backend{} = backend) do
+    case parse_oauth(backend.credentials) do
+      {:ok, %{"accessToken" => token} = oauth} when is_binary(token) ->
+        if fresh?(oauth), do: {:ok, token}, else: refresh_access_token(backend, token)
+
+      {:ok, _no_token} ->
+        {:error, :signed_out}
+
+      {:error, reason} ->
+        {:error, reason}
+    end
+  end
+
+  @doc """
+  Refreshes `backend`'s login because Claude refused `stale`, and returns the token it holds after. One refresh runs
+  per account at a time, and a caller who finds the token already changed takes it as it is.
+  """
+  def refresh_access_token(%Backend{} = backend, stale) do
+    with_credentials(backend, fn ->
+      case read_oauth(backend) do
+        {:ok, %{"accessToken" => token}} when is_binary(token) and token != stale ->
+          {:ok, token}
+
+        {:ok, _stale} ->
+          if executable_file?(backend.executable_path || ""), do: refresh_quota_cache(backend, backend.executable_path)
+          after_refresh(backend)
+
+        {:error, reason} ->
+          {:error, reason}
+      end
+    end)
+  end
+
   defp executable_file?(path) when is_binary(path) and path != "" do
     case File.stat(path) do
       {:ok, %File.Stat{type: :regular, mode: mode}} -> Bitwise.band(mode, 0o111) != 0
@@ -74,14 +110,14 @@ defmodule Rail.Tools.Claude do
     end
   end
 
-  # The CLI only writes usage into its config as a side effect of being asked
-  # for it, so the cache has to be warmed before the config is worth reading.
   defp refresh_quota_cache(backend, executable) do
     temp_dir = Path.join(System.tmp_dir!(), "rail_claude_usage")
     File.mkdir_p(temp_dir)
 
     try do
-      Tools.run("/bin/sh", ["-c", @without_stdin, executable, "-p", "/usage", "--output-format", "json"],
+      Tools.run(
+        "/bin/sh",
+        ["-c", @without_stdin, executable, "-p", "/usage", "--output-format", "json", "--strict-mcp-config"],
         timeout: @timeout,
         cd: temp_dir,
         env: backend_env(backend),
@@ -91,6 +127,36 @@ defmodule Rail.Tools.Claude do
       _error -> :ok
     end
   end
+
+  defp after_refresh(backend) do
+    case read_oauth(backend) do
+      {:ok, %{"accessToken" => token}} when is_binary(token) -> {:ok, token}
+      {:ok, _no_token} -> {:error, :signed_out}
+      {:error, reason} -> {:error, reason}
+    end
+  end
+
+  defp read_oauth(backend) do
+    case File.read(Path.join(Backend.config_dir(backend), ".credentials.json")) do
+      {:ok, text} -> parse_oauth(text)
+      {:error, :enoent} -> {:error, :signed_out}
+    end
+  end
+
+  defp parse_oauth(nil), do: {:error, :signed_out}
+
+  defp parse_oauth(text) when is_binary(text) do
+    case Jason.decode(text) do
+      {:ok, %{} = credentials} -> {:ok, credentials["claudeAiOauth"] || %{}}
+      {:ok, _not_a_map} -> {:error, :signed_out}
+      {:error, reason} -> {:error, reason}
+    end
+  end
+
+  defp fresh?(%{"expiresAt" => expires_at}) when is_integer(expires_at),
+    do: expires_at - System.system_time(:millisecond) > @refresh_margin_ms
+
+  defp fresh?(_oauth), do: true
 
   defp read_config(backend, email, subscription) do
     config_path = config_path(backend)
@@ -134,8 +200,6 @@ defmodule Rail.Tools.Claude do
     end
   end
 
-  # Limits arrive flat; the UI groups them, and the order the CLI reported them
-  # in is the order they read best in.
   defp transform_limits(limits) when is_list(limits) do
     {ordered_keys, grouped_map} =
       Enum.reduce(limits, {[], %{}}, fn item, {order, acc} ->

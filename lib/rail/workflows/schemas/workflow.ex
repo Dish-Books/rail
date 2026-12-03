@@ -12,10 +12,8 @@ defmodule Rail.Workflows.Schemas.Workflow do
   @primary_key {:id, UXID, autogenerate: true, prefix: "wfl"}
   schema "workflows" do
     field :path, :string
-    # Nil while the file does not parse.
     embeds_one :definition, WorkflowDefinition, on_replace: :update
     field :paused, :boolean, default: false
-    # Taken while paused or on an inactive project too, so resuming never starts the ones missed.
     field :next_run_at, :utc_datetime
     field :removed_at, :utc_datetime_usec
 

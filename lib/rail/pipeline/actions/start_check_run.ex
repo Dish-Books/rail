@@ -6,16 +6,20 @@ defmodule Rail.Pipeline.Actions.StartCheckRun do
   report, and the review agent that follows them decides what is a finding.
   """
 
+  import Ecto.Query
   import Rail.Pipeline.Utils.ChangeContext
   import Rail.Pipeline.Utils.LearningsBrief
   import Rail.Pipeline.Utils.MobileAppBrief
+  import Rail.Pipeline.Utils.PlatformName
   import Rail.Pipeline.Utils.RoundChange
 
   alias Rail.Issues.Schemas.Issue
   alias Rail.Pipeline
   alias Rail.Pipeline.Schemas.Round
   alias Rail.Pipeline.Schemas.Run
+  alias Rail.Pipeline.Schemas.Screen
   alias Rail.Pipeline.Schemas.Task
+  alias Rail.Pipeline.Workers.DeleteObjects
   alias Rail.Repo
   alias Rail.Roles.Schemas.Role
   alias Rail.Tools
@@ -26,9 +30,7 @@ defmodule Rail.Pipeline.Actions.StartCheckRun do
   def start_check_run(%Run{task: %Task{} = task, role: %Role{stage: stage} = role} = run)
       when stage in [:qa, :review, :demo] do
     task = Repo.preload(task, [:project, issue: [comments: :replies]], force: true)
-    File.mkdir_p!(Path.join([task.scratch_path, "qa", "evidence"]))
-    File.mkdir_p!(Path.join(task.scratch_path, "demo"))
-    if stage == :qa, do: prune_screens(task)
+    if stage == :qa, do: prune_screens(task, run.platform)
 
     prompt =
       Pipeline.build_prompt(
@@ -45,7 +47,7 @@ defmodule Rail.Pipeline.Actions.StartCheckRun do
         reasoning_effort: role.reasoning_effort || "high",
         system_prompt: role.system_prompt,
         conversation_id: run.conversation_id,
-        work_dir: task.worktree_path
+        work_dir: task.checkout_path
       )
 
     Tools.start_os_process(run, args)
@@ -58,9 +60,9 @@ defmodule Rail.Pipeline.Actions.StartCheckRun do
     How your part works:
 
     1. #{checklist(task)}
-    2. Start the app server from the worktree and drive the app in your browser. #{browser("qa", scratch_path)} #{mobile_app_brief()}
+    2. #{drive(run, "qa", scratch_path)}
     3. Run each check and mark it with `qa_check` as soon as you have run it, with one line on what you saw. Take a picture with `qa_shot` at the point a check asserts something on screen. `qa_shot` saves it under #{Path.join(scratch_path, "qa")} and returns its path. Write a log, query output or any other file that proves a check there yourself.
-    4. #{screens(task)}
+    4. #{screens(task, run.platform)}
     5. Re-check every finding below that is not ruled Don't fix or New issue and can be seen in the app, and say for each whether it still fails.
     6. Save your report with `save_report` before you end your turn. For each thing that looks wrong: what goes wrong in one line, as the person using the screen would notice it, the steps that reach it, what you saw against what should happen, the path of every file that shows it with a line saying what it shows, and how bad you think it is. Write it the way you would tell a teammate who was not watching, in short sentences and everyday words, with the real values you saw. Then one line for each finding you re-checked, and the screen states you saved and any you could not reach, and why. Something you could not confirm is not left out: say what you saw and what you would check. A pass that found nothing says so.
     7. Call `browser_close` as your last tool call, then end your turn in a sentence or two.
@@ -95,7 +97,7 @@ defmodule Rail.Pipeline.Actions.StartCheckRun do
     How your part works:
 
     1. Write your shot list from the ticket's acceptance criteria: the fewest beats that show each one, in the order a person would meet them.
-    2. Start the app server from the worktree and drive the app in your browser. #{browser("demo", scratch_path)}
+    2. #{drive(run, "demo", scratch_path)}
     3. Drive the whole walkthrough once off camera to find out how it behaves, and put any data you changed back.
     4. Call `demo_start`, then follow the shot list in order. Say each beat with `demo_say` straight before you do it: one line, written as the bullets below say, naming the acceptance criterion in `criterion` when the beat proves one. Rail speaks each sentence aloud as the demo's voice-over, word for word, starting it as the action after it lands and cutting the wait between beats, so write it in words only: no hyphens, slashes or other symbols, and no markup or paths. Scroll with the driver's `scroll`, never `evaluate`: a scroll the page makes itself is not seen as the action its line describes. Before you seed data, switch user, reload or wait for the next beat, call `demo_cut`: the video leaves out what the page does from it to your next caption. Never call it between a caption and its action. Record at the tab's own size: never call `resize` once `demo_start` has answered, since the tab then paints at two sizes and the picture jumps.
     5. Call `save_demo` straight after the last beat: saving is what stops the recording and has Rail encode it, so nothing after it is filmed, and a demo never saved is never seen. A shot you could not get goes in `not_shown`. Write `summary` plainly, saying what the demo shows in the words of someone who has never seen the codebase: it is read as text, not spoken.
@@ -109,11 +111,28 @@ defmodule Rail.Pipeline.Actions.StartCheckRun do
     """
   end
 
-  defp rules(%Task{worktree_path: worktree_path, scratch_path: scratch_path}) do
-    "You never change it: no edits, no tests written, and no commit, push, merge or rebase. Nobody relays for you and you hand work to nobody. The worktree is #{worktree_path} and every path you touch is under it. Other agents share this repository, so never work in the main checkout and never touch another worktree. Nothing under #{scratch_path} is part of the change."
+  defp drive(%Run{platform: platform}, _name, scratch_path) when platform in [:ios, :android] do
+    {device, app} =
+      if platform == :ios, do: {"iOS simulator", "the `.app` bundle"}, else: {"Android emulator", "the `.apk`"}
+
+    "You check the #{platform_name(platform)} app; other agents check the change's other platforms. Start the project's API server from the checkout, detached as below. Then call `mac_connect`, which lends you the Mac with Xcode, the Android SDK and the #{device}, copy your checkout to it with `rsync -a --delete -e 'ssh -F /tmp/rail-mac/config' ./ mac:<your checkout's path>/`, and build the #{platform_name(platform)} app there with `ssh -F /tmp/rail-mac/config mac '<command>'`, pointed at the server. Call `device_connect` with the path of #{app} you built, on the Mac: Rail boots the #{device}, installs it, carries the server's port to it, signs it in with the account seed's test sign-in link, and says how to reach it. Drive taps and flows with Maestro on the Mac, `ssh -F /tmp/rail-mac/config mac 'maestro test <flow>.yaml'`, keeping each flow under #{scratch_path}, which is the same path on the Mac, so a retake is one command. #{server(scratch_path)}"
   end
 
-  # Bash has no background tasks here, and a server run in the foreground holds the command until its timeout.
+  defp drive(%Run{}, "qa" = name, scratch_path),
+    do:
+      "Start the app server from the checkout and drive the app in your browser. #{browser(name, scratch_path)} #{mobile_app_brief()}"
+
+  defp drive(%Run{}, name, scratch_path),
+    do: "Start the app server from the checkout and drive the app in your browser. #{browser(name, scratch_path)}"
+
+  defp server(scratch_path) do
+    "Start a server detached from your shell, in a foreground command such as `nohup pnpm dev > #{Path.join(scratch_path, "server.log")} 2>&1 &`, so the command returns while it keeps running."
+  end
+
+  defp rules(%Task{checkout_path: checkout_path, scratch_path: scratch_path}) do
+    "You never change it: no edits, no tests written, and no commit, push, merge or rebase. Nobody relays for you and you hand work to nobody. The checkout is #{checkout_path} and every path you touch is under it. Nothing under #{scratch_path} is part of the change."
+  end
+
   defp browser(name, scratch_path) do
     "Call `browser_connect` for it: yours is named `#{name}`, signed in as its own fresh account, and is the one every browser tool uses when you name none. Other agents drive the same app from browsers of their own at the same time: check whether it already answers at its address before you start a server, and leave the server running when you finish. Start a server detached from your shell, in a foreground command such as `nohup pnpm dev > #{Path.join(scratch_path, "server.log")} 2>&1 &`, so the command returns while it keeps running."
   end
@@ -126,7 +145,6 @@ defmodule Rail.Pipeline.Actions.StartCheckRun do
     """)
   end
 
-  # A later round re-walks only what it can have changed: a full pass every round re-tests a merge's untouched flows.
   defp checklist(%Task{} = task) do
     case round_change(task) do
       %{number: number, merged: merged} ->
@@ -142,15 +160,12 @@ defmodule Rail.Pipeline.Actions.StartCheckRun do
     end
   end
 
-  # A state is shot again only when a commit since its picture can have changed it, and one nothing touched is
-  # carried forward instead, so a round that leaves the screens alone reshoots nothing.
-  defp screens(%Task{} = task) do
-    "Keep the screen states current, so the human sees each one as the latest commit leaves it, and only this round's. A state is one screen as a person meets it, the primary one or an empty, error or edge state the acceptance criteria name, with a lowercase hyphenated `key` and a `label` saying what it shows, such as `file-list-after-send`, \"File list just after Send\". #{known_screens(task)} Take `save_screen` of each state you shoot once you have reached it: one state, whole, at the width a person would meet it, with realistic content. Each shot replaces the state's last picture. A change with nothing on screen has no states: take none and say so."
+  defp screens(%Task{} = task, platform) do
+    "Keep the screen states current, so the human sees each one as the latest commit leaves it, and only this round's. A state is one screen as a person meets it, the primary one or an empty, error or edge state the acceptance criteria name, with a lowercase hyphenated `key` and a `label` saying what it shows, such as `file-list-after-send`, \"File list just after Send\". #{known_screens(task, platform)} Take `save_screen` of each state you shoot once you have reached it: one state, whole, at the width a person would meet it, with realistic content. Each shot replaces the state's last picture. A change with nothing on screen has no states: take none and say so."
   end
 
-  # The states an earlier round shot keep their keys, so each one's pictures line up across commits.
-  defp known_screens(%Task{} = task) do
-    case Pipeline.list_screens(task) do
+  defp known_screens(%Task{} = task, platform) do
+    case Pipeline.list_screens(task, platform: platform) do
       [] ->
         "No state has been shot yet: shoot every state the change affects. The keys are yours to choose; later rounds keep them."
 
@@ -161,22 +176,26 @@ defmodule Rail.Pipeline.Actions.StartCheckRun do
     end
   end
 
-  # Only the states of the newest round before this one can still be carried forward, so older ones are deleted.
-  defp prune_screens(%Task{} = task) do
+  defp prune_screens(%Task{} = task, platform) do
     current =
       case Pipeline.read_plan(task) do
         %Round{number: number} -> number
         nil -> 0
       end
 
-    earlier = for %{round: round} = state <- Pipeline.list_screens(task, all_rounds: true), round < current, do: state
+    earlier =
+      for %{round: round} = state <- Pipeline.list_screens(task, all_rounds: true, platform: platform),
+          round < current,
+          do: state
 
-    if earlier != [] do
-      newest = earlier |> Enum.map(& &1.round) |> Enum.max()
+    newest = earlier |> Enum.map(& &1.round) |> Enum.max(fn -> 0 end)
+    pruned = Enum.filter(earlier, &(&1.round < newest))
 
-      for %{round: round, key: key} <- earlier,
-          round < newest,
-          do: File.rm_rf!(Path.join([task.scratch_path, "qa", "screens", key]))
+    if pruned != [] do
+      Repo.delete_all(from(s in Screen, where: s.task_id == ^task.id and s.id in ^Enum.map(pruned, & &1.id)))
+
+      {:ok, _job} =
+        %{prefixes: Enum.map(pruned, &Task.qa_picture_key(task, &1.file))} |> DeleteObjects.new() |> Oban.insert()
     end
   end
 

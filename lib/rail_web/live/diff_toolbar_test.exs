@@ -67,7 +67,6 @@ defmodule RailWeb.Live.DiffToolbarTest do
              ~r/9c41e07 against its first parent\s+7b19e4c/
   end
 
-  # Review's tray sends the comments, so a merge's view only says it takes none.
   test "a merge's view says it takes no comments, and any other view says nothing", %{toolbar: toolbar} do
     merge = DiffToolbar |> render_component(%{toolbar | unsent: 2, commentable?: false}) |> Floki.parse_fragment!()
     branch = DiffToolbar |> render_component(%{toolbar | unsent: 2}) |> Floki.parse_fragment!()
@@ -113,7 +112,6 @@ defmodule RailWeb.Live.DiffToolbarTest do
     assert Floki.attribute(wrap, "#diff-wrap-wrap", "aria-pressed") == ["true"]
   end
 
-  # The choice is the browser's, so the hook applies it and tells the stage.
   test "the wrap control is the browser's, told to the stage", %{toolbar: toolbar} do
     html = DiffToolbar |> render_component(%{toolbar | target: "#task-detail"}) |> Floki.parse_fragment!()
 

@@ -17,7 +17,6 @@ defmodule Rail.Pipeline.Actions.DeletePlanComment do
         %Scope{user: %{id: user_id}},
         %PlanComment{id: id, user_id: user_id, task_id: task_id, status: :unsent} = comment
       ) do
-    # Another of the author's tabs may have removed or sent it already, and a sent one stays.
     Repo.delete_all(from c in PlanComment, where: c.id == ^id and c.user_id == ^user_id and c.status == :unsent)
     broadcast_plan_comments(task_id, user_id)
 

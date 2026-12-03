@@ -278,8 +278,6 @@ defmodule RailCredo.Checks.LiveViewCallbackOrderTest do
   end
 
   test "flags violations when a later `use` follows `:live_view`" do
-    # Regression: detection must not be reset by a `use` that comes after the
-    # `use RailWeb, :live_view` line (e.g. `use LiveSync, ...`).
     """
     defmodule RailWeb.Live.Settings.Roles do
       use RailWeb, :live_view

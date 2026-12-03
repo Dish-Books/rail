@@ -44,6 +44,40 @@ defmodule RailWeb.Components.ReviewSendCardTest do
              |> Enum.map(&(&1 |> Floki.text() |> String.split() |> Enum.join(" ")))
   end
 
+  test "a comment's pictures show under it, read back from the paths the lead was given" do
+    sent =
+      FixPlan.parse_note("""
+      Sent 2 comments.
+
+      1. On the diff:
+      <diff_comment>
+      lib/diff_comment.ex, line 58
+      + hide(comment)
+
+      </diff_comment>
+      Image attached: /scratch/tsk_1/attachments/a.png
+      Image attached: /scratch/tsk_1/attachments/b.jpg
+
+      2. On the diff:
+      <diff_comment>
+      lib/diff_comment.ex, line 60
+      + show(comment)
+      Words only.
+      </diff_comment>
+      """)
+
+    doc =
+      (&ReviewSendCard.review_send_card/1)
+      |> render_component(id: "msg-6", sender: "You", sent: sent, task_id: "tsk_1")
+      |> Floki.parse_fragment!()
+
+    assert ["/tasks/tsk_1/attachments/a.png", "/tasks/tsk_1/attachments/b.jpg"] =
+             doc |> Floki.find("#msg-6-comment-1-images img") |> Floki.attribute("src")
+
+    assert Floki.find(doc, "#msg-6-comment-2-images") == []
+    assert doc |> Floki.find("[data-qa=review_send_card_row]") |> Enum.at(1) |> Floki.text() =~ "Words only."
+  end
+
   test "a Send of a changed ruling reads the finding's title and both rulings" do
     sent =
       FixPlan.parse_note("""

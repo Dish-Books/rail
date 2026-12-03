@@ -3,69 +3,103 @@ defmodule Rail.Git.Actions.CheckPushTest do
 
   alias Rail.Git
   alias Rail.GitHub.Client
-  alias Rail.Issues
-  alias Rail.Pipeline
 
-  setup %{project: project} do
-    {:ok, issue} = Issues.create_issue(system_scope(), project, %{title: "Issue", description: "Check Push"})
-    {:ok, task} = Pipeline.create_task(issue, :engineer)
-
-    remote = create_temp_git_repo(prefix: "rail_git_remote", initial_commit: false)
-    git!(remote, ["config", "receive.denyCurrentBranch", "ignore"])
-    repo = create_temp_git_repo()
-    git!(repo, ["remote", "add", "origin", remote])
-    git!(repo, ["commit", "--allow-empty", "-m", "the work"])
-
-    {:ok, task} = Pipeline.update_task(task, %{worktree_path: repo, worktree_name: "main"})
-    on_exit(fn -> File.rm_rf(task.scratch_path) end)
-    Req.Test.stub(Client, &Req.Test.json(&1, %{"token" => "ghs_installation_token"}))
-
-    %{task: task, repo: repo, remote: remote}
+  setup do
+    %{checkout: checkout} = context = create_task_checkout()
+    git!(checkout, ["commit", "--allow-empty", "-m", "the work"])
+    push = fn -> Git.push_branch(system_scope(), context.task, String.trim(git!(checkout, ["rev-parse", "HEAD"]))) end
+    Map.put(context, :push, push)
   end
 
   test "a branch the remote does not have yet can be pushed", %{task: task} do
     assert :ok = Git.check_push(task)
   end
 
-  test "a branch that adds to what it pushed can be pushed", %{task: task, repo: repo} do
-    git!(repo, ["push", "origin", "main"])
-    git!(repo, ["merge", "--no-edit", "origin/main"])
-    git!(repo, ["commit", "--allow-empty", "-m", "more work"])
+  test "a branch that adds to what it pushed can be pushed", %{task: task, checkout: checkout, push: push} do
+    assert :ok = push.()
+    git!(checkout, ["commit", "--allow-empty", "-m", "more work"])
 
     assert :ok = Git.check_push(task)
   end
 
-  # A rebase, an amend or a reset of a pushed commit all leave the remote's tip out of HEAD, a tip it once had.
-  test "a branch that rewrote a commit it pushed is refused as rewritten", %{task: task, repo: repo} do
-    git!(repo, ["push", "origin", "main"])
-    git!(repo, ["commit", "--amend", "--allow-empty", "-m", "the work, reworded"])
+  test "a branch that rewrote a commit it pushed is refused as rewritten", %{
+    task: task,
+    checkout: checkout,
+    push: push
+  } do
+    assert :ok = push.()
+    git!(checkout, ["commit", "--amend", "--allow-empty", "-m", "the work, reworded"])
 
     assert {:error, :history_rewritten} = Git.check_push(task)
   end
 
-  test "a remote someone else pushed to outside Rail is said so", %{task: task, repo: repo, remote: remote} do
-    git!(repo, ["push", "origin", "main"])
+  test "reads origin through the project's clone, whatever the repository last had of it", %{
+    task: task,
+    repo: repo,
+    checkout: checkout,
+    push: push
+  } do
+    assert :ok = push.()
+    git!(repo, ["update-ref", "-d", "refs/remotes/origin/#{task.branch_name}"])
+    git!(checkout, ["commit", "--amend", "--allow-empty", "-m", "the work, reworded"])
+
+    assert {:error, :history_rewritten} = Git.check_push(task)
+  end
+
+  test "tells rewritten history from the pushes Rail recorded, after Rail's disk lost the task's repository", %{
+    task: task,
+    repo: repo,
+    checkout: checkout,
+    push: push
+  } do
+    assert :ok = push.()
+    git!(checkout, ["commit", "--amend", "--allow-empty", "-m", "the work, reworded"])
+    File.rm_rf!(repo)
+
+    assert {:error, :history_rewritten} = Git.check_push(task)
+  end
+
+  test "a remote someone else pushed to outside Rail is said so, and merging it in is the way on", %{
+    task: %{branch_name: branch} = task,
+    checkout: checkout,
+    remote: remote,
+    push: push
+  } do
+    assert :ok = push.()
     elsewhere = Path.join(System.tmp_dir!(), "rail_git_elsewhere_#{System.unique_integer([:positive])}")
     on_exit(fn -> File.rm_rf(elsewhere) end)
-    git!(System.tmp_dir!(), ["clone", "--quiet", remote, elsewhere])
+    git!(System.tmp_dir!(), ["clone", "--quiet", "--branch", branch, remote, elsewhere])
     git!(elsewhere, ["config", "user.email", "else@rail.local"])
     git!(elsewhere, ["config", "user.name", "Someone Else"])
     git!(elsewhere, ["commit", "--allow-empty", "-m", "theirs"])
-    git!(elsewhere, ["push", "--quiet", "origin", "main"])
-    git!(repo, ["commit", "--allow-empty", "-m", "more work"])
+    git!(elsewhere, ["push", "--quiet", "origin", branch])
+    git!(checkout, ["commit", "--allow-empty", "-m", "more work"])
 
     assert {:error, :pushed_outside_rail} = Git.check_push(task)
 
-    # Merging what they pushed in is the way on.
-    git!(repo, ["merge", "--no-edit", "origin/main"])
+    git!(checkout, ["fetch", "--quiet", "origin"])
+    git!(checkout, ["merge", "--no-edit", "origin/#{branch}"])
     assert :ok = Git.check_push(task)
   end
 
-  test "a remote that cannot be read leaves the push to say what is wrong", %{task: task, repo: repo} do
-    git!(repo, ["remote", "set-url", "origin", "/tmp/nowhere_#{System.unique_integer([:positive])}"])
+  test "a remote that cannot be read leaves the push to say what is wrong", %{task: task, clone: clone} do
+    git!(clone, ["remote", "set-url", "origin", "/tmp/nowhere_#{System.unique_integer([:positive])}"])
     assert :ok = Git.check_push(task)
 
     Req.Test.stub(Client, &(&1 |> Plug.Conn.put_status(404) |> Req.Test.json(%{"message" => "Not Found"})))
     assert :ok = Git.check_push(task)
+  end
+
+  test "the remote branch goes into the task's repository, where the sandbox's checkout fetches it from", %{
+    task: task,
+    repo: repo,
+    checkout: checkout,
+    push: push
+  } do
+    assert :ok = push.()
+    git!(repo, ["update-ref", "-d", "refs/remotes/origin/#{task.branch_name}"])
+
+    assert :ok = Git.check_push(task)
+    assert git!(repo, ["rev-parse", "refs/remotes/origin/#{task.branch_name}"]) == git!(checkout, ["rev-parse", "HEAD"])
   end
 end

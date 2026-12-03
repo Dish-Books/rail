@@ -9,6 +9,7 @@ defmodule RailWeb.Components.DemoPlayer do
   alias Rail.Pipeline.Schemas.DemoBeat
 
   attr :task, :any, required: true
+  attr :platform, :atom, default: nil, doc: "whose demo it is, nil for web's"
   attr :demo, :any, default: nil
   attr :beats, :list, required: true
   attr :recorded, :boolean, required: true
@@ -44,7 +45,7 @@ defmodule RailWeb.Components.DemoPlayer do
         data-qa="review_demo_none"
         class="p-5 text-sm text-slate-500 dark:text-slate-400"
       >
-        No demo was recorded. A change with nothing on screen gets none, and the demo recorder's take appears here once it is saved.
+        No demo was recorded: this round's plan did not ask for one. The demo recorder's take appears here once it is saved.
       </p>
       <p
         :if={not @recorded and not @recording and @off}
@@ -55,7 +56,6 @@ defmodule RailWeb.Components.DemoPlayer do
         The demo is off for this workflow, so Review records none.
       </p>
 
-      <%!-- The walkthrough scrolls on its own, so the video stays in view while it is read. --%>
       <div :if={@recorded or @recording} class="flex-1 min-h-0 p-5">
         <div class="h-full flex flex-col @4xl:flex-row-reverse gap-4 min-h-0">
           <div
@@ -131,7 +131,6 @@ defmodule RailWeb.Components.DemoPlayer do
               Not shown: {@demo.not_shown}
             </p>
 
-            <%!-- As wide as the column allows while the video and a one-line caption bar fit the height left. --%>
             <div class="flex-1 min-h-0 [container-type:size]">
               <div
                 id="demo-video-frame"
@@ -145,7 +144,11 @@ defmodule RailWeb.Components.DemoPlayer do
                   data-qa="demo_video"
                   controls
                   preload="metadata"
-                  data-src={~p"/tasks/#{@task.id}/demo/video"}
+                  data-src={
+                    if @platform,
+                      do: ~p"/tasks/#{@task.id}/demo/video?#{[platform: @platform]}",
+                      else: ~p"/tasks/#{@task.id}/demo/video"
+                  }
                   class="block w-full aspect-video bg-slate-900"
                 />
                 <p

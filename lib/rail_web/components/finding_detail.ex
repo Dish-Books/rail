@@ -47,17 +47,18 @@ defmodule RailWeb.Components.FindingDetail do
     default: %{},
     doc: "the reader's unsent comments on this finding with their tray numbers, by `{piece, index}`"
 
-  attr :draft, :map, default: nil, doc: "`%{piece:, index:, body:}`, the piece the comment box is open under"
+  attr :draft, :map,
+    default: nil,
+    doc: "`%{piece:, index:, body:}`, the piece the comment box is open under, with the host's `upload` and `image_error`"
+
   attr :offered, :boolean, default: false, doc: "the reader can comment now"
   attr :target, :any, required: true
 
   def finding_detail(assigns) do
-    # A piece keeps its place in the whole evidence list, code ranges included, which the tabs leave out.
     picked = Enum.find(assigns.filed, &(&1.index == assigns.filed_index)) || List.first(assigns.filed)
 
     commenting = Map.take(assigns, [:finding, :comments, :draft, :offered, :target])
     cards? = length(assigns.finding.places) > 1
-    # A card tagged Where shows the Where's code, so the box above draws it only when no card does.
     where_box? = assigns.where_code != nil and (not cards? or assigns.where_place == nil)
 
     assigns =
@@ -67,7 +68,6 @@ defmodule RailWeb.Components.FindingDetail do
       |> assign(:cards?, cards?)
       |> assign(:where_box?, where_box?)
       |> assign(:outcome, calculate_outcome(assigns.finding, assigns.running))
-      # A finding with no commit, unfixed or fixed before Rail noted one, has none to name.
       |> assign(:show_fixed_in, is_binary(assigns.finding.fixed_in))
       |> assign(:show_issue, is_map(assigns.preview) or is_binary(assigns.finding.issue_id))
 
@@ -173,7 +173,6 @@ defmodule RailWeb.Components.FindingDetail do
 
       <div class="flex-1 min-h-0 overflow-y-auto px-6 py-5">
         <div class="max-w-4xl space-y-5">
-          <%!-- The header does not scroll, so the title's comments open here, where any number of them fit. --%>
           <.under commenting={@commenting} piece={:title} caption="Title" qa="finding_title_comments" />
           <.finding_issue
             :if={@show_issue}
@@ -522,7 +521,6 @@ defmodule RailWeb.Components.FindingDetail do
   attr :head, :string, default: nil
   attr :commenting, :map, required: true
 
-  # A code place shows its lines, always open; a screen place its steps. Comments sit under the card.
   defp place_card(assigns) do
     ~H"""
     <div
@@ -602,7 +600,6 @@ defmodule RailWeb.Components.FindingDetail do
   attr :fix, :any, required: true, doc: "`Rail.Pipeline.Schemas.Finding.calculate_place_fix/2`"
   attr :reason, :string, default: nil
 
-  # Covered and left read in the same gray: a place left on purpose is not a warning.
   defp place_fix(%{fix: nil} = assigns), do: ~H""
 
   defp place_fix(%{fix: {:covered, _round}} = assigns) do
@@ -633,7 +630,6 @@ defmodule RailWeb.Components.FindingDetail do
 
   attr :excerpt, :map, required: true
 
-  # Lines the branch does not have are not unchanged, so their file's stat stands in the chip's place.
   defp code_state(%{excerpt: %{changed?: false, missing: nil}} = assigns) do
     ~H"""
     <span
@@ -657,7 +653,6 @@ defmodule RailWeb.Components.FindingDetail do
   attr :file, :string, required: true
   attr :target, :any, required: true
 
-  # Only a file in the branch's diff has a section to put in front.
   defp open_in_diff(assigns) do
     ~H"""
     <button
@@ -702,7 +697,6 @@ defmodule RailWeb.Components.FindingDetail do
   attr :index, :integer, default: nil
   attr :class, :string, required: true
 
-  # A direct child of its piece's `group/line`, which app.css shows it on, by hover or by focus within.
   defp add(assigns) do
     assigns = assign(assigns, :label, piece_label(assigns))
 
@@ -765,6 +759,9 @@ defmodule RailWeb.Components.FindingDetail do
         change="change_finding_comment"
         cancel="cancel_finding_comment"
         target={@commenting.target}
+        upload={@commenting.draft[:upload]}
+        image_error={@commenting.draft[:image_error]}
+        remove_image={@commenting.draft[:upload] && "remove_comment_image"}
       />
     </div>
     """
@@ -782,7 +779,6 @@ defmodule RailWeb.Components.FindingDetail do
     """
   end
 
-  # A commit the branch no longer has, after a rebase say, has no view to open.
   defp commit(assigns) do
     ~H"""
     <span data-qa={@qa} class="inline-flex items-center gap-1.5">
@@ -886,7 +882,6 @@ defmodule RailWeb.Components.FindingDetail do
   defp on(nil), do: ""
   defp on(commit), do: " on #{short(commit)}"
 
-  # A fix saved before Rail noted the commit it was saved on has none to name.
   defp fixed_in(nil), do: ""
   defp fixed_in(commit), do: " in #{short(commit)}"
 
@@ -912,7 +907,6 @@ defmodule RailWeb.Components.FindingDetail do
 
   defp round_line(%Finding{round: round}), do: "Round #{round}"
 
-  # The status line leads the header, so it carries the commit and round a reader would otherwise hunt for.
   defp calculate_outcome(%Finding{} = finding, running) do
     case Finding.state(finding) do
       :undecided when running ->
@@ -961,7 +955,6 @@ defmodule RailWeb.Components.FindingDetail do
   defp on_commit(nil), do: nil
   defp on_commit(commit), do: "on #{short(commit)}"
 
-  # The commit the last pass saw it still failing on.
   defp still_failing_on(%Finding{notes: notes}) do
     notes |> Enum.reverse() |> Enum.find_value(fn %FindingNote{} = note -> note.status == :not_fixed && note.commit end)
   end
@@ -977,6 +970,7 @@ defmodule RailWeb.Components.FindingDetail do
 
   defp raised_by(%Finding{raised_by: :code_reviewer}), do: "Code reviewer"
   defp raised_by(%Finding{raised_by: :review_lead}), do: "Review lead"
+  defp raised_by(%Finding{raised_by: :coderabbit}), do: "CodeRabbit"
 
   defp raised_by(%Finding{raised_by: :explorer, evidence: evidence}) do
     case Enum.find_value(evidence, & &1.browser) do
@@ -985,7 +979,6 @@ defmodule RailWeb.Components.FindingDetail do
     end
   end
 
-  # Leaving a suppressed finding alone is what the rule already did, so the only call left is Fix.
   defp decisions(%Finding{} = finding) do
     if Finding.suppressed?(finding), do: [fix: "Fix"], else: [fix: "Fix", skip: "Don't fix", new_issue: "New issue"]
   end
@@ -995,7 +988,6 @@ defmodule RailWeb.Components.FindingDetail do
   defp evidence_icon(:file), do: "pi-file"
   defp evidence_icon(_text), do: "pi-file-text"
 
-  # A settled finding keeps what it was raised as for the record, without asking for attention.
   defp severity_tint(%Finding{} = finding) do
     case {settled?(finding), finding.severity} do
       {true, _severity} ->

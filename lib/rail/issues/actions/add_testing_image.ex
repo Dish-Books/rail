@@ -9,7 +9,6 @@ defmodule Rail.Issues.Actions.AddTestingImage do
   alias Rail.Repo
   alias Rail.Scope
 
-  # The type comes from the name, never from the browser, so nothing is stored as anything but a picture.
   @types %{
     ".png" => "image/png",
     ".jpg" => "image/jpeg",
@@ -20,7 +19,7 @@ defmodule Rail.Issues.Actions.AddTestingImage do
 
   @doc """
   Stores a picture and adds it to the scenario `scenario_id` of a ticket in the testing queue, returning the ticket as
-  it now reads. Refuses with `:not_accepted` for a name that is not a PNG, JPEG, GIF or WebP, `:not_found` for a
+  it now reads. Refuses with `:not_accepted` for a name that is not a PNG, JPEG, GIF or WebP, `:scenario_gone` for a
   scenario the ticket no longer has, and as `Rail.Issues.Utils.UpdateTesting` does.
   """
   def add_testing_image(%Scope{} = scope, %Issue{project_id: project_id} = issue, scenario_id, filename, data)
@@ -28,11 +27,9 @@ defmodule Rail.Issues.Actions.AddTestingImage do
     content_type = @types[filename |> Path.extname() |> String.downcase()]
     issue = Repo.preload(issue, :project)
 
-    # The upload is outside the lock, so a slow tracker never holds other testers' saves.
     with true <- Scope.can_access_project?(scope, project_id) || {:error, :not_found},
          true <- is_binary(content_type) || {:error, :not_accepted},
          true <- Issue.in_testing_queue?(issue) || {:error, :testing_finished},
-         # Read again under the lock below; checked here so a refused picture is never uploaded.
          false <- Issue.writing_scenarios?(issue) && {:error, :writing_scenarios},
          {:ok, url} <- Tracker.upload_asset(issue, filename, content_type, data) do
       image = %TestingImage{url: url, name: filename}
@@ -46,7 +43,7 @@ defmodule Rail.Issues.Actions.AddTestingImage do
             Issue.testing_scenarios_changeset(locked, scenarios, :tester)
 
           nil ->
-            {:error, :not_found}
+            {:error, :scenario_gone}
         end
       end)
     end

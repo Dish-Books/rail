@@ -11,6 +11,8 @@ defmodule RailWeb.Live.PlanStageTest do
   alias Rail.Learnings
   alias Rail.Learnings.Schemas.Learning
   alias Rail.Pipeline
+  alias Rail.Pipeline.Schemas.DesignOption
+  alias Rail.Pipeline.Schemas.PlanComment
   alias Rail.Pipeline.Schemas.Round
   alias Rail.Repo
   alias Rail.Roles
@@ -19,7 +21,6 @@ defmodule RailWeb.Live.PlanStageTest do
   alias Rail.Tools.Schemas.OsProcess
   alias Rail.Users
 
-  # The smallest plan the structure allows: one decision, one card and one criterion, and no data changes.
   @plan """
   ## Implementation plan
 
@@ -53,8 +54,6 @@ defmodule RailWeb.Live.PlanStageTest do
   """
 
   setup %{conn: conn, project: project} do
-    # What is merged is read from the project's clone, which another test may have made, so reading it here
-    # would spawn git: these pages see nothing on the default branch, as when there is no clone.
     stub(Git, :read_default_branch_file, fn _project, path -> {:error, "fatal: path '#{path}' does not exist"} end)
     stub(Git, :list_default_branch_paths, fn _project, paths -> if paths == [], do: MapSet.new() end)
 
@@ -73,6 +72,8 @@ defmodule RailWeb.Live.PlanStageTest do
 
     {:ok, task} = Pipeline.create_task(issue, :plan)
     on_exit(fn -> File.rm_rf(task.scratch_path) end)
+    bucket = stub_bucket()
+    stub(Tools, :get_sandbox_file, fn _task, path -> File.read(path) end)
 
     {:ok, run} =
       Pipeline.create_run(%{
@@ -87,7 +88,7 @@ defmodule RailWeb.Live.PlanStageTest do
     {:ok, _ticket} = Pipeline.save_plan(task, %{title: "Previews", description: "## Acceptance criteria\n\n- One\n"})
     {:ok, _plan} = Pipeline.save_plan(task, %{plan: @plan})
 
-    %{conn: log_in_user(conn, user), user: user, task: task, run: run}
+    %{conn: log_in_user(conn, user), user: user, task: task, run: run, bucket: bucket}
   end
 
   test "an approved plan reads as approved, its conversation readable but closed", %{
@@ -109,7 +110,6 @@ defmodule RailWeb.Live.PlanStageTest do
     assert has_element?(view, "#plan-chat", "Split the export from the import.")
     refute has_element?(view, "#plan-chat textarea")
 
-    # A page drawn before approval can still send, and the closed conversation takes nothing.
     view |> with_target("#conversation-tab-root") |> render_hook("send_chat", %{"message" => "Use semicolons."})
     refute Enum.any?(Pipeline.list_run_events(run), &(&1.line =~ "Use semicolons."))
   end
@@ -151,14 +151,8 @@ defmodule RailWeb.Live.PlanStageTest do
     |> Ecto.Changeset.put_embed(:stages, stages)
     |> Repo.update!()
 
-    File.mkdir_p!(Path.join(task.scratch_path, "stages"))
-
-    File.write!(
-      Path.join([task.scratch_path, "stages", "1-missing-strings.md"]),
-      "12 keys in `en.json` have no German entry.\n"
-    )
-
-    File.write!(Path.join([task.scratch_path, "stages", "4-license-check.md"]), "Not Plan's to show.\n")
+    put_stage_output(task, 1, "Missing strings", "12 keys in `en.json` have no German entry.")
+    put_stage_output(task, 4, "License check", "Not Plan's to show.")
 
     assert {:ok, view, _html} = live(conn, ~p"/tasks/#{task.id}?item=plan")
 
@@ -171,7 +165,6 @@ defmodule RailWeb.Live.PlanStageTest do
     assert has_element?(view, "#plan-earlier-stage-1 code", "en.json")
     refute has_element?(view, "#plan-section-stage-4")
 
-    # Before Plan has saved its plan, the earlier stage's file is what the tab opens on.
     Repo.update_all(from(r in Round, where: r.task_id == ^task.id), set: [plan: nil])
     assert {:ok, view, _html} = live(conn, ~p"/tasks/#{task.id}?item=plan")
     assert has_element?(view, "#plan-tab-stage-1[aria-selected='true']")
@@ -252,7 +245,6 @@ defmodule RailWeb.Live.PlanStageTest do
 
     doc = view |> render() |> Floki.parse_document!()
 
-    # Only these four on every tab, so nothing goes to the server.
     for id <- ["ticket", "design", "plan"] do
       [click] = Floki.attribute(doc, "#plan-tab-#{id}", "phx-click")
       hidden = "#plan-panels-#{task.id} > [role='tabpanel']:not(#plan-section-#{id})"
@@ -347,7 +339,10 @@ defmodule RailWeb.Live.PlanStageTest do
     assert has_element?(view, "#plan-section-design:not(.hidden)")
     assert has_element?(view, "#plan-tab-design-waiting")
 
-    File.write!(Path.join(dir, "picked"), "table")
+    Repo.update_all(from(o in DesignOption, where: o.task_id == ^task.id and o.key == "table"),
+      set: [picked_at: DateTime.utc_now()]
+    )
+
     assert {:ok, view, _html} = live(conn, ~p"/tasks/#{task.id}?item=plan")
     refute has_element?(view, "#plan-tab-design-waiting")
     assert has_element?(view, "#plan-section-plan:not(.hidden)")
@@ -356,11 +351,10 @@ defmodule RailWeb.Live.PlanStageTest do
 
   test "with four options and the run stopped, each has a tab, Design raises a hand, and picking the fourth keeps only it",
        %{conn: conn, task: task, run: run} do
-    # Picking tells the stopped run, which resumes in a worktree that is only a directory and spawns nothing.
-    worktree = Path.join(task.scratch_path, "worktree")
-    File.mkdir_p!(worktree)
-    {:ok, task} = Pipeline.update_task(task, %{worktree_path: worktree})
-    stub(Git, :get_or_create_worktree, fn _project, task -> {:ok, task.worktree_path} end)
+    checkout = Path.join(task.scratch_path, "checkout")
+    Enum.each([checkout, checkout <> ".git"], &File.mkdir_p!/1)
+    {:ok, task} = Pipeline.update_task(task, %{checkout_path: checkout})
+    stub(Git, :get_or_create_checkout, fn _project, task -> {:ok, task.checkout_path} end)
     stub(Tools, :start_os_process, fn spawned, _argv -> {:ok, %OsProcess{run: spawned}} end)
 
     dir = Path.join(task.scratch_path, "design")
@@ -386,10 +380,8 @@ defmodule RailWeb.Live.PlanStageTest do
 
     view |> element("#pick-design-cards-table") |> render_click()
 
-    assert File.read!(Path.join(dir, "picked")) == "cards-table"
     assert %{picked: "cards-table", options: [%{key: "cards-table"}]} = Pipeline.read_design(task)
     assert Enum.any?(Pipeline.list_run_events(run), &(&1.line =~ "I picked Title cards-table (cards-table)."))
-    refute File.exists?(Path.join(dir, "cards.html"))
     refute has_element?(view, "#plan-tab-design-waiting")
     refute has_element?(view, "[role='tablist'][aria-label='Design options']")
     assert has_element?(view, "#plan-section-design #design-option-cards-table", "Picked")
@@ -497,7 +489,6 @@ defmodule RailWeb.Live.PlanStageTest do
        %{conn: conn, task: task} do
     {:ok, _plan} = Pipeline.save_plan(task, %{plan: sheet_plan()})
 
-    # Once for the first render and once for the connected page; no later load asks again.
     expect(Git, :list_default_branch_paths, 2, fn %{github_repo: "example/test-seed"}, paths ->
       assert paths == [
                "lib/rail/pipeline.ex",
@@ -581,6 +572,93 @@ defmodule RailWeb.Live.PlanStageTest do
 
     assert has_element?(view, "#plan-card-1 [data-qa='plan_card_sketch'][open]")
     assert has_element?(view, "#plan-criteria [data-qa='plan_criterion']", "Not covered")
+  end
+
+  test "a plan line's box takes a pasted picture, refuses a file that is not one, and saves a comment of it alone", %{
+    conn: conn,
+    user: user,
+    task: task,
+    bucket: bucket
+  } do
+    {:ok, _plan} = Pipeline.save_plan(task, %{plan: sheet_plan()})
+    assert {:ok, view, _html} = live(conn, ~p"/tasks/#{task.id}?item=plan")
+    box = "#plan-sheet [data-qa='document_comment_form']"
+
+    view |> element("#plan-sheet button[aria-label='Comment on Approach, paragraph 1']") |> render_click()
+
+    view
+    |> file_input(box, :comment_images, [%{name: "notes.txt", content: "words", type: "text/plain"}])
+    |> render_upload("notes.txt")
+
+    view |> form(box) |> render_change(%{"_target" => ["comment_images"]})
+    assert has_element?(view, "#{box} [role='alert']", "notes.txt is not a PNG, JPEG, GIF or WebP picture.")
+    refute has_element?(view, "#plan-sheet [data-qa='document_comment_attachments']")
+
+    view
+    |> file_input(box, :comment_images, [%{name: "screen.png", content: "png bytes", type: "image/png"}])
+    |> render_upload("screen.png")
+
+    assert has_element?(view, "#plan-sheet [data-qa='document_comment_attachments'] [title='screen.png']")
+    view |> form(box, %{"body" => ""}) |> render_submit()
+
+    assert [%PlanComment{target: :plan, body: "", images: [file]}] =
+             Pipeline.list_plan_comments(Scope.for_user(user), task)
+
+    assert {"image/png", "png bytes"} = bucket_objects(bucket)["tasks/#{task.id}/attachments/#{file}"]
+    refute has_element?(view, box)
+    assert has_element?(view, "#plan-sheet [data-qa='comment-images'] img[src='/tasks/#{task.id}/attachments/#{file}']")
+  end
+
+  test "a plan line's Save waits on a picture still uploading, and a change that carries no words keeps what was typed",
+       %{conn: conn, user: user, task: task} do
+    {:ok, _plan} = Pipeline.save_plan(task, %{plan: sheet_plan()})
+    assert {:ok, view, _html} = live(conn, ~p"/tasks/#{task.id}?item=plan")
+    box = "#plan-sheet [data-qa='document_comment_form']"
+
+    view |> element("#plan-sheet button[aria-label='Comment on Approach, paragraph 1']") |> render_click()
+    view |> form(box, %{"body" => "See the screen."}) |> render_change()
+
+    view |> with_target("#plan-stage") |> render_change("change_plan_comment", %{})
+    assert view |> element("#{box} textarea") |> render() =~ "See the screen."
+
+    picture =
+      file_input(view, box, :comment_images, [%{name: "screen.png", content: "png bytes!", type: "image/png"}])
+
+    render_upload(picture, "screen.png", 50)
+    view |> form(box, %{"body" => "See the screen."}) |> render_submit()
+
+    assert [] = Pipeline.list_plan_comments(Scope.for_user(user), task)
+    assert has_element?(view, box)
+
+    render_upload(picture, "screen.png", 50)
+    view |> form(box, %{"body" => "See the screen."}) |> render_submit()
+
+    assert [%PlanComment{body: "See the screen.", images: [_file]}] =
+             Pipeline.list_plan_comments(Scope.for_user(user), task)
+
+    refute has_element?(view, box)
+  end
+
+  test "a box opened on another line leaves the pictures waiting in the last one behind", %{
+    conn: conn,
+    user: user,
+    task: task
+  } do
+    {:ok, _plan} = Pipeline.save_plan(task, %{plan: sheet_plan()})
+    assert {:ok, view, _html} = live(conn, ~p"/tasks/#{task.id}?item=plan")
+    box = "#plan-sheet [data-qa='document_comment_form']"
+
+    view |> element("#plan-sheet button[aria-label='Comment on Approach, paragraph 1']") |> render_click()
+
+    view
+    |> file_input(box, :comment_images, [%{name: "screen.png", content: "png bytes", type: "image/png"}])
+    |> render_upload("screen.png")
+
+    view |> element("#plan-sheet button[aria-label='Comment on Decisions, item 2']") |> render_click()
+    refute has_element?(view, "#plan-sheet [data-qa='document_comment_attachments']")
+
+    view |> form(box, %{"body" => "Keep the history."}) |> render_submit()
+    assert [%PlanComment{body: "Keep the history.", images: []}] = Pipeline.list_plan_comments(Scope.for_user(user), task)
   end
 
   describe "rules a plan cites" do
@@ -669,7 +747,6 @@ defmodule RailWeb.Live.PlanStageTest do
     end
   end
 
-  # A plan saved before cards had a Why was never checked for one, and may name a rule only as a placeholder.
   test "a plan written straight to its round, its cards with no Why, lays out with every card as before", %{
     conn: conn,
     task: task
@@ -717,7 +794,6 @@ defmodule RailWeb.Live.PlanStageTest do
       assert has_element?(view, "#plan-group-pipeline [data-qa='plan_group_reviewed']", "1 of 3 reviewed")
       assert has_element?(view, "#plan-group-web [data-qa='plan_group_reviewed']", "0 of 1 reviewed")
 
-      # A double click, or a second tab, asks for the state already set.
       click = fn reviewed ->
         render_click(with_target(view, "#plan-stage"), "toggle_plan_file_reviewed", %{
           "path" => path,
@@ -804,7 +880,6 @@ defmodule RailWeb.Live.PlanStageTest do
       assert has_element?(view, "#plan-reviewed-count", "1 of 5 reviewed")
       assert has_element?(view, "#plan-group-pipeline [data-qa='plan_group_reviewed']", "0 of 3 reviewed")
 
-      # Marking it again reads the revision as reviewed.
       view |> element("#plan-card-1 [data-qa='plan_card_reviewed']") |> render_click()
       assert has_element?(view, "#plan-card-1[data-state='reviewed']")
       assert has_element?(view, "#plan-reviewed-count", "2 of 5 reviewed")
@@ -828,7 +903,6 @@ defmodule RailWeb.Live.PlanStageTest do
       assert has_element?(view, "#plan-card-1 [data-qa='document_comment_form']")
       assert has_element?(view, "#plan-card-1 [data-qa='document_comment_box_line']", "File 1, signature line 1")
 
-      # Its path still takes a comment.
       view |> element("#plan-card-1 button[aria-label='Comment on File 1']") |> render_click()
       view |> form("#plan-card-1 [data-qa='document_comment_form']", %{"body" => "Rename it."}) |> render_submit()
       assert has_element?(view, "#plan-card-1 [data-qa='document_comment']", "Rename it.")

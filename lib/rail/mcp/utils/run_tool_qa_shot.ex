@@ -1,15 +1,17 @@
 defmodule Rail.Mcp.Utils.RunToolQaShot do
   @moduledoc """
-  Photographs the page into the task's QA folder and returns its path with the picture attached, so QA checks
-  it shows what it was taken for in the same turn, before its report cites the path.
+  Photographs the page, or on iOS and Android the device's screen, keeps it in the task's QA folder and returns its
+  path with the picture attached, so QA checks it shows what it was taken for in the same turn, before its report
+  cites the path.
   """
 
   import Rail.Mcp.Utils.NamedBrowser
 
+  alias Rail.Pipeline
   alias Rail.Pipeline.Schemas.Task
   alias Rail.Tools
+  alias Rail.Tools.Schemas.OsProcess
 
-  # Rail clears its width after the picture, which also ends a width QA's script set.
   @unsized " The tab is back at its own width now, so a script holding a resize has to set it again."
 
   @doc """
@@ -18,18 +20,21 @@ defmodule Rail.Mcp.Utils.RunToolQaShot do
   """
   def run_tool_qa_shot(%Task{} = task, %{"name" => name} = arguments, opts) when is_binary(name) do
     with {:ok, width} <- width(arguments["width"]),
-         {:ok, _browser, session} <- named_browser(task, arguments, opts),
-         {:ok, file, picture} <- Tools.capture_browser_evidence(session, task, name, width: width) do
+         {:ok, file, picture, preview} <- capture(task, name, width, arguments, opts),
+         {:ok, _shot} <- Pipeline.save_qa_shot(task, file, picture) do
       {:ok,
        "Saved as #{file}, and the picture is attached. Check now that it shows what its name says, meaning the " <>
          "screen, the state and the width. Cite the path in your report only once it does, and take it again if " <>
-         "it does not." <> if(width, do: @unsized, else: ""), picture}
+         "it does not." <> if(width, do: @unsized, else: ""), preview}
     else
       {:error, :flat_screenshot} ->
         {:refused,
          "Refused, nothing saved. The picture came back all one color, so the page had not painted or the tab is " <>
            "still blank. Wait for what the check is about to show, then take it again. If the page really renders " <>
            "blank, report that with its URL and the steps that reach it, as text."}
+
+      {:error, {:failed, output}} ->
+        {:refused, "Nothing saved: the device's screen could not be read. Call device_connect first. It said: #{output}"}
 
       {:refused, said} ->
         {:refused, said}
@@ -41,6 +46,17 @@ defmodule Rail.Mcp.Utils.RunToolQaShot do
 
   def run_tool_qa_shot(%Task{}, _arguments, _opts) do
     {:refused, "qa_shot needs a `name` saying what the picture shows. Nothing was saved."}
+  end
+
+  defp capture(%Task{} = task, name, width, arguments, opts) do
+    case opts[:os_process] do
+      %OsProcess{platform: platform} = os_process when platform in [:ios, :android] ->
+        Tools.capture_device_evidence(os_process, name)
+
+      _web ->
+        with {:ok, _browser, session} <- named_browser(task, arguments, opts),
+             do: Tools.capture_browser_evidence(session, name, width: width)
+    end
   end
 
   defp width(width) when is_integer(width) and width in 320..1920, do: {:ok, width}

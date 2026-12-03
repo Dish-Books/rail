@@ -1,42 +1,34 @@
 defmodule Rail.Pipeline.Schemas.FixPlan do
   @moduledoc """
-  A Review fix round's plan as it stands on disk, with no table behind it: what the round's Sends have sent and the
-  HEAD they were sent on, the lead's latest plan with what it covers, and who approved it. Whether it can be approved
-  is worked out when it is read.
+  A task's Review fix round's plan, one per task: what the round's Sends have sent and the HEAD they were sent on, the
+  lead's latest plan with what it covers, and who approved it. Whether it can be approved is worked out when it is read.
   """
   use Rail.Schema
 
   alias Rail.Pipeline.Schemas.Finding
   alias Rail.Pipeline.Schemas.ImplementationPlan
   alias Rail.Pipeline.Schemas.Task
+  alias Rail.Projects.Schemas.Project
 
   @sections ["Changes to the plan", "What changes", "File-level changes", "Verification"]
 
-  # The item a change a person asked for, to the ticket or the design, goes under when no finding or comment carries it.
   @changes {:changes, :plan}
 
   @counted "\\d+ (?:finding|changed ruling|new issue|comment)s?"
   @sent Regex.compile!("\\ASent (#{@counted}(?:(?:, | and )#{@counted})*)\\.\\n")
 
-  @primary_key false
-  embedded_schema do
+  @primary_key {:id, UXID, autogenerate: true, prefix: "fxp"}
+  schema "fix_plans" do
     field :round, :integer
-    # The branch's HEAD when the round was sent, so a planning turn is held only for commits of its own.
     field :head, :string
     field :plan, :string
     field :covered_keys, {:array, :string}, default: []
-    # Kept at save, since a Send that drops a finding from the round leaves the saved plan still naming it.
     field :covered_titles, {:map, :string}, default: %{}
     field :covered_comments, :integer, default: 0
-    # Whether the plan asks for a new demo once its round is built.
     field :record_demo, :boolean, default: false
-    # The ticket as a person asked it changed, whole, or nil where they asked for no change.
     field :title, :string
     field :description, :string
-    # Whether the review agent saved the picked design again, as a person asked.
     field :design_changed, :boolean, default: false
-    # The files a merge of the default branch would conflict in as the plan was last saved or approved, which Rail
-    # has the round merge first.
     field :base_conflicts, {:array, :string}, default: []
     field :version, :integer, default: 0
     field :saved_at, :utc_datetime_usec
@@ -53,11 +45,17 @@ defmodule Rail.Pipeline.Schemas.FixPlan do
       field :kind, Ecto.Enum, values: [:finding, :diff, :screen]
       field :place, :string
       field :text, :string
+      field :images, {:array, :string}, default: []
     end
+
+    belongs_to :project, Project
+    belongs_to :task, Task
+
+    timestamps()
   end
 
   @doc """
-  Builds a fix plan from what Rail wrote, as `write_fix_plan/2` writes it.
+  Builds a fix plan from `attrs`, its fields and the findings and comments its round sent.
   """
   def changeset(fix_plan, attrs) do
     fix_plan
@@ -79,7 +77,7 @@ defmodule Rail.Pipeline.Schemas.FixPlan do
       :approved_at
     ])
     |> cast_embed(:findings, with: &cast(&1, &2, [:key, :title]))
-    |> cast_embed(:comments, with: &cast(&1, &2, [:number, :kind, :place, :text]))
+    |> cast_embed(:comments, with: &cast(&1, &2, [:number, :kind, :place, :text, :images]))
     |> validate_required([:round])
   end
 
@@ -168,7 +166,6 @@ defmodule Rail.Pipeline.Schemas.FixPlan do
         }
       end)
 
-    # A Send only appends comments, so the plan covers the round's first ones.
     comments =
       fix_plan.comments
       |> Enum.take(fix_plan.covered_comments)
@@ -180,6 +177,7 @@ defmodule Rail.Pipeline.Schemas.FixPlan do
           comment_kind: comment.kind,
           place: comment.place,
           text: comment.text,
+          images: comment.images || [],
           body: bodies |> Map.get({:comment, comment.number}, "") |> String.trim(),
           files: for(file <- files, names?(file.prose, {:comment, comment.number}), do: file.path)
         }
@@ -223,11 +221,13 @@ defmodule Rail.Pipeline.Schemas.FixPlan do
               do: title
 
         comments =
-          for [number, block] <-
-                Regex.scan(~r/^(\d+)\. On (?:a finding|the diff|a screen):\n(<(\w+)[^>]*>\n.*?\n<\/\3>)/ms, text,
-                  capture: [1, 2]
+          for [number, block, attached] <-
+                Regex.scan(
+                  ~r/^(\d+)\. On (?:a finding|the diff|a screen):\n(<(\w+)[^>]*>\n.*?\n<\/\3>)((?:\nImage attached: [^\n]+)*)/ms,
+                  text,
+                  capture: [1, 2, 4]
                 ),
-              do: %{number: String.to_integer(number), text: comment_text(block)}
+              do: %{number: String.to_integer(number), text: comment_text(block), images: attached_images(attached)}
 
         issues =
           for [_all, identifier, title] <- Regex.scan(~r/<new_issue key="[^"]+" identifier="([^"]+)">\n(.*)\n/, text),
@@ -242,7 +242,6 @@ defmodule Rail.Pipeline.Schemas.FixPlan do
 
   def parse_note(_not_text), do: nil
 
-  # What a person asked to change, to the ticket or the design, read first: the section and its item.
   defp asked_changes(sections, bodies) do
     [
       sections |> List.keyfind("Changes to the plan", 0, {nil, []}) |> elem(1) |> Enum.join("\n"),
@@ -257,7 +256,6 @@ defmodule Rail.Pipeline.Schemas.FixPlan do
     end
   end
 
-  # Past Review nobody rules, so the round is what it sent.
   defp fix_now(%__MODULE__{}, %Task{stage: :review}, findings),
     do: findings |> Enum.filter(&Finding.outstanding?/1) |> MapSet.new(& &1.key)
 
@@ -278,7 +276,6 @@ defmodule Rail.Pipeline.Schemas.FixPlan do
         }
   end
 
-  # The ruling before the one it has now, which is what a change to it moved away from.
   defp previous_ruling(%Finding{notes: notes}) do
     case notes |> Enum.filter(&(&1.kind == :ruling)) |> Enum.drop(-1) |> List.last() do
       %{decision: decision} -> decision
@@ -351,7 +348,6 @@ defmodule Rail.Pipeline.Schemas.FixPlan do
   defp item({:comment, number}), do: "comment #{number}"
   defp item(@changes), do: "the changes to the plan"
 
-  # Each `####` under What changes is a finding by its key in backticks or a comment by its number.
   defp items(lines) do
     {errors, named, bodies, _current} =
       Enum.reduce(lines, {[], [], %{}, nil}, fn line, {errors, named, bodies, current} ->
@@ -386,7 +382,6 @@ defmodule Rail.Pipeline.Schemas.FixPlan do
     {errors |> Enum.reverse() |> Enum.uniq(), named, bodies}
   end
 
-  # Splits on the `###` headings outside fenced blocks, keeping the lead and each section's body as lines.
   defp sections(plan) do
     {headed, _fenced} =
       plan
@@ -412,7 +407,10 @@ defmodule Rail.Pipeline.Schemas.FixPlan do
 
   defp listed, do: Enum.map_join(@sections, ", ", &"`### #{&1}`")
 
-  # A block's last part is the comment as written; what comes before it is where it was left.
+  defp attached_images(attached) do
+    for [path] <- Regex.scan(~r/^Image attached: (.+)$/m, attached, capture: :all_but_first), do: Path.basename(path)
+  end
+
   defp comment_text(block) do
     lines = block |> String.split("\n") |> Enum.drop(1) |> Enum.drop(-1)
 
@@ -428,17 +426,14 @@ defmodule Rail.Pipeline.Schemas.FixPlan do
     |> String.trim()
   end
 
-  # The code a diff comment quotes is its lines around the comment, or the one line of an older comment.
   defp drop_code([first | rest] = lines) do
     if code_line?(first), do: Enum.drop_while(lines, &code_line?/1), else: rest
   end
 
   defp drop_code([]), do: []
 
-  # A blank line of the quoted code reaches the transcript with its marker and glyph trimmed away.
   defp code_line?(line), do: line == "" or Regex.match?(~r/\A[> ] [+\- ]/, line)
 
-  # A changed ticket is said where the person reads the plan, before anything is approved on it.
   defp validate_amendments(changeset) do
     amended =
       get_field(changeset, :title) != nil or get_field(changeset, :description) != nil or

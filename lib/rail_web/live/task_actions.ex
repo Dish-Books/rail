@@ -7,6 +7,7 @@ defmodule RailWeb.Live.TaskActions do
     waits on the lead's own unsent plan comments, which approving would delete;
   - a branch the default branch has moved past: Update, which merges it in as a round of its own;
   - a round QA skipped as changing nothing a person sees: Run QA anyway;
+  - a pull request at Review or Finalize: a CodeRabbit review from the reader's GitHub account, with how many it has had;
   - a review with nothing left to fix: Ready for review, then a tech lead's Approve and Merge, none of them while
     the review agent works or its fix plan waits, and Approve and Merge not until the task's learnings are decided.
 
@@ -16,6 +17,7 @@ defmodule RailWeb.Live.TaskActions do
 
   alias Rail.Issues.Schemas.Issue
   alias Rail.Pipeline
+  alias Rail.Pipeline.Schemas.CoderabbitReview
   alias Rail.Pipeline.Schemas.FixPlan
   alias Rail.Pipeline.Schemas.Round
   alias Rail.Pipeline.Schemas.Run
@@ -148,6 +150,30 @@ defmodule RailWeb.Live.TaskActions do
         <.icon name="pi-warning-fill" class="size-3.5" />
         {conflicts(@task.base_conflicts)} with {@task.project.default_branch}
       </span>
+
+      <span
+        :if={@coderabbit_reviews != []}
+        id="task-coderabbit-count"
+        data-qa="task_coderabbit_count"
+        title={coderabbit_history(@coderabbit_reviews)}
+        class="inline-flex items-center gap-1.5 text-xs text-slate-600 dark:text-slate-300"
+      >
+        <.icon name="pi-rabbit" class="size-3.5" />CodeRabbit ×{length(@coderabbit_reviews)}
+      </span>
+
+      <.button
+        :if={@coderabbit.show}
+        id="task-coderabbit"
+        phx-click="open_coderabbit"
+        disabled={@coderabbit.waiting}
+        title={coderabbit_title(@coderabbit.waiting, @task.stage)}
+      >
+        <.icon
+          name={if @coderabbit.waiting, do: "pi-circle-notch", else: "pi-rabbit"}
+          class={["size-4", @coderabbit.waiting && "motion-safe:animate-spin"]}
+        />
+        {if @coderabbit.waiting, do: "CodeRabbit reviewing…", else: "CodeRabbit review"}
+      </.button>
 
       <.button
         :if={@update}
@@ -287,7 +313,6 @@ defmodule RailWeb.Live.TaskActions do
 
   def handle_event("merge", _params, %{assigns: %{merging: true}} = socket), do: {:noreply, socket}
 
-  # The open diff is put away first: its update is queued ahead of every redraw the merge sends.
   def handle_event("merge", _params, socket) do
     %{current_scope: scope, task: task} = socket.assigns
     send_update(DiffView, id: "diff-view", merging: true)
@@ -297,7 +322,6 @@ defmodule RailWeb.Live.TaskActions do
       |> assign(:merging, true)
       |> assign(:error, nil)
       |> start_async(:merge, fn ->
-        # Unlinked, so leaving the page does not cut a merge off between GitHub's answer and recording it.
         Rail.TaskSupervisor
         |> Elixir.Task.Supervisor.async_nolink(fn -> Pipeline.merge_task(scope, task) end)
         |> Elixir.Task.await(:infinity)
@@ -316,7 +340,6 @@ defmodule RailWeb.Live.TaskActions do
       |> assign(:approving, true)
       |> assign(:error, nil)
       |> start_async(:approve, fn ->
-        # Unlinked, so leaving the page does not cut an approval off between GitHub's answer and telling every tab.
         approval = Elixir.Task.Supervisor.async_nolink(Rail.TaskSupervisor, fn -> Pipeline.approve_task(scope, task) end)
         {task.id, Elixir.Task.yield(approval, :infinity)}
       end)
@@ -324,7 +347,6 @@ defmodule RailWeb.Live.TaskActions do
     {:noreply, socket}
   end
 
-  # GitHub's refusal is the task's own, so the header shows it from the row like every other tab does.
   @impl true
   def handle_async(:merge, {:ok, result}, socket) do
     send(self(), :task_changed)
@@ -349,11 +371,9 @@ defmodule RailWeb.Live.TaskActions do
     {:noreply, socket}
   end
 
-  # Split children share this header: another child's answer is dropped, and its approvals come back on the broadcast.
   def handle_async(:approve, {:ok, {task_id, _outcome}}, %{assigns: %{task: %Task{id: shown_id}}} = socket)
       when task_id != shown_id, do: {:noreply, socket}
 
-  # GitHub took it but could not be read back; the broadcast has every page, this one too, read it again.
   def handle_async(:approve, {:ok, {_task_id, {:ok, {:ok, :unread}}}}, socket),
     do: {:noreply, assign(socket, :approving, false)}
 
@@ -380,7 +400,6 @@ defmodule RailWeb.Live.TaskActions do
 
   # coveralls-ignore-stop
 
-  # A read for a task the header has since left, or one GitHub failed, leaves the approvals as they were.
   def handle_async(:approvals, {:ok, {task_id, {:ok, approvals}}}, %{assigns: %{task: %Task{id: task_id}}} = socket),
     do: {:noreply, assign_approvals(socket, approvals)}
 
@@ -412,6 +431,7 @@ defmodule RailWeb.Live.TaskActions do
     |> assign(:plan, plan_actions(task, socket.assigns[:rounds] || Pipeline.list_rounds(task), scope, tech_lead))
     |> assign_unsent_comments()
     |> assign(:update, task.stage in [:review, :finalize] and task.base_behind and is_nil(task.cleaned_up_at))
+    |> assign_coderabbit(state)
     |> assign(:learnings_gate, if(state in [:ready, :refused], do: gate(Pipeline.check_learnings(task))))
     |> assign(
       :tech_leads,
@@ -419,17 +439,44 @@ defmodule RailWeb.Live.TaskActions do
     )
   end
 
-  # Changes are coming while the review agent works or its fix plan waits, so nothing is ready to review or merge.
   defp revising?(%Task{runs: runs} = task) do
     Enum.any?(runs, &(match?(%Run{role: %Role{stage: :review_lead}}, &1) and Run.running?(&1))) or
       match?(%FixPlan{approved_at: nil}, Pipeline.read_fix_plan(task))
+  end
+
+  defp assign_coderabbit(%{assigns: %{task: task, current_scope: scope}} = socket, state) do
+    reviews = Pipeline.list_coderabbit_reviews(task)
+
+    open? =
+      task.stage in [:review, :finalize] and is_integer(task.pr_number) and is_nil(task.cleaned_up_at) and
+        state not in [:merging, :merged]
+
+    socket
+    |> assign(:coderabbit_reviews, reviews)
+    |> assign(:coderabbit, %{show: open? and scope.user != nil, waiting: Enum.any?(reviews, &CoderabbitReview.pending?/1)})
+  end
+
+  defp coderabbit_title(true, _stage), do: "CodeRabbit is reviewing. Review finishes once its comments are in."
+
+  defp coderabbit_title(false, :finalize),
+    do:
+      "Ask CodeRabbit to review the pull request from your GitHub account. The task goes back to Review for its findings."
+
+  defp coderabbit_title(false, _stage), do: "Ask CodeRabbit to review the pull request from your GitHub account."
+
+  defp coderabbit_history(reviews) do
+    Enum.map_join(reviews, "\n", fn %CoderabbitReview{} = review ->
+      comments = if is_integer(review.comment_count), do: ", #{review.comment_count} comments", else: ""
+
+      "Round #{review.round}, #{String.slice(review.head_sha, 0, 7)}: #{CoderabbitReview.status_label(review)}#{comments}, " <>
+        "asked by #{name(review.requested_by)}"
+    end)
   end
 
   defp plan_run(%Task{runs: runs}) when is_list(runs), do: Enum.find(runs, &match?(%Run{role: %Role{stage: :plan}}, &1))
 
   defp plan_run(%Task{}), do: nil
 
-  # A failed run of the step the task is at, which nothing else starts again.
   defp failed_run(%Task{runs: runs, stage: stage}) when is_list(runs) and stage in [:engineer, :review] do
     retryable = if stage == :engineer, do: [:engineer], else: [:qa, :review, :demo, :review_lead]
     Enum.find(runs, &(&1.role.stage in retryable and Run.state(&1) == :failed))
@@ -437,19 +484,15 @@ defmodule RailWeb.Live.TaskActions do
 
   defp failed_run(%Task{}), do: nil
 
-  # QA skipped on a round that changed nothing a person sees, which a person may still want walked.
   defp skipped_run(%Task{runs: runs, stage: :review} = task) when is_list(runs) do
     if not Task.running?(task), do: Enum.find(runs, &(&1.role.stage == :qa and &1.stage_outcome == :skipped))
   end
 
   defp skipped_run(%Task{}), do: nil
 
-  # What the initial plan asks of this reader. Its owner sends it or starts it; a tech lead approves it once sent,
-  # straight away when they own it, and later when the owner started it without approval.
   defp plan_actions(%Task{} = task, rounds, %Scope{} = scope, lead?) do
     none = %{send: false, start: false, approve: false, sent: false, unapproved: false}
     first = List.first(rounds)
-    # With Architect off the ticket is all there is to approve.
     written? = match?(%Round{plan: plan} when is_binary(plan), first) or Issue.skips_step?(task.issue, :architect)
 
     case first do
@@ -470,7 +513,6 @@ defmodule RailWeb.Live.TaskActions do
     end
   end
 
-  # Only at Plan does approving delete the reader's unsent comments, so only there does Approve wait on them.
   defp assign_unsent_comments(%{assigns: %{plan: %{approve: true}, task: %Task{stage: :plan}}} = socket) do
     %{current_scope: scope, task: task} = socket.assigns
     assign(socket, :unsent_comments, length(Pipeline.list_plan_comments(scope, task)))
@@ -478,7 +520,6 @@ defmodule RailWeb.Live.TaskActions do
 
   defp assign_unsent_comments(socket), do: assign(socket, :unsent_comments, 0)
 
-  # Nothing is offered while Plan works, since what would be sent or approved is still changing.
   defp initial_plan(none, _owner?, _lead?, _sent?, true), do: none
 
   defp initial_plan(none, owner?, lead?, sent?, false) do
@@ -491,7 +532,6 @@ defmodule RailWeb.Live.TaskActions do
     }
   end
 
-  # Read once a task is past Ready for review and again when an approval lands, never on every refresh of the task.
   defp read_approvals(%{assigns: %{state: state}} = socket, _reload) when state in [nil, :not_ready], do: socket
 
   defp read_approvals(socket, reload) do
@@ -525,7 +565,6 @@ defmodule RailWeb.Live.TaskActions do
     {:noreply, assign(socket, :error, nil)}
   end
 
-  # A refusal usually means the task moved under the page, so the page reads it again.
   defp respond({:error, reason}, socket) do
     send(self(), :task_changed)
     {:noreply, assign(socket, :error, message(reason))}
@@ -558,7 +597,6 @@ defmodule RailWeb.Live.TaskActions do
   defp approver(%{user: %{} = user}), do: name(user)
   defp approver(%{login: login}), do: login
 
-  # A user deleted since, or a GitHub merger with no Rail account, leaves the record with nobody's name on it.
   defp name(%{name: name, login: login}), do: if(name in [nil, ""], do: login, else: name)
   defp name(_nobody), do: "someone"
 
@@ -574,18 +612,17 @@ defmodule RailWeb.Live.TaskActions do
   defp message(:up_to_date), do: "The branch is already up to date."
   defp message(:not_retryable), do: "That run is not one to retry now."
   defp message(:no_pull_request), do: "This task has no pull request yet."
+  defp message(:fix_plan_waiting), do: "This task's fix plan waits on approval."
   defp message(:no_ticket), do: "Plan has not saved a ticket yet."
   defp message(:no_plan), do: "Plan has not saved a plan yet."
   defp message(:nothing_picked), do: "Pick a design before approving."
   defp message(:plan_not_for_pick), do: "The plan is not written for the picked design yet."
   defp message(:screenshot_missing), do: "The picked design has no screenshot yet."
-  defp message(:stale_screenshot), do: "The screenshot is older than the design. Ask Plan to retake it."
   defp message({:invalid_stage, stage}), do: "This task is at #{Task.stage_label(stage)}."
   # coveralls-ignore-start (a refusal nobody has written a sentence for yet)
   defp message(reason), do: "That did not go through: #{inspect(reason)}"
   # coveralls-ignore-stop
 
-  # A learnings refusal is said once by the amber line beside the buttons, which goes when the gate opens.
   defp refused(socket, {:learnings_open, _count}, _message), do: socket |> assign(:error, nil) |> load()
 
   defp refused(socket, reason, _message) when reason in [:curator_running, :curator_failed],
@@ -609,6 +646,5 @@ defmodule RailWeb.Live.TaskActions do
   defp approve_message(:merged), do: "This task is already merged."
   defp approve_message(:no_pull_request), do: "This task has no pull request to approve."
   defp approve_message({:invalid_stage, stage}), do: "This task is at #{Task.stage_label(stage)}, not Finalize."
-  # GitHub could not be read, or never answered the approval, so the lead tries again and finds it if it landed.
   defp approve_message(_unfinished), do: "The approval did not finish. Try again."
 end

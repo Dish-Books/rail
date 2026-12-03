@@ -31,7 +31,6 @@ defmodule Rail.Users.Actions.CreateSigningKey do
       |> User.changeset(%{signing_key: private, signing_public_key: public, signing_key_github_id: key_id})
       |> Repo.update()
     else
-      # A token Rail believed good and GitHub does not: they sign in again, like someone with none.
       {:error, {:github_api_error, 401, _body}} -> {:error, :no_github_token}
       error -> error
     end
@@ -39,9 +38,6 @@ defmodule Rail.Users.Actions.CreateSigningKey do
 
   def create_signing_key(_scope), do: {:error, :not_authenticated}
 
-  # OTP's ssh_file encodes ed25519 as an ECPrivateKey on the Ed25519 curve. Its
-  # private field is written as given, and OpenSSH expects the seed followed by
-  # the public key there, so both go in.
   @ed25519 {:namedCurve, {1, 3, 101, 112}}
 
   defp generate(%User{} = user) do

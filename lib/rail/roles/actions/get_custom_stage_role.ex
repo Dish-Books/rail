@@ -7,7 +7,6 @@ defmodule Rail.Roles.Actions.GetCustomStageRole do
   alias Rail.Repo
   alias Rail.Roles.Schemas.Role
 
-  # Never the prompt a run is given: that is the issue's own copy of its workflow file's.
   @system_prompt "A custom stage of a workflow file. Each task gives it the prompt its file had when the task's issue was opened."
 
   @copied [:cli, :model, :reasoning_effort, :reserved_cpus, :max_concurrent]

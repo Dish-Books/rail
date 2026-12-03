@@ -35,7 +35,6 @@ defmodule RailWeb.Components.ReviewCommentTray do
     comments = Enum.map(finding, &{:finding, &1}) ++ Enum.map(diff, &{:diff, &1}) ++ Enum.map(screen, &{:screen, &1})
     count = length(fix) + length(assigns.rulings) + length(new_issues) + length(comments)
     {hint, working} = hint(gate, fix ++ assigns.rulings, new_issues, comments, assigns.error)
-    # Finish review files the new issues too, so they alone leave it offered.
     unfixed = fix == [] and assigns.rulings == []
     finish = not gate.working and comments == [] and ((unfixed and not gate.plan) or (gate.plan and gate.emptied))
 
@@ -335,7 +334,6 @@ defmodule RailWeb.Components.ReviewCommentTray do
     """
   end
 
-  # What the gate says, first match winning, and whether the lead is the reason.
   defp hint(gate, fix, new_issues, comments, error) do
     cond do
       is_binary(error) ->
@@ -400,7 +398,6 @@ defmodule RailWeb.Components.ReviewCommentTray do
   defp ruling(:skip), do: "Don't fix"
   defp ruling(:new_issue), do: "New issue"
 
-  # A code finding's place reads by its file's name, its full path in the title.
   defp where(%Finding{kind: :code, file: file, line: line}) when is_binary(file) and is_integer(line),
     do: "#{Path.basename(file)}:#{line}"
 

@@ -13,11 +13,12 @@ defmodule Rail.Git.Actions.ListDefaultBranchFilesTest do
     git!(remote, ["add", "."])
     git!(remote, ["commit", "-m", "add workflows"])
 
-    clone = create_temp_git_repo(prefix: "rail_list_clone")
+    project = %Project{id: "prj_list_#{System.unique_integer([:positive])}", default_branch: "main"}
+    clone = create_temp_git_repo(dir: Project.clone_path(project))
     git!(clone, ["remote", "add", "origin", remote])
     git!(clone, ["fetch", "origin", "main"])
 
-    %{project: %Project{default_branch: "main", clone_path: clone}, clone: clone}
+    %{project: project, clone: clone}
   end
 
   test "lists the files directly under the directory on the fetched default branch", %{project: project} do
@@ -38,11 +39,25 @@ defmodule Rail.Git.Actions.ListDefaultBranchFilesTest do
   end
 
   test "fails for a clone that has never fetched the default branch" do
-    clone = create_temp_git_repo(prefix: "rail_list_unfetched")
+    project = %Project{id: "prj_list_unfetched_#{System.unique_integer([:positive])}", default_branch: "main"}
+    create_temp_git_repo(dir: Project.clone_path(project))
 
-    assert {:error, message} =
-             Git.list_default_branch_files(%Project{default_branch: "main", clone_path: clone}, ".rail/workflows")
-
+    assert {:error, message} = Git.list_default_branch_files(project, ".rail/workflows")
     assert message =~ "origin/main"
+  end
+
+  test "fails for a project Rail has no clone of and cannot clone" do
+    stub(Git, :ensure_clone, &call_original(Git, :ensure_clone, [&1]))
+    Req.Test.stub(Rail.GitHub.Client, &Req.Test.json(&1, %{"token" => "ghs_token"}))
+
+    project = %Project{
+      id: "prj_list_missing_#{System.unique_integer([:positive])}",
+      github_repo: "example/nowhere",
+      github_installation_id: 1,
+      default_branch: "main"
+    }
+
+    assert {:error, message} = Git.list_default_branch_files(project, ".rail/workflows")
+    assert message =~ "example/nowhere"
   end
 end

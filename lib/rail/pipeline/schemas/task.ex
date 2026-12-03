@@ -8,6 +8,7 @@ defmodule Rail.Pipeline.Schemas.Task do
   use Rail.Schema
 
   alias Rail.Issues.Schemas.Issue
+  alias Rail.Pipeline.Schemas.CoderabbitReview
   alias Rail.Pipeline.Schemas.Question
   alias Rail.Pipeline.Schemas.Round
   alias Rail.Pipeline.Schemas.Run
@@ -16,10 +17,6 @@ defmodule Rail.Pipeline.Schemas.Task do
   alias Rail.Scope
   alias Rail.Users.Schemas.User
 
-  # The linear pipeline, then stages a task can be parked in off that path.
-  # `:split` is a parent whose children carry the work, and it waits there until they merge.
-  # `:finalize` has no run of its own: the Review lead's run stays the task's while a person merges it.
-  # `:custom` is one of the custom stages its issue's workflow named, which `custom_stage` says.
   @stages [
     :plan,
     :custom,
@@ -30,30 +27,29 @@ defmodule Rail.Pipeline.Schemas.Task do
     :split
   ]
 
+  @platforms [:web, :ios, :android]
+
   @primary_key {:id, UXID, autogenerate: true, prefix: "tsk"}
   schema "tasks" do
     field :stage, Ecto.Enum, values: @stages, default: :plan
     field :custom_stage, :string
-    field :worktree_name, :string
-    field :worktree_path, :string
+    field :branch_name, :string
+    field :checkout_path, :string
     field :scratch_path, :string
     field :merged_at, :utc_datetime_usec
     field :cleaned_up_at, :utc_datetime_usec
-    # A block of ports on this machine, unique across every project's tasks.
-    field :worktree_slot, :integer
-    field :worktree_setup_at, :utc_datetime_usec
-    # The pull request Rail opened, as a draft, the first time the branch was pushed.
+    field :setup_finished_at, :utc_datetime_usec
+    field :planned_platforms, {:array, Ecto.Enum}, values: @platforms, default: []
+    field :added_platforms, {:array, Ecto.Enum}, values: @platforms, default: []
+    field :platforms, {:array, Ecto.Enum}, values: @platforms, default: [:web]
+    field :sandbox_platform, Ecto.Enum, values: @platforms
     field :pr_number, :integer
     field :pr_url, :string
     field :pr_is_draft, :boolean
-    # Set once the curator has distilled the finished task, so it is never read twice.
     field :learnings_extracted_at, :utc_datetime_usec
-    # A child of a split: its place in it, from 1, and the earlier places it waits on to merge.
     field :split_position, :integer
     field :builds_on, {:array, :integer}, default: []
-    # Finalize: who marked it ready, a merge started and not yet answered, GitHub's refusal and the squash commit.
     field :marked_ready_at, :utc_datetime_usec
-    # How the branch stood against the default branch when Rail last looked, for the Update the page offers.
     field :base_behind, :boolean, default: false
     field :base_conflicts, {:array, :string}, default: []
     field :base_checked_at, :utc_datetime_usec
@@ -70,6 +66,7 @@ defmodule Rail.Pipeline.Schemas.Task do
 
     has_many :children, __MODULE__, foreign_key: :parent_task_id, preload_order: [asc: :split_position]
 
+    has_many :coderabbit_reviews, CoderabbitReview
     has_many :questions, Question
     has_many :rounds, Round, preload_order: [asc: :number]
     has_many :runs, Run
@@ -81,13 +78,16 @@ defmodule Rail.Pipeline.Schemas.Task do
     :issue_id,
     :stage,
     :custom_stage,
-    :worktree_name,
-    :worktree_path,
+    :branch_name,
+    :checkout_path,
     :scratch_path,
     :merged_at,
     :cleaned_up_at,
-    :worktree_slot,
-    :worktree_setup_at,
+    :setup_finished_at,
+    :planned_platforms,
+    :added_platforms,
+    :platforms,
+    :sandbox_platform,
     :pr_number,
     :pr_url,
     :pr_is_draft,
@@ -110,8 +110,8 @@ defmodule Rail.Pipeline.Schemas.Task do
     :project_id,
     :issue_id,
     :stage,
-    :worktree_name,
-    :worktree_path,
+    :branch_name,
+    :checkout_path,
     :scratch_path
   ]
 
@@ -127,7 +127,6 @@ defmodule Rail.Pipeline.Schemas.Task do
     |> foreign_key_constraint(:project_id)
     |> foreign_key_constraint(:issue_id)
     |> unique_constraint(:issue_id)
-    |> unique_constraint(:worktree_slot, name: :tasks_worktree_slot_index)
     |> unique_constraint(:split_position, name: :tasks_parent_task_id_split_position_index)
     |> validate_number(:split_position, greater_than: 0)
     |> validate_builds_on()
@@ -135,7 +134,7 @@ defmodule Rail.Pipeline.Schemas.Task do
   end
 
   @doc """
-  A changeset putting the task back at Plan for Back to Plan: its pull request, worktree slot and setup, Finalize
+  A changeset putting the task back at Plan for Back to Plan: its pull request and setup, Finalize
   and merge fields and base check are cleared, since all of them belong to the work it erases.
   """
   def return_to_plan_changeset(%__MODULE__{} = task) do
@@ -144,8 +143,7 @@ defmodule Rail.Pipeline.Schemas.Task do
       pr_number: nil,
       pr_url: nil,
       pr_is_draft: nil,
-      worktree_slot: nil,
-      worktree_setup_at: nil,
+      setup_finished_at: nil,
       marked_ready_at: nil,
       marked_ready_by_id: nil,
       base_behind: false,
@@ -165,22 +163,17 @@ defmodule Rail.Pipeline.Schemas.Task do
     do: is_binary(owner_id) and is_map(user) and owner_id == user.id
 
   @doc """
-  The first of the hundred ports the worktree of a task holding a slot owns.
-
-  Starts well above the 4000s, where checkouts set up by hand pick their own.
+  The bare repository Rail keeps for the task beside its checkout, which no sandbox can write: every git read about
+  the task runs there.
   """
-  def port_base(%__MODULE__{worktree_slot: slot}) when is_integer(slot), do: 20_000 + slot * 100
+  def repo_path(%__MODULE__{checkout_path: path}) when is_binary(path), do: path <> ".git"
 
   @doc """
-  True when the task's worktree directory is actually on disk.
-
-  `worktree_path` is always set, so it says where the worktree belongs, not
-  whether it is still there — cleanup removes the directory and leaves the path
-  alone.
+  True while the task has a checkout: from its start until cleanup removes it. It says so from the row alone, since
+  Rail's disk is a cache, and a repository it has lost is made again when the task's git is next read.
   """
-  def worktree_present?(%__MODULE__{worktree_path: path}) do
-    File.dir?(path)
-  end
+  def checkout_present?(%__MODULE__{checkout_path: path, cleaned_up_at: nil}) when is_binary(path), do: true
+  def checkout_present?(%__MODULE__{}), do: false
 
   @doc """
   True when any run on this task is executing, the curator's aside when roles are loaded: it changes nothing, so it
@@ -251,7 +244,6 @@ defmodule Rail.Pipeline.Schemas.Task do
     Enum.find(holding, &Run.running?/1) || List.first(holding) || latest
   end
 
-  # A merge GitHub has not answered in this long is one whose caller died, so another can be started.
   @merge_claim_seconds 60
 
   @doc """
@@ -272,10 +264,8 @@ defmodule Rail.Pipeline.Schemas.Task do
   @doc "How long a merge claim holds, for the query that takes one."
   def merge_claim_seconds, do: @merge_claim_seconds
 
-  @doc "True when Review's demo recorder has a video on disk for `task`."
-  def demo_recorded?(%__MODULE__{scratch_path: scratch_path}) do
-    File.regular?(Path.join([scratch_path, "demo", "demo.webm"]))
-  end
+  @doc "The key in Rail's bucket of the QA picture at `file`, a path relative to the task's QA folder."
+  def qa_picture_key(%__MODULE__{id: id}, file) when is_binary(file), do: "tasks/#{id}/qa/#{file}"
 
   @doc """
   The siblings a child of a split builds on that will never merge: `{canceled, removed}`, the canceled
@@ -316,7 +306,29 @@ defmodule Rail.Pipeline.Schemas.Task do
 
   def cast_stage(_other), do: :error
 
-  # A child waits only on siblings before it, so the order it is listed in is an order it can run in.
+  @doc """
+  Where a platform's QA or demo keeps `folder` in the task's scratch folder: web's where a task with one platform
+  always kept it, and iOS's and Android's in a folder of their own under it.
+  """
+  def platform_folder(%__MODULE__{scratch_path: scratch}, folder, platform) when platform in [nil, :web],
+    do: Path.join(scratch, folder)
+
+  def platform_folder(%__MODULE__{scratch_path: scratch}, folder, platform),
+    do: Path.join([scratch, folder, "#{platform}"])
+
+  @doc "Every platform a task can span, hardest first."
+  def platforms, do: [:ios, :android, :web]
+
+  @doc "The hardest of `platforms`: iOS or Android need the Mac, so either goes before web."
+  def hardest_platform(platforms) when is_list(platforms), do: Enum.find([:ios, :android, :web], :web, &(&1 in platforms))
+
+  @doc "The platform the task's engineer, and every agent but a platform's QA and demo, works in."
+  def sandbox_platform(%__MODULE__{sandbox_platform: nil}), do: :web
+  def sandbox_platform(%__MODULE__{sandbox_platform: platform}), do: platform
+
+  @doc "The task's platforms in the order Rail shows them: web, then iOS, then Android."
+  def ordered_platforms(%__MODULE__{platforms: platforms}), do: Enum.filter([:web, :ios, :android], &(&1 in platforms))
+
   defp validate_builds_on(changeset) do
     position = get_field(changeset, :split_position)
 
@@ -327,7 +339,6 @@ defmodule Rail.Pipeline.Schemas.Task do
     end)
   end
 
-  # A custom stage names which, and no other stage keeps a name from one it left.
   defp validate_custom_stage(changeset) do
     if get_field(changeset, :stage) == :custom,
       do: validate_required(changeset, [:custom_stage]),

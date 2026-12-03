@@ -64,7 +64,6 @@ defmodule RailWeb.Components.ScreenViewTest do
     assert [] = Floki.find(doc, "#screen-view-comments")
   end
 
-  # Typing in the box must not step or close the view.
   test "with the comment box open the window keys are not bound", %{screen: screen} do
     doc =
       (&ScreenView.screen_view/1)

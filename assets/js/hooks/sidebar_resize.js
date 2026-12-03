@@ -1,10 +1,5 @@
-// Lets the reader drag a sidebar wider or narrower by the handle on its edge, or
-// step it with the arrow keys, and keeps the width for the next page in this
-// browser. The width is a CSS variable, so the stacked layout on a narrow screen
-// ignores it; the page keeps it through patches with JS.ignore_attributes.
 const MIN = 280;
 const STEP = 32;
-// What the sidebar always leaves the pane beside it.
 const PANE_MIN = 360;
 
 export const SidebarResize = {
@@ -49,9 +44,7 @@ export const SidebarResize = {
   save(width) {
     try {
       localStorage.setItem(this.key, String(width));
-    } catch {
-      // A browser that keeps nothing still resizes for this page.
-    }
+    } catch {}
   },
 
   start(event) {

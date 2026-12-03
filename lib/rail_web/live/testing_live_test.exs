@@ -6,13 +6,13 @@ defmodule RailWeb.TestingLiveTest do
   import Phoenix.LiveViewTest
 
   alias Rail.Issues
-  alias Rail.Issues.Clients.R2
   alias Rail.Issues.Schemas.Issue
   alias Rail.Issues.Schemas.TestingImage
   alias Rail.Issues.Schemas.TestingScenario
   alias Rail.Issues.Workers.LinkTrackerUrl
   alias Rail.Projects
   alias Rail.Repo
+  alias Rail.Storage.Clients.ObjectStorage
   alias Rail.Users
 
   @done %{id: "done", name: "Done", state: :done}
@@ -28,8 +28,7 @@ defmodule RailWeb.TestingLiveTest do
             github_repo: "example/#{key}",
             github_installation_id: 1,
             key: key,
-            default_branch: "main",
-            clone_path: "/tmp/#{key}"
+            default_branch: "main"
           })
 
         project
@@ -45,7 +44,6 @@ defmodule RailWeb.TestingLiveTest do
 
     {:ok, user} = Users.update_user(system_scope(), user, %{project_ids: [here.id, there.id]})
 
-    # Blockers are read only when a test here asks.
     stub(Issues, :get_blockers, fn _issues -> %{} end)
 
     done = fn project, title ->
@@ -54,7 +52,6 @@ defmodule RailWeb.TestingLiveTest do
       done
     end
 
-    # The agent's scenarios, written as its pass writes them, so the ticket stays Waiting.
     written = fn issue, scenarios ->
       issue |> Issue.testing_scenarios_changeset(scenarios, :agent) |> Repo.update!()
     end
@@ -341,6 +338,133 @@ defmodule RailWeb.TestingLiveTest do
     assert has_element?(view, "#testing-scenarios-empty", "No scenarios yet. Add the ones you want to check.")
   end
 
+  test "removing a scenario with a note asks first, and Cancel, the X, Escape or confirming close it", %{
+    conn: conn,
+    done: done,
+    here: here
+  } do
+    issue = done.(here, "Noted")
+    {:ok, %Issue{testing_scenarios: [%{id: id}]}} = Issues.add_testing_scenario(system_scope(), issue, "Export")
+    {:ok, _failed} = Issues.save_testing_scenario(system_scope(), issue, id, %{result: "failed", note: "Cut off at 1280"})
+    {:ok, view, _html} = live(conn, ~p"/testing/#{issue.id}")
+    render_async(view)
+
+    view |> element("#testing-scenario-#{id}-remove") |> render_click()
+    assert has_element?(view, "#remove-scenario-dialog", "Remove scenario 1?")
+    assert has_element?(view, "#remove-scenario-text", "Export")
+    assert has_element?(view, "#remove-scenario-loses", "Its note will be removed with it.")
+    assert %Issue{testing_scenarios: [_kept]} = Repo.get!(Issue, issue.id)
+
+    view |> element("#cancel-remove-scenario") |> render_click()
+    refute has_element?(view, "#remove-scenario-dialog")
+
+    view |> element("#testing-scenario-#{id}-remove") |> render_click()
+    view |> element("#remove-scenario-close") |> render_click()
+    refute has_element?(view, "#remove-scenario-dialog")
+
+    view |> element("#testing-scenario-#{id}-remove") |> render_click()
+    view |> element("#remove-scenario-backdrop") |> render_keydown(%{"key" => "Escape"})
+    refute has_element?(view, "#remove-scenario-dialog")
+    assert %Issue{testing_scenarios: [_still_kept]} = Repo.get!(Issue, issue.id)
+
+    view |> element("#testing-scenario-#{id}-remove") |> render_click()
+    view |> element("#confirm-remove-scenario") |> render_click()
+    refute has_element?(view, "#remove-scenario-dialog")
+    assert has_element?(view, "#testing-scenarios-empty")
+    assert %Issue{testing_scenarios: []} = Repo.get!(Issue, issue.id)
+
+    render_click(view, "confirm_remove_scenario", %{"issue_id" => issue.id, "scenario_id" => id})
+    refute has_element?(view, "#testing-notice")
+    assert %Issue{testing_scenarios: []} = Repo.get!(Issue, issue.id)
+  end
+
+  test "a Passed scenario that kept its note or pictures asks too, naming what goes", %{
+    conn: conn,
+    done: done,
+    here: here,
+    written: written
+  } do
+    issue = done.(here, "Kept")
+    images = [%TestingImage{url: "https://x/a.png", name: "a.png"}, %TestingImage{url: "https://x/b.png", name: "b.png"}]
+    %TestingScenario{id: plain_id} = plain = TestingScenario.agent("Plain")
+    %TestingScenario{id: kept_id} = kept = %{TestingScenario.agent("Kept") | result: :passed, images: images}
+    written.(issue, [plain, kept])
+    {:ok, view, _html} = live(conn, ~p"/testing/#{issue.id}")
+    render_async(view)
+
+    view |> element("#testing-scenario-#{kept_id}-remove") |> render_click()
+    assert has_element?(view, "#remove-scenario-dialog", "Remove scenario 2?")
+    assert has_element?(view, "#remove-scenario-loses", "Its 2 pictures will be removed with it.")
+    view |> element("#cancel-remove-scenario") |> render_click()
+
+    view |> element("#testing-scenario-#{plain_id}-remove") |> render_click()
+    refute has_element?(view, "#remove-scenario-dialog")
+    assert %Issue{testing_scenarios: [%{id: ^kept_id}]} = Repo.get!(Issue, issue.id)
+  end
+
+  test "a remove dialog follows the ticket: it closes when its scenario is removed or emptied elsewhere, the agent starts writing or the ticket leaves the queue",
+       %{conn: conn, done: done, here: here, written: written} do
+    issue = done.(here, "Raced")
+    noted = fn title -> %{TestingScenario.agent(title) | result: :failed, note: "Broke"} end
+    %TestingScenario{id: first} = first_scenario = noted.("Export")
+    %TestingScenario{id: second} = second_scenario = noted.("Import")
+    %TestingScenario{id: third} = third_scenario = noted.("Print")
+    written.(issue, [first_scenario, second_scenario, third_scenario])
+    {:ok, view, _html} = live(conn, ~p"/testing/#{issue.id}")
+    render_async(view)
+
+    view |> element("#testing-scenario-#{third}-remove") |> render_click()
+    assert has_element?(view, "#remove-scenario-dialog", "Remove scenario 3?")
+    {:ok, _removed} = Issues.remove_testing_scenario(system_scope(), issue, first)
+    assert has_element?(view, "#remove-scenario-dialog", "Remove scenario 2?")
+    {:ok, _noted} = Issues.save_testing_scenario(system_scope(), issue, third, %{note: "Broke on Safari"})
+    assert has_element?(view, "#remove-scenario-text", "Print")
+
+    {:ok, _removed} = Issues.remove_testing_scenario(system_scope(), issue, third)
+    refute has_element?(view, "#remove-scenario-dialog")
+
+    view |> element("#testing-scenario-#{second}-remove") |> render_click()
+    {:ok, _emptied} = Issues.save_testing_scenario(system_scope(), issue, second, %{note: ""})
+    refute has_element?(view, "#remove-scenario-dialog")
+
+    {:ok, _noted} = Issues.save_testing_scenario(system_scope(), issue, second, %{note: "Broke"})
+    view |> element("#testing-scenario-#{second}-remove") |> render_click()
+    {:ok, _requested} = Issues.request_test_scenarios(issue, "3c9a1f0e2b")
+    send(view.pid, {:issue_changed, issue.id})
+    refute has_element?(view, "#remove-scenario-dialog")
+
+    render_hook(view, "remove_scenario", %{"issue_id" => issue.id, "scenario_id" => second})
+    refute has_element?(view, "#remove-scenario-dialog")
+    assert has_element?(view, "#testing-notice", "Rail is still writing scenarios")
+
+    Repo.update_all(from(i in Issue, where: i.id == ^issue.id), set: [scenarios_requested_at: nil])
+    {:ok, view, _html} = live(conn, ~p"/testing/#{issue.id}")
+    render_async(view)
+    view |> element("#testing-scenario-#{second}-remove") |> render_click()
+    {:ok, _sent} = Issues.send_issue_to_triage(system_scope(), issue)
+    refute has_element?(view, "#remove-scenario-dialog")
+    assert %Issue{testing_scenarios: [%{id: ^second}]} = Repo.get!(Issue, issue.id)
+  end
+
+  test "marking or noting a scenario another tab removed says so in words", %{conn: conn, done: done, here: here} do
+    issue = done.(here, "Gone")
+    {:ok, view, _html} = live(conn, ~p"/testing/#{issue.id}")
+    render_async(view)
+
+    render_hook(view, "mark_scenario", %{"issue_id" => issue.id, "scenario_id" => "tsc_gone", "result" => "failed"})
+
+    assert has_element?(
+             view,
+             "#testing-notice",
+             "That scenario is no longer on #{issue.identifier}. Nothing was changed."
+           )
+
+    refute has_element?(view, "#testing-notice", "That did not work")
+
+    render_hook(view, "remove_scenario", %{"issue_id" => "iss_elsewhere", "scenario_id" => "tsc_gone"})
+    refute has_element?(view, "#remove-scenario-dialog")
+  end
+
   test "Where I tested offers Production and Staging, a platform and a device, and keeps them over a reload", %{
     conn: conn,
     done: done,
@@ -387,7 +511,7 @@ defmodule RailWeb.TestingLiveTest do
     {:ok, view, _html} = live(conn, ~p"/testing/#{issue.id}")
     form = "#testing-form-#{issue.id}"
 
-    Req.Test.expect(R2, fn r2 ->
+    Req.Test.expect(ObjectStorage, fn r2 ->
       assert ["image/png"] = Plug.Conn.get_req_header(r2, "content-type")
       Plug.Conn.send_resp(r2, 200, "")
     end)
@@ -397,13 +521,11 @@ defmodule RailWeb.TestingLiveTest do
     shot =
       file_input(view, form, :testing_images, [%{name: "row.png", content: :binary.copy("P", 1000), type: "image/png"}])
 
-    # The browser sends the form's change once the upload is allowed, before the rest of it.
     render_upload(shot, "row.png", 1)
     view |> element(form) |> render_change(%{"_target" => ["testing_images"]})
     render_upload(shot, "row.png", 49)
     assert has_element?(view, "#testing-scenario-#{first_id} [id^='testing-upload-'][title='row.png']")
 
-    # Focusing another note mid-upload moves neither the picture nor its chip.
     view |> element("#testing-note-#{second_id}") |> render_focus()
     refute has_element?(view, "#testing-scenario-#{second_id} [id^='testing-upload-']")
     render_upload(shot, "row.png", 50)
@@ -443,7 +565,7 @@ defmodule RailWeb.TestingLiveTest do
     render_upload(lost, "lost.png", 99)
     assert has_element?(view, "#testing-image-error", "Couldn't add lost.png. Try adding it again.")
 
-    Req.Test.expect(R2, &Plug.Conn.send_resp(&1, 200, ""))
+    Req.Test.expect(ObjectStorage, &Plug.Conn.send_resp(&1, 200, ""))
     view |> element("#testing-scenario-#{scenario_id}-attach") |> render_click()
 
     shot =
@@ -495,15 +617,17 @@ defmodule RailWeb.TestingLiveTest do
     assert has_element?(view, "#testing-image-error", "Up to 10 pictures go at a time, so shot11.png was not added.")
   end
 
-  test "a picture R2 fails to store, or one for a ticket finished or being written meanwhile, says so", %{
-    conn: conn,
-    done: done,
-    here: here,
-    written: written
-  } do
+  test "a picture the bucket fails to store, or one for a scenario removed, a ticket finished or being written meanwhile, says so",
+       %{
+         conn: conn,
+         done: done,
+         here: here,
+         written: written
+       } do
     issue = done.(here, "Failing")
     %TestingScenario{id: scenario_id} = scenario = %{TestingScenario.agent("First") | result: :failed}
-    written.(issue, [scenario])
+    %TestingScenario{id: other_id} = other = %{TestingScenario.agent("Other") | result: :failed}
+    written.(issue, [scenario, other])
     {:ok, view, _html} = live(conn, ~p"/testing/#{issue.id}")
     form = "#testing-form-#{issue.id}"
     view |> element("#testing-note-#{scenario_id}") |> render_focus()
@@ -516,11 +640,22 @@ defmodule RailWeb.TestingLiveTest do
       render_async(view)
     end
 
-    Req.Test.expect(R2, &Plug.Conn.send_resp(&1, 500, "down"))
+    Req.Test.expect(ObjectStorage, &Plug.Conn.send_resp(&1, 500, "down"))
     upload.("a.png")
     assert has_element?(view, "#testing-image-error", "Couldn't add a.png. Try adding it again.")
 
-    Req.Test.expect(R2, fn r2 ->
+    view |> element("#testing-note-#{other_id}") |> render_focus()
+
+    Req.Test.expect(ObjectStorage, fn r2 ->
+      {:ok, _removed} = Issues.remove_testing_scenario(system_scope(), issue, other_id)
+      Plug.Conn.send_resp(r2, 200, "")
+    end)
+
+    upload.("gone.png")
+    assert has_element?(view, "#testing-image-error", "gone.png was not added: that scenario was removed.")
+    view |> element("#testing-note-#{scenario_id}") |> render_focus()
+
+    Req.Test.expect(ObjectStorage, fn r2 ->
       {:ok, _requested} = Issues.request_test_scenarios(issue, "3c9a1f0e2b")
       Plug.Conn.send_resp(r2, 200, "")
     end)
@@ -532,7 +667,7 @@ defmodule RailWeb.TestingLiveTest do
     {:ok, view, _html} = live(conn, ~p"/testing/#{issue.id}")
     view |> element("#testing-note-#{scenario_id}") |> render_focus()
 
-    Req.Test.expect(R2, fn r2 ->
+    Req.Test.expect(ObjectStorage, fn r2 ->
       {:ok, _sent} = Issues.send_issue_to_triage(system_scope(), issue)
       Plug.Conn.send_resp(r2, 200, "")
     end)
@@ -563,7 +698,6 @@ defmodule RailWeb.TestingLiveTest do
     {:ok, view, _html} = live(conn, ~p"/testing/#{issue.id}")
     {:ok, _sent} = Issues.send_issue_to_triage(system_scope(), issue)
 
-    # The finished ticket's page drops the button, so this is a click sent before it did.
     render_click(view, "remove_testing_image", %{
       "issue_id" => issue.id,
       "scenario_id" => scenario_id,
@@ -805,7 +939,6 @@ defmodule RailWeb.TestingLiveTest do
     other = done.(here, "Emptied meanwhile")
     other = written.(other, [%{TestingScenario.agent("Passed") | result: :passed}])
     {:ok, view, _html} = live(conn, ~p"/testing/#{other.id}")
-    # Emptied with no broadcast, so the page still shows the scenario it had.
     other |> Issue.testing_scenarios_changeset([], :agent) |> Repo.update!()
 
     view |> element("#testing-mark-tested") |> render_click()
@@ -861,8 +994,7 @@ defmodule RailWeb.TestingLiveTest do
       {:ok, opts[:cd]}
     end)
 
-    stub(Rail.Git, :checkout_detached_worktree, fn _project, path -> {:ok, path} end)
-    stub(Rail.Git, :remove_worktree, fn _clone, _path -> :ok end)
+    stub(Rail.Git, :read_merged_change, fn _project, _sha -> {:ok, "+six icons"} end)
     assert :ok = Issues.write_test_scenarios(issue, "3c9a1f0e2b")
 
     for tab <- [view, other_tab] do
@@ -902,7 +1034,6 @@ defmodule RailWeb.TestingLiveTest do
     assert has_element?(view, "#testing-bar", second.identifier)
     assert has_element?(view, "#testing-writing")
 
-    # The first ticket's timer was cancelled, so only the shown ticket's message would ever arrive.
     send(view.pid, {:writing_ended, first.id})
     assert has_element?(view, "#testing-writing")
   end
@@ -1038,7 +1169,6 @@ defmodule RailWeb.TestingLiveTest do
     view |> element("#testing-row-#{third.id}") |> render_click()
     assert_patch(view, ~p"/testing/#{third.id}")
 
-    # Past the loading screen's own wait, so its move would have been sent by now.
     Process.sleep(600)
     assert has_element?(view, "#testing-bar", third.identifier)
     refute_patched(view)
@@ -1063,7 +1193,6 @@ defmodule RailWeb.TestingLiveTest do
   end
 
   test "a ticket shows its cycle with no cycle menu", %{conn: conn, done: done, here: here} do
-    # Cycle 1 runs Nov 10 to 23.
     :ok = Issues.close_cycle_day(~D[2026-11-10])
     stub(Date, :utc_today, fn -> ~D[2026-11-12] end)
     {:ok, %{cycles: [cycle | _later]}} = Issues.get_cycles(here)

@@ -83,15 +83,9 @@ defmodule RailCredo.Checks.NoFunctionsInTests do
 
   defp test_file?(filename), do: String.ends_with?(filename, "_test.exs")
 
-  # The statements of a `__block__`, or the lone node wrapped in a list. Used for
-  # both the file's top-level nodes and a module's body.
   defp unwrap_block({:__block__, _meta, statements}), do: statements
   defp unwrap_block(node), do: [node]
 
-  # Flag the `def`/`defp` statements in a top-level module's own body. We
-  # deliberately do not recurse into nested modules - a nested fixture module
-  # (test-double LiveView, embedded schema, decorator target) may define
-  # functions.
   defp check_module_body({:defmodule, _meta, [_alias, [do: body]]}, ctx) do
     body
     |> unwrap_block()

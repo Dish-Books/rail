@@ -251,7 +251,6 @@ defmodule RailWeb.Settings.SlackWorkspacesLive do
     end
   end
 
-  # What the settings page can see of each connection events arrive on, as of when it was loaded.
   defp assign_workspaces(socket) do
     workspaces = Projects.list_slack_workspaces()
 
@@ -267,7 +266,6 @@ defmodule RailWeb.Settings.SlackWorkspacesLive do
   defp socket_status(%SlackWorkspace{}, {:error, reason}), do: "failing (#{inspect(reason)})"
   defp socket_status(%SlackWorkspace{}, :connecting), do: "connecting"
 
-  # Only once the form has been touched, so a fresh one is not all red.
   defp errors(%Ecto.Changeset{action: nil}, _field), do: []
   defp errors(changeset, field), do: changeset.errors |> Keyword.get_values(field) |> Enum.map(&elem(&1, 0))
 end

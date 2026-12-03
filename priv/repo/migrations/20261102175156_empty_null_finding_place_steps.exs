@@ -1,7 +1,6 @@
 defmodule Rail.Repo.Migrations.EmptyNullFindingPlaceSteps do
   use Ecto.Migration
 
-  # A place saved with null steps loads as nil and crashes the finding page and Send, so those read as none.
   def up do
     execute """
     UPDATE findings
@@ -16,6 +15,5 @@ defmodule Rail.Repo.Migrations.EmptyNullFindingPlaceSteps do
     """
   end
 
-  # A null and `[]` read the same to a person, so there is nothing to put back.
   def down, do: :ok
 end

@@ -33,8 +33,6 @@ defmodule Rail.Mcp.Utils.RunToolQaPlanTest do
     assert {:ok, %{checks: [%{key: "bill-saves"}, %{key: "totals"}]}} = Pipeline.read_qa_checklist(task)
   end
 
-  # An outcome in the plan is not a check anybody ran, and neither is an entry
-  # that is not a check at all.
   test "only what a pass may state is taken off what arrived", %{task: task} do
     assert {:ok, _written} =
              run_tool_qa_plan(
@@ -51,8 +49,6 @@ defmodule Rail.Mcp.Utils.RunToolQaPlanTest do
     assert {:ok, %{checks: [%{key: "totals", outcome: :pending}]}} = Pipeline.read_qa_checklist(task)
   end
 
-  # A pass reads the receipt, not the file, so a receipt that says "mark each one
-  # as you run it" is what sends it round the whole list a second time.
   test "the rows an earlier pass answered are named as answered", %{task: task} do
     plan = %{
       "checks" => [
@@ -80,7 +76,6 @@ defmodule Rail.Mcp.Utils.RunToolQaPlanTest do
     refute written =~ "Run these"
   end
 
-  # A refusal is the agent's to put right on the next call, so it says which row.
   test "a list Rail cannot use is refused naming the row, and nothing is written", %{task: task} do
     checks = [%{"key" => "fine", "title" => "Fine"}, %{"title" => "No key on this one"}]
 

@@ -49,11 +49,9 @@ defmodule Rail.Pipeline.Actions.SendPlanCommentsTest do
 
   setup %{project: project} do
     stub(Git, :read_default_branch_file, fn _project, path -> {:error, "fatal: path '#{path}' does not exist"} end)
-    stub(Git, :get_or_create_worktree, fn _project, task -> {:ok, task.worktree_path} end)
+    stub(Git, :get_or_create_checkout, fn _project, task -> {:ok, task.checkout_path} end)
     test_pid = self()
 
-    # A message to an idle Plan resumes it in the background, which each test that sends one waits for, so it never
-    # outlives the test's stubs.
     stub(Tools, :start_os_process, fn spawned, _argv ->
       send(test_pid, {:resumed, spawned.id})
       {:ok, %OsProcess{run: spawned}}
@@ -63,21 +61,12 @@ defmodule Rail.Pipeline.Actions.SendPlanCommentsTest do
 
     {:ok, issue} = Issues.create_issue(system_scope(), project, %{title: "Issue", description: "Plan Comments"})
     {:ok, task} = Pipeline.create_task(issue, :plan)
-    # Git is stubbed, so the worktree is only ever looked for: a plain directory stands in for it.
-    worktree_path = Path.join(System.tmp_dir!(), "rail_spc_wt_#{System.unique_integer([:positive])}")
-    File.mkdir_p!(worktree_path)
-    on_exit(fn -> File.rm_rf(worktree_path) end)
-    {:ok, task} = Pipeline.update_task(task, %{worktree_path: worktree_path})
-    dir = Path.join(task.scratch_path, "design")
-    File.mkdir_p!(dir)
-    on_exit(fn -> File.rm_rf(task.scratch_path) end)
-
-    File.write!(
-      Path.join(dir, "manifest.json"),
-      ~s({"options": [{"key": "waiting-lanes", "title": "Lanes by what they wait on"}]})
-    )
-
-    File.write!(Path.join(dir, "picked"), "waiting-lanes")
+    checkout_path = Path.join(System.tmp_dir!(), "rail_spc_wt_#{System.unique_integer([:positive])}")
+    Enum.each([checkout_path, checkout_path <> ".git"], &File.mkdir_p!/1)
+    on_exit(fn -> File.rm_rf(checkout_path) end)
+    {:ok, task} = Pipeline.update_task(task, %{checkout_path: checkout_path})
+    stub_bucket()
+    put_design(task, [%{key: "waiting-lanes", title: "Lanes by what they wait on"}], picked: "waiting-lanes")
 
     {:ok, run} =
       Pipeline.create_run(%{
@@ -117,7 +106,6 @@ defmodule Rail.Pipeline.Actions.SendPlanCommentsTest do
       task: task,
       role: role,
       run: run,
-      dir: dir,
       attrs: attrs,
       ada: user_scope(user: ada),
       grace: user_scope(user: grace)
@@ -144,7 +132,6 @@ defmodule Rail.Pipeline.Actions.SendPlanCommentsTest do
     assert {:ok, :sent, %Run{}} = Pipeline.send_plan_comments(ada, run)
     assert_receive {:resumed, _run_id}
 
-    # The resume says what it sent along with the comments.
     {sent, [picked]} = run |> Pipeline.list_run_events() |> Enum.map(& &1.line) |> Enum.split(-1)
     assert picked == "[rail] Sent with the pick: Lanes by what they wait on (waiting-lanes)."
 
@@ -472,5 +459,73 @@ defmodule Rail.Pipeline.Actions.SendPlanCommentsTest do
     assert on_output =~ "On the output:"
     assert [%PlanComment{status: :sent}] = Repo.all(PlanComment)
     assert [] = Repo.all(from o in Observation, where: o.task_id == ^task.id)
+  end
+
+  test "a comment's pictures are named in its part of the message and go along as attachments, in order", %{
+    task: task,
+    run: run,
+    ada: ada,
+    attrs: attrs
+  } do
+    {:ok, _ticket} = Pipeline.save_plan(task, %{title: "Lanes", description: "- Group by project."})
+
+    {:ok, %{images: [design_picture]}} =
+      Pipeline.create_plan_comment(ada, run, attrs, [%{name: "lane.png", data: "lane"}])
+
+    {:ok, %{id: ticket_id, images: [first, second]}} =
+      Pipeline.create_plan_comment(ada, run, Map.merge(@line, %{target: :ticket, body: ""}), [
+        %{name: "a.png", data: "a"},
+        %{name: "b.jpg", data: "b"}
+      ])
+
+    assert {:ok, :sent, %Run{}} = Pipeline.send_plan_comments(ada, run)
+    assert_receive {:resumed, _run_id}
+
+    lines = run |> Pipeline.list_run_events() |> Enum.map(& &1.line)
+    tag = "[human:#{ada.user.id}] "
+    text = lines |> Enum.filter(&String.starts_with?(&1, tag)) |> Enum.map_join("\n", &String.replace_prefix(&1, tag, ""))
+
+    assert text ==
+             """
+             2 comments on the design and the ticket
+
+             On Lanes by what they wait on (waiting-lanes):
+
+             1. `#group-by-project` "Group by project"
+             > Turn this on by default.
+             With the picture #{design_picture}, attached below.
+
+             On the ticket:
+
+             2. Item 1
+             | Group by project.
+             The comment is in the pictures #{first}, #{second}, attached below.\
+             """
+
+    image_tag = "[human-image:#{ada.user.id}] "
+
+    assert for(line <- lines, String.starts_with?(line, image_tag), do: line) ==
+             Enum.map([design_picture, first, second], &(image_tag <> &1))
+
+    assert %{sections: [%{comments: [design]}, %{comments: [ticket]}]} = PlanComment.parse_message(text)
+    assert %{body: "Turn this on by default.", images: [^design_picture]} = design
+    assert %{body: "", images: [^first, ^second], text: "Group by project."} = ticket
+    refute Repo.exists?(from o in Observation, where: o.source_id == ^ticket_id)
+  end
+
+  test "a queued round with pictures handed back takes its picture lines with it", %{
+    task: task,
+    run: run,
+    ada: ada,
+    attrs: attrs
+  } do
+    {:ok, _design} = Pipeline.create_plan_comment(ada, run, attrs, [%{name: "lane.png", data: "lane"}])
+    {:ok, running} = Pipeline.update_run(run, %{status: :running})
+    {:ok, :queued, _run} = Pipeline.send_message(ada, running, "Typed too.")
+    {:ok, :queued, queued} = Pipeline.send_plan_comments(ada, running)
+    assert queued.pending_chat =~ "[Attached image, open it with Read: #{task.scratch_path}/attachments/"
+
+    assert {:ok, _stopped, "Typed too."} = Pipeline.stop_run(ada, running)
+    assert [%PlanComment{status: :unsent, images: [_picture]}] = Pipeline.list_plan_comments(ada, task)
   end
 end

@@ -10,7 +10,6 @@ defmodule Rail.Tools.Actions.RecordVoiceOverTest do
     %{directory: directory}
   end
 
-  # A second of 24 kHz 16-bit mono is 48,000 bytes.
   test "speaks each line into a clip of its own and says how long each runs", %{directory: directory} do
     stub(Speech, :synthesize, fn
       "Starting on the bills page" -> {:ok, :binary.copy(<<0>>, 48_000)}
@@ -24,7 +23,6 @@ defmodule Rail.Tools.Actions.RecordVoiceOverTest do
     assert byte_size(File.read!(Path.join([directory, "narration", "1.pcm"]))) == 24_000
   end
 
-  # Half a voice-over is worse than none, so a line that cannot be spoken leaves no clips at all.
   test "a line that cannot be spoken is the error, with no clips left behind", %{directory: directory} do
     stub(Speech, :synthesize, fn
       "First" -> {:ok, "pcm"}

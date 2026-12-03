@@ -22,7 +22,6 @@ defmodule Rail.Roles.Utils.LoadPrompts do
 
     with {:ok, text} <- Git.read_default_branch_file(project, path),
          false <- String.trim(text) == "" do
-      # One trailing newline is the file's own, not the prompt's.
       %{role | system_prompt: String.replace_suffix(text, "\n", ""), prompt_path: path}
     else
       _missing_or_blank -> role

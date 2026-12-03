@@ -15,14 +15,13 @@ defmodule RailWeb.LearningsLiveTest do
   alias Rail.Pipeline.Schemas.PlanCommentCapture
   alias Rail.Projects
   alias Rail.Repo
+  alias Rail.Support
+  alias Rail.Support.Schemas.ChatMessage
   alias Rail.Users
 
-  # Stubbed, never called, so it is named rather than imported.
   @clock RailWeb.Utils.MonotonicMs
 
   setup %{conn: conn, project: project} do
-    # A role's prompt is read from the project's clone, which another test may have made, so reading it here
-    # would spawn git: these see no prompt file on the default branch, as when there is no clone.
     stub(Rail.Git, :read_default_branch_file, fn _project, path -> {:error, "fatal: path '#{path}' does not exist"} end)
 
     id = System.unique_integer([:positive])
@@ -259,6 +258,43 @@ defmodule RailWeb.LearningsLiveTest do
     assert has_element?(view, "#learnings-empty", "No rules match these filters")
   end
 
+  test "a support rule waits in its chat, so To review neither counts nor lists it", %{conn: conn, project: project} do
+    app_id = "app_#{System.unique_integer([:positive])}"
+
+    Req.Test.stub(Rail.Intercom, fn
+      %{request_path: "/me"} = conn ->
+        Req.Test.json(conn, %{"app" => %{"id_code" => app_id}})
+
+      %{request_path: "/conversations/92"} = conn ->
+        Req.Test.json(conn, %{
+          "id" => "92",
+          "updated_at" => 1_790_000_100,
+          "created_at" => 1_790_000_000,
+          "state" => "open",
+          "source" => %{"id" => "s92", "author" => %{"type" => "user", "name" => "Maya"}, "body" => "<p>Export?</p>"}
+        })
+    end)
+
+    {:ok, workspace} =
+      Support.create_intercom_workspace(system_scope(), project, %{
+        "name" => "Acme Support",
+        "access_token" => "tok",
+        "client_id" => "cid",
+        "client_secret" => "secret"
+      })
+
+    {:ok, conversation} = Support.sync_intercom_conversation(workspace, "92")
+    line = Repo.insert!(%ChatMessage{conversation_id: conversation.id, author: :agent, text: "Proposed it."})
+    rule = %{"key" => "print", "title" => "No printing", "rule" => "Never offer printing.", "kind" => "product"}
+    {:ok, %{added: [_proposal]}} = Learnings.save_support_proposals(conversation, line, [rule])
+
+    {:ok, view, _html} = live(conn, ~p"/learnings")
+
+    assert has_element?(view, "#learnings-empty", "Nothing to review")
+    assert has_element?(view, "#learnings-segment-review span.text-amber-600", "0")
+    refute render(view) =~ "Never offer printing."
+  end
+
   test "approving a proposal applies it and opens the next, and a second approval is refused", %{
     conn: conn,
     project: project
@@ -303,7 +339,6 @@ defmodule RailWeb.LearningsLiveTest do
     assert has_element?(view, "#learnings-error", "Someone already decided this proposal.")
   end
 
-  # The second click of a double click lands on the proposal the queue moved to, which nobody has read.
   test "a double click on Approve or Reject decides only the proposal that was open", %{conn: conn, project: project} do
     stub(@clock, :monotonic_ms, fn -> 0 end)
 
@@ -321,7 +356,6 @@ defmodule RailWeb.LearningsLiveTest do
     assert %LearningProposal{status: :approved} = Repo.reload!(first)
     assert %LearningProposal{status: :pending} = Repo.reload!(second)
 
-    # The clock has moved past the double-click window.
     stub(@clock, :monotonic_ms, fn -> 1_000 end)
     view |> element("#reject-proposal-button") |> render_click()
     view |> element("#reject-proposal-button") |> render_click()
@@ -519,8 +553,7 @@ defmodule RailWeb.LearningsLiveTest do
         github_repo: "example/hidden-lrn",
         github_installation_id: 1,
         default_branch: "main",
-        key: "HIDLRN",
-        clone_path: "/tmp/repos/hidden"
+        key: "HIDLRN"
       })
 
     rule = learning(hidden, %{rule: "Hidden rule", kind: :convention})
@@ -744,8 +777,7 @@ defmodule RailWeb.LearningsLiveTest do
         github_repo: "example/keep-rule",
         github_installation_id: 1,
         default_branch: "main",
-        key: "KPR",
-        clone_path: "/tmp/repos/keep-rule"
+        key: "KPR"
       })
 
     {:ok, _user} = Users.update_user(system_scope(), user, %{project_ids: [granted.id, project.id]})
@@ -758,7 +790,6 @@ defmodule RailWeb.LearningsLiveTest do
 
     {:ok, view, _html} = live(conn, ~p"/learnings/#{rule.id}")
 
-    # The other tab's ruling lands before its broadcast does.
     Repo.update_all(from(p in LearningProposal, where: p.id == ^override.id), set: [status: :rejected])
     view |> element("#keep-rule-button") |> render_click()
     assert has_element?(view, "#learnings-error", "Someone already decided this proposal.")

@@ -25,7 +25,6 @@ defmodule Rail.Pipeline.Actions.DiscardTask do
     clear_branch(scope, task, fn %Task{} -> :ok end, &wipe(scope, &1))
   end
 
-  # Files and runs cannot be rolled back, so they go first; a task left with no runs can be discarded again.
   defp wipe(scope, %Task{issue: issue} = task) do
     :ok = Pipeline.purge_task(task)
 
@@ -38,11 +37,9 @@ defmodule Rail.Pipeline.Actions.DiscardTask do
         reset
       end)
 
-    # A finished ticket keeps its status, so the issue page is told its task is gone on its own.
     Phoenix.PubSub.broadcast(Rail.PubSub, "issues", {:issue_changed, issue.id})
     broadcast_pipeline_changed(task)
     Phoenix.PubSub.broadcast(Rail.PubSub, "sandboxes", :sandboxes_changed)
-    # An adopted pull request is closed now, so the issue lets its link go and offers Plan.
     if is_integer(reset.pr_number), do: Issues.link_pull_request(scope, reset)
     {:ok, task}
   end

@@ -16,7 +16,6 @@ defmodule Rail.Workflows.Actions.SyncWorkflowsTest do
   """
 
   setup do
-    # The files on the project's fetched default branch, as `Rail.Git` lists and reads them.
     branch = start_supervised!({Agent, fn -> %{} end})
 
     stub(Git, :list_default_branch_files, fn _project, ".rail/workflows" ->
@@ -28,7 +27,6 @@ defmodule Rail.Workflows.Actions.SyncWorkflowsTest do
            do: {:error, "fatal: path '#{path}' does not exist in 'refs/remotes/origin/main'"}
     end)
 
-    # Merges `files` to the default branch, writing nil as a removal.
     merge = fn files ->
       Agent.update(branch, fn merged ->
         Enum.reduce(files, merged, fn
@@ -38,7 +36,6 @@ defmodule Rail.Workflows.Actions.SyncWorkflowsTest do
       end)
     end
 
-    # 2026-10-12 is a Monday.
     stub(DateTime, :utc_now, fn -> ~U[2026-10-12 08:00:00.000000Z] end)
     Phoenix.PubSub.subscribe(Rail.PubSub, "workflows")
 
@@ -81,7 +78,6 @@ defmodule Rail.Workflows.Actions.SyncWorkflowsTest do
     assert log =~ "Test Project's .rail/workflows/broken.yaml is invalid, so it starts nothing: schedule is not a cron"
     assert {:ok, [%Workflow{definition: nil, next_run_at: nil}]} = Workflows.list_workflows(system_scope(), [])
 
-    # Other async tests log too, so only this file's warning is looked for.
     refute capture_log(fn -> assert {:ok, 0} = Workflows.sync_workflows(project) end) =~ "broken.yaml"
 
     merge.(%{".rail/workflows/broken.yaml" => @weekly})
@@ -163,16 +159,14 @@ defmodule Rail.Workflows.Actions.SyncWorkflowsTest do
              Workflows.list_workflows(system_scope(), [])
   end
 
-  # A project of its own, since other tests announce changes to the seeded one.
-  test "a sync that changes nothing writes and broadcasts nothing", %{project: seeded, merge: merge} do
+  test "a sync that changes nothing writes and broadcasts nothing", %{merge: merge} do
     {:ok, %{id: project_id} = project} =
       Projects.create_project(system_scope(), %{
         name: "Quiet workflows",
         github_repo: "example/quiet-workflows",
         github_installation_id: 1,
         default_branch: "main",
-        key: "QWF",
-        clone_path: seeded.clone_path
+        key: "QWF"
       })
 
     merge.(%{".rail/workflows/dependency-updates.yml" => @weekly})

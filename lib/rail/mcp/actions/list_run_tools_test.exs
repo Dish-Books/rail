@@ -120,7 +120,6 @@ defmodule Rail.Mcp.Actions.ListRunToolsTest do
              Mcp.list_run_tools(%RunContext{role: %Role{mcp_tools: []}, user: nil})
   end
 
-  # The subagents carry no tool list, so this is every tool they inherit.
   test "a Plan run lists its browser, Rail's save tools and the proxied tools its role allows", %{user: user} do
     context = %RunContext{role: %Role{stage: :plan, mcp_tools: ["lrt_linear__get_issue"]}, user: user}
 
@@ -131,6 +130,7 @@ defmodule Rail.Mcp.Actions.ListRunToolsTest do
               %{"name" => "browser_close"},
               %{"name" => "save_design_option"},
               %{"name" => "save_plan"},
+              %{"name" => "support_read"},
               %{"name" => "ask_questions"},
               %{"name" => "knowledge_search"},
               %{"name" => "search_issues"},

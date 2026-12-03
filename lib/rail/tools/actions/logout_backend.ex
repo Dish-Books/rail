@@ -2,6 +2,7 @@ defmodule Rail.Tools.Actions.LogoutBackend do
   @moduledoc false
 
   import Rail.Tools.Utils.BackendEnv
+  import Rail.Tools.Utils.WithCredentials
 
   alias Rail.Repo
   alias Rail.Tools
@@ -18,13 +19,14 @@ defmodule Rail.Tools.Actions.LogoutBackend do
   }
 
   @doc """
-  Signs a backend out of the account in its config directory, and records it as
-  signed out straight away: nothing the last probe read about that account
-  still holds, and waiting on a fresh probe would leave it showing meanwhile.
+  Signs a backend out of the account stored on it, and records it as signed out straight away: nothing the last probe
+  read about that account still holds, and waiting on a fresh probe would leave it showing meanwhile.
   """
   def logout_backend(_scope, %Backend{} = backend) do
-    case Tools.run(backend.executable_path, ["auth", "logout"], timeout: 20_000, env: backend_env(backend)) do
-      {_output, 0} -> backend |> Backend.usage_changeset(@signed_out) |> Repo.update()
+    logout = fn -> Tools.run(backend.executable_path, ["auth", "logout"], timeout: 20_000, env: backend_env(backend)) end
+
+    case with_credentials(backend, logout) do
+      {_output, 0} -> Backend |> Repo.get!(backend.id) |> Backend.usage_changeset(@signed_out) |> Repo.update()
       {output, status} when is_integer(status) -> {:error, String.trim(output)}
       {:error, reason} -> {:error, reason}
     end

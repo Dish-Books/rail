@@ -9,19 +9,11 @@ defmodule RailWeb.Hooks.NavHookTest do
   alias Rail.Projects
   alias Rail.Repo
   alias Rail.Roles
-  alias Rail.Scope
-  alias Rail.Todos
-  alias Rail.Todos.Schemas.Todo
   alias Rail.Tools.Schemas.Backend
   alias Rail.Triage
   alias Rail.Users
 
   setup %{conn: conn, project: project} do
-    # Roles are read with their prompts from the default branch, a triage pass checks it out, and a task page reads
-    # its branch, all through Rail.Git. No project here has a clone, so these answer as git would for none: no
-    # .rail/prompts, and a branch it cannot read.
-    stub(Git, :checkout_detached_worktree, fn _project, worktree_path -> {:ok, worktree_path} end)
-    stub(Git, :remove_worktree, fn _clone_path, _worktree_path -> :ok end)
     stub(Git, :read_default_branch_file, fn _project, path -> {:error, "fatal: path '#{path}' does not exist"} end)
     stub(Git, :list_default_branch_paths, fn _project, paths -> if paths == [], do: MapSet.new() end)
 
@@ -36,7 +28,6 @@ defmodule RailWeb.Hooks.NavHookTest do
         github_installation_id: 13_120,
         key: "OTHNH",
         default_branch: "main",
-        clone_path: "/tmp/repos/nav-hook-other",
         active: true
       })
 
@@ -81,34 +72,6 @@ defmodule RailWeb.Hooks.NavHookTest do
       other_issue: other_issue,
       other_task: other_task
     }
-  end
-
-  test "opens the to-dos panel as the page connects when this browser left it open", %{conn: conn} do
-    open_conn = put_connect_params(conn, %{"todos_open" => true, "time_zone" => "Asia/Tokyo"})
-    assert {:ok, view, _html} = live(open_conn, ~p"/issues")
-
-    assert has_element?(view, "#todos-sheet")
-    assert has_element?(view, "#todos-footer", "Nothing checked off today")
-    # An open panel comes in with the page, so the field leaves the focus where the page puts it.
-    refute has_element?(view, "#todo-body-0[phx-mounted]")
-
-    assert {:ok, view, _html} = live(put_connect_params(conn, %{"time_zone" => "Asia/Tokyo"}), ~p"/issues")
-    refute has_element?(view, "#todos-sheet")
-    assert has_element?(view, "#todos-button[aria-expanded=false]")
-  end
-
-  test "hands a change to this person's to-dos on to the panel, and other messages on to the page",
-       %{conn: conn, user: user} do
-    assert {:ok, view, _html} = live(put_connect_params(conn, %{"todos_open" => true}), ~p"/issues")
-    assert has_element?(view, "#todos-empty")
-
-    {:ok, %Todo{id: todo_id}} = Todos.create_todo(Scope.for_user(user), %{"body" => "From another tab"}, :last)
-
-    eventually(fn -> assert has_element?(view, "#todo-#{todo_id}") end)
-
-    # IssuesLive's own messages still reach it.
-    send(view.pid, {:issue_comments_changed, "iss_elsewhere"})
-    assert render(view) =~ "From another tab"
   end
 
   test "handles switcher and theme events", %{conn: conn, project: project} do
@@ -217,7 +180,6 @@ defmodule RailWeb.Hooks.NavHookTest do
     } do
       {:ok, user} = Users.update_user(system_scope(), user, %{project_ids: [project.id]})
 
-      # The attention badge counts what waits on the user looking, so both issues are theirs.
       for issue_id <- [issue.id, other_task.issue_id] do
         Issue |> Repo.get!(issue_id) |> Ecto.Changeset.change(owner_user_id: user.id) |> Repo.update!()
       end

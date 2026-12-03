@@ -150,7 +150,6 @@ defmodule RailWeb.Components.PlanCards do
   attr :on, :map, required: true
   attr :target, :any, required: true
 
-  # A reviewed card is its header alone, so the comments on its other lines are drawn under it, each naming its line.
   defp card(assigns) do
     ~H"""
     <div
@@ -313,7 +312,6 @@ defmodule RailWeb.Components.PlanCards do
   attr :class, :any, default: nil
   slot :inner_block
 
-  # A line given nothing to show draws what its kind does.
   defp line(%{inner_block: []} = assigns) do
     ~H"""
     <.commentable_line
@@ -366,7 +364,6 @@ defmodule RailWeb.Components.PlanCards do
     """
   end
 
-  # Read as the card read when it was marked, so a revision to it reads revised rather than reviewed.
   defp state(_card, nil), do: nil
 
   defp state(card, reviewed) do
@@ -392,7 +389,6 @@ defmodule RailWeb.Components.PlanCards do
       "Grouped by where the code goes. Files this task changed open in Diff, and others link to " <>
         "#{project.default_branch} on GitHub."
 
-  # Without the default branch's paths a card cannot tell New from Changed, so a group counts its files instead.
   defp groups(%{default_paths: nil, groups: groups} = assigns) do
     Enum.map(groups, fn group ->
       cards =
@@ -424,7 +420,6 @@ defmodule RailWeb.Components.PlanCards do
     end
   end
 
-  # The task's own change to a file is what a reader wants beside its card, so the Diff wins over GitHub.
   defp link(card, %{diff_paths: diff_paths, default_paths: default_paths, project: project}) do
     cond do
       diff_paths && MapSet.member?(diff_paths, card.path) ->
@@ -441,13 +436,11 @@ defmodule RailWeb.Components.PlanCards do
     end
   end
 
-  # A path is the plan's text, so a `#` or `?` in it stays part of the path rather than ending the URL's.
   defp encode(path), do: URI.encode(path, &(&1 == ?/ or URI.char_unreserved?(&1)))
 
   defp count_label(1, one, _many), do: "1 #{one}"
   defp count_label(count, _one, many), do: "#{count} #{many}"
 
-  # A sketch's and signatures' lines are drawn as code by the card itself.
   defp layout(%{kind: :table_row}), do: :table_row
   defp layout(_line), do: :text
 end

@@ -36,18 +36,15 @@ defmodule Rail.Pipeline.Actions.AskQuestions do
     |> Ecto.Changeset.validate_change(:options, fn :options, options ->
       if Enum.all?(options, &is_binary/1), do: [], else: [options: "must be a list of text"]
     end)
-    # A non-text option already made the changeset invalid; the filter only keeps the trim from raising on it.
     |> Ecto.Changeset.update_change(:options, &for(o <- &1, is_binary(o), String.trim(o) != "", do: String.trim(o)))
   end
 
-  # An agent's call can hold anything, so an entry that is not a question is refused like a blank one.
   defp changeset(%Run{}, _not_a_map) do
     %Question{}
     |> Ecto.Changeset.change()
     |> Ecto.Changeset.add_error(:question, "must be an object with a prompt")
   end
 
-  # The run is locked so two calls landing at once cannot both file the same prompt.
   defp file(%Run{id: run_id}, changesets) do
     Repo.one!(from r in Run, where: r.id == ^run_id, lock: "FOR UPDATE")
 
@@ -62,7 +59,6 @@ defmodule Rail.Pipeline.Actions.AskQuestions do
     {fresh, repeated, _seen} = Enum.reduce(changesets, {[], [], MapSet.new(Map.keys(held))}, &sort_out/2)
     now = DateTime.utc_now()
 
-    # A round is read back by inserted_at, so each row is a microsecond after the one asked before it.
     rows =
       for {changeset, offset} <- fresh |> Enum.reverse() |> Enum.with_index() do
         at = DateTime.add(now, offset, :microsecond)

@@ -32,6 +32,10 @@ defmodule RailWeb.Router do
     plug RailWeb.UserAuth, {:require_tab, :triage}
   end
 
+  pipeline :require_support_tab do
+    plug RailWeb.UserAuth, {:require_tab, :support}
+  end
+
   pipeline :api do
     plug :accepts, ["json"]
   end
@@ -41,7 +45,6 @@ defmodule RailWeb.Router do
     plug RailWeb.Plugs.McpRunAuth
   end
 
-  # No `accepts`: the MCP transport's event-stream GET asks for text/event-stream.
   pipeline :mcp do
     plug RailWeb.Plugs.OAuth
   end
@@ -53,7 +56,13 @@ defmodule RailWeb.Router do
     post "/intercom", IntercomWebhookController, :handle
   end
 
-  # Before `/mcp`, whose forward would otherwise take it.
+  scope "/sandbox", RailWeb do
+    get "/socket", SandboxSocketController, :connect
+    get "/socket/host", SandboxSocketController, :host
+    get "/socket/host/archive", SandboxSocketController, :archive
+    get "/socket/host/ssh-ca", SandboxSocketController, :ssh_ca
+  end
+
   scope "/mcp/internal", RailWeb do
     pipe_through :mcp_internal
 
@@ -131,7 +140,6 @@ defmodule RailWeb.Router do
 
     get "/settings", SettingsRedirectController, :index
     get "/project-selection", ProjectSelectionController, :select
-    get "/todos/export", TodoExportController, :export
 
     live_session :require_authenticated_user,
       on_mount: [
@@ -141,6 +149,8 @@ defmodule RailWeb.Router do
       live "/", OverviewLive
       live "/issues", IssuesLive
       live "/issues/:id", IssueLive
+      live "/initiatives", InitiativesLive
+      live "/initiatives/:id", InitiativeLive
       live "/learnings", LearningsLive, :index
       live "/learnings/proposals/:id", LearningsLive, :proposal
       live "/learnings/:id", LearningsLive, :rule
@@ -163,12 +173,15 @@ defmodule RailWeb.Router do
         NavHook
       ] do
       live "/settings/projects", Settings.ProjectsLive
+      live "/settings/projects/new", Settings.ProjectLive, :new
+      live "/settings/projects/:id", Settings.ProjectLive, :edit
       live "/settings/slack-workspaces", Settings.SlackWorkspacesLive
       live "/settings/intercom-workspaces", Settings.IntercomWorkspacesLive
       live "/settings/users", Settings.UsersLive
       live "/settings/roles", Settings.RolesLive
       live "/settings/backends", Settings.BackendsLive
       live "/settings/mcp-servers", Settings.McpServersLive
+      live "/settings/hosts", Settings.HostsLive
     end
   end
 
@@ -176,6 +189,7 @@ defmodule RailWeb.Router do
     pipe_through [:browser, :require_authenticated_user, :require_issues_tab]
 
     get "/issues/:issue_id/assets/*path", IssueAssetController, :show
+    get "/issues/:id/chat-images/:name", ChatImageController, :issue
     get "/tasks/:task_id/design/:key", DesignController, :show
     get "/tasks/:task_id/design/:key/screenshot", DesignController, :screenshot
     get "/tasks/:task_id/demo/video", DemoController, :video
@@ -189,6 +203,13 @@ defmodule RailWeb.Router do
     pipe_through [:browser, :require_authenticated_user, :require_triage_tab]
 
     get "/triage/messages/:message_id/images/:file_id", TriageImageController, :show
+    get "/triage/:id/chat-images/:name", ChatImageController, :triage
+  end
+
+  scope "/", RailWeb do
+    pipe_through [:browser, :require_authenticated_user, :require_support_tab]
+
+    get "/support/:id/chat-images/:name", ChatImageController, :support
   end
 
   scope "/" do

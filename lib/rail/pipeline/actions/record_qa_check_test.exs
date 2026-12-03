@@ -3,6 +3,7 @@ defmodule Rail.Pipeline.Actions.RecordQaCheckTest do
 
   alias Rail.Issues
   alias Rail.Pipeline
+  alias Rail.Pipeline.Schemas.QaChecklist
 
   setup %{project: project} do
     scope = system_scope()
@@ -28,8 +29,6 @@ defmodule Rail.Pipeline.Actions.RecordQaCheckTest do
              Pipeline.read_qa_checklist(task)
   end
 
-  # A pass that comes back to a row it already ran says so rather than being told
-  # it has had its turn.
   test "a row can be marked again", %{task: task} do
     {:ok, _first} = Pipeline.record_qa_check(task, "totals", "fail", "off by a cent")
 
@@ -52,7 +51,7 @@ defmodule Rail.Pipeline.Actions.RecordQaCheckTest do
   end
 
   test "there is nothing to mark before a checklist is written", %{task: task} do
-    File.rm!(Path.join([task.scratch_path, "qa", "checklist.json"]))
+    Repo.delete_all(from(c in QaChecklist, where: c.task_id == ^task.id))
 
     assert {:error, :qa_checklist_not_found} = Pipeline.record_qa_check(task, "totals", "pass")
   end

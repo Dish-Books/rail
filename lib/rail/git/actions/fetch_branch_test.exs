@@ -16,9 +16,13 @@ defmodule Rail.Git.Actions.FetchBranchTest do
     repo = create_temp_git_repo()
     git!(repo, ["remote", "add", "origin", remote])
 
-    # A task's clone being made: the project's clone is somewhere else, and is never written.
-    clone = create_temp_git_repo(prefix: "rail_fetch_branch_project")
-    project = %Project{github_installation_id: 47_062, default_branch: "main", clone_path: clone}
+    project = %Project{
+      id: "prj_fetch_branch_#{System.unique_integer([:positive])}",
+      github_installation_id: 47_062,
+      default_branch: "main"
+    }
+
+    clone = create_temp_git_repo(dir: Project.clone_path(project))
     %{project: project, remote: remote, repo: repo, clone: clone}
   end
 

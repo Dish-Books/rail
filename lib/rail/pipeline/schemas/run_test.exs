@@ -2,6 +2,7 @@ defmodule Rail.Pipeline.Schemas.RunTest do
   use Rail.DataCase, async: true
 
   alias Rail.Issues.Schemas.Issue
+  alias Rail.Pipeline.Schemas.CoderabbitReview
   alias Rail.Pipeline.Schemas.Question
   alias Rail.Pipeline.Schemas.Round
   alias Rail.Pipeline.Schemas.Run
@@ -58,8 +59,6 @@ defmodule Rail.Pipeline.Schemas.RunTest do
     assert "is already set and cannot be changed" in errors_on(changeset).conversation_id
   end
 
-  # A run waiting in line for its sandbox is in flight: nothing may approve, update the branch or
-  # clean up under it, and a message typed now waits for it.
   test "running?/1 is true for a run that is executing or waiting for resources" do
     assert Run.running?(%Run{status: :running})
     assert Run.running?(%Run{status: :waiting_for_resources})
@@ -137,12 +136,10 @@ defmodule Rail.Pipeline.Schemas.RunTest do
     assert Run.has_started?(started_with_conv)
     assert Run.can_chat?(started_with_conv)
 
-    # A conversation is not a start: a run that never ran cannot be resumed.
     conv_without_start = %Run{started_at: nil, conversation_id: "sess-456"}
     refute Run.has_started?(conv_without_start)
     refute Run.can_chat?(conv_without_start)
 
-    # A working run takes a message to queue before it has recorded its conversation.
     working_no_conv = %Run{status: :running, started_at: DateTime.utc_now(), conversation_id: nil}
     assert Run.can_chat?(working_no_conv)
 
@@ -238,8 +235,6 @@ defmodule Rail.Pipeline.Schemas.RunTest do
     assert Run.needs_attention?(failed)
   end
 
-  # A run that ended without concluding is resolved the same way a failed one is,
-  # by a message, so it waits in the same place.
   test "a run that stopped without concluding is waiting too" do
     stopped = %Run{
       status: :finished,
@@ -250,7 +245,6 @@ defmodule Rail.Pipeline.Schemas.RunTest do
     assert Run.needs_attention?(stopped)
   end
 
-  # The review agent waits on the round's checks, so one that failed or stopped waits on whoever retries it.
   test "a check run at Review waits on a human once it failed or stopped, and not once it is done" do
     task = %Task{stage: :review, merged_at: nil, issue: %Issue{}}
 
@@ -288,8 +282,18 @@ defmodule Rail.Pipeline.Schemas.RunTest do
     refute Run.needs_attention?(running)
   end
 
-  # Review is worked by the Review lead, whose finished round waits on the findings being ruled.
   test "a done Review lead run is waiting on its findings being ruled" do
+    done = %Run{
+      status: :finished,
+      stage_outcome: :done,
+      role: %Role{stage: :review_lead},
+      task: %Task{stage: :review, merged_at: nil, issue: %Issue{}, coderabbit_reviews: []}
+    }
+
+    assert Run.needs_attention?(done)
+  end
+
+  test "a done Review lead run waits on nobody while CodeRabbit has yet to answer, though a failed one still does" do
     done = %Run{
       status: :finished,
       stage_outcome: :done,
@@ -297,10 +301,21 @@ defmodule Rail.Pipeline.Schemas.RunTest do
       task: %Task{stage: :review, merged_at: nil, issue: %Issue{}}
     }
 
-    assert Run.needs_attention?(done)
+    for status <- [:requested, :reviewing] do
+      refute Run.needs_attention?(%{done | task: %{done.task | coderabbit_reviews: [%CoderabbitReview{status: status}]}})
+    end
+
+    answered = %{
+      done.task
+      | coderabbit_reviews: [%CoderabbitReview{status: :done}, %CoderabbitReview{status: :timed_out}]
+    }
+
+    assert Run.needs_attention?(%{done | task: answered})
+
+    reviewing = %{done.task | coderabbit_reviews: [%CoderabbitReview{status: :reviewing}]}
+    assert Run.needs_attention?(%{done | stage_outcome: nil, error: "It went wrong", task: reviewing})
   end
 
-  # Marking ready hands the task to the review queue, so its owner is no longer the one it waits on.
   test "a finished Review run at Finalize needs attention until the task is marked ready, and not after" do
     done = %Run{
       status: :finished,
@@ -335,7 +350,6 @@ defmodule Rail.Pipeline.Schemas.RunTest do
     assert Run.needs_attention?(done)
   end
 
-  # Sending hands the plan to the tech leads, as marking ready hands a task at Finalize to the review queue.
   test "a done Plan run on a plan sent to the tech leads waits on nobody, and one not sent or approved waits" do
     sent = %Round{number: 1, ready_at: DateTime.utc_now()}
 
@@ -432,5 +446,49 @@ defmodule Rail.Pipeline.Schemas.RunTest do
     }
 
     refute Run.needs_attention?(orphaned)
+  end
+
+  test "changeset/2 starts a wait when a run comes to rest, latches done, or fails while not done" do
+    for {run, attrs} <- [
+          {%Run{}, %{status: :finished}},
+          {%Run{status: :running}, %{status: :finished}},
+          {%Run{status: :waiting_for_usage}, %{status: :blocked_on_input}},
+          {%Run{status: :finished}, %{stage_outcome: :done}},
+          {%Run{status: :finished}, %{error: "Exited with code 1"}}
+        ] do
+      assert %DateTime{} = run |> Run.changeset(attrs) |> get_change(:wait_started_at)
+    end
+  end
+
+  test "changeset/2 leaves the wait time alone for a write that starts no wait" do
+    stamped = ~U[2026-11-20 10:00:00.000000Z]
+
+    for {run, attrs} <- [
+          {%Run{}, %{status: :running}},
+          {%Run{status: :waiting_for_resources}, %{status: :starting}},
+          {%Run{status: :finished}, %{status: :running, error: nil}},
+          {%Run{status: :finished, stage_outcome: :done}, %{error: "Exited with code 1"}},
+          {%Run{status: :finished, stage_outcome: :done}, %{stage_outcome: :in_progress}},
+          {%Run{status: :finished, error: "Exited with code 1"}, %{review_on_ci_pass: true}}
+        ] do
+      assert %Run{wait_started_at: ^stamped} =
+               %{run | wait_started_at: stamped} |> Run.changeset(attrs) |> apply_changes()
+    end
+  end
+
+  test "changeset/2 gives a dead process Boot settles, then finishes, one wait time" do
+    now = DateTime.utc_now()
+
+    settled =
+      %Run{status: :running, started_at: DateTime.shift(now, hour: -1)}
+      |> Run.changeset(%{status: :finished, completed_at: now, exit_code: 1, error: "Exited with code 1"})
+      |> apply_changes()
+
+    assert %DateTime{} = stamped = settled.wait_started_at
+
+    assert %Run{wait_started_at: ^stamped} =
+             settled
+             |> Run.changeset(%{status: :finished, completed_at: DateTime.utc_now(), error: "Exited with code 1"})
+             |> apply_changes()
   end
 end
