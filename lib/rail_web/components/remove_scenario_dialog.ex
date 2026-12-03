@@ -46,7 +46,7 @@ defmodule RailWeb.Components.RemoveScenarioDialog do
           {@scenario.title}
         </p>
         <p id="remove-scenario-loses" class="text-slate-600 dark:text-slate-300">
-          {@loses} will be removed with it. They can't be brought back.
+          {@loses} will be removed with it. This can't be undone.
         </p>
         <div class="flex items-center justify-end gap-2 pt-1">
           <.button

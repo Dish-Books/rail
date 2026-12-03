@@ -58,6 +58,7 @@ defmodule Rail.Issues.Actions.WriteTestScenariosTest do
     assert cd == Rail.k8s().seed_checkout
     assert mounts == [folder]
     assert result_path == Path.join(folder, "result.json")
+    refute File.exists?(folder)
 
     assert %Issue{
              testing_state: :testing,
@@ -129,11 +130,20 @@ defmodule Rail.Issues.Actions.WriteTestScenariosTest do
   end
 
   test "an agent that crashes clears both stamps, adds nothing and still reaches Sentry", %{
-    issue: %Issue{id: issue_id} = issue
+    issue: %Issue{id: issue_id} = issue,
+    dir: dir
   } do
-    expect(Tools, :run_agent, fn _role, _argv, _opts -> raise "the agent's process died" end)
+    test = self()
+
+    expect(Tools, :run_agent, fn _role, _argv, _opts ->
+      send(test, {:folder, dir.(issue)})
+      raise "the agent's process died"
+    end)
 
     assert_raise RuntimeError, "the agent's process died", fn -> Issues.write_test_scenarios(issue, "3c9a1f0e2b") end
+
+    assert_received {:folder, folder}
+    refute File.exists?(folder)
 
     assert %Issue{scenarios_requested_at: nil, scenarios_started_at: nil, testing_scenarios: [_kept]} =
              Repo.get!(Issue, issue_id)

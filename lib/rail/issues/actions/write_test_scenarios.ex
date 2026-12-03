@@ -47,13 +47,17 @@ defmodule Rail.Issues.Actions.WriteTestScenarios do
   end
 
   defp run(%Issue{} = issue, sha) do
+    dir = scratch_path(issue)
+
     outcome =
       try do
-        pass(issue, sha)
+        pass(issue, sha, dir)
       rescue
         exception ->
           finish(issue, [])
           reraise exception, __STACKTRACE__
+      after
+        File.rm_rf(dir)
       end
 
     case outcome do
@@ -62,8 +66,7 @@ defmodule Rail.Issues.Actions.WriteTestScenarios do
     end
   end
 
-  defp pass(%Issue{} = issue, sha) do
-    dir = scratch_path(issue)
+  defp pass(%Issue{} = issue, sha, dir) do
     File.rm_rf!(dir)
     File.mkdir_p!(dir)
     File.write!(Path.join(dir, "ticket.md"), "# #{issue.identifier} #{issue.title}\n\n#{issue.description}")

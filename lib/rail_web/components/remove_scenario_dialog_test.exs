@@ -23,7 +23,7 @@ defmodule RailWeb.Components.RemoveScenarioDialogTest do
     assert html |> Floki.find("#remove-scenario-text") |> Floki.text() |> String.trim() == "Open the export"
 
     assert html |> Floki.find("#remove-scenario-loses") |> Floki.text() |> String.trim() ==
-             "Its note and 1 picture will be removed with it. They can't be brought back."
+             "Its note and 1 picture will be removed with it. This can't be undone."
 
     assert Floki.attribute(html, "#confirm-remove-scenario", "phx-click") == ["confirm_remove_scenario"]
     assert Floki.attribute(html, "#confirm-remove-scenario", "phx-value-scenario_id") == [scenario.id]
