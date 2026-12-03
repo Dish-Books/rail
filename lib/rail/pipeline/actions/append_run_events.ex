@@ -16,12 +16,13 @@ defmodule Rail.Pipeline.Actions.AppendRunEvents do
   at most 65,535 parameters a query, so it is written in chunks inside one
   transaction: the batch lands whole or not at all.
 
-  A picture inside a line, such as a screenshot a tool returned, is written as
-  `"omitted"` in place of its base64: the log is read whole each time a task
-  opens, and nothing in Rail reads the picture back from it.
+  A picture inside a line, such as a screenshot a tool returned or an image the
+  Read tool opened, is written as `"omitted"` in place of its base64: the log is
+  read whole each time a task opens, and nothing in Rail reads the picture back
+  from it.
   """
   @chunk_size 5_000
-  @encoded ~r/"data":"[A-Za-z0-9+\/=]{200,}"/
+  @encoded ~r/"(data|base64)":"[A-Za-z0-9+\/=]{200,}"/
 
   def append_run_events(_run_id, _os_process_id, []), do: []
 
@@ -52,8 +53,8 @@ defmodule Rail.Pipeline.Actions.AppendRunEvents do
   end
 
   defp omit_encoded(line) do
-    if String.contains?(line, ~s("data":")),
-      do: Regex.replace(@encoded, line, ~s("data":"omitted")),
+    if String.contains?(line, [~s("data":"), ~s("base64":")]),
+      do: Regex.replace(@encoded, line, ~s("\\1":"omitted")),
       else: line
   end
 end

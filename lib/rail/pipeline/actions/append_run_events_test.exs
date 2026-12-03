@@ -95,6 +95,36 @@ defmodule Rail.Pipeline.Actions.AppendRunEventsTest do
     assert_receive {:run_events, ^run_id, [%{line: ^written}, _short]}
   end
 
+  test "an image the Read tool opened is written without its base64", %{run: %Run{id: run_id} = run} do
+    png = Base.encode64(:crypto.strong_rand_bytes(3_000))
+
+    line =
+      Jason.encode!(%{
+        "type" => "user",
+        "message" => %{
+          "role" => "user",
+          "content" => [
+            %{
+              "tool_use_id" => "toolu_02",
+              "type" => "tool_result",
+              "content" => [%{"type" => "image", "source" => %{"type" => "base64", "data" => png}}]
+            }
+          ]
+        },
+        "tool_use_result" => %{"type" => "image", "file" => %{"base64" => png, "type" => "image/png"}}
+      })
+
+    Pipeline.append_run_events(run_id, nil, [line, ~s({"base64":"c2hvcnQ="})])
+
+    assert [%{line: written}, %{line: ~s({"base64":"c2hvcnQ="})}] = Pipeline.list_run_events(run)
+    refute written =~ png
+
+    assert %{
+             "message" => %{"content" => [%{"content" => [%{"source" => %{"data" => "omitted"}}]}]},
+             "tool_use_result" => %{"file" => %{"base64" => "omitted", "type" => "image/png"}}
+           } = Jason.decode!(written)
+  end
+
   test "an empty batch writes and broadcasts nothing", %{run: %Run{id: run_id} = run} do
     Phoenix.PubSub.subscribe(Rail.PubSub, "run:#{run_id}")
 
