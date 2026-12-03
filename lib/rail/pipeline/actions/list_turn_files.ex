@@ -7,6 +7,7 @@ defmodule Rail.Pipeline.Actions.ListTurnFiles do
   import Rail.Pipeline.Utils.EvidenceFiles
   import Rail.Pipeline.Utils.QaPictureFiles
   import Rail.Pipeline.Utils.TaskDocumentFiles
+  import Rail.Pipeline.Utils.TicketFiles
 
   alias Rail.Pipeline.Schemas.Task
 
@@ -21,6 +22,7 @@ defmodule Rail.Pipeline.Actions.ListTurnFiles do
       qa_picture_files(task),
       design_files(task),
       attachment_files(task),
+      ticket_files(task),
       evidence_files(task)
     ])
   end

@@ -16,6 +16,7 @@ defmodule Rail.Pipeline.Actions.StartEngineerRun do
   import Rail.Pipeline.Utils.MobileAppBrief
   import Rail.Pipeline.Utils.PlatformName
   import Rail.Pipeline.Utils.PrepareTurn
+  import Rail.Pipeline.Utils.TicketFiles
   import Rail.Pipeline.Utils.TicketTrailer
 
   alias Rail.Issues.Schemas.Issue
@@ -99,6 +100,7 @@ defmodule Rail.Pipeline.Actions.StartEngineerRun do
     Every comment on the issue, oldest first. This is the whole discussion; do not look for more.
 
     #{format_comments(issue.comments)}
+    #{format_ticket_files(task)}
     """)
   end
 

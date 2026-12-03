@@ -5,6 +5,7 @@ defmodule Rail.Pipeline.Utils.ChangeContext do
   import Rail.Pipeline.Utils.FormatFindings
   import Rail.Pipeline.Utils.FormatTicket
   import Rail.Pipeline.Utils.RoundChange
+  import Rail.Pipeline.Utils.TicketFiles
 
   alias Rail.Issues.Schemas.Issue
   alias Rail.Pipeline
@@ -27,6 +28,7 @@ defmodule Rail.Pipeline.Utils.ChangeContext do
     Every comment on the issue, oldest first. This is the whole of its discussion.
 
     #{format_comments(issue.comments)}
+    #{format_ticket_files(task)}
     """)
   end
 

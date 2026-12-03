@@ -16,6 +16,7 @@ defmodule Rail.Pipeline.Actions.StartPlanRun do
   import Rail.Pipeline.Utils.LearningsBrief
   import Rail.Pipeline.Utils.MakeIssueCheckout
   import Rail.Pipeline.Utils.StartSetup
+  import Rail.Pipeline.Utils.TicketFiles
   import Rail.Pipeline.Utils.UpdatePlanBranch
 
   alias Rail.Issues
@@ -145,6 +146,7 @@ defmodule Rail.Pipeline.Actions.StartPlanRun do
     Every comment on the issue, oldest first. This is the whole of its discussion.
 
     #{format_comments(issue.comments)}
+    #{format_ticket_files(task)}
     """)
   end
 

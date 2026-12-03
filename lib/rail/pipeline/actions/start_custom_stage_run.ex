@@ -10,6 +10,7 @@ defmodule Rail.Pipeline.Actions.StartCustomStageRun do
   import Rail.Pipeline.Utils.FormatStageOutputs
   import Rail.Pipeline.Utils.FormatTicket
   import Rail.Pipeline.Utils.LearningsBrief
+  import Rail.Pipeline.Utils.TicketFiles
 
   alias Rail.Issues.Schemas.Issue
   alias Rail.Issues.Schemas.IssueStage
@@ -66,6 +67,7 @@ defmodule Rail.Pipeline.Actions.StartCustomStageRun do
     Every comment on the issue, oldest first. This is the whole of its discussion.
 
     #{format_comments(issue.comments)}
+    #{format_ticket_files(task)}
     """)
   end
 
