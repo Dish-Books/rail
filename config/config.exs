@@ -52,6 +52,7 @@ config :rail, Oban,
      crontab: [
        {"* * * * *", Rail.Tools.Workers.ReconcileOsProcesses},
        {"* * * * *", Rail.Workflows.Workers.StartDueWorkflows},
+       {"* * * * *", Rail.Support.Workers.RecoverSupportDrafts},
        {"*/5 * * * *", Rail.Tools.Workers.RefreshUsage},
        {"*/15 * * * *", Rail.Git.Workers.FetchDefaultBranches},
        {"5-59/15 * * * *", Rail.Pipeline.Workers.CheckBases},

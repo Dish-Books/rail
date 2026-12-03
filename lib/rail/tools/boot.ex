@@ -68,8 +68,7 @@ defmodule Rail.Tools.Boot do
   end
 
   defp end_orphaned_passes do
-    {up_ms, _since_last_call} = :erlang.statistics(:wall_clock)
-    booted_at = DateTime.add(DateTime.utc_now(), -up_ms, :millisecond)
+    booted_at = Rail.booted_at()
 
     for %Sandbox{} = sandbox <-
           Repo.all(from s in Sandbox, where: s.kind == :pass and s.status != :ended and s.inserted_at < ^booted_at) do

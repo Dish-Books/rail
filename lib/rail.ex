@@ -68,6 +68,12 @@ defmodule Rail do
   @doc "Whether Rail adopts in-flight processes as it boots."
   def adopt_on_boot?, do: Application.get_env(:rail, :adopt_on_boot, true)
 
+  @doc "When this BEAM booted. Rail runs on one node, so work claimed before it died with the last one."
+  def booted_at do
+    {up_ms, _since_last_call} = :erlang.statistics(:wall_clock)
+    DateTime.add(DateTime.utc_now(), -up_ms, :millisecond)
+  end
+
   @doc """
   The folder on Rail's disk that holds only what Rail can rebuild (`RAIL_CACHE_ROOT`): `projects/<id>` for each
   project's clone, `tasks` for task repositories, and `scratch` for scratch folders.

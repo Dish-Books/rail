@@ -16,6 +16,7 @@ defmodule Rail.Application do
           {Registry, keys: :unique, name: Rail.Mcp.PassRegistry},
           Rail.Tools,
           Rail.Triage,
+          Rail.Support.Boot,
           RailWeb.Endpoint,
           (Rail.sandbox_listen_addresses() != [] && RailWeb.SandboxListener) || nil,
           {RailWeb.Mcp.Server, transport: {:streamable_http, start: true}}
