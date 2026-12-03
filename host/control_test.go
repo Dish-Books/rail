@@ -127,8 +127,11 @@ func TestControlSocketRefused(t *testing.T) {
 	rail := newFakeRail(t, false)
 	rail.refuse = http.StatusForbidden
 	env := newTestHost(t, func(c *Config) { c.URL = rail.url() })
-	serve(t, env)
+	setVar(t, &minBackoff, time.Hour)
+	setVar(t, &maxBackoff, time.Hour)
+	cancel := serve(t, env)
 	eventually(t, "a refusal", func() bool { return strings.Contains(env.log.String(), "check host_token") })
+	cancel()
 }
 
 func TestControlSocketPingUnanswered(t *testing.T) {
