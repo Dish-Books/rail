@@ -15,8 +15,13 @@ defmodule Rail.Pipeline.Actions.AppendRunEvents do
   A batch can hold more lines than one insert can carry, since Postgres takes
   at most 65,535 parameters a query, so it is written in chunks inside one
   transaction: the batch lands whole or not at all.
+
+  A picture inside a line, such as a screenshot a tool returned, is written as
+  `"omitted"` in place of its base64: the log is read whole each time a task
+  opens, and nothing in Rail reads the picture back from it.
   """
   @chunk_size 5_000
+  @encoded ~r/"data":"[A-Za-z0-9+\/=]{200,}"/
 
   def append_run_events(_run_id, _os_process_id, []), do: []
 
@@ -29,7 +34,7 @@ defmodule Rail.Pipeline.Actions.AppendRunEvents do
           id: UXID.generate!(),
           run_id: run_id,
           os_process_id: os_process_id,
-          line: line,
+          line: omit_encoded(line),
           inserted_at: now,
           updated_at: now
         }
@@ -44,5 +49,11 @@ defmodule Rail.Pipeline.Actions.AppendRunEvents do
 
     Phoenix.PubSub.broadcast(Rail.PubSub, "run:#{run_id}", {:run_events, run_id, entries})
     entries
+  end
+
+  defp omit_encoded(line) do
+    if String.contains?(line, ~s("data":")),
+      do: Regex.replace(@encoded, line, ~s("data":"omitted")),
+      else: line
   end
 end
