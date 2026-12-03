@@ -1,7 +1,7 @@
 defmodule Rail.Support.Workers.RecoverSupportDrafts do
   @moduledoc """
-  Runs `Rail.Support.recover_support_drafts/0` every minute, so a draft whose pass a deploy cut off is picked up
-  again instead of reading as drafting forever.
+  Runs `Rail.Support.recover_support_drafts/0` every minute, after `Rail.Support.Boot` ran it once at boot, so a
+  draft no pass will finish is picked up again instead of reading as drafting forever.
   """
   use Oban.Worker, queue: :support, max_attempts: 1, unique: [period: 55]
 
