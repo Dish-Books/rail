@@ -82,12 +82,7 @@ defmodule Rail.Pipeline.Actions.PickDesignOptionTest do
     assert_enqueued(
       worker: DeleteObjects,
       args: %{
-        prefixes:
-          for(
-            key <- ["cards", "timeline"],
-            file <- ["#{key}.html", "#{key}.png"],
-            do: "tasks/#{task_id}/design/#{file}"
-          )
+        prefixes: for(key <- ["cards", "timeline"], do: "tasks/#{task_id}/design/#{key}.html")
       }
     )
   end

@@ -15,6 +15,7 @@ defmodule Rail.Pipeline.Actions.ApproveFixPlan do
   import Rail.Pipeline.Utils.BroadcastPlanComments
   import Rail.Pipeline.Utils.CheckAnswered
   import Rail.Pipeline.Utils.MergeBaseSection
+  import Rail.Pipeline.Utils.PublishDesign
   import Rail.Pipeline.Utils.WriteFixPlan
 
   alias Rail.Issues
@@ -136,19 +137,10 @@ defmodule Rail.Pipeline.Actions.ApproveFixPlan do
     :ok
   end
 
-  defp design_section(%Task{issue: %Issue{} = issue, project: project} = task) do
+  defp design_section(%Task{issue: %Issue{} = issue} = task) do
     case Pipeline.read_design(task) do
       %{picked: key, options: options} when is_binary(key) ->
-        option = Enum.find(options, &(&1.key == key))
-        {:ok, screenshot} = Pipeline.get_design_file(task, key, :screenshot)
-
-        image =
-          case Issues.upload_asset(%{issue | project: project}, "#{issue.identifier}-#{key}.png", "image/png", screenshot) do
-            {:ok, url} -> "\n\n![#{option.title}](#{url})"
-            {:error, _store_failed} -> ""
-          end
-
-        "\n\n" <> String.trim("## Design: #{option.title}\n\n#{option.summary}") <> image
+        "\n\n" <> publish_design(task, issue, Enum.find(options, &(&1.key == key)))
 
       _no_pick ->
         ""

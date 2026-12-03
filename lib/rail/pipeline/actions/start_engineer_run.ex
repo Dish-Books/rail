@@ -164,13 +164,13 @@ defmodule Rail.Pipeline.Actions.StartEngineerRun do
   defp design(%Task{} = task) do
     with %{picked: key, options: options} when is_binary(key) <- Pipeline.read_design(task),
          %{title: title} = option <- Enum.find(options, &(&1.key == key)),
-         {:ok, html} <- Pipeline.get_design_file(task, key, :page) do
+         {:ok, html} <- Pipeline.get_design_page(task, key) do
       page = @data_uri |> Regex.replace(html, &leave_out_data_uri/2) |> String.trim()
 
       if String.length(page) <= @page_limit do
         """
 
-        The human approved the design "#{title}", and this is the page it was approved as. It is also on disk at #{option.html_path}, with its screenshot at #{option.screenshot_path}. Rail left each inline image over 1 KB out of the page below, naming its media type and size where it was; the file on disk still has them.
+        The human approved the design "#{title}", and this is the page it was approved as. It is also on disk at #{option.html_path}. Rail left each inline image over 1 KB out of the page below, naming its media type and size where it was; the file on disk still has them.
 
         <design title="#{title}">
         #{page}
@@ -181,7 +181,7 @@ defmodule Rail.Pipeline.Actions.StartEngineerRun do
       else
         """
 
-        The human approved the design "#{title}". Its page is at #{option.html_path} and its screenshot at #{option.screenshot_path}. The page was too large to include in this brief, even with its inline images left out, so read it from disk, and strip its `data:` URIs with `sed` before you read it whole.
+        The human approved the design "#{title}". Its page is at #{option.html_path}. The page was too large to include in this brief, even with its inline images left out, so read it from disk, and strip its `data:` URIs with `sed` before you read it whole.
 
         #{@build_the_screen}
         """

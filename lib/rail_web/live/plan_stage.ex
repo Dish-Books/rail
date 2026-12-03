@@ -638,13 +638,6 @@ defmodule RailWeb.Live.PlanStage do
               "border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800/50"
           ]}
         >
-          <img
-            src={
-              ~p"/tasks/#{@task.id}/design/#{option.key}/screenshot?v=#{option.screenshot_version}"
-            }
-            alt=""
-            class="hidden @2xl:block w-20 shrink-0 aspect-video rounded-md object-cover object-top border border-slate-200 dark:border-slate-700 bg-white"
-          />
           <span class="min-w-0">
             <span class="block text-sm font-semibold text-slate-900 dark:text-slate-100 truncate">
               {option.title}
@@ -665,10 +658,6 @@ defmodule RailWeb.Live.PlanStage do
             slot.state == :missing && "border-red-300 dark:border-red-900"
           ]}
         >
-          <span class={[
-            "hidden @2xl:block w-20 shrink-0 aspect-video rounded-md border border-dashed border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-900",
-            slot.state == :building && "motion-safe:animate-pulse"
-          ]} />
           <span class="min-w-0">
             <span class="flex items-center gap-1.5 text-sm font-semibold text-slate-500 dark:text-slate-400">
               <span

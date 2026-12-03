@@ -1,7 +1,7 @@
 defmodule Rail.Pipeline.Actions.SaveDesignOption do
   @moduledoc """
-  Checks one option the designer saved and keeps it as a row, with its page and screenshot from the pod as objects:
-  only once both exist, any number before a pick, only the picked one after.
+  Checks one option the designer saved and keeps it as a row, with its page from the pod as an object: only once the
+  page exists, any number before a pick, only the picked one after.
   """
 
   import Ecto.Changeset
@@ -36,10 +36,7 @@ defmodule Rail.Pipeline.Actions.SaveDesignOption do
     dir = Path.join(task.scratch_path, "design")
     key = attrs["key"] || attrs[:key]
 
-    {html, screenshot} =
-      if is_binary(key) and Regex.match?(@key, key),
-        do: {fetch(task, Path.join(dir, "#{key}.html")), fetch(task, Path.join(dir, "#{key}.png"))},
-        else: {nil, nil}
+    html = if is_binary(key) and Regex.match?(@key, key), do: fetch(task, Path.join(dir, "#{key}.html"))
 
     result =
       Repo.transaction(fn ->
@@ -54,13 +51,10 @@ defmodule Rail.Pipeline.Actions.SaveDesignOption do
           options
           |> Enum.find(%DesignOption{task_id: task.id, project_id: task.project_id, position: position}, &(&1.key == key))
           |> DesignOption.changeset(attrs)
-          |> validate_built(dir, html, screenshot)
+          |> validate_built(dir, html)
           |> validate_room(options)
 
-        if changeset.valid? do
-          :ok = Storage.put_object(DesignOption.object_key(task.id, key, :page), "text/html", html)
-          :ok = Storage.put_object(DesignOption.object_key(task.id, key, :screenshot), "image/png", screenshot)
-        end
+        if changeset.valid?, do: :ok = Storage.put_object(DesignOption.object_key(task.id, key), "text/html", html)
 
         case Repo.insert_or_update(changeset) do
           {:ok, option} ->
@@ -89,19 +83,12 @@ defmodule Rail.Pipeline.Actions.SaveDesignOption do
     end
   end
 
-  defp validate_built(%Ecto.Changeset{valid?: false} = changeset, _dir, _html, _screenshot), do: changeset
+  defp validate_built(%Ecto.Changeset{valid?: false} = changeset, _dir, _html), do: changeset
+  defp validate_built(changeset, _dir, html) when is_binary(html), do: DesignOption.built_changeset(changeset, html)
 
-  defp validate_built(changeset, _dir, html, screenshot) when is_binary(html) and is_binary(screenshot),
-    do: DesignOption.built_changeset(changeset, html, screenshot)
-
-  defp validate_built(changeset, dir, html, screenshot) do
-    key = get_field(changeset, :key)
-
-    [page: {"#{key}.html", html}, screenshot: {"#{key}.png", screenshot}]
-    |> Enum.reject(fn {_field, {_file, data}} -> is_binary(data) end)
-    |> Enum.reduce(changeset, fn {field, {file, nil}}, changeset ->
-      add_error(changeset, field, "#{Path.join(dir, file)} does not exist yet; write it, then save the option")
-    end)
+  defp validate_built(changeset, dir, nil) do
+    file = Path.join(dir, "#{get_field(changeset, :key)}.html")
+    add_error(changeset, :page, "#{file} does not exist yet; write it, then save the option")
   end
 
   defp validate_room(%Ecto.Changeset{valid?: false} = changeset, _options), do: changeset

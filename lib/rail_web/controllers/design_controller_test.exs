@@ -18,7 +18,7 @@ defmodule RailWeb.DesignControllerTest do
     {:ok, issue} = Issues.create_issue(system_scope(), project, %{title: "Issue", description: "Design Controller"})
     {:ok, task} = Pipeline.create_task(issue, :plan)
     bucket = stub_bucket()
-    put_design(task, [%{key: "cards", title: "Cards", html: "<h1>Cards</h1>", png: "png bytes"}], bucket: bucket)
+    put_design(task, [%{key: "cards", title: "Cards", html: "<h1>Cards</h1>"}], bucket: bucket)
     put_bucket_object(bucket, "tasks/#{task.id}/design/stray.html", "text/html", "<h1>Not an option</h1>")
     page = "tasks/#{task.id}/design/cards.html"
 
@@ -116,14 +116,6 @@ defmodule RailWeb.DesignControllerTest do
     assert html_response(conn, 200) == "<h1>Cards, without the links</h1>"
   end
 
-  test "serves an option's screenshot", %{conn: conn, task: task} do
-    conn = get(conn, ~p"/tasks/#{task.id}/design/cards/screenshot")
-
-    assert response(conn, 200) == "png bytes"
-    assert response_content_type(conn, :png) =~ "image/png"
-    assert get_resp_header(conn, "cache-control") == ["private, no-cache"]
-  end
-
   test "serves no option the designer did not save, nor one the bucket lost", %{
     conn: conn,
     task: task,
@@ -132,8 +124,8 @@ defmodule RailWeb.DesignControllerTest do
     assert conn |> get(~p"/tasks/#{task.id}/design/stray") |> response(404)
     assert conn |> get(~p"/tasks/tsk_missing/design/cards") |> response(404)
 
-    delete_bucket_object(bucket, "tasks/#{task.id}/design/cards.png")
-    assert conn |> get(~p"/tasks/#{task.id}/design/cards/screenshot") |> response(404)
+    delete_bucket_object(bucket, "tasks/#{task.id}/design/cards.html")
+    assert conn |> get(~p"/tasks/#{task.id}/design/cards") |> response(404)
   end
 
   test "an option of a task in a project the user cannot access is not found", %{conn: conn, task: task} do
@@ -148,6 +140,5 @@ defmodule RailWeb.DesignControllerTest do
     conn = log_in_user(conn, outsider)
 
     assert conn |> get(~p"/tasks/#{task.id}/design/cards") |> response(404) == "Not found"
-    assert conn |> get(~p"/tasks/#{task.id}/design/cards/screenshot") |> response(404) == "Not found"
   end
 end

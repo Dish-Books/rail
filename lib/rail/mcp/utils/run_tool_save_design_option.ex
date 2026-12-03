@@ -1,6 +1,6 @@
 defmodule Rail.Mcp.Utils.RunToolSaveDesignOption do
   @moduledoc """
-  Saves one of the designer's options once its page and screenshot exist.
+  Saves one of the designer's options once its page exists.
 
   Plan draws web screens from the running app, never from the code alone, so at Plan an option is refused until a
   browser of the task's has opened on the app. The review agent revises the picked option from what Plan drew, and is
@@ -29,7 +29,7 @@ defmodule Rail.Mcp.Utils.RunToolSaveDesignOption do
   defp save(%Task{} = task, arguments) do
     case Pipeline.save_design_option(task, Map.take(arguments, @fields)) do
       {:ok, %{key: key, title: title}} ->
-        {:ok, "Saved option #{key}: #{title}. Save it again whenever its page changes, with a fresh screenshot."}
+        {:ok, "Saved option #{key}: #{title}. Save it again whenever its page changes."}
 
       {:error, {:step_off, :design}} ->
         {:refused, "Nothing saved: Design is off for this task, so it has no design options."}

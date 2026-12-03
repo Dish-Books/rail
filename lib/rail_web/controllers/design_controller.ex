@@ -1,6 +1,6 @@
 defmodule RailWeb.DesignController do
   @moduledoc """
-  Serves a design option's page and screenshot out of Rail's bucket.
+  Serves a design option's page out of Rail's bucket. The ticket links the picked one here.
 
   Only an option the designer saved is served, so a key is never a path. The page is the agent's own HTML, so it is
   served sandboxed without Rail's origin: it can run the scripts a mockup needs and reach nothing of Rail's. Nothing
@@ -8,7 +8,7 @@ defmodule RailWeb.DesignController do
 
   The picked design's frame asks with `comments=1`, which adds the overlay that comments on elements.
 
-  Pages link Rail's kit by its local address so the agent's screenshot reaches it, and are served with that
+  Pages link Rail's kit by its local address so the agent's own browser reaches it, and are served with that
   address pointing at Rail's own origin instead.
   """
   use RailWeb, :controller
@@ -17,7 +17,7 @@ defmodule RailWeb.DesignController do
   alias Rail.Scope
 
   def show(conn, %{"task_id" => task_id, "key" => key} = params) do
-    case design_file(conn, task_id, key, :page) do
+    case design_page(conn, task_id, key) do
       {:ok, html} ->
         html = String.replace(html, "http://localhost:#{RailWeb.Endpoint.config(:http)[:port]}/design-kit", "/design-kit")
         html = Regex.replace(~r{file://[^"'\s]*/design-kit}, html, "/design-kit")
@@ -34,25 +34,12 @@ defmodule RailWeb.DesignController do
     end
   end
 
-  def screenshot(conn, %{"task_id" => task_id, "key" => key}) do
-    case design_file(conn, task_id, key, :screenshot) do
-      {:ok, png} ->
-        conn
-        |> put_resp_content_type("image/png")
-        |> put_resp_header("cache-control", "private, no-cache")
-        |> send_resp(200, png)
-
-      _missing ->
-        send_resp(conn, 404, "Not found")
-    end
-  end
-
   defp overlay_tag, do: ~s(<script src="#{~p"/assets/design_overlay.js"}" data-rail-overlay></script>\n)
 
-  defp design_file(conn, task_id, key, kind) do
+  defp design_page(conn, task_id, key) do
     with {:ok, task} <- Pipeline.get_task(task_id),
          true <- Scope.can_access_project?(conn.assigns.current_scope, task.project_id) do
-      Pipeline.get_design_file(task, key, kind)
+      Pipeline.get_design_page(task, key)
     end
   end
 end

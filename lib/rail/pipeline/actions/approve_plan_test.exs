@@ -8,6 +8,7 @@ defmodule Rail.Pipeline.Actions.ApprovePlanTest do
   alias Rail.Issues
   alias Rail.Issues.Schemas.Issue
   alias Rail.Issues.Schemas.IssueStage
+  alias Rail.Issues.Workers.LinkTrackerUrl
   alias Rail.Pipeline
   alias Rail.Pipeline.Schemas.Question
   alias Rail.Pipeline.Schemas.Round
@@ -16,7 +17,6 @@ defmodule Rail.Pipeline.Actions.ApprovePlanTest do
   alias Rail.Pipeline.Workers.StartEngineer
   alias Rail.Roles
   alias Rail.Roles.Schemas.Role
-  alias Rail.Storage.Clients.ObjectStorage
   alias Rail.Tools
   alias Rail.Tools.Schemas.OsProcess
   alias Rail.Users
@@ -88,19 +88,13 @@ defmodule Rail.Pipeline.Actions.ApprovePlanTest do
     bucket = stub_bucket()
 
     picked = fn ->
-      put_design(task, [%{key: "table", title: "Table", summary: "Dense rows.", png: "png bytes"}],
-        picked: "table",
-        bucket: bucket
-      )
-    end
-
-    stored = fn ->
-      for {key, {"image/png", "png bytes"}} <- bucket_objects(bucket), not String.starts_with?(key, "tasks/"), do: key
+      put_design(task, [%{key: "table", title: "Table", summary: "Dense rows."}], picked: "table", bucket: bucket)
     end
 
     stub(Tools, :start_os_process, fn spawned, _argv -> {:ok, %OsProcess{run: spawned, task: task}} end)
 
-    %{task: task, roles: roles, run: run, bucket: bucket, picked: picked, stored: stored}
+    url = "#{RailWeb.Endpoint.url()}/tasks/#{task.id}/design/table"
+    %{task: task, roles: roles, run: run, bucket: bucket, picked: picked, url: url}
   end
 
   test "with no options it publishes the ticket alone, records the plan and moves the task to Engineer", %{
@@ -149,26 +143,24 @@ defmodule Rail.Pipeline.Actions.ApprovePlanTest do
              Repo.all(from r in Run, where: r.task_id == ^task_id and r.role_id != ^roles[:plan].id, preload: :role)
   end
 
-  test "with a pick it adds the picked design's section and screenshot, stored at its own address on Rail, to the ticket in one write",
-       %{
-         task: %{issue_id: issue_id} = task,
-         run: run,
-         picked: picked,
-         stored: stored
-       } do
+  test "with a pick it links the picked design's page from the ticket and the issue, uploading nothing", %{
+    task: %{issue_id: issue_id} = task,
+    run: run,
+    picked: picked,
+    bucket: bucket,
+    url: url
+  } do
     picked.()
     {:ok, _plan} = Pipeline.save_plan(task, %{plan: @plan, design: "table"})
-    %Issue{identifier: identifier} = Repo.get!(Issue, issue_id)
+    objects = bucket_objects(bucket)
 
     assert {:ok, %Run{stage_outcome: :done}} = Pipeline.approve_plan(system_scope(), run)
-    assert [key] = stored.()
-    assert [^issue_id, name] = String.split(key, "/")
-    assert name =~ ~r/\A[0-9a-f-]{36}-#{identifier}-table\.png\z/
 
-    description =
-      "The approved ticket body.\n\n## Design: Table\n\nDense rows.\n\n![Table](#{RailWeb.Endpoint.url()}/issues/#{issue_id}/assets/#{name})"
+    description = "The approved ticket body.\n\n## Design: Table\n\nDense rows.\n\n[Open the design](#{url})"
 
     assert %Issue{title: "Approved title", description: ^description} = Repo.get!(Issue, issue_id)
+    assert_enqueued(worker: LinkTrackerUrl, args: %{issue_id: issue_id, url: url, title: "Design: Table"})
+    assert bucket_objects(bucket) == objects
     assert %Task{stage: :engineer} = Repo.reload!(task)
   end
 
@@ -200,7 +192,7 @@ defmodule Rail.Pipeline.Actions.ApprovePlanTest do
     task: %{issue_id: issue_id} = task,
     run: run,
     picked: picked,
-    stored: stored
+    url: url
   } do
     Issue
     |> Repo.get!(task.issue_id)
@@ -211,13 +203,11 @@ defmodule Rail.Pipeline.Actions.ApprovePlanTest do
     picked.()
 
     assert {:ok, %Run{stage_outcome: :done}} = Pipeline.approve_plan(system_scope(), run)
-    assert [key] = stored.()
-    assert [^issue_id, name] = String.split(key, "/")
 
-    description =
-      "The raw ask.\n\n## Design: Table\n\nDense rows.\n\n![Table](#{RailWeb.Endpoint.url()}/issues/#{issue_id}/assets/#{name})"
+    description = "The raw ask.\n\n## Design: Table\n\nDense rows.\n\n[Open the design](#{url})"
 
     assert %Issue{title: "Issue", description: ^description} = Repo.get!(Issue, issue_id)
+    assert_enqueued(worker: LinkTrackerUrl, args: %{issue_id: issue_id, url: url})
   end
 
   test "a second approval is told the plan is already approved and publishes nothing again", %{task: task, run: run} do
@@ -256,31 +246,19 @@ defmodule Rail.Pipeline.Actions.ApprovePlanTest do
     assert {:error, :plan_not_for_pick} = Pipeline.approve_plan(system_scope(), run)
   end
 
-  test "a screenshot the bucket lost is not published", %{
+  test "an issue write that fails with a pick leaves the task at Plan with no link queued", %{
     task: task,
     run: run,
-    picked: picked,
-    bucket: bucket
+    picked: picked
   } do
     picked.()
     {:ok, _plan} = Pipeline.save_plan(task, %{plan: @plan, design: "table"})
-    delete_bucket_object(bucket, "tasks/#{task.id}/design/table.png")
+    expect(Issues, :update_issue, fn _issue, %{title: "Approved title"} -> {:error, :write_failed} end)
 
-    assert {:error, :screenshot_missing} = Pipeline.approve_plan(system_scope(), run)
-
-    assert %Issue{title: "Issue"} = Repo.get!(Issue, task.issue_id)
-  end
-
-  test "an upload that fails leaves the task at Plan with nothing recorded", %{task: task, run: run, picked: picked} do
-    picked.()
-    {:ok, _plan} = Pipeline.save_plan(task, %{plan: @plan, design: "table"})
-    Req.Test.expect(ObjectStorage, &Plug.Conn.send_resp(&1, 200, "png bytes"))
-    Req.Test.expect(ObjectStorage, &Plug.Conn.send_resp(&1, 500, "down"))
-
-    assert {:error, _reason} = Pipeline.approve_plan(system_scope(), run)
+    assert {:error, :write_failed} = Pipeline.approve_plan(system_scope(), run)
     assert %Task{stage: :plan} = Repo.reload!(task)
     assert %Round{approved_at: nil} = Pipeline.read_plan(task)
-    assert %Run{stage_outcome: :done} = Repo.reload!(run)
+    refute_enqueued(worker: LinkTrackerUrl)
   end
 
   test "no options is no screen, and an issue write that fails leaves the task at Plan", %{task: task, run: run} do

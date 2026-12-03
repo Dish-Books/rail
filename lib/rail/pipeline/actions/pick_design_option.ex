@@ -5,7 +5,7 @@ defmodule Rail.Pipeline.Actions.PickDesignOption do
 
   The pick is Rail's, not the agent's: it is stamped on the option's row, and the pod reads it as `design/picked`, a
   file the brief tells the agents never to write. Plan hears about it as a message from the human, and its brief says
-  what to do with it. The pick also deletes the options not picked, with their pages and screenshots.
+  what to do with it. The pick also deletes the options not picked, with their pages.
   """
 
   import Ecto.Query
@@ -44,7 +44,7 @@ defmodule Rail.Pipeline.Actions.PickDesignOption do
         )
       end)
 
-      prefixes = for other <- others, kind <- [:page, :screenshot], do: DesignOption.object_key(task.id, other, kind)
+      prefixes = for other <- others, do: DesignOption.object_key(task.id, other)
       {:ok, _job} = %{prefixes: prefixes} |> DeleteObjects.new() |> Oban.insert()
 
       Pipeline.broadcast_output_saved(task)

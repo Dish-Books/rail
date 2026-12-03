@@ -1,7 +1,7 @@
 defmodule Rail.Pipeline.Utils.StartPlannedWork do
   @moduledoc """
   Starts the work a task's plan describes, as approving it or starting without approval both do: the ticket, with
-  its priority and estimate, and the picked design are published to the issue, and the task moves to the stage after
+  its priority and estimate, is published to the issue, with a link to the picked design's page, and the task moves to the stage after
   Plan, Engineer or a custom stage, where a `StartEngineer` job committed with the move starts its agent. Unsent plan comments are deleted, since
   the conversation they would go to closes. Nothing starts while a question waits on an answer.
 
@@ -14,6 +14,7 @@ defmodule Rail.Pipeline.Utils.StartPlannedWork do
   import Rail.Pipeline.Utils.BroadcastPlanComments
   import Rail.Pipeline.Utils.CheckAnswered
   import Rail.Pipeline.Utils.CheckPlan
+  import Rail.Pipeline.Utils.PublishDesign
 
   alias Rail.Issues
   alias Rail.Issues.Schemas.Issue
@@ -88,30 +89,22 @@ defmodule Rail.Pipeline.Utils.StartPlannedWork do
 
   defp publish(%Task{issue: %Issue{skipped_steps: skipped} = issue} = task, ticket, design) do
     if :product in skipped,
-      do: publish_design(task, %{title: nil, description: issue.description, priority: nil, estimate: nil}, design),
-      else: publish_design(task, ticket, design)
+      do: publish_ticket(task, %{title: nil, description: issue.description, priority: nil, estimate: nil}, design),
+      else: publish_ticket(task, ticket, design)
   end
 
-  defp publish_design(%Task{}, %{title: nil}, nil), do: :ok
+  defp publish_ticket(%Task{}, %{title: nil}, nil), do: :ok
 
-  defp publish_design(%Task{issue: %Issue{} = issue}, ticket, nil) do
+  defp publish_ticket(%Task{issue: %Issue{} = issue}, ticket, nil) do
     update_issue(issue, ticket_attrs(ticket, ticket.description))
   end
 
-  defp publish_design(%Task{issue: %Issue{} = issue} = task, ticket, {option, screenshot}) do
-    with {:ok, asset_url} <-
-           Issues.upload_asset(
-             %{issue | project: task.project},
-             "#{issue.identifier}-#{option.key}.png",
-             "image/png",
-             screenshot
-           ) do
-      section = String.trim("## Design: #{option.title}\n\n#{option.summary}") <> "\n\n![#{option.title}](#{asset_url})"
-      description = String.trim(ticket.description || "")
-      description = if description == "", do: section, else: description <> "\n\n" <> section
+  defp publish_ticket(%Task{issue: %Issue{} = issue} = task, ticket, option) do
+    section = publish_design(task, issue, option)
+    description = String.trim(ticket.description || "")
+    description = if description == "", do: section, else: description <> "\n\n" <> section
 
-      update_issue(issue, ticket_attrs(ticket, description))
-    end
+    update_issue(issue, ticket_attrs(ticket, description))
   end
 
   defp ticket_attrs(ticket, description) do

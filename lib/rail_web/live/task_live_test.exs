@@ -2487,7 +2487,6 @@ defmodule RailWeb.TaskLiveTest do
       save_options = fn keys ->
         for key <- keys do
           File.write!(Path.join(design_dir, "#{key}.html"), "<h1>#{key}</h1>")
-          File.write!(Path.join(design_dir, "#{key}.png"), "png bytes")
           title = String.capitalize(key)
 
           {:ok, _option} =
@@ -3020,7 +3019,6 @@ defmodule RailWeb.TaskLiveTest do
       conn: conn,
       task: task,
       run: run,
-      bucket: bucket,
       save_ticket: save_ticket,
       save_options: save_options,
       save_plan: save_plan
@@ -3058,9 +3056,6 @@ defmodule RailWeb.TaskLiveTest do
       assert has_element?(view, "#plan-error", "A design has already been picked.")
 
       save_plan.("table")
-      delete_bucket_object(bucket, "tasks/#{task.id}/design/table.png")
-      render_click(actions, "approve_plan", %{})
-      assert has_element?(view, "#task-actions-error", "The picked design has no screenshot yet.")
 
       Repo.update_all(from(o in DesignOption, where: o.task_id == ^task.id), set: [picked_at: nil])
       {:ok, _silent} = Pipeline.update_run(run, %{conversation_id: nil})

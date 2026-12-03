@@ -5,6 +5,7 @@ defmodule Rail.Pipeline.Actions.ApproveFixPlanTest do
   alias Rail.Git
   alias Rail.Issues
   alias Rail.Issues.Schemas.Issue
+  alias Rail.Issues.Workers.LinkTrackerUrl
   alias Rail.Pipeline
   alias Rail.Pipeline.Schemas.FixPlan
   alias Rail.Pipeline.Schemas.PlanComment
@@ -183,11 +184,12 @@ defmodule Rail.Pipeline.Actions.ApproveFixPlanTest do
     assert %{description: "Filter by tag."} = Repo.reload!(task.issue)
   end
 
-  test "a plan that changed the design puts its new picture on the issue once approved", %{task: task, run: run, ada: ada} do
-    put_design(task, [%{key: "chips", title: "Chips", summary: "As a menu now.", png: "png bytes"}],
-      picked: "chips",
-      bucket: stub_bucket()
-    )
+  test "a plan that changed the design swaps the issue's old design section for one linking the page", %{
+    task: %{issue_id: issue_id} = task,
+    run: run,
+    ada: ada
+  } do
+    put_design(task, [%{key: "chips", title: "Chips", summary: "As a menu now."}], picked: "chips")
 
     {:ok, _old} =
       Issues.update_issue(task.issue, %{
@@ -196,81 +198,26 @@ defmodule Rail.Pipeline.Actions.ApproveFixPlanTest do
 
     amended = "### Changes to the plan\n\n- Design: chips become a menu, as Ada asked.\n\n" <> @plan
     {:ok, _saved} = Pipeline.save_fix_plan(task, %{"plan" => amended, "design_changed" => true})
-    name = "#{task.issue.identifier}-chips.png"
-    expect(Issues, :upload_asset, fn %Issue{}, ^name, "image/png", "png bytes" -> {:ok, "new.png"} end)
+    reject(&Issues.upload_asset/4)
     reject(Tools, :start_os_process, 2)
 
     assert {:ok, %Run{}} = Pipeline.approve_fix_plan(ada, run, 2)
 
-    assert %{description: "Filter by vendor.\n\n## Design: Chips\n\nAs a menu now.\n\n![Chips](new.png)"} =
-             Repo.reload!(task.issue)
-  end
-
-  test "a picture the file store refuses still leaves the design's text on the issue", %{task: task, run: run, ada: ada} do
-    put_design(task, [%{key: "chips", title: "Chips", summary: "As a menu now.", png: "png bytes"}],
-      picked: "chips",
-      bucket: stub_bucket()
-    )
-
-    {:ok, _old} = Issues.update_issue(task.issue, %{description: "Filter by vendor."})
-    amended = "### Changes to the plan\n\n- Design: chips become a menu, as Ada asked.\n\n" <> @plan
-    {:ok, _saved} = Pipeline.save_fix_plan(task, %{"plan" => amended, "design_changed" => true})
-    expect(Issues, :upload_asset, fn %Issue{}, _name, "image/png", "png bytes" -> {:error, {:storage_error, 500, ""}} end)
-    reject(Tools, :start_os_process, 2)
-
-    assert {:ok, %Run{}} = Pipeline.approve_fix_plan(ada, run, 2)
-    assert %{description: "Filter by vendor.\n\n## Design: Chips\n\nAs a menu now."} = Repo.reload!(task.issue)
-  end
-
-  test "a changed design replaces the issue's picture with one at a new address", %{
-    task: %{issue_id: issue_id} = task,
-    run: run,
-    ada: ada
-  } do
-    bucket = stub_bucket()
-
-    put_design(task, [%{key: "chips", title: "Chips", summary: "As a menu now.", png: "new png bytes"}],
-      picked: "chips",
-      bucket: bucket
-    )
-
-    %Issue{identifier: identifier} = issue = Repo.get!(Issue, issue_id)
-    assets = "#{RailWeb.Endpoint.url()}/issues/#{issue_id}/assets/"
-    old = "#{assets}#{Ecto.UUID.generate()}-#{identifier}-chips.png"
-
-    {:ok, _old} =
-      Issues.update_issue(issue, %{description: "Filter by vendor.\n\n## Design: Chips\n\nChips.\n\n![Chips](#{old})"})
-
-    amended = "### Changes to the plan\n\n- Design: chips become a menu, as Ada asked.\n\n" <> @plan
-    {:ok, _saved} = Pipeline.save_fix_plan(task, %{"plan" => amended, "design_changed" => true})
-    reject(Tools, :start_os_process, 2)
-
-    assert {:ok, %Run{}} = Pipeline.approve_fix_plan(ada, run, 2)
-
-    assert [key] =
-             for(
-               {key, {"image/png", "new png bytes"}} <- bucket_objects(bucket),
-               not String.starts_with?(key, "tasks/"),
-               do: key
-             )
-
-    assert [^issue_id, name] = String.split(key, "/")
-    assert name =~ ~r/\A[0-9a-f-]{36}-#{identifier}-chips\.png\z/
-    refute assets <> name == old
-
-    description = "Filter by vendor.\n\n## Design: Chips\n\nAs a menu now.\n\n![Chips](#{assets}#{name})"
+    url = "#{RailWeb.Endpoint.url()}/tasks/#{task.id}/design/chips"
+    description = "Filter by vendor.\n\n## Design: Chips\n\nAs a menu now.\n\n[Open the design](#{url})"
     assert %Issue{description: ^description} = Repo.get!(Issue, issue_id)
+    assert_enqueued(worker: LinkTrackerUrl, args: %{issue_id: issue_id, url: url, title: "Design: Chips"})
   end
 
   test "a design changed with nothing picked puts no design section up", %{task: task, run: run, ada: ada} do
     {:ok, _old} = Issues.update_issue(task.issue, %{description: "Filter."})
     amended = "### Changes to the plan\n\n- Design: a menu, as Ada asked.\n\n" <> @plan
     {:ok, _saved} = Pipeline.save_fix_plan(task, %{"plan" => amended, "design_changed" => true})
-    reject(&Issues.upload_asset/4)
     reject(Tools, :start_os_process, 2)
 
     assert {:ok, %Run{}} = Pipeline.approve_fix_plan(ada, run, 2)
     assert %{description: "Filter."} = Repo.reload!(task.issue)
+    refute_enqueued(worker: LinkTrackerUrl)
   end
 
   test "a replaced version, or a plan revising, is refused and nothing starts", %{

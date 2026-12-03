@@ -322,7 +322,6 @@ defmodule RailWeb.Live.PlanStageTest do
 
     for key <- ["cards", "table", "timeline"] do
       File.write!(Path.join(dir, "#{key}.html"), "<h1>#{key}</h1>")
-      File.write!(Path.join(dir, "#{key}.png"), "png bytes")
       {:ok, _option} = Pipeline.save_design_option(task, %{key: key, title: key, summary: "#{key}."})
     end
 
@@ -362,7 +361,6 @@ defmodule RailWeb.Live.PlanStageTest do
 
     for key <- ["cards", "table", "timeline", "cards-table"] do
       File.write!(Path.join(dir, "#{key}.html"), "<h1>#{key}</h1>")
-      File.write!(Path.join(dir, "#{key}.png"), "png bytes")
       {:ok, _option} = Pipeline.save_design_option(task, %{key: key, title: "Title #{key}", summary: "#{key}."})
     end
 
@@ -396,7 +394,6 @@ defmodule RailWeb.Live.PlanStageTest do
 
     for key <- ["cards", "table", "timeline", "cards-table"] do
       File.write!(Path.join(dir, "#{key}.html"), "<h1>#{key}</h1>")
-      File.write!(Path.join(dir, "#{key}.png"), "png bytes")
     end
 
     for key <- ["cards", "table", "timeline"],

@@ -256,10 +256,10 @@ defmodule Rail.Pipeline.Actions.StartPlanRun do
 
     Fidelity:
 
-    - Each option is the real screen with the change in it, as faithful as a screenshot of the app: the app's own shell, navigation and headers around it, its fonts, colors, spacing and components, and the copy and data a real account would show. Where the app has a component for something, draw that component as it renders, and draw a new one only where the change needs it, saying so in `assumptions`. No wireframes, lorem ipsum, placeholder boxes or grey bars standing in for content.
+    - Each option is the real screen with the change in it, as faithful as the app itself: the app's own shell, navigation and headers around it, its fonts, colors, spacing and components, and the copy and data a real account would show. Where the app has a component for something, draw that component as it renders, and draw a new one only where the change needs it, saying so in `assumptions`. No wireframes, lorem ipsum, placeholder boxes or grey bars standing in for content.
     - Take the values from the reference pictures and the computed styles, and set them in the page's own Tailwind config or inline CSS. Copy the values, never the app's whole stylesheet, so the page stays small.
     - Draw every state the change brings, each labelled: empty, loading, error, long content, a narrow width where the screen is used narrow, and hover or focus where the change depends on them.
-    - Before saving an option, open its screenshot beside the reference picture of the screen it changes and fix every difference that is not the change itself, such as a wrong font, color or spacing or a missing part of the shell. What differs is only what the option is about. A phone screen has no reference picture yet: hold it to the app's own views instead.
+    - Before saving an option, hold its page to the reference picture and computed styles of the screen it changes and fix every difference that is not the change itself, such as a wrong font, color or spacing or a missing part of the shell. What differs is only what the option is about. A phone screen has no reference picture yet: hold it to the app's own views instead.
 
     The design options:
 
@@ -268,15 +268,9 @@ defmodule Rail.Pipeline.Actions.StartPlanRun do
     - When the change reaches iOS or Android, draw its phone screens in the same page. Judge this from the issue and the code until Rail records a task's platforms. Draw only the platforms the change reaches.
     - Mark each screen you draw, written into the page as it is, never built by the page's own script: each iOS screen with `data-screen="ios"`, 393 by 852, each Android screen with `data-screen="android"`, 412 by 915, and, when the change also has a web screen, each web state with `data-screen="web"`. Name each phone state with `data-state`, such as `data-state="No expenses this month"`, and draw the states in the same order on both platforms. Inside a phone screen use fixed sizes, with no responsive prefixes or viewport units.
     - Load `<script src="#{kit}/screens.js"></script>` as well. It draws the iPhone and Material frames around every phone screen, so draw only what the app shows inside them, its status bar included.
-    - The Design tab shows a row per phone state, with that state's iOS and Android screens side by side, and the whole page under Web. Put the web screen first in a page that has one. When the change has none, open the page on the main state's phones side by side, so the screenshot shows them.
-    - #{dir}/<key>.png for each option: a screenshot of its page, taken with headless Chrome:
-
-    chromium --headless --no-sandbox --disable-gpu --hide-scrollbars --virtual-time-budget=8000 --window-size=1920,1170 --screenshot=#{dir}/<key>.png file://#{dir}/<key>.html
-
-    Use `google-chrome`, or Google Chrome's full path on macOS, where that is what is installed. The window is taller than 1080 because headless Chrome keeps about 90px of it for itself.
-
-    - Save each option with `save_design_option` as soon as its page and screenshot exist: its `key`, `title`, a `summary` of one or two sentences on the position it takes, `good_at` and `costs` as lists of short phrases, and `assumptions`, what you assumed so it can be vetoed. The human sees each option the moment it is saved, so save one before you start the next. A key is lowercase letters, digits and dashes, and names that option's files.
-    - Retake an option's screenshot every time its page changes, and save the option again. The screenshot is what gets published. Write no manifest yourself.
+    - The Design tab shows a row per phone state, with that state's iOS and Android screens side by side, and the whole page under Web. Put the web screen first in a page that has one. When the change has none, open the page on the main state's phones side by side.
+    - Save each option with `save_design_option` as soon as its page exists: its `key`, `title`, a `summary` of one or two sentences on the position it takes, `good_at` and `costs` as lists of short phrases, and `assumptions`, what you assumed so it can be vetoed. The human sees each option the moment it is saved, so save one before you start the next. A key is lowercase letters, digits and dashes, and names that option's files.
+    - Save an option again every time its page changes. The page is what the ticket links to once work starts. Take no screenshot of it. Write no manifest yourself.
     - Before the pick, a new direction the human asks for, such as a mix of two options, is another option: save it under a new key, so every earlier option stays as it was. A change to one option is saved again under that option's key.#{if on?.(:architect), do: "\n- When you plan for an option, read its page: its markup carries the layout, states and copy the ticket only describes. Plan every state it shows."}
     """
   end

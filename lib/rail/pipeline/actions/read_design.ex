@@ -11,8 +11,8 @@ defmodule Rail.Pipeline.Actions.ReadDesign do
 
   @doc """
   Returns `task`'s design as `%{options: options, picked: key | nil, picked_at: time | nil}`, or `nil` when no option
-  is saved. Each option has the fields the designer saved, the page's and screenshot's versions, `:web`, `:rows`, its
-  phone screens as `%{state:, ios:, android:}`, and `:html_path` and `:screenshot_path`, where they are in the pod.
+  is saved. Each option has the fields the designer saved, the page's version, `:web`, `:rows`, its phone screens as
+  `%{state:, ios:, android:}`, and `:html_path`, where the page is in the pod.
   """
   def read_design(%Task{id: task_id, project_id: project_id, scratch_path: scratch_path}) do
     dir = Path.join(scratch_path, "design")
@@ -48,11 +48,9 @@ defmodule Rail.Pipeline.Actions.ReadDesign do
       costs: option.costs,
       assumptions: option.assumptions,
       html_version: option.html_version,
-      screenshot_version: option.screenshot_version,
       web: option.web,
       rows: for(row <- option.rows, do: %{state: row["state"], ios: row["ios"], android: row["android"]}),
-      html_path: Path.join(dir, "#{key}.html"),
-      screenshot_path: Path.join(dir, "#{key}.png")
+      html_path: Path.join(dir, "#{key}.html")
     }
   end
 end

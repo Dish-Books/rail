@@ -30,7 +30,7 @@ defmodule Rail.Pipeline.Actions.SaveDesignOptionTest do
     }
   end
 
-  test "an option with its page and screenshot is kept with both in the bucket and broadcast", %{
+  test "an option with its page is kept with the page in the bucket and broadcast", %{
     task: %{id: task_id} = task,
     bucket: bucket,
     option: option
@@ -43,25 +43,19 @@ defmodule Rail.Pipeline.Actions.SaveDesignOptionTest do
     assert_received {:output_saved, ^task_id}
 
     assert bucket_objects(bucket) == %{
-             "tasks/#{task_id}/design/round-bar.html" => {"text/html", "<html>round-bar.html</html>"},
-             "tasks/#{task_id}/design/round-bar.png" => {"image/png", "<html>round-bar.png</html>"}
+             "tasks/#{task_id}/design/round-bar.html" => {"text/html", "<html>round-bar.html</html>"}
            }
   end
 
-  test "the page and screenshot are read from the task's sandbox", %{task: %{id: task_id} = task, dir: dir} do
+  test "the page alone is read from the task's sandbox", %{task: %{id: task_id} = task, dir: dir} do
     html = Path.join(dir, "sandboxed.html")
-    png = Path.join(dir, "sandboxed.png")
 
-    expect(Tools, :get_sandbox_file, 2, fn
-      %{id: ^task_id}, ^html -> {:ok, "<main>new</main>"}
-      %{id: ^task_id}, ^png -> {:ok, "png"}
-    end)
+    expect(Tools, :get_sandbox_file, fn %{id: ^task_id}, ^html -> {:ok, "<main>new</main>"} end)
 
     assert {:ok, %{key: "sandboxed"}} =
              Pipeline.save_design_option(task, %{"key" => "sandboxed", "title" => "Sandboxed", "summary" => "S."})
 
-    assert {:ok, "<main>new</main>"} = Pipeline.get_design_file(task, "sandboxed", :page)
-    assert {:ok, "png"} = Pipeline.get_design_file(task, "sandboxed", :screenshot)
+    assert {:ok, "<main>new</main>"} = Pipeline.get_design_page(task, "sandboxed")
   end
 
   test "an option saved after the plan was sent takes it back from the tech leads and tells Overview", %{
@@ -86,15 +80,14 @@ defmodule Rail.Pipeline.Actions.SaveDesignOptionTest do
     assert %Round{ready_at: ^sent_at} = Pipeline.read_plan(task)
   end
 
-  test "an option without its page or screenshot is refused naming each, keeping nothing", %{
+  test "an option without its page is refused naming it, keeping nothing", %{
     task: task,
     bucket: bucket,
     option: option
   } do
     assert {:error, changeset} = Pipeline.save_design_option(task, %{option | "key" => "missing"})
-    assert %{page: [page], screenshot: [screenshot]} = errors_on(changeset)
+    assert %{page: [page]} = errors_on(changeset)
     assert page =~ "missing.html does not exist yet"
-    assert screenshot =~ "missing.png does not exist yet"
     assert Pipeline.read_design(task) == nil
     assert bucket_objects(bucket) == %{}
   end

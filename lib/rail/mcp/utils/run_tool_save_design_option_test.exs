@@ -22,7 +22,7 @@ defmodule Rail.Mcp.Utils.RunToolSaveDesignOptionTest do
 
     assert {:ok, "Saved option round-bar: Round bar. " <> _rest} = run_tool_save_design_option(task, option, [])
     assert %{options: [%{key: "round-bar", title: "Round bar"}]} = Pipeline.read_design(task)
-    assert {:ok, "<html>round-bar.html</html>"} = Pipeline.get_design_file(task, "round-bar", :page)
+    assert {:ok, "<html>round-bar.html</html>"} = Pipeline.get_design_page(task, "round-bar")
   end
 
   test "a refusal is passed back as the changeset", %{task: task} do

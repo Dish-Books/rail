@@ -225,13 +225,14 @@ defmodule Rail.Pipeline.Actions.StartEngineerRunTest do
                ~s|.hero { background:url('[image/png, 1.8 MB, left out of this brief]') }</style><h1>Invoices</h1>|
 
       refute prompt =~ "iVBORw0K"
-      assert prompt =~ "on disk at #{design_dir}/cards.html, with its screenshot at #{design_dir}/cards.png"
+      assert prompt =~ "It is also on disk at #{design_dir}/cards.html."
+      refute prompt =~ "cards.png"
 
       {:ok, %OsProcess{run: spawned}}
     end)
 
     assert {:ok, %OsProcess{run: %Run{}}} = Pipeline.start_engineer_run(run)
-    assert {:ok, ^page} = Pipeline.get_design_file(task, "cards", :page)
+    assert {:ok, ^page} = Pipeline.get_design_page(task, "cards")
   end
 
   test "keeps a design's inline images of 1 KB or less as they are", %{task: task, run: run} do
@@ -265,7 +266,7 @@ defmodule Rail.Pipeline.Actions.StartEngineerRunTest do
     expect(Tools, :start_os_process, fn %Run{} = spawned, argv ->
       assert ["-p", prompt | _rest] = argv
       assert prompt =~ ~s(The human approved the design "Cards".)
-      assert prompt =~ "Its page is at #{design_dir}/cards.html and its screenshot at #{design_dir}/cards.png."
+      assert prompt =~ "Its page is at #{design_dir}/cards.html."
       assert prompt =~ "The page was too large to include in this brief"
       refute prompt =~ "<design"
       refute prompt =~ "Invoice row"

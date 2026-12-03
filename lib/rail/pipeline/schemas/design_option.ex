@@ -1,7 +1,7 @@
 defmodule Rail.Pipeline.Schemas.DesignOption do
   @moduledoc """
-  One option the designer saved on a task, with what its page shows, and when the human picked it. Its page and
-  screenshot are objects in Rail's bucket, under `object_key/3`.
+  One option the designer saved on a task, with what its page shows, and when the human picked it. Its page is an
+  object in Rail's bucket, under `object_key/2`.
   """
   use Rail.Schema
 
@@ -21,7 +21,6 @@ defmodule Rail.Pipeline.Schemas.DesignOption do
     field :costs, {:array, :string}, default: []
     field :assumptions, :string, default: ""
     field :html_version, :string
-    field :screenshot_version, :string
     field :web, :boolean, default: false
     field :rows, {:array, :map}, default: []
     field :picked_at, :utc_datetime_usec
@@ -45,21 +44,19 @@ defmodule Rail.Pipeline.Schemas.DesignOption do
     |> validate_format(:key, @key, message: "must be lowercase letters, digits and dashes")
   end
 
-  @doc "Puts what the option's `html` page shows and the versions of it and its `screenshot` on `changeset`."
-  def built_changeset(changeset, html, screenshot) when is_binary(html) and is_binary(screenshot) do
+  @doc "Puts what the option's `html` page shows and its version on `changeset`."
+  def built_changeset(changeset, html) when is_binary(html) do
     marks = marks(html)
 
     change(changeset,
       html_version: version(html),
-      screenshot_version: version(screenshot),
       web: Enum.any?(marks, &(&1.screen == "web")),
       rows: rows(marks)
     )
   end
 
-  @doc "The bucket key of `task_id`'s option `key`'s `:page` or `:screenshot`."
-  def object_key(task_id, key, :page), do: "tasks/#{task_id}/design/#{key}.html"
-  def object_key(task_id, key, :screenshot), do: "tasks/#{task_id}/design/#{key}.png"
+  @doc "The bucket key of `task_id`'s option `key`'s page."
+  def object_key(task_id, key), do: "tasks/#{task_id}/design/#{key}.html"
 
   defp trim(text) when is_binary(text), do: String.trim(text)
   defp trim(nil), do: nil

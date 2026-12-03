@@ -1412,7 +1412,6 @@ defmodule RailWeb.Live.TaskActionsTest do
             {:no_plan, "Plan has not saved a plan yet."},
             {:nothing_picked, "Pick a design before approving."},
             {:plan_not_for_pick, "The plan is not written for the picked design yet."},
-            {:screenshot_missing, "The picked design has no screenshot yet."},
             {{:invalid_stage, :engineer}, "This task is at Implement."}
           ] do
         expect(Pipeline, :approve_plan, fn _scope, _run -> {:error, reason} end)

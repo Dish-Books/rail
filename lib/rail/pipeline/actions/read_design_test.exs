@@ -14,7 +14,7 @@ defmodule Rail.Pipeline.Actions.ReadDesignTest do
     assert Pipeline.read_design(task) == nil
   end
 
-  test "reads each option in the order saved, with where its page and screenshot are in the pod", %{
+  test "reads each option in the order saved, with where its page is in the pod", %{
     task: task,
     dir: dir
   } do
@@ -31,7 +31,6 @@ defmodule Rail.Pipeline.Actions.ReadDesignTest do
     ])
 
     html_path = Path.join(dir, "cards.html")
-    screenshot_path = Path.join(dir, "cards.png")
 
     assert %{
              picked: nil,
@@ -44,32 +43,26 @@ defmodule Rail.Pipeline.Actions.ReadDesignTest do
                  good_at: ["Easy to scan"],
                  costs: ["Few per screen"],
                  assumptions: "Twelve per page.",
-                 html_path: ^html_path,
-                 screenshot_path: ^screenshot_path
+                 html_path: ^html_path
                },
                %{key: "table", title: "Table", summary: "Rows.", good_at: [], costs: [], assumptions: ""}
              ]
            } = Pipeline.read_design(task)
   end
 
-  test "an option's page and screenshot versions follow their content", %{task: task} do
+  test "an option's page version follows its content", %{task: task} do
     put_design(task, [
-      %{key: "cards", title: "Cards", html: "<h1>Cards</h1>", png: "cards"},
-      %{key: "again", title: "Again", html: "<h1>Cards</h1>", png: "cards"},
-      %{key: "revised", title: "Revised", html: "<h1>Cards, without the links</h1>", png: "revised"}
+      %{key: "cards", title: "Cards", html: "<h1>Cards</h1>"},
+      %{key: "again", title: "Again", html: "<h1>Cards</h1>"},
+      %{key: "revised", title: "Revised", html: "<h1>Cards, without the links</h1>"}
     ])
 
     assert %{
-             options: [
-               %{html_version: html, screenshot_version: shot},
-               %{html_version: html, screenshot_version: shot},
-               %{html_version: revised_html, screenshot_version: revised_shot}
-             ]
+             options: [%{html_version: html}, %{html_version: html}, %{html_version: revised_html}]
            } = Pipeline.read_design(task)
 
     assert html =~ ~r/\A[\w-]{16}\z/
     refute revised_html == html
-    refute revised_shot == shot
   end
 
   test "says which option was picked, and when", %{task: task} do

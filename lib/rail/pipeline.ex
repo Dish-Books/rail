@@ -46,7 +46,7 @@ defmodule Rail.Pipeline do
   defdelegate send_plan_to_lead(scope, run), to: Actions.SendPlanToLead
   defdelegate start_plan(scope, run), to: Actions.StartPlan
   defdelegate read_design(task), to: Actions.ReadDesign
-  defdelegate get_design_file(task, key, kind), to: Actions.GetDesignFile
+  defdelegate get_design_page(task, key), to: Actions.GetDesignPage
   defdelegate save_design_option(task, attrs), to: Actions.SaveDesignOption
   defdelegate pick_design_option(scope, run, key), to: Actions.PickDesignOption
   defdelegate read_plan(task), to: Actions.ReadPlan

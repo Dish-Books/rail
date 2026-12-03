@@ -8,9 +8,9 @@ defmodule Rail.Pipeline.Utils.CheckPlan do
 
   @doc """
   Checks that `task`'s plan is whole enough to send on: a ticket, a plan and, when there are design options, a
-  pick the plan is saved for, whose screenshot Rail keeps. With Architect off it needs no plan, and the pick
-  alone. Returns `{:ok, round, design}`, `design` being `{option, screenshot}` or `nil` when no screen changes, or
-  `{:error, reason}` naming what is missing.
+  pick the plan is saved for. With Architect off it needs no plan, and the pick alone. Returns
+  `{:ok, round, design}`, `design` being the picked option or `nil` when no screen changes, or `{:error, reason}`
+  naming what is missing.
   """
   def check_plan(%Task{} = task) do
     with {:ok, %Round{} = round} <- plan(task),
@@ -35,16 +35,9 @@ defmodule Rail.Pipeline.Utils.CheckPlan do
 
     case manifest do
       %{picked: nil} -> {:error, :nothing_picked}
-      %{picked: ^written_for, options: options} -> screenshot(task, Enum.find(options, &(&1.key == written_for)))
+      %{picked: ^written_for, options: options} -> {:ok, Enum.find(options, &(&1.key == written_for))}
       %{picked: _other} -> {:error, :plan_not_for_pick}
       nil -> {:ok, nil}
-    end
-  end
-
-  defp screenshot(%Task{} = task, option) do
-    case Pipeline.get_design_file(task, option.key, :screenshot) do
-      {:ok, screenshot} -> {:ok, {option, screenshot}}
-      {:error, _missing} -> {:error, :screenshot_missing}
     end
   end
 end

@@ -29,8 +29,7 @@ defmodule Rail.Pipeline.Schemas.DesignOptionTest do
            } = errors_on(changeset)
   end
 
-  test "an option's page and screenshot live under its task in the bucket" do
-    assert DesignOption.object_key("tsk_1", "cards", :page) == "tasks/tsk_1/design/cards.html"
-    assert DesignOption.object_key("tsk_1", "cards", :screenshot) == "tasks/tsk_1/design/cards.png"
+  test "an option's page lives under its task in the bucket" do
+    assert DesignOption.object_key("tsk_1", "cards") == "tasks/tsk_1/design/cards.html"
   end
 end
