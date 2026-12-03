@@ -3,6 +3,10 @@ defmodule Rail.Tools.Follower do
   Follows one process in a task's sandbox: its output comes over the sandbox's socket (`Rail.Tools.RunnerSocket`),
   and the runner is told what is safe once it is in the run's log.
 
+  A line still arriving is held here and counted as taken once every line before it is logged, so the runner sends on:
+  a line longer than the runner's window, such as a screenshot a tool returned, would otherwise never finish. The
+  runner keeps the whole stream on its disk, so a Follower that starts again still hears that line from its start.
+
   A Follower that crashes is restarted, and one can be started again for a process
   that lost its Follower some other way. Either picks up where the last left off:
   every batch written to the run's log records how far into the stream it reached,
@@ -269,31 +273,39 @@ defmodule Rail.Tools.Follower do
       state
     else
       fresh = binary_part(bytes, skip, byte_size(bytes) - skip)
-      parts = :binary.split(state.partial_line <> fresh, "\n", [:global])
-      {lines, [partial]} = Enum.split(parts, length(parts) - 1)
-
-      {event_state, pending, _end} =
-        Enum.reduce(lines, {state.event_state, state.pending_events, state.logged_offset}, fn line, {ev, pending, at} ->
-          at = at + byte_size(line) + 1
-          decoded = decode_utf8_lenient(line)
-          {parse_line(ev, decoded), if(at > state.replay_until, do: [decoded | pending], else: pending), at}
-        end)
-
-      file_offset = taken + byte_size(fresh)
-
-      %{
-        state
-        | file_offset: file_offset,
-          logged_offset: file_offset - byte_size(partial),
-          partial_line: partial,
-          event_state: event_state,
-          pending_events: pending
-      }
+      take_lines(state, fresh, :binary.split(fresh, "\n", [:global]))
     end
   end
 
+  defp take_lines(%__MODULE__{} = state, fresh, [_no_newline]) do
+    %{state | file_offset: state.file_offset + byte_size(fresh), partial_line: state.partial_line <> fresh}
+  end
+
+  defp take_lines(%__MODULE__{file_offset: taken} = state, fresh, [first | rest]) do
+    {rest, [partial]} = Enum.split(rest, length(rest) - 1)
+    lines = [state.partial_line <> first | rest]
+
+    {event_state, pending, _end} =
+      Enum.reduce(lines, {state.event_state, state.pending_events, state.logged_offset}, fn line, {ev, pending, at} ->
+        at = at + byte_size(line) + 1
+        decoded = decode_utf8_lenient(line)
+        {parse_line(ev, decoded), if(at > state.replay_until, do: [decoded | pending], else: pending), at}
+      end)
+
+    file_offset = taken + byte_size(fresh)
+
+    %{
+      state
+      | file_offset: file_offset,
+        logged_offset: file_offset - byte_size(partial),
+        partial_line: partial,
+        event_state: event_state,
+        pending_events: pending
+    }
+  end
+
   defp ack_logged(%__MODULE__{conn: conn} = state) when is_pid(conn) do
-    safe = min(state.saved_offset, state.logged_offset)
+    safe = if state.saved_offset >= state.logged_offset, do: state.file_offset, else: state.saved_offset
 
     if safe > state.acked do
       RunnerSocket.ack(conn, state.os_process_id, 1, safe)

@@ -161,6 +161,61 @@ defmodule Rail.Tools.FollowerTest do
     FollowerSupervisor.stop_follower(restarted)
   end
 
+  test "a screenshot longer than the runner's window streams through, and is logged without its picture", %{
+    os_process: %OsProcess{id: id} = os_process,
+    run: run
+  } do
+    {:ok, follower} =
+      FollowerSupervisor.start_follower(%{os_process | run: run}, tail_interval_ms: 20, batch_interval_ms: 30)
+
+    assert_receive {:follow, ^follower, ^id, 0, 0, _exec}
+
+    init = ~s({"type":"system","subtype":"init","session_id":"sess-shot"})
+    picture = Base.encode64(:crypto.strong_rand_bytes(1_200_000))
+
+    screenshot =
+      Jason.encode!(%{
+        "type" => "user",
+        "message" => %{
+          "role" => "user",
+          "content" => [
+            %{
+              "tool_use_id" => "toolu_shot",
+              "type" => "tool_result",
+              "content" => [%{"type" => "image", "source" => %{"type" => "base64", "data" => picture}}]
+            }
+          ]
+        }
+      })
+
+    result = ~s({"type":"result","subtype":"success","is_error":false})
+    stream = Enum.join([init, screenshot, result], "\n") <> "\n"
+    assert byte_size(screenshot) > 1_048_576
+
+    {0, 0}
+    |> Stream.iterate(fn {sent, acked} ->
+      if sent < acked + 1_048_576 do
+        size = Enum.min([65_536, byte_size(stream) - sent, acked + 1_048_576 - sent])
+        send(follower, {:runner_data, id, 1, sent, binary_part(stream, sent, size)})
+        {sent + size, acked}
+      else
+        assert_receive {:ack_proc, ^id, 1, offset} when offset > acked, 1_000
+        {sent, offset}
+      end
+    end)
+    |> Enum.find(fn {sent, _acked} -> sent == byte_size(stream) end)
+
+    assert_receive {:ack_proc, ^id, 1, offset} when offset == byte_size(stream), 2_000
+    assert [^init, logged, ^result] = Enum.map(Pipeline.list_run_events(run), & &1.line)
+    refute logged =~ picture
+
+    assert %{"message" => %{"content" => [%{"content" => [%{"source" => %{"data" => "omitted"}}]}]}} =
+             Jason.decode!(logged)
+
+    assert %Follower{partial_line: "", event_state: %{saw_result: true}} = :sys.get_state(follower)
+    FollowerSupervisor.stop_follower(follower)
+  end
+
   test "a Follower that comes back closes nothing for a subagent that answered before it", %{
     os_process: %OsProcess{id: id} = os_process,
     run: run,
