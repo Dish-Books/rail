@@ -6,7 +6,8 @@ defmodule Rail.Pipeline.Utils.CiRunFinished do
   counts. A pass is what lets the branch be pushed, and a commit that asked for review
   then gets it: the engineer's work goes on to the next stage. A failure goes back to the
   engineer with the output that says why, until it has failed three times in a
-  row with nobody stepping in; then it waits for a person.
+  row with nobody stepping in; then it waits for a person. A platform whose CI lost its sandbox before it finished,
+  with nobody stopping it, runs again on the same commit, once in a row.
   """
 
   import Rail.Pipeline.Utils.OpenPullRequest
@@ -23,8 +24,10 @@ defmodule Rail.Pipeline.Utils.CiRunFinished do
   alias Rail.Scope
   alias Rail.Tools
   alias Rail.Tools.Schemas.OsProcess
+  alias Rail.Tools.Schemas.Sandbox
 
   @failure_limit 3
+  @lost_limit 2
   @tail_lines 150
 
   @doc "Finishes `run` after `os_process`, one platform's CI, exited."
@@ -36,20 +39,70 @@ defmodule Rail.Pipeline.Utils.CiRunFinished do
       Enum.any?(platforms, &(&1.state == :running)) ->
         update(run, %{status: :running, exit_code: nil, error: nil})
 
-      Enum.any?(failed, &(&1.exit_code == -1)) ->
+      Enum.any?(failed, &stopped?/1) ->
         settle(update(run, %{exit_code: -1}), os_process, failed)
 
+      Enum.any?(failed, &(not lost?(&1))) ->
+        real = Enum.reject(failed, &lost?/1)
+        settle(update(run, %{exit_code: hd(real).exit_code}), os_process, real)
+
       failed != [] ->
-        settle(update(run, %{exit_code: hd(failed).exit_code}), os_process, failed)
+        rerun(run, failed)
 
       Enum.any?(platforms, &(&1.state == :pending)) ->
-        case start_ci(run) do
-          {:ok, _started} -> %{Repo.get!(Run, run.id) | task: run.task, role: run.role}
-          {:error, %Run{} = failed_run} -> %{failed_run | task: run.task, role: run.role}
-        end
+        restart(run)
 
       true ->
         settle(update(run, %{exit_code: 0}), os_process, [])
+    end
+  end
+
+  defp lost?(%OsProcess{exit_code: -1, ended_reason: :finished}), do: true
+  defp lost?(%OsProcess{}), do: false
+
+  defp stopped?(%OsProcess{exit_code: -1} = os_process), do: not lost?(os_process)
+  defp stopped?(%OsProcess{}), do: false
+
+  defp rerun(%Run{task: %Task{} = task} = run, lost) do
+    earlier = Tools.list_os_processes(task_id: task.id, kind: :ci)
+    why = lost |> Enum.map(&why_lost/1) |> Enum.uniq() |> Enum.join(" ")
+
+    if Enum.any?(lost, &(losses_in_a_row(&1, earlier) >= @lost_limit)) do
+      update(run, %{
+        exit_code: -1,
+        review_on_ci_pass: false,
+        error:
+          "CI lost its sandbox twice in a row before it finished, so it was not run again. #{why} " <>
+            "Run it again from the diff when ready."
+      })
+    else
+      Pipeline.append_run_events(run.id, nil, [
+        "[rail] #{Enum.map_join(lost, " and ", &"#{platform_name(&1.platform)}'s CI")} lost its sandbox before " <>
+          "it finished, so CI runs again. #{why}"
+      ])
+
+      restart(run)
+    end
+  end
+
+  defp losses_in_a_row(%OsProcess{} = lost, earlier) do
+    earlier
+    |> Enum.filter(&(&1.platform == lost.platform))
+    |> Enum.take_while(&lost?/1)
+    |> length()
+  end
+
+  defp why_lost(%OsProcess{sandbox_id: id}) do
+    case id && Repo.get(Sandbox, id) do
+      %Sandbox{note: "" <> note} -> note
+      _gone -> "Its sandbox is gone."
+    end
+  end
+
+  defp restart(%Run{} = run) do
+    case start_ci(run) do
+      {:ok, _started} -> %{Repo.get!(Run, run.id) | task: run.task, role: run.role}
+      {:error, %Run{} = failed_run} -> %{failed_run | task: run.task, role: run.role}
     end
   end
 

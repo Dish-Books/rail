@@ -12,6 +12,7 @@ defmodule Rail.Pipeline.Utils.CiRunFinishedTest do
   alias Rail.Roles
   alias Rail.Tools
   alias Rail.Tools.Schemas.OsProcess
+  alias Rail.Tools.Schemas.Sandbox
 
   @head String.duplicate("b", 40)
 
@@ -111,6 +112,70 @@ defmodule Rail.Pipeline.Utils.CiRunFinishedTest do
 
     assert %Run{exit_code: -1, error: "CI was stopped before it finished. Run it again from the diff when ready."} =
              ci_run_finished(settled.(-1), ios)
+  end
+
+  test "a platform whose sandbox went away part way runs its CI again on the same commit", %{
+    task: task,
+    ci: ci,
+    settled: settled
+  } do
+    sandbox =
+      Repo.insert!(%Sandbox{
+        task_id: task.id,
+        image: "registry.test/app:1",
+        volume: "rail-cif-1",
+        status: :stopped,
+        note: "Its pod was gone."
+      })
+
+    ci.(:web, %{exit_code: 0})
+    ios = ci.(:ios, %{exit_code: -1, ended_reason: :finished, sandbox_id: sandbox.id})
+    stub(Git, :ci_env, fn _project, _task -> {:ok, %{}} end)
+    reject(Pipeline, :start_engineer_run, 1)
+    test_pid = self()
+
+    expect(Tools, :start_command_process, fn %Run{} = running, :ci, "bin/ios-ci", opts ->
+      send(test_pid, {:started, opts[:platform], opts[:head_sha]})
+      {:ok, %OsProcess{run: running}}
+    end)
+
+    assert %Run{status: :running, exit_code: nil, error: nil} = ci_run_finished(settled.(-1), ios)
+    assert_received {:started, :ios, @head}
+
+    assert Enum.any?(
+             Pipeline.list_run_events(%Run{id: ios.run_id}),
+             &(&1.line =~ "iOS's CI lost its sandbox before it finished, so CI runs again. Its pod was gone.")
+           )
+  end
+
+  test "a platform that lost its sandbox twice in a row is not run a third time", %{ci: ci, settled: settled} do
+    ci.(:web, %{exit_code: 0})
+    ci.(:ios, %{exit_code: -1, ended_reason: :finished})
+    ios = ci.(:ios, %{exit_code: -1, ended_reason: :finished})
+    reject(Tools, :start_command_process, 4)
+    reject(Pipeline, :start_engineer_run, 1)
+
+    assert %Run{exit_code: -1, error: "CI lost its sandbox twice in a row before it finished" <> rest} =
+             ci_run_finished(settled.(-1), ios)
+
+    assert rest =~ "Its sandbox is gone. Run it again from the diff when ready."
+  end
+
+  test "a real failure beside a lost sandbox goes back to the engineer alone", %{ci: ci, settled: settled} do
+    web = ci.(:web, %{exit_code: 1})
+    ci.(:ios, %{exit_code: -1, ended_reason: :finished})
+    reject(Tools, :start_command_process, 4)
+    test_pid = self()
+
+    expect(Pipeline, :start_engineer_run, fn %Run{pending_answer: note} = briefed ->
+      send(test_pid, {:note, note})
+      {:ok, %OsProcess{run: briefed}}
+    end)
+
+    assert %Run{ci_failure_streak: 1} = ci_run_finished(settled.(1), web)
+    assert_received {:note, note}
+    assert note =~ "`web ci` exited with code 1."
+    refute note =~ "code -1"
   end
 
   test "two platforms that failed both go back to the engineer, each named with the end of its log", %{
