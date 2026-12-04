@@ -93,10 +93,10 @@ defmodule Rail.Tools.Utils.AdmitSandboxesTest do
     paths = for %{"path" => path} <- Jason.decode!(Repo.reload!(os_process).launch)["files"], do: path
 
     assert paths == [
-             "/tmp/rail-mac/key",
-             "/tmp/rail-mac/key-cert.pub",
-             "/tmp/rail-mac/known_hosts",
-             "/tmp/rail-mac/config"
+             "/tmp/rail-mac/#{id}/key",
+             "/tmp/rail-mac/#{id}/key-cert.pub",
+             "/tmp/rail-mac/#{id}/known_hosts",
+             "/tmp/rail-mac/#{id}/config"
            ]
   end
 

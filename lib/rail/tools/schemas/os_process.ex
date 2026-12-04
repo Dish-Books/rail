@@ -111,6 +111,12 @@ defmodule Rail.Tools.Schemas.OsProcess do
 
   def statuses, do: @statuses
 
+  @doc """
+  The folder in its pod that holds the SSH key and config a command on the Mac reaches it with, its own so that two
+  commands lent the Mac at once don't overwrite each other's key.
+  """
+  def mac_dir(%__MODULE__{id: id}), do: "/tmp/rail-mac/" <> id
+
   @doc "True for a process running a shell command rather than an agent."
   def command?(%__MODULE__{kind: :agent}), do: false
   def command?(%__MODULE__{}), do: true

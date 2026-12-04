@@ -11,7 +11,6 @@ defmodule Rail.Tools.Actions.StartCommandProcess do
   alias Rail.Tools.Schemas.OsProcess
 
   @default_timeout_ms to_timeout(minute: 30)
-  @mac "ssh -F /tmp/rail-mac/config mac"
 
   @doc """
   Runs `command` through `/bin/sh` in `run`'s checkout as an OS process of `kind`,
@@ -51,16 +50,18 @@ defmodule Rail.Tools.Actions.StartCommandProcess do
     end
   end
 
-  defp on_mac(command, %OsProcess{platform: platform}, %Task{project: %Project{} = project} = task)
+  defp on_mac(command, %OsProcess{platform: platform} = os_process, %Task{project: %Project{} = project} = task)
        when platform in [:ios, :android] do
+    ssh = "ssh -F #{OsProcess.mac_dir(os_process)}/config"
+
     exports =
       Enum.map_join(Project.platform_settings(project, platform).env, "", fn {key, value} ->
         "export #{key}=#{quote_shell(value)}\n"
       end)
 
     """
-    rsync -a --delete --filter=':- .gitignore' -e '#{@mac}' ./ mac:#{quote_shell(task.checkout_path <> "/")} || exit $?
-    #{@mac} 'sh -s' <<'RAIL_MAC'
+    rsync -a --delete --filter=':- .gitignore' -e '#{ssh}' ./ mac:#{quote_shell(task.checkout_path <> "/")} || exit $?
+    #{ssh} mac 'sh -s' <<'RAIL_MAC'
     #{exports}cd #{quote_shell(task.checkout_path)} || exit 1
     #{command}
     RAIL_MAC

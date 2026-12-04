@@ -64,7 +64,7 @@ defmodule Rail.Tools.Utils.AdmitSandboxes do
        when kind != :agent and platform in [:ios, :android] do
     minutes = div(Map.get(OsProcess.launch_spec(os_process), "timeout_ms", to_timeout(hour: 1)), 60_000) + 10
 
-    case Tools.grant_mac(os_process, minutes: minutes) do
+    case Tools.grant_mac(os_process, minutes: minutes, config_dir: OsProcess.mac_dir(os_process)) do
       {:ok, _grant, files} -> launch(os_process, own, files)
       {:error, :busy} -> :busy
       {:error, reason} -> launch_failed(os_process, own, "Could not lend it a Mac: #{reason}")

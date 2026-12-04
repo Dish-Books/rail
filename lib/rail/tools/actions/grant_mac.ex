@@ -18,7 +18,8 @@ defmodule Rail.Tools.Actions.GrantMac do
   Lends `os_process`'s task a Mac offering `:platform`, iOS or Android (`os_process`'s own by default), for
   `:minutes` (two hours by default): the task's own macOS user there, made the first time, and a fresh key with a certificate for it that is
   good until the grant expires. A task holding a grant already keeps its Mac and gets a fresh key for it. Returns
-  `{:ok, grant, files}`, `files` being what the task's pod needs to reach it, `ssh -F #{@config_dir}/config mac`, as
+  `{:ok, grant, files}`, `files` being what the task's pod needs to reach it, `ssh -F #{@config_dir}/config mac`, or
+  `ssh -F <dir>/config mac` with `:config_dir`, as
   `%{path: path, data: data, mode: mode}`; `{:error, :busy}` while every such Mac is lent to another task; or
   `{:error, reason}` said for a person.
   """
@@ -37,18 +38,18 @@ defmodule Rail.Tools.Actions.GrantMac do
 
     case held(task, os_process, platform, now) do
       {:ok, grant} ->
-        lend(task, grant)
+        lend(task, grant, opts)
 
       nil ->
         with {:ok, grant} <- take(task, os_process, platform, expires_at),
-             {:error, _reason} = refused <- lend(task, grant) do
+             {:error, _reason} = refused <- lend(task, grant, opts) do
           {:ok, _released} = grant |> Ecto.Changeset.change(released_at: DateTime.utc_now()) |> Repo.update()
           refused
         end
     end
   end
 
-  defp lend(%Task{} = task, %MacGrant{} = grant) do
+  defp lend(%Task{} = task, %MacGrant{} = grant, opts) do
     with %SandboxHost{} = host <- Repo.get(SandboxHost, grant.host_id) || {:error, :host_offline},
          {:ok, %{"user" => user}} <-
            HostSocket.call(host.id, "create", %{
@@ -59,7 +60,7 @@ defmodule Rail.Tools.Actions.GrantMac do
            }),
          {:ok, grant} <- grant |> MacGrant.changeset(%{mac_user: user}) |> Repo.update(),
          {:ok, keys} <- ssh_certificate(user, grant.expires_at, grant.serial, grant.id) do
-      {:ok, grant, files(host, user, keys)}
+      {:ok, grant, files(host, user, keys, Keyword.get(opts, :config_dir, @config_dir))}
     else
       {:error, :host_offline} -> {:error, "The Mac went offline before it could make the task's user."}
       {:error, reason} when is_binary(reason) -> {:error, reason}
@@ -104,26 +105,26 @@ defmodule Rail.Tools.Actions.GrantMac do
     end)
   end
 
-  defp files(%SandboxHost{} = host, user, %{private_key: key, certificate: certificate}) do
+  defp files(%SandboxHost{} = host, user, %{private_key: key, certificate: certificate}, dir) do
     config = """
     Host mac
       HostName mac
       HostKeyAlias mac
       User #{user}
-      IdentityFile #{@config_dir}/key
-      CertificateFile #{@config_dir}/key-cert.pub
+      IdentityFile #{dir}/key
+      CertificateFile #{dir}/key-cert.pub
       IdentitiesOnly yes
-      UserKnownHostsFile #{@config_dir}/known_hosts
+      UserKnownHostsFile #{dir}/known_hosts
       StrictHostKeyChecking yes
       ProxyCommand rail-runner ssh-proxy
       ServerAliveInterval 20
     """
 
     [
-      %{path: "#{@config_dir}/key", data: key, mode: 0o600},
-      %{path: "#{@config_dir}/key-cert.pub", data: certificate, mode: 0o644},
-      %{path: "#{@config_dir}/known_hosts", data: "mac #{host.reported["ssh_host_key"]}\n", mode: 0o644},
-      %{path: "#{@config_dir}/config", data: config, mode: 0o644}
+      %{path: "#{dir}/key", data: key, mode: 0o600},
+      %{path: "#{dir}/key-cert.pub", data: certificate, mode: 0o644},
+      %{path: "#{dir}/known_hosts", data: "mac #{host.reported["ssh_host_key"]}\n", mode: 0o644},
+      %{path: "#{dir}/config", data: config, mode: 0o644}
     ]
   end
 end

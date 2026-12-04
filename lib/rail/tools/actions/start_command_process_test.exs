@@ -117,10 +117,12 @@ defmodule Rail.Tools.Actions.StartCommandProcessTest do
 
     assert %{"executable" => "/bin/sh", "args" => ["-c", script]} = Jason.decode!(Repo.reload!(os_process).launch)
 
-    assert script =~
-             "rsync -a --delete --filter=':- .gitignore' -e 'ssh -F /tmp/rail-mac/config mac' ./ mac:'#{checkout_path}/' || exit $?\n"
+    config = "/tmp/rail-mac/#{os_process.id}/config"
 
-    assert script =~ "ssh -F /tmp/rail-mac/config mac 'sh -s' <<'RAIL_MAC'\n"
+    assert script =~
+             "rsync -a --delete --filter=':- .gitignore' -e 'ssh -F #{config}' ./ mac:'#{checkout_path}/' || exit $?\n"
+
+    assert script =~ "ssh -F #{config} mac 'sh -s' <<'RAIL_MAC'\n"
     assert script =~ "export DEVELOPER_DIR='/Applications/Xcode.app'\n"
     assert script =~ "export NOTE='it'\\''s'\n"
     assert script =~ "cd '#{checkout_path}' || exit 1\nxcodebuild test\nRAIL_MAC\n"

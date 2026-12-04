@@ -118,6 +118,24 @@ defmodule Rail.Tools.Actions.GrantMacTest do
     assert DateTime.diff(expires_at, DateTime.utc_now(), :minute) in 29..30
   end
 
+  test "puts the key and config in the folder asked", %{host: host, os_process: os_process} do
+    connect_host(host.id, self(), %{"create" => {:ok, %{"user" => "rail-task"}}})
+
+    assert {:ok, _grant, files} = Tools.grant_mac(os_process, config_dir: "/tmp/rail-mac/proc_1")
+    paths = Enum.map(files, & &1.path)
+
+    assert paths == [
+             "/tmp/rail-mac/proc_1/key",
+             "/tmp/rail-mac/proc_1/key-cert.pub",
+             "/tmp/rail-mac/proc_1/known_hosts",
+             "/tmp/rail-mac/proc_1/config"
+           ]
+
+    assert %{data: config} = List.last(files)
+    assert config =~ "IdentityFile /tmp/rail-mac/proc_1/key\n"
+    assert config =~ "UserKnownHostsFile /tmp/rail-mac/proc_1/known_hosts\n"
+  end
+
   test "lends none to a web process", %{os_process: os_process} do
     web = Repo.update!(OsProcess.changeset(os_process, %{platform: :web}))
     assert {:error, "Only an iOS or Android check takes a Mac."} = Tools.grant_mac(web)
