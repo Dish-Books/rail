@@ -15,10 +15,30 @@ fi
 [ -d /srv ] || { echo "/srv isn't there yet: restart the Mac, then run this again" >&2; exit 1; }
 install -d -o root -g wheel -m 755 /srv/rail
 
-install -d -o root -g wheel -m 755 /usr/local/libexec
-install -o root -g wheel -m 755 "$BIN" /usr/local/libexec/rail-host
-
 install -d -o root -g wheel -m 755 /etc/rail-host /etc/rail-host/principals
+
+SIGNING=/etc/rail-host/signing
+KEYCHAIN=$SIGNING/signing.keychain-db
+IDENTITY="rail-host signing"
+if [ ! -f "$KEYCHAIN" ]; then
+  install -d -o root -g wheel -m 700 "$SIGNING"
+  openssl req -x509 -newkey rsa:2048 -nodes -keyout "$SIGNING/key.pem" -out "$SIGNING/cert.pem" -days 7300 \
+    -subj "/CN=$IDENTITY" -addext "keyUsage=critical,digitalSignature" \
+    -addext "extendedKeyUsage=critical,codeSigning" -addext "basicConstraints=critical,CA:false" 2>/dev/null
+  openssl rand -hex 16 | tr -d '\n' >"$SIGNING/pass"
+  chmod 600 "$SIGNING/key.pem" "$SIGNING/pass"
+  openssl pkcs12 -export -inkey "$SIGNING/key.pem" -in "$SIGNING/cert.pem" -out "$SIGNING/id.p12" -passout "file:$SIGNING/pass"
+  security create-keychain -p "$(cat "$SIGNING/pass")" "$KEYCHAIN"
+  security import "$SIGNING/id.p12" -k "$KEYCHAIN" -P "$(cat "$SIGNING/pass")" -A >/dev/null
+  rm -f "$SIGNING/id.p12"
+fi
+security unlock-keychain -p "$(cat "$SIGNING/pass")" "$KEYCHAIN"
+SIGNED=$(mktemp)
+cp "$BIN" "$SIGNED"
+codesign -f -s "$IDENTITY" --keychain "$KEYCHAIN" -i com.dishbooks.rail-host "$SIGNED"
+install -d -o root -g wheel -m 755 /usr/local/libexec
+install -o root -g wheel -m 755 "$SIGNED" /usr/local/libexec/rail-host
+rm -f "$SIGNED"
 if [ ! -f "$CONFIG" ]; then
   install -o root -g wheel -m 600 "$HERE/config.example.json" "$CONFIG"
   echo "Wrote $CONFIG. Fill in its tokens (sudo nano $CONFIG), then run this again."

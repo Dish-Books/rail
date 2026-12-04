@@ -98,8 +98,10 @@ The first run writes the example config and stops; fill it in (`sudo nano /etc/r
 
 - makes `/srv` (a `synthetic.conf` link to `/System/Volumes/Data/srv`, since the root volume is read-only; if `apfs.util -t` can't stitch it in, restart the Mac and run it again) and `/srv/rail`, root's. A task's checkout and scratch folders keep the paths they have in its pod, so Rail's `RAIL_CACHE_ROOT`, which holds both (`tasks/` and `scratch/`), must be under `/srv/rail`, and `rail-host` makes each task's under it, owned by its user;
 - makes the `rail-sandbox` group, adds it to Remote Login, and installs `mac/sshd-rail-host.conf` as `/etc/ssh/sshd_config.d/010-rail-host.conf`, checked with `sshd -t`;
-- installs the binary as `/usr/local/libexec/rail-host`, root's;
+- signs the binary with its own self-signed identity, `rail-host signing`, which it makes the first time in `/etc/rail-host/signing`, and installs it as `/usr/local/libexec/rail-host`, root's. A fixed identity keeps the binary's designated requirement the same from one build to the next, so the Full Disk Access below is granted once;
 - installs `com.dishbooks.rail-host` in `/Library/LaunchDaemons` and starts it. It runs as root, at boot, and launchd restarts it if it stops.
+
+**Full Disk Access, once.** macOS 27 refuses a launchd daemon, even root's, to delete a user (`dscl . -delete` answers `eDSPermissionError`) or to remove the protected folders in its home (Desktop, Documents, `Library/Containers`). Without it every task user and build user stays, and the UIDs run out. In System Settings › Privacy & Security › Full Disk Access, over Screen Sharing, add `/usr/local/libexec/rail-host` (⌘⇧G types the path) and turn it on, then restart it (`sudo launchctl kickstart -k system/com.dishbooks.rail-host`). Its log then says `deleted sandbox user rail7NN` when a task ends.
 
 Check it:
 
