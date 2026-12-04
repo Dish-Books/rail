@@ -4,6 +4,8 @@ ERLANG=${ERLANG:-29.1.2}
 ELIXIR=${ELIXIR:-1.20.5-otp-29}
 NODE=${NODE:-26.13.1}
 ANDROID_API=${ANDROID_API:-36}
+ANDROID_COMPILE=${ANDROID_COMPILE:-37.2}
+BUILD_TOOLS=${BUILD_TOOLS:-37.0.0}
 
 export PATH=/opt/homebrew/bin:/opt/homebrew/sbin:$PATH HOMEBREW_NO_AUTO_UPDATE=1 NONINTERACTIVE=1
 FAILED=0
@@ -38,7 +40,8 @@ mkdir -p "$ANDROID_HOME"
 SDK="sdkmanager --sdk_root=$ANDROID_HOME"
 yes | $SDK --licenses >/dev/null 2>&1
 IMG="system-images;android-$ANDROID_API;google_apis;arm64-v8a"
-$SDK "cmdline-tools;latest" "platform-tools" "emulator" "platforms;android-$ANDROID_API" "$IMG" >/tmp/rail-sdk.log 2>&1
+$SDK "cmdline-tools;latest" "platform-tools" "emulator" "platforms;android-$ANDROID_API" \
+  "platforms;android-$ANDROID_COMPILE" "build-tools;$BUILD_TOOLS" "$IMG" >/tmp/rail-sdk.log 2>&1
 check $? "the Android SDK, see /tmp/rail-sdk.log"
 
 step "Maestro into /opt/rail/maestro"
