@@ -6,6 +6,7 @@ defmodule Rail.Learnings.Actions.SaveTaskProposalTest do
   alias Rail.Learnings.Schemas.Learning
   alias Rail.Learnings.Schemas.LearningProposal
   alias Rail.Learnings.Workers.EmbedLearning
+  alias Rail.Pipeline.Schemas.DiffComment
 
   setup %{project: project} do
     %{task: learnings_task(project, "STP-1", :finalize)}
@@ -32,40 +33,104 @@ defmodule Rail.Learnings.Actions.SaveTaskProposalTest do
     assert_received {:learnings_changed, ^project_id}
   end
 
-  test "a rewrite and a retire target an active or a provisional rule, never a retired one or another project's", %{
+  test "a rewrite, a retire and a promote target an active rule, never a draft, a retired one or another project's", %{
     project: project,
     task: task
   } do
     %Learning{id: active_id} = learning(project, %{rule: "Send each comment", kind: :decision}, status: :active)
-    %Learning{id: provisional_id} = learning(project, %{rule: "Retry twice", kind: :qa}, status: :provisional)
+    %Learning{id: draft_id} = learning(project, %{rule: "Retry twice", kind: :qa}, status: :proposed)
     %Learning{id: retired_id} = learning(project, %{rule: "Old", kind: :qa}, status: :retired)
     %{project: elsewhere} = triage_project()
     %Learning{id: other_id} = learning(elsewhere, %{rule: "Theirs", kind: :qa}, status: :active)
 
-    for target <- [active_id, provisional_id] do
-      assert {:ok, %LearningProposal{action: :rewrite, target_ids: [^target]}} =
-               Learnings.save_task_proposal(task, %{
-                 action: "rewrite",
-                 target: target,
-                 rule: "Send the round's comments as one message.",
-                 kind: "decision"
-               })
+    assert {:ok, %LearningProposal{action: :rewrite, target_ids: [^active_id]}} =
+             Learnings.save_task_proposal(task, %{
+               action: "rewrite",
+               target: active_id,
+               rule: "Send the round's comments as one message.",
+               kind: "decision"
+             })
 
-      assert {:ok, %LearningProposal{action: :retire, learning_id: ^target, summary: "Gone since RAIL-112"}} =
-               Learnings.save_task_proposal(task, %{action: "retire", target: target, summary: "Gone since RAIL-112"})
-    end
+    assert {:ok, %LearningProposal{action: :retire, learning_id: ^active_id, summary: "Gone since RAIL-112"}} =
+             Learnings.save_task_proposal(task, %{action: "retire", target: active_id, summary: "Gone since RAIL-112"})
 
-    for target <- [retired_id, other_id, nil], action <- ["rewrite", "retire"] do
+    assert {:ok, %LearningProposal{action: :promote, learning_id: ^active_id, promote_to: :credo_check}} =
+             Learnings.save_task_proposal(task, %{action: "promote", target: active_id, promote_to: "credo_check"})
+
+    for target <- [draft_id, retired_id, other_id, nil], action <- ["rewrite", "retire", "promote"] do
       assert {:error, :not_found} =
-               Learnings.save_task_proposal(task, %{action: action, target: target, rule: "New", kind: "qa"})
+               Learnings.save_task_proposal(task, %{
+                 action: action,
+                 target: target,
+                 rule: "New",
+                 kind: "qa",
+                 promote_to: "claude_md"
+               })
     end
   end
 
-  test "an approved rewrite of a provisional rule activates the new wording and retires the vague one", %{
+  test "a promote names where the rule goes, and a rewrite must change the rule's wording", %{
     project: project,
     task: task
   } do
-    vague = learning(project, %{rule: "Be careful with comments", kind: :decision}, status: :provisional)
+    %Learning{id: rule_id} = learning(project, %{rule: "Assign the grid in mount.", kind: :convention})
+
+    for promote_to <- [nil, "wiki"] do
+      assert {:error, :bad_action} =
+               Learnings.save_task_proposal(task, %{action: "promote", target: rule_id, promote_to: promote_to})
+    end
+
+    assert {:error, :unchanged} =
+             Learnings.save_task_proposal(task, %{
+               action: "rewrite",
+               target: rule_id,
+               rule: " Assign the grid in mount. ",
+               why: "Missed twice, so make it a Credo check.",
+               kind: "convention"
+             })
+  end
+
+  test "an add cites only its own task's sightings, which become the rule's once approved", %{
+    project: project,
+    task: task
+  } do
+    {:ok, [%{id: mine_id}, %{id: also_id}]} =
+      Learnings.record_corrections(task, [
+        %DiffComment{id: "dcm_stp_1", path: "a.ex", line_text: "x", body: "Use the factory"},
+        %DiffComment{id: "dcm_stp_2", path: "b.ex", line_text: "y", body: "Here too"}
+      ])
+
+    {:ok, [%{id: theirs_id}]} =
+      Learnings.record_corrections(learnings_task(project, "STP-2"), [
+        %DiffComment{id: "dcm_stp_3", path: "c.ex", line_text: "z", body: "Not this task's"}
+      ])
+
+    assert {:ok, %LearningProposal{id: id, evidence_ids: [^mine_id]}} =
+             Learnings.save_task_proposal(task, %{
+               action: "add",
+               rule: "Build rows with the factory.",
+               kind: "convention",
+               evidence: [mine_id, theirs_id, "obs_none"]
+             })
+
+    assert {:ok, %LearningProposal{evidence_ids: [^mine_id, ^also_id]} = proposal} =
+             Learnings.save_task_proposal(task, %{proposal: id, evidence: [mine_id, also_id], title: "Factories"})
+
+    assert {:ok, _approved} = Learnings.approve_learning_proposal(system_scope(), proposal)
+
+    assert [%{id: ^mine_id}, %{id: ^also_id}] =
+             Repo.all(
+               from o in Rail.Learnings.Schemas.Observation,
+                 where: o.learning_id == ^proposal.learning_id,
+                 order_by: o.source_id
+             )
+  end
+
+  test "an approved rewrite activates the new wording and retires the vague one", %{
+    project: project,
+    task: task
+  } do
+    vague = learning(project, %{rule: "Be careful with comments", kind: :decision})
 
     {:ok, proposal} =
       Learnings.save_task_proposal(task, %{

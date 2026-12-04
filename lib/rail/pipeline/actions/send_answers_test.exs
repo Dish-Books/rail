@@ -37,7 +37,7 @@ defmodule Rail.Pipeline.Actions.SendAnswersTest do
     %{task: task, run: Repo.preload(run, task: :issue)}
   end
 
-  test "a person's answers are learned once the round goes out, as they stood then, and Rail's are not", %{
+  test "a person's answers are recorded once the round goes out, as they stood then, and Rail's are not", %{
     task: task,
     run: run
   } do
@@ -57,15 +57,14 @@ defmodule Rail.Pipeline.Actions.SendAnswersTest do
              %Observation{
                source_kind: :answer,
                source_id: ^first_id,
+               text: "Which database?",
                excerpt: "Postgres",
-               learning: %Learning{
-                 status: :provisional,
-                 kind: :decision,
-                 rule: ~s(When asked "Which database?": Postgres)
-               }
+               learning_id: nil
              }
            ] =
-             Repo.all(from o in Observation, where: o.task_id == ^task.id, preload: :learning)
+             Repo.all(from o in Observation, where: o.task_id == ^task.id)
+
+    assert [] = Repo.all(from l in Learning, where: l.project_id == ^task.project_id)
   end
 
   test "an answer's pictures go with the round, named in its answer, and pictures alone teach nothing", %{
@@ -134,7 +133,7 @@ defmodule Rail.Pipeline.Actions.SendAnswersTest do
 
       earlier = learnings_task(project, "SNA-0")
       past = %Question{id: "qst_sna_past", prompt: "Which database?", answer: "Postgres.", status: :answered}
-      {:ok, [rule]} = Rail.Learnings.record_corrections(earlier, [%{past | answered_by_id: dana.id}])
+      rule = learn_correction(earlier, %{past | answered_by_id: dana.id})
       %Observation{inserted_at: at} = Repo.get_by!(Observation, source_id: "qst_sna_past")
 
       %{rule: rule, cited: "Answered by Rail from Dana's answer on SNA-0, #{Calendar.strftime(at, "%b %-d")}"}

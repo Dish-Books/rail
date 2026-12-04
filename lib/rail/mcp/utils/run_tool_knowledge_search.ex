@@ -28,7 +28,7 @@ defmodule Rail.Mcp.Utils.RunToolKnowledgeSearch do
     case Learnings.list_learnings(
            project_id: project_id,
            role: stage,
-           statuses: [:active, :provisional],
+           statuses: [:active],
            query: query,
            limit: @limit
          ) do

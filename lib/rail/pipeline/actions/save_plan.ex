@@ -65,7 +65,7 @@ defmodule Rail.Pipeline.Actions.SavePlan do
        when is_binary(plan) do
     with [_first | _rest] = cited <- ImplementationPlan.cited_rules(plan),
          ids = Enum.filter(cited, &ImplementationPlan.rule_id?/1),
-         {:ok, found} = Learnings.list_learnings(project_id: project_id, ids: ids, statuses: [:active, :provisional]),
+         {:ok, found} = Learnings.list_learnings(project_id: project_id, ids: ids, status: :active),
          [_first | _rest] = unknown <- cited -- Enum.map(found, & &1.id) do
       add_error(
         changeset,

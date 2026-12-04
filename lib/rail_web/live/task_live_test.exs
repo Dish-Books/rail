@@ -7148,7 +7148,7 @@ defmodule RailWeb.TaskLiveTest do
         answered_by_id: dana.id
       }
 
-      {:ok, [rule]} = Learnings.record_corrections(earlier, [past])
+      rule = learn_correction(earlier, past)
 
       {:ok, blocked} =
         Pipeline.update_run(run, %{status: :blocked_on_input, stage_outcome: :in_progress, conversation_id: "sess_gate"})

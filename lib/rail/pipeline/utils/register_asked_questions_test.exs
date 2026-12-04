@@ -87,7 +87,7 @@ defmodule Rail.Pipeline.Utils.RegisterAskedQuestionsTest do
     setup %{project: project} do
       earlier = learnings_task(project, "GTE-1")
       past = %Question{id: "qst_gate_past", prompt: "Postgres or SQLite?", answer: "Postgres.", status: :answered}
-      {:ok, [rule]} = Rail.Learnings.record_corrections(earlier, [past])
+      rule = learn_correction(earlier, past)
 
       Repo.update_all(from(l in Learning, where: l.id == ^rule.id),
         set: [embedding: Pgvector.new(vector([1.0])), embedding_model: "gemini-embedding-001"]
@@ -163,7 +163,7 @@ defmodule Rail.Pipeline.Utils.RegisterAskedQuestionsTest do
         suggested_learning_id: rule.id
       }
 
-      {:ok, []} = Rail.Learnings.record_corrections(learnings_task(project, "GTE-2"), [taken])
+      {:ok, [_sighting]} = Rail.Learnings.record_corrections(learnings_task(project, "GTE-2"), [taken])
       {:ok, _asked} = Pipeline.ask_questions(run, [%{"prompt" => "Which database?"}])
 
       assert [_one] = register_asked_questions(run)

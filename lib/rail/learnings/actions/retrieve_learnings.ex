@@ -33,7 +33,7 @@ defmodule Rail.Learnings.Actions.RetrieveLearnings do
   end
 
   defp retrieve(project_id, stage, queries) do
-    scope = [project_id: project_id, statuses: [:active, :provisional], role: stage]
+    scope = [project_id: project_id, statuses: [:active], role: stage]
     ranked = if search_learnings(scope ++ [embedded: true, limit: 1], nil) == [], do: [], else: rank(scope, queries)
     pinned = search_learnings([{:pinned, true} | scope], nil)
 

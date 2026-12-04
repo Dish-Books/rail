@@ -21,7 +21,7 @@ defmodule Rail.Learnings.Actions.MatchPastAnswer do
   the rule, its latest answer, and what Rail answers with.
   """
   def match_past_answer(%Task{project_id: project_id}, %Question{prompt: prompt}) do
-    scope = [project_id: project_id, statuses: [:active, :provisional], kind: :decision, source_kind: :answer]
+    scope = [project_id: project_id, statuses: [:active], kind: :decision, source_kind: :answer]
 
     with [_embedded] <- search_learnings(scope ++ [embedded: true, limit: 1], nil),
          {:ok, embedding} <- Vertex.embed(prompt, "RETRIEVAL_QUERY"),

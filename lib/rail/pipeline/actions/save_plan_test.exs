@@ -288,17 +288,17 @@ defmodule Rail.Pipeline.Actions.SavePlanTest do
       assert %Round{plan: nil} = Pipeline.read_plan(task)
     end
 
-    test "a plan citing its project's active and provisional rules in a Why and a decision is saved", %{
+    test "a plan citing its project's active rules in a Why and a decision is saved", %{
       task: task,
       project: project
     } do
       %Learning{id: active} = learning(project, %{rule: "Kept", kind: :convention})
-      %Learning{id: provisional} = learning(project, %{rule: "New", kind: :decision}, status: :provisional)
+      %Learning{id: decided} = learning(project, %{rule: "New", kind: :decision})
 
       plan =
         @plan
         |> String.replace("Why: it is where the change goes.", "Why: as `#{active}` says.")
-        |> String.replace("- Decision: one module changes.", "- Decision: one module changes, `#{provisional}`.")
+        |> String.replace("- Decision: one module changes.", "- Decision: one module changes, `#{decided}`.")
         |> String.trim()
 
       assert {:ok, %Round{plan: ^plan}} = Pipeline.save_plan(task, %{plan: plan})

@@ -397,7 +397,7 @@ defmodule RailWeb.Components.PlanSheetTest do
     plan =
       sheet_plan()
       |> String.replace("on the Review screen.", "on the Review screen, `lrn_flagged` and `lrn_not_loaded`.")
-      |> String.replace("- Decision: the note is kept", "- Decision: as `lrn_provisional` says, the note is kept")
+      |> String.replace("- Decision: the note is kept", "- Decision: as `lrn_decided` says, the note is kept")
 
     rules = %{
       "lrn_flagged" => %Learning{
@@ -407,10 +407,10 @@ defmodule RailWeb.Components.PlanSheetTest do
         rule: "Broadcast after the commit",
         flagged: true
       },
-      "lrn_provisional" => %Learning{
-        id: "lrn_provisional",
+      "lrn_decided" => %Learning{
+        id: "lrn_decided",
         kind: :decision,
-        status: :provisional,
+        status: :active,
         rule: "Notes live on the task"
       }
     }
@@ -427,7 +427,7 @@ defmodule RailWeb.Components.PlanSheetTest do
     assert ["/learnings/lrn_flagged"] = Floki.attribute(flagged, "a", "href")
 
     assert [decision, ruled_out, _assumption] = Floki.find(html, "#plan-decisions [data-qa='plan_decision']")
-    assert Floki.text(Floki.find(decision, "[data-qa='plan_cited_rule']")) =~ ~r/Decision\s+Provisional\s+Notes live/
+    assert Floki.text(Floki.find(decision, "[data-qa='plan_cited_rule']")) =~ ~r/Decision\s+Active\s+Notes live/
     assert Floki.find(ruled_out, "[data-qa='plan_cited_rule']") == []
 
     assert Floki.text(Floki.find(html, "#plan-card-1 [data-qa='plan_card_why']")) =~ "no existing action moves a task"

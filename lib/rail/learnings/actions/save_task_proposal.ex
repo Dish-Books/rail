@@ -11,6 +11,7 @@ defmodule Rail.Learnings.Actions.SaveTaskProposal do
 
   alias Rail.Learnings.Schemas.Learning
   alias Rail.Learnings.Schemas.LearningProposal
+  alias Rail.Learnings.Schemas.Observation
   alias Rail.Pipeline.Schemas.Task
   alias Rail.Repo
 
@@ -18,8 +19,8 @@ defmodule Rail.Learnings.Actions.SaveTaskProposal do
 
   @doc """
   Saves `attrs` as a proposal of `task`'s. Returns `{:ok, proposal}`, or `{:error, reason}`: `:already_decided`,
-  `:not_found` for a proposal not this task's or a rule neither active nor provisional in its project, `:bad_action`, or
-  the invalid changeset.
+  `:not_found` for a proposal not this task's or a rule not active in its project, `:bad_action`, `:unchanged` for a
+  rewrite that keeps the rule's wording, or the invalid changeset.
   """
   def save_task_proposal(%Task{} = task, attrs) do
     attrs = Map.reject(attrs, fn {_key, value} -> value in [nil, []] end)
@@ -53,11 +54,13 @@ defmodule Rail.Learnings.Actions.SaveTaskProposal do
   end
 
   defp save(%Task{} = task, %{action: "add"} = attrs) do
-    with {:ok, draft} <- insert_draft(task.project_id, attrs), do: insert_proposal(task, :add, draft.id, [], attrs)
+    with {:ok, draft} <- insert_draft(task.project_id, attrs),
+         do: insert_proposal(task, :add, draft.id, [], evidence(task, attrs))
   end
 
   defp save(%Task{} = task, %{action: "rewrite"} = attrs) do
     with {:ok, rule} <- live_rule(task.project_id, attrs[:target]),
+         :ok <- reworded(rule, attrs),
          {:ok, draft} <- insert_draft(task.project_id, attrs) do
       insert_proposal(task, :rewrite, draft.id, [rule.id], attrs)
     end
@@ -68,7 +71,27 @@ defmodule Rail.Learnings.Actions.SaveTaskProposal do
          do: insert_proposal(task, :retire, rule.id, [], attrs)
   end
 
+  defp save(%Task{} = task, %{action: "promote"} = attrs) do
+    promote_to = Enum.find(LearningProposal.promote_targets(), &(Atom.to_string(&1) == attrs[:promote_to]))
+
+    with {:ok, rule} <- live_rule(task.project_id, attrs[:target]),
+         true <- promote_to != nil || {:error, :bad_action},
+         do: insert_proposal(task, :promote, rule.id, [], Map.put(attrs, :promote_to, promote_to))
+  end
+
   defp save(%Task{}, _attrs), do: {:error, :bad_action}
+
+  defp reworded(%Learning{rule: rule}, attrs) do
+    if String.trim(attrs[:rule] || "") == rule, do: {:error, :unchanged}, else: :ok
+  end
+
+  defp revise(%LearningProposal{action: :add, task_id: task_id} = proposal, %{evidence: _ids} = attrs) do
+    proposal
+    |> Ecto.Changeset.change(evidence_ids: evidence(%Task{id: task_id}, attrs).evidence_ids)
+    |> Repo.update!()
+    |> Map.put(:learning, proposal.learning)
+    |> revise(Map.delete(attrs, :evidence))
+  end
 
   defp revise(%LearningProposal{action: action, learning: draft} = proposal, attrs) when action in [:add, :rewrite] do
     with {:ok, _draft} <- draft |> Learning.changeset(Map.take(attrs, @draft_fields)) |> Repo.update(),
@@ -86,7 +109,7 @@ defmodule Rail.Learnings.Actions.SaveTaskProposal do
 
   defp live_rule(project_id, id) when is_binary(id) do
     query =
-      from l in Learning, where: l.id == ^id and l.project_id == ^project_id and l.status in [:active, :provisional]
+      from l in Learning, where: l.id == ^id and l.project_id == ^project_id and l.status == :active
 
     case Repo.one(query) do
       %Learning{} = rule -> {:ok, rule}
@@ -102,11 +125,18 @@ defmodule Rail.Learnings.Actions.SaveTaskProposal do
     |> Repo.insert()
   end
 
+  defp evidence(%Task{id: task_id}, attrs) do
+    {ids, attrs} = Map.pop(attrs, :evidence, [])
+    ids = Enum.filter(List.wrap(ids), &is_binary/1)
+    found = Repo.all(from o in Observation, where: o.task_id == ^task_id and o.id in ^ids, select: o.id)
+    Map.put(attrs, :evidence_ids, found)
+  end
+
   defp insert_proposal(%Task{} = task, action, learning_id, target_ids, attrs) do
     proposed = %{action: action, learning_id: learning_id, target_ids: target_ids}
 
     %LearningProposal{project_id: task.project_id, task_id: task.id}
-    |> LearningProposal.changeset(Map.merge(Map.take(attrs, [:title, :summary]), proposed))
+    |> LearningProposal.changeset(Map.merge(Map.take(attrs, [:title, :summary, :evidence_ids, :promote_to]), proposed))
     |> Repo.insert()
   end
 end

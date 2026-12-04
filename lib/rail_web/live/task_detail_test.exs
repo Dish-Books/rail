@@ -1553,13 +1553,14 @@ defmodule RailWeb.Live.TaskDetailTest do
       assert has_element?(view, "#review-pane[data-item=findings]")
     end
 
-    test "lists each proposal as New, Rewrite or Retire with the rule it would make and the one it replaces", %{
+    test "lists each proposal as New, Rewrite, Retire or Promote with the rule it would make and the one it replaces", %{
       conn: conn,
       project: project,
       task: task
     } do
       old = learning(project, %{rule: "Each diff comment is sent as it is written.", kind: :decision}, status: :active)
       gone = learning(project, %{rule: "Run assets.build before QA.", kind: :environment}, status: :active)
+      missed = learning(project, %{rule: "Assign :ag_grid in mount.", kind: :convention}, status: :active)
 
       {:ok, add} =
         Learnings.save_task_proposal(task, %{
@@ -1584,12 +1585,20 @@ defmodule RailWeb.Live.TaskDetailTest do
       {:ok, retire} =
         Learnings.save_task_proposal(task, %{action: "retire", target: gone.id, summary: "Setup builds the assets."})
 
+      {:ok, promote} =
+        Learnings.save_task_proposal(task, %{
+          action: "promote",
+          target: missed.id,
+          promote_to: "credo_check",
+          summary: "Missed on DIS-2296 and DIS-1631."
+        })
+
       {:ok, view, _html} = live(conn, ~p"/tasks/#{task.id}?item=learnings")
 
-      assert has_element?(view, "#review-item-learnings[aria-current=true][title='Learnings: 3 to decide']")
-      assert has_element?(view, "#review-item-learnings [data-qa=review_item_badge]", "3")
+      assert has_element?(view, "#review-item-learnings[aria-current=true][title='Learnings: 4 to decide']")
+      assert has_element?(view, "#review-item-learnings [data-qa=review_item_badge]", "4")
       assert has_element?(view, "#plan-chat #chat-input")
-      assert has_element?(view, "#task-learnings-count", "3 proposals · 3 to decide")
+      assert has_element?(view, "#task-learnings-count", "4 proposals · 4 to decide")
 
       assert has_element?(view, "#proposal-#{add.id}", "New")
       assert has_element?(view, "#proposal-#{add.id} h3", "Broadcast after every write")
@@ -1611,6 +1620,18 @@ defmodule RailWeb.Live.TaskDetailTest do
       assert has_element?(view, "#proposal-#{retire.id} [data-qa=proposal-removed]", "Run assets.build before QA.")
       assert has_element?(view, "#proposal-#{retire.id} [data-qa=proposal-summary]", "Setup builds the assets.")
       refute has_element?(view, "#proposal-#{retire.id} [data-qa=proposal-draft]")
+
+      assert has_element?(view, "#proposal-#{promote.id}", "Promote")
+      assert has_element?(view, "#proposal-#{promote.id} [data-qa=proposal-promote]", "Assign :ag_grid in mount.")
+
+      assert has_element?(
+               view,
+               "#proposal-#{promote.id} [data-qa=proposal-promote]",
+               "Approving opens an issue to make this a lint check"
+             )
+
+      assert has_element?(view, "#proposal-#{promote.id} [data-qa=proposal-summary]", "Missed on DIS-2296")
+      refute has_element?(view, "#proposal-#{promote.id} [data-qa=proposal-removed]")
     end
 
     test "Approve and Reject toggle a choice that changes no rule and lets the task merge", %{

@@ -13,7 +13,7 @@ defmodule RailWeb.LearningsLive do
 
   on_mount {RailWeb.UserAuth, {:require_tab, :learnings}}
 
-  @statuses [:review, :active, :provisional, :retired]
+  @statuses [:review, :active, :retired]
   @double_click_ms 400
 
   @errors %{

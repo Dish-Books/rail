@@ -31,14 +31,11 @@ defmodule RailWeb.Components.LearningStatus do
     """
   end
 
-  defp calculate_label(%Learning{status: status}, true) when status in [:active, :provisional],
+  defp calculate_label(%Learning{status: status}, true) when status == :active,
     do: {"Flagged", "pi-flag-fill", "text-amber-600 dark:text-amber-400"}
 
   defp calculate_label(%Learning{status: :active}, _flagged),
     do: {"Active", "pi-check-circle-fill", "text-emerald-600 dark:text-emerald-400"}
-
-  defp calculate_label(%Learning{status: :provisional}, _flagged),
-    do: {"Provisional", "pi-clock", "text-blue-600 dark:text-blue-400"}
 
   defp calculate_label(%Learning{status: :retired}, _flagged),
     do: {"Retired", "pi-archive", "text-slate-500 dark:text-slate-400"}

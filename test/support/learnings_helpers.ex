@@ -10,6 +10,7 @@ defmodule RailTest.LearningsHelpers do
   alias Rail.Learnings.Clients.Vertex
   alias Rail.Learnings.Schemas.Learning
   alias Rail.Pipeline
+  alias Rail.Pipeline.Schemas.Question
   alias Rail.Repo
   alias Rail.Scope
 
@@ -70,6 +71,32 @@ defmodule RailTest.LearningsHelpers do
 
     if set != [], do: Repo.update_all(from(l in Learning, where: l.id == ^id), set: set)
     Repo.get!(Learning, id)
+  end
+
+  @doc """
+  A person's correction on `task` learned as a rule the only way one is: recorded, proposed by the task's curator citing
+  it, and approved by `scope`. A question's rule is its answer, as Rail words one. Returns the active rule.
+  """
+  def learn_correction(task, record, attrs \\ %{}, scope \\ Scope.for_system()) do
+    {:ok, observations} = Learnings.record_corrections(task, [record])
+
+    attrs =
+      Map.merge(
+        case record do
+          %Question{prompt: prompt, answer: answer} -> %{kind: :decision, rule: Learning.answer_rule(prompt, answer)}
+          %{body: body} -> %{kind: :convention, rule: body}
+        end,
+        attrs
+      )
+
+    {:ok, proposal} =
+      Learnings.save_task_proposal(
+        task,
+        Map.merge(attrs, %{action: "add", evidence: Enum.map(observations, & &1.id), title: "Learn it"})
+      )
+
+    {:ok, _approved} = Learnings.approve_learning_proposal(scope, proposal)
+    Repo.get!(Learning, proposal.learning_id)
   end
 
   @doc """
