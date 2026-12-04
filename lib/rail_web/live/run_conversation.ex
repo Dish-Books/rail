@@ -1650,6 +1650,7 @@ defmodule RailWeb.Live.RunConversation do
     {turns, {_next_number, read}} =
       run_events
       |> group_by_turn()
+      |> in_reading_order(run_events, processes)
       |> Enum.flat_map_reduce({1, %{}}, fn {os_process_id, [%{id: first} | _rest] = events}, {number, read} ->
         case Map.get(processes, os_process_id) do
           %OsProcess{kind: :agent} = os_process ->
@@ -1852,6 +1853,21 @@ defmodule RailWeb.Live.RunConversation do
     order |> Enum.reverse() |> Enum.map(&Map.fetch!(merged, &1))
   end
 
+  defp in_reading_order(turns, run_events, processes) do
+    at = run_events |> Enum.with_index() |> Map.new(fn {event, index} -> {event.id, index} end)
+
+    Enum.sort_by(turns, fn {os_process_id, [first | _rest] = events} ->
+      if under_way?(Map.get(processes, os_process_id)),
+        do: {1, at[first.id]},
+        else: {0, at[List.last(events).id]}
+    end)
+  end
+
+  defp under_way?(%OsProcess{status: status}),
+    do: status in [:waiting_for_resources, :waiting_for_usage, :starting, :running]
+
+  defp under_way?(_no_process), do: false
+
   defp turn_id(event), do: Map.get(event, :os_process_id)
 
   defp turn_start(%OsProcess{status: status} = os_process, number)
@@ -1880,12 +1896,7 @@ defmodule RailWeb.Live.RunConversation do
     end
   end
 
-  defp stale?(processes) do
-    Enum.any?(
-      Map.values(processes),
-      &(&1.status in [:waiting_for_resources, :waiting_for_usage, :starting, :running])
-    )
-  end
+  defp stale?(processes), do: Enum.any?(Map.values(processes), &under_way?/1)
 
   defp read_os_processes(%Run{id: run_id}) do
     [run_id: run_id, preload: [:backend]] |> Tools.list_os_processes() |> Map.new(&{&1.id, &1})
