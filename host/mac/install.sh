@@ -44,7 +44,12 @@ install -o root -g wheel -m 644 "$HERE/sshd-rail-host.conf" "$SSHD_CONF"
 
 install -o root -g wheel -m 644 "$HERE/$LABEL.plist" "/Library/LaunchDaemons/$LABEL.plist"
 launchctl bootout "system/$LABEL" 2>/dev/null || true
-launchctl bootstrap system "/Library/LaunchDaemons/$LABEL.plist"
+for _ in $(seq 1 20); do launchctl print "system/$LABEL" >/dev/null 2>&1 || break; sleep 0.5; done
+for try in 1 2 3; do
+  launchctl bootstrap system "/Library/LaunchDaemons/$LABEL.plist" && break
+  [ "$try" = 3 ] && { echo "launchd would not start $LABEL" >&2; exit 1; }
+  sleep 2
+done
 sleep 2
 launchctl print "system/$LABEL" | grep -E '^\s+(state|pid) ='
 echo "rail-host $(/usr/local/libexec/rail-host -version) is running. Its log: /var/log/rail-host.log"
