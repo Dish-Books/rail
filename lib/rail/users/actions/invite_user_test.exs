@@ -60,15 +60,18 @@ defmodule Rail.Users.Actions.InviteUserTest do
   end
 
   test "an invite is for a dev unless it names a role, and re-inviting replaces the role", %{scope: scope} do
-    assert {:ok, %Invite{id: invite_id, role: :dev}} = Users.invite_user(scope, %{email: "role@example.com"})
+    assert {:ok, %Invite{id: invite_id, roles: [:dev]}} = Users.invite_user(scope, %{email: "role@example.com"})
 
-    assert {:ok, %Invite{id: ^invite_id, role: :tester}} =
-             Users.invite_user(scope, %{"email" => "role@example.com", "role" => "tester"})
+    assert {:ok, %Invite{id: ^invite_id, roles: [:tester]}} =
+             Users.invite_user(scope, %{"email" => "role@example.com", "roles" => ["tester"]})
+
+    assert {:ok, %Invite{id: ^invite_id, roles: [:support, :tester]}} =
+             Users.invite_user(scope, %{"email" => "role@example.com", "roles" => ["tester", "support"]})
 
     assert {:error, %Ecto.Changeset{} = changeset} =
-             Users.invite_user(scope, %{email: "role@example.com", role: "manager"})
+             Users.invite_user(scope, %{email: "role@example.com", roles: ["manager"]})
 
-    assert %{role: ["is invalid"]} = errors_on(changeset)
+    assert %{roles: ["is invalid"]} = errors_on(changeset)
   end
 
   test "will not reopen an invite that was already redeemed", %{scope: scope} do

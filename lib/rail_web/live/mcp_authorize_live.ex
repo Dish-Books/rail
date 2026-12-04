@@ -186,7 +186,7 @@ defmodule RailWeb.McpAuthorizeLive do
 
   defp describe(:not_authorized),
     do:
-      "Your role in Rail does not open Issues, so Claude has nothing to work on as you. An admin changes roles under Settings, Users."
+      "Your roles in Rail do not open Issues, so Claude has nothing to work on as you. An admin changes roles under Settings, Users."
 
   defp describe(:access_denied),
     do:

@@ -59,7 +59,7 @@ defmodule RailWeb.IssueLiveTest do
         email: "issue_live_role_#{id}@example.com"
       })
 
-    {:ok, user} = Users.update_user(system_scope(), user, %{role: :support})
+    {:ok, user} = Users.update_user(system_scope(), user, %{roles: [:support]})
     {:ok, user} = Users.unlink_github(Scope.for_user(user))
 
     assert {:error, {:redirect, %{to: "/support"}}} = live(log_in_user(conn, user), ~p"/issues/RAIL-41")

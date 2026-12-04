@@ -23,7 +23,7 @@ defmodule RailWeb.IssueAssetControllerTest do
   end
 
   test "a support person is sent to Support rather than served", %{conn: conn, user: user, issue: issue} do
-    {:ok, user} = Users.update_user(system_scope(), user, %{role: :support})
+    {:ok, user} = Users.update_user(system_scope(), user, %{roles: [:support]})
 
     conn = get(log_in_user(conn, user), ~p"/issues/#{issue.id}/assets/ws_id/issue_id/screenshot.png")
 

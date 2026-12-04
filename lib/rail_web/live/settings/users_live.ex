@@ -26,7 +26,7 @@ defmodule RailWeb.Settings.UsersLive do
       |> assign(:sheet_user_id, nil)
       |> assign(:invite_email, "")
       |> assign(:invite_admin, false)
-      |> assign(:invite_role, :dev)
+      |> assign(:invite_roles, [:dev])
       |> assign(:invite_project_ids, [])
       |> assign(:error_message, nil)
       |> load_directory(scope)
@@ -122,7 +122,7 @@ defmodule RailWeb.Settings.UsersLive do
                     <.th>Person</.th>
                     <.th>Projects</.th>
                     <.th>Accounts</.th>
-                    <.th>Role</.th>
+                    <.th>Roles</.th>
                     <th></th>
                   </tr>
                 </thead>
@@ -185,7 +185,11 @@ defmodule RailWeb.Settings.UsersLive do
                     </td>
                     <td class="px-4 py-3 whitespace-nowrap">
                       <div class="flex flex-wrap items-center gap-1">
-                        <.role_badge id={"user-role-#{user.id}"} role={user.role} />
+                        <.role_badge
+                          :for={role <- user.roles}
+                          id={"user-role-#{user.id}-#{role}"}
+                          role={role}
+                        />
                         <span
                           :if={user.admin}
                           id={"user-role-badge-#{user.id}"}
@@ -261,8 +265,12 @@ defmodule RailWeb.Settings.UsersLive do
                       />
                     </td>
                     <td class="px-4 py-3 whitespace-nowrap">
-                      <div class="flex items-center gap-1.5">
-                        <.role_badge id={"invite-role-#{invite.id}"} role={invite.role} />
+                      <div class="flex flex-wrap items-center gap-1.5">
+                        <.role_badge
+                          :for={role <- invite.roles}
+                          id={"invite-role-#{invite.id}-#{role}"}
+                          role={role}
+                        />
                         <span
                           id={"invite-status-#{invite.id}"}
                           class="inline-flex items-center rounded-md bg-slate-100 dark:bg-slate-700 px-2.5 py-1 text-xs font-medium text-slate-500 dark:text-slate-400 ring-1 ring-inset ring-zinc-500/20"
@@ -314,7 +322,7 @@ defmodule RailWeb.Settings.UsersLive do
 
         <form id="user-access-form" phx-change="update_access" class="space-y-6">
           <input type="hidden" name="user_id" value={@sheet_user.id} />
-          <.role_choices id="user-sheet-role" name="user[role]" selected={@sheet_user.role} />
+          <.role_choices id="user-sheet-role" name="user[roles][]" selected={@sheet_user.roles} />
           <label class="flex items-start gap-3 cursor-pointer">
             <input
               :if={@sheet_user.id != @current_scope.user.id}
@@ -409,7 +417,7 @@ defmodule RailWeb.Settings.UsersLive do
             data-qa="invite_email_input"
           />
 
-          <.role_choices id="invite-role" name="role" selected={@invite_role} />
+          <.role_choices id="invite-role" name="roles[]" selected={@invite_roles} />
 
           <label class="flex items-center gap-3 cursor-pointer">
             <input
@@ -478,7 +486,12 @@ defmodule RailWeb.Settings.UsersLive do
   def handle_event("update_access", %{"user_id" => user_id} = params, socket) do
     scope = socket.assigns.current_scope
     user = Enum.find(socket.assigns.users, &(&1.id == user_id))
-    attrs = params |> Map.get("user", %{}) |> then(&if(user_id == scope.user.id, do: Map.delete(&1, "admin"), else: &1))
+
+    attrs =
+      params
+      |> Map.get("user", %{})
+      |> then(&if(user_id == scope.user.id, do: Map.delete(&1, "admin"), else: &1))
+      |> then(&if(Map.has_key?(&1, "roles"), do: Map.update!(&1, "roles", fn roles -> picked_roles(roles) end), else: &1))
 
     if user, do: update_access(socket, scope, user, attrs), else: {:noreply, socket}
   end
@@ -491,7 +504,7 @@ defmodule RailWeb.Settings.UsersLive do
       socket
       |> assign(:invite_email, Map.get(params, "email") || "")
       |> assign(:invite_admin, admin)
-      |> assign(:invite_role, Map.get(params, "role", "dev"))
+      |> assign(:invite_roles, picked_roles(params["roles"]))
       |> assign(
         :invite_project_ids,
         if(keep_ticks?, do: socket.assigns.invite_project_ids, else: params["project_ids"] || [])
@@ -506,7 +519,7 @@ defmodule RailWeb.Settings.UsersLive do
     attrs = %{
       email: Map.get(params, "email") || "",
       admin: Map.get(params, "admin") == "on",
-      role: Map.get(params, "role", "dev"),
+      roles: picked_roles(params["roles"]),
       project_ids: params["project_ids"] || []
     }
 
@@ -517,7 +530,7 @@ defmodule RailWeb.Settings.UsersLive do
           |> assign(:sheet, nil)
           |> assign(:invite_email, "")
           |> assign(:invite_admin, false)
-          |> assign(:invite_role, :dev)
+          |> assign(:invite_roles, [:dev])
           |> assign(:invite_project_ids, [])
           |> assign(:error_message, nil)
           |> load_directory(scope)
@@ -644,36 +657,47 @@ defmodule RailWeb.Settings.UsersLive do
 
   attr :id, :string, required: true
   attr :name, :string, required: true
-  attr :selected, :any, required: true, doc: "the picked role, as an atom or as the form sent it"
+  attr :selected, :list, required: true, doc: "the picked roles, as atoms or as the form sent them"
 
   defp role_choices(assigns) do
+    selected = Enum.map(assigns.selected, &to_string/1)
+
     assigns =
       assigns
-      |> assign(:selected, to_string(assigns.selected))
-      |> assign(:roles, for(role <- User.roles(), do: {role, @role_labels[role], @role_icons[role], @role_sees[role]}))
+      |> assign(:selected, selected)
+      |> assign(:only, match?([_one], selected) && hd(selected))
+      |> assign(
+        :roles,
+        for(role <- User.roles(), do: {to_string(role), @role_labels[role], @role_icons[role], @role_sees[role]})
+      )
 
     ~H"""
     <fieldset id={@id}>
       <legend class="mb-2 text-[11px] font-medium uppercase tracking-[0.14em] text-slate-500 dark:text-slate-400">
-        Role
+        Roles
       </legend>
+      <input :if={@only} type="hidden" name={@name} value={@only} />
       <div class="rounded-lg border border-slate-200 dark:border-slate-700 divide-y divide-slate-200 dark:divide-slate-700 overflow-hidden bg-white dark:bg-slate-900/40">
         <label
           :for={{role, label, icon, sees} <- @roles}
           id={"#{@id}-#{role}"}
           class={[
-            "flex items-start gap-3 px-3.5 py-2.5 cursor-pointer",
-            @selected == to_string(role) && "bg-indigo-500/10",
-            @selected != to_string(role) && "hover:bg-slate-100 dark:hover:bg-slate-700/50"
+            "flex items-start gap-3 px-3.5 py-2.5",
+            role in @selected && "bg-indigo-500/10",
+            role not in @selected && "hover:bg-slate-100 dark:hover:bg-slate-700/50",
+            role == @only && "cursor-default",
+            role != @only && "cursor-pointer"
           ]}
         >
           <input
-            type="radio"
+            type="checkbox"
             id={"#{@id}-#{role}-input"}
             name={@name}
             value={role}
-            checked={@selected == to_string(role)}
-            class="h-4 w-4 shrink-0 accent-indigo-500 mt-0.5 cursor-pointer focus-visible:outline-2 focus-visible:outline-indigo-500"
+            checked={role in @selected}
+            disabled={role == @only}
+            title={role == @only && "Everyone keeps at least one role"}
+            class="h-4 w-4 shrink-0 rounded accent-indigo-500 mt-0.5 cursor-pointer disabled:cursor-default focus-visible:outline-2 focus-visible:outline-indigo-500"
           />
           <span class="min-w-0">
             <span class="flex items-center gap-1.5 text-sm font-medium text-slate-900 dark:text-slate-100">
@@ -685,6 +709,13 @@ defmodule RailWeb.Settings.UsersLive do
       </div>
     </fieldset>
     """
+  end
+
+  defp picked_roles(roles) do
+    case roles |> List.wrap() |> Enum.reject(&(&1 in [nil, ""])) |> Enum.uniq() do
+      [] -> ["dev"]
+      picked -> picked
+    end
   end
 
   attr :id, :string, required: true

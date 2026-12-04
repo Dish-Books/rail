@@ -117,9 +117,9 @@ defmodule Rail.Support.Workers.NotifySupportMessageTest do
       subscriber: subscriber
     } do
       %User{id: told_id} = subscriber.(%{})
-      %User{id: support_id} = subscriber.(%{role: :support})
+      %User{id: support_id} = subscriber.(%{roles: [:support]})
       %User{id: admin_id} = admin = subscriber.(%{admin: true, project_ids: []})
-      _tester = subscriber.(%{role: :tester})
+      _tester = subscriber.(%{roles: [:tester]})
       _other_project = subscriber.(%{project_ids: ["prj_elsewhere"]})
       _no_projects = subscriber.(%{project_ids: []})
       _tasks_only = subscriber.(%{slack_support_notifications: false})
@@ -266,7 +266,7 @@ defmodule Rail.Support.Workers.NotifySupportMessageTest do
       subscriber: subscriber
     } do
       tester = subscriber.(%{})
-      {:ok, _tester} = Users.update_user(system_scope(), tester, %{role: :tester})
+      {:ok, _tester} = Users.update_user(system_scope(), tester, %{roles: [:tester]})
 
       moved = subscriber.(%{})
       {:ok, _moved} = Users.update_user(system_scope(), moved, %{project_ids: ["prj_elsewhere"]})

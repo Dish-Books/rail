@@ -13,6 +13,18 @@ defmodule Rail.Users.Schemas.UserTest do
     assert User.changeset(%User{}, %{email: "luis@example.com"}).valid?
   end
 
+  test "a user is a dev by default, may hold several roles in the Users screen's order, and keeps at least one" do
+    assert %User{roles: [:dev]} = %User{}
+
+    changeset = User.changeset(%User{}, %{email: "luis@example.com", roles: ["tester", "support", "tester"]})
+    assert Ecto.Changeset.get_change(changeset, :roles) == [:support, :tester]
+
+    assert %{roles: ["pick at least one role"]} =
+             errors_on(User.changeset(%User{}, %{email: "luis@example.com", roles: []}))
+
+    assert %{roles: ["is invalid"]} = errors_on(User.changeset(%User{}, %{email: "luis@example.com", roles: ["manager"]}))
+  end
+
   test "github_changeset requires the GitHub id and login" do
     changeset = User.github_changeset(%User{}, %{email: "luis@example.com"})
 

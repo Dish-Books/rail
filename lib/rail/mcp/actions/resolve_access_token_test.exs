@@ -85,19 +85,19 @@ defmodule Rail.Mcp.Actions.ResolveAccessTokenTest do
     user: %{id: user_id} = user,
     access_token: access_token
   } do
-    {:ok, user} = Users.update_user(system_scope(), user, %{role: :tester})
-    assert {:ok, %Scope{user: %{role: :tester}}} = Mcp.resolve_access_token(access_token)
+    {:ok, user} = Users.update_user(system_scope(), user, %{roles: [:tester]})
+    assert {:ok, %Scope{user: %{roles: [:tester]}}} = Mcp.resolve_access_token(access_token)
     assert_receive {:mcp_authorizations_changed, ^user_id}
     Repo.update_all(OauthAccessToken, set: [last_used_at: nil])
 
-    {:ok, user} = Users.update_user(system_scope(), user, %{role: :support})
+    {:ok, user} = Users.update_user(system_scope(), user, %{roles: [:support]})
     assert {:error, :not_authorized} = Mcp.resolve_access_token(access_token)
     assert [%OauthAccessToken{last_used_at: nil}] = Repo.all(where(OauthAccessToken, user_id: ^user_id))
 
     {:ok, user} = Users.unlink_github(Scope.for_user(user))
     assert {:error, :not_authorized} = Mcp.resolve_access_token(access_token)
 
-    {:ok, _user} = Users.update_user(system_scope(), user, %{role: :dev, github_id: "rs_back_#{user_id}"})
-    assert {:ok, %Scope{user: %{role: :dev}}} = Mcp.resolve_access_token(access_token)
+    {:ok, _user} = Users.update_user(system_scope(), user, %{roles: [:dev], github_id: "rs_back_#{user_id}"})
+    assert {:ok, %Scope{user: %{roles: [:dev]}}} = Mcp.resolve_access_token(access_token)
   end
 end

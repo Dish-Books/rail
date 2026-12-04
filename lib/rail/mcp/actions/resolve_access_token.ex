@@ -12,7 +12,7 @@ defmodule Rail.Mcp.Actions.ResolveAccessToken do
 
   @doc """
   The scope a bearer token for `/mcp` acts as: its user's. Returns `{:error, :invalid_token}`, `:revoked` or `:expired`
-  for a token that does not resolve, `:not_authorized` when its user's role does not open Issues, and `:github_required`
+  for a token that does not resolve, `:not_authorized` when its user's roles do not open Issues, and `:github_required`
   once its user has disconnected GitHub. Marks a resolved token used at most once a minute, and broadcasts
   `{:mcp_authorizations_changed, user_id}` on `"mcp_authorizations"` when it does.
   """

@@ -44,8 +44,8 @@ defmodule Rail.Users.Actions.ListAssignableUsersTest do
     refute user_id in Enum.map(Users.list_assignable_users(), & &1.id)
   end
 
-  test "a support person is not assignable, while a tester is" do
-    register = fn login, role ->
+  test "a support person is not assignable, while a tester is, support or not" do
+    register = fn login, roles ->
       {:ok, user} =
         Users.register_oauth_user(%{
           github_id: "gh_#{login}_assignable_role",
@@ -53,15 +53,17 @@ defmodule Rail.Users.Actions.ListAssignableUsersTest do
           email: "#{login}-assignable-role@example.com"
         })
 
-      {:ok, user} = Users.update_user(system_scope(), user, %{role: role})
+      {:ok, user} = Users.update_user(system_scope(), user, %{roles: roles})
       user
     end
 
-    %User{id: support_id} = register.("support", :support)
-    %User{id: tester_id} = register.("tester", :tester)
+    %User{id: support_id} = register.("support", [:support])
+    %User{id: tester_id} = register.("tester", [:tester])
+    %User{id: both_id} = register.("both", [:tester, :support])
 
     ids = Enum.map(Users.list_assignable_users(), & &1.id)
     refute support_id in ids
     assert tester_id in ids
+    assert both_id in ids
   end
 end

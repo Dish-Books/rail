@@ -705,7 +705,7 @@ defmodule RailWeb.Live.PlanStageTest do
     end
 
     test "a tester reads each cited rule with no link to Learnings", %{conn: conn, user: user, task: task} do
-      {:ok, _user} = Users.update_user(system_scope(), user, %{role: :tester})
+      {:ok, _user} = Users.update_user(system_scope(), user, %{roles: [:tester]})
       assert {:ok, view, _html} = live(conn, ~p"/tasks/#{task.id}?item=plan")
 
       assert has_element?(

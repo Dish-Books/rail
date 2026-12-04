@@ -249,7 +249,7 @@ defmodule RailWeb.Settings.ConnectedAccountsLiveTest do
     conn: conn,
     user: user
   } do
-    {:ok, user} = Users.update_user(system_scope(), user, %{role: :support})
+    {:ok, user} = Users.update_user(system_scope(), user, %{roles: [:support]})
 
     assert {:ok, view, _html} = live(log_in_user(conn, user), ~p"/settings/connected-accounts")
     assert has_element?(view, "#user-menu-button[href='/settings/connected-accounts']")
@@ -839,7 +839,7 @@ defmodule RailWeb.Settings.ConnectedAccountsLiveTest do
       user: user
     } do
       for role <- [:support, :dev] do
-        {:ok, user} = Users.update_user(system_scope(), user, %{role: role})
+        {:ok, user} = Users.update_user(system_scope(), user, %{roles: [role]})
         {:ok, view, _html} = live(log_in_user(conn, user), ~p"/settings/connected-accounts")
 
         assert has_element?(view, "#slack-support-notifications h4", "Notify me about new support messages")
@@ -847,7 +847,7 @@ defmodule RailWeb.Settings.ConnectedAccountsLiveTest do
         assert has_element?(view, "#slack-support-notifications-message", "Connect Slack to get notifications.")
       end
 
-      {:ok, tester} = Users.update_user(system_scope(), user, %{role: :tester})
+      {:ok, tester} = Users.update_user(system_scope(), user, %{roles: [:tester]})
       {:ok, view, _html} = live(log_in_user(conn, tester), ~p"/settings/connected-accounts")
 
       assert has_element?(view, "#slack-notifications-switch")
@@ -964,7 +964,7 @@ defmodule RailWeb.Settings.ConnectedAccountsLiveTest do
         })
 
       {:ok, view, _html} = live(conn, ~p"/settings/connected-accounts")
-      user |> Ecto.Changeset.change(role: :tester) |> Repo.update!()
+      user |> Ecto.Changeset.change(roles: [:tester]) |> Repo.update!()
       render_click(view, "set_slack_notifications", %{"kind" => "support", "on" => "true"})
 
       assert has_element?(

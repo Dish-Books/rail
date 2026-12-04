@@ -7,7 +7,7 @@ defmodule RailWeb.Components.SettingsNavTest do
   alias RailWeb.Components.SettingsNav
 
   test "renders only the connected accounts and workflows tabs for non-admin user" do
-    scope = Scope.for_user(%{admin: false, role: :tester})
+    scope = Scope.for_user(%{admin: false, roles: [:tester]})
 
     html =
       render_component(&SettingsNav.settings_nav/1,
@@ -24,7 +24,7 @@ defmodule RailWeb.Components.SettingsNavTest do
   end
 
   test "renders all tabs for admin user with active tab highlighted" do
-    scope = Scope.for_user(%{admin: true, role: :dev})
+    scope = Scope.for_user(%{admin: true, roles: [:dev]})
 
     html =
       render_component(&SettingsNav.settings_nav/1,
@@ -41,7 +41,7 @@ defmodule RailWeb.Components.SettingsNavTest do
   test "a support person's only tab is Connected Accounts, with no Workflows" do
     html =
       render_component(&SettingsNav.settings_nav/1,
-        current_scope: Scope.for_user(%{admin: false, role: :support}),
+        current_scope: Scope.for_user(%{admin: false, roles: [:support]}),
         active_tab: :connected_accounts
       )
 

@@ -129,10 +129,10 @@ defmodule RailWeb.Plugs.OAuthTest do
     connect: connect
   } do
     access_token = connect.()
-    {:ok, _user} = Users.update_user(system_scope(), user, %{role: :support})
+    {:ok, _user} = Users.update_user(system_scope(), user, %{roles: [:support]})
     conn = conn |> put_req_header("authorization", "Bearer #{access_token}") |> OAuth.call(OAuth.init([]))
 
-    assert %{"error" => "invalid_token", "error_description" => "your role in Rail does not open Issues"} =
+    assert %{"error" => "invalid_token", "error_description" => "your roles in Rail do not open Issues"} =
              json_response(conn, 401)
   end
 end

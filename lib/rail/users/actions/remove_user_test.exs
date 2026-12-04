@@ -122,12 +122,12 @@ defmodule Rail.Users.Actions.RemoveUserTest do
     assert {:error, :not_invited} = Users.sign_in_oauth_user(auth)
 
     assert {:ok, %Invite{accepted_at: nil, accepted_user_id: nil}} =
-             Users.invite_user(scope, %{email: email, role: :tester, project_ids: ["prj_b"]})
+             Users.invite_user(scope, %{email: email, roles: [:tester], project_ids: ["prj_b"]})
 
     assert {:ok, invites} = Users.list_invites(scope)
     assert Enum.any?(invites, &(&1.email == email))
 
-    assert {:ok, %User{id: ^leaver_id, removed_at: nil, admin: false, role: :tester, project_ids: ["prj_b"]}} =
+    assert {:ok, %User{id: ^leaver_id, removed_at: nil, admin: false, roles: [:tester], project_ids: ["prj_b"]}} =
              Users.sign_in_oauth_user(auth)
   end
 

@@ -271,7 +271,7 @@ defmodule RailWeb.Hooks.NavHookTest do
       user: user,
       triage_project: triage_project
     } do
-      {:ok, _user} = Users.update_user(system_scope(), user, %{project_ids: [triage_project.id], role: :tester})
+      {:ok, _user} = Users.update_user(system_scope(), user, %{project_ids: [triage_project.id], roles: [:tester]})
       reject(&Triage.count_triage_threads/1)
       reject(&Pipeline.count_attention/1)
 
@@ -287,7 +287,7 @@ defmodule RailWeb.Hooks.NavHookTest do
       user: user,
       triage_project: triage_project
     } do
-      {:ok, _user} = Users.update_user(system_scope(), user, %{project_ids: [triage_project.id], role: :dev})
+      {:ok, _user} = Users.update_user(system_scope(), user, %{project_ids: [triage_project.id], roles: [:dev]})
 
       assert {:ok, view, _html} = live(conn, ~p"/testing")
 

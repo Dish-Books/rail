@@ -103,9 +103,9 @@ defmodule RailWeb.Settings.UsersLiveTest do
     assert has_element?(view, "#user-projects-#{regular_user.id}[title='#{project.name}']", project.name)
     assert has_element?(view, "#user-projects-#{nobody.id}", "No projects")
 
-    assert has_element?(view, "#user-role-#{admin_user.id}", "Dev")
+    assert has_element?(view, "#user-role-#{admin_user.id}-dev", "Dev")
     assert has_element?(view, "#user-role-badge-#{admin_user.id}", "Admin")
-    assert has_element?(view, "#user-role-#{regular_user.id}", "Dev")
+    assert has_element?(view, "#user-role-#{regular_user.id}-dev", "Dev")
     refute has_element?(view, "#user-role-badge-#{regular_user.id}")
     assert has_element?(view, "#user-accounts-#{regular_user.id}[aria-label='Connected: GitHub']")
     assert has_element?(view, "#user-github-chip-#{regular_user.id}[data-connected='true']", "GitHub")
@@ -231,7 +231,7 @@ defmodule RailWeb.Settings.UsersLiveTest do
     refute has_element?(view, "#user-tech-lead-badge-#{regular_user.id}")
   end
 
-  test "an admin picks a role in a person's sheet, and every admin's open list shows it", %{
+  test "an admin picks roles in a person's sheet, and every admin's open list shows them", %{
     admin_conn: conn,
     regular_user: regular_user
   } do
@@ -239,17 +239,29 @@ defmodule RailWeb.Settings.UsersLiveTest do
     assert {:ok, other_tab, _html} = live(conn, ~p"/settings/users")
     view |> element("#user-row-#{regular_user.id}") |> render_click()
 
-    assert has_element?(view, "#user-sheet-role legend", "Role")
-    assert has_element?(view, "#user-sheet-role-dev-input[checked]")
+    assert has_element?(view, "#user-sheet-role legend", "Roles")
+    assert has_element?(view, "#user-sheet-role-dev-input[checked][disabled]")
     assert has_element?(view, "#user-sheet-role-support", "The Support tab only.")
     assert has_element?(view, "#user-sheet-role-tester", "Testing and Issues, and the issue and task pages.")
 
-    view |> form("#user-access-form", %{"user" => %{"role" => "tester"}}) |> render_change()
+    view |> form("#user-access-form", %{"user" => %{"roles" => ["tester"]}}) |> render_change()
 
-    assert %User{role: :tester} = Repo.get!(User, regular_user.id)
-    assert has_element?(view, "#user-sheet-role-tester-input[checked]")
-    assert has_element?(view, "#user-role-#{regular_user.id}", "Tester")
-    assert has_element?(other_tab, "#user-role-#{regular_user.id}", "Tester")
+    assert %User{roles: [:tester]} = Repo.get!(User, regular_user.id)
+    assert has_element?(view, "#user-sheet-role-tester-input[checked][disabled]")
+    assert has_element?(view, "#user-role-#{regular_user.id}-tester", "Tester")
+
+    view |> form("#user-access-form", %{"user" => %{"roles" => ["tester", "support"]}}) |> render_change()
+
+    assert %User{roles: [:support, :tester]} = Repo.get!(User, regular_user.id)
+    assert has_element?(view, "#user-sheet-role-support-input[checked]:not([disabled])")
+    assert has_element?(view, "#user-sheet-role-tester-input[checked]:not([disabled])")
+    refute has_element?(view, "#user-sheet-role-dev-input[checked]")
+
+    for tab <- [view, other_tab] do
+      assert has_element?(tab, "#user-role-#{regular_user.id}-support", "Support")
+      assert has_element?(tab, "#user-role-#{regular_user.id}-tester", "Tester")
+      refute has_element?(tab, "#user-role-#{regular_user.id}-dev")
+    end
   end
 
   test "your own Admin box is disabled, and a crafted change to it does nothing", %{
@@ -380,7 +392,7 @@ defmodule RailWeb.Settings.UsersLiveTest do
     |> form("#invite-form", %{"email" => "invited@example.com", "project_ids" => [project.id]})
     |> render_submit()
 
-    assert %Invite{admin: false, role: :dev, project_ids: [^granted], invited_by_id: ^inviter_id} =
+    assert %Invite{admin: false, roles: [:dev], project_ids: [^granted], invited_by_id: ^inviter_id} =
              invite = Repo.get_by(Invite, email: "invited@example.com")
 
     refute has_element?(view, "#invite-sheet")
@@ -394,23 +406,27 @@ defmodule RailWeb.Settings.UsersLiveTest do
     refute has_element?(view, "#invites-empty")
   end
 
-  test "an invite carries the role picked for it, keeps it when the sheet is reopened, and the next invite starts on Dev",
+  test "an invite carries the roles picked for it, keeps them when the sheet is reopened, and the next invite starts on Dev",
        %{admin_conn: conn} do
     assert {:ok, view, _html} = live(conn, ~p"/settings/users")
     view |> element("#invite-button") |> render_click()
     assert has_element?(view, "#invite-role-dev-input[checked]")
 
-    view |> form("#invite-form", %{"email" => "helper@example.com", "role" => "tester"}) |> render_change()
+    view |> form("#invite-form", %{"email" => "helper@example.com", "roles" => ["tester"]}) |> render_change()
     assert has_element?(view, "#invite-role-tester-input[checked]")
+    refute has_element?(view, "#invite-role-dev-input[checked]")
 
     view |> element("#invite-sheet-close") |> render_click()
     view |> element("#invite-button") |> render_click()
     assert has_element?(view, "#invite-role-tester-input[checked]")
 
-    view |> form("#invite-form", %{"email" => "helper@example.com", "role" => "support"}) |> render_submit()
+    view
+    |> form("#invite-form", %{"email" => "helper@example.com", "roles" => ["support", "tester"]})
+    |> render_submit()
 
-    assert %Invite{role: :support} = invite = Repo.get_by(Invite, email: "helper@example.com")
-    assert has_element?(view, "#invite-role-#{invite.id}", "Support")
+    assert %Invite{roles: [:support, :tester]} = invite = Repo.get_by(Invite, email: "helper@example.com")
+    assert has_element?(view, "#invite-role-#{invite.id}-support", "Support")
+    assert has_element?(view, "#invite-role-#{invite.id}-tester", "Tester")
     assert has_element?(view, "#invite-status-#{invite.id}", "Pending")
 
     view |> element("#invite-button") |> render_click()

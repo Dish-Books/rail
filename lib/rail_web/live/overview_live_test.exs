@@ -46,7 +46,7 @@ defmodule RailWeb.OverviewLiveTest do
       })
 
     for {role, home} <- [support: "/support", tester: "/testing"] do
-      {:ok, user} = Users.update_user(system_scope(), user, %{role: role})
+      {:ok, user} = Users.update_user(system_scope(), user, %{roles: [role]})
 
       assert {:error, {:redirect, %{to: ^home}}} = live(log_in_user(conn, user), ~p"/")
     end

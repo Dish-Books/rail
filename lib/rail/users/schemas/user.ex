@@ -14,7 +14,7 @@ defmodule Rail.Users.Schemas.User do
     field :email, :string
     field :avatar_url, :string
     field :admin, :boolean, default: false
-    field :role, Ecto.Enum, values: @roles, default: :dev
+    field :roles, {:array, Ecto.Enum}, values: @roles, default: [:dev]
     field :tech_lead, :boolean, default: false
     field :project_ids, {:array, :string}, default: []
     field :github_token, EncryptedBinary, redact: true
@@ -52,7 +52,7 @@ defmodule Rail.Users.Schemas.User do
     :email,
     :avatar_url,
     :admin,
-    :role,
+    :roles,
     :tech_lead,
     :project_ids,
     :github_token,
@@ -75,7 +75,8 @@ defmodule Rail.Users.Schemas.User do
     user
     |> cast(attrs, @updatable_fields)
     |> update_change(:project_ids, &(&1 |> Enum.reject(fn id -> id == "" end) |> Enum.uniq()))
-    |> validate_required([:email, :role])
+    |> validate_required([:email])
+    |> validate_roles()
     |> unique_constraint(:github_id)
     |> unique_constraint(:login)
     |> unique_constraint(:email)
@@ -88,6 +89,13 @@ defmodule Rail.Users.Schemas.User do
 
   @doc "The roles, in the order the Users screen lists them."
   def roles, do: @roles
+
+  @doc "Keeps a changeset's roles in the order `roles/0` lists them, requiring at least one."
+  def validate_roles(changeset) do
+    changeset
+    |> update_change(:roles, fn roles -> Enum.filter(@roles, &(&1 in List.wrap(roles))) end)
+    |> validate_length(:roles, min: 1, message: "pick at least one role")
+  end
 
   @doc """
   Writes a GitHub profile onto the user, who then must have both its id and login.

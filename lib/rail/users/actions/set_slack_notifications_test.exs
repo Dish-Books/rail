@@ -152,7 +152,7 @@ defmodule Rail.Users.Actions.SetSlackNotificationsTest do
 
     test "a tester cannot turn them on, and nothing is sent or saved", %{user: user, team_id: team_id} do
       {:ok, tester} =
-        Users.update_user(system_scope(), user, %{role: :tester, slack_user_id: "U1", slack_team_id: team_id})
+        Users.update_user(system_scope(), user, %{roles: [:tester], slack_user_id: "U1", slack_team_id: team_id})
 
       assert {:error, :not_authorized} = Users.set_slack_notifications(Scope.for_user(tester), :support, true)
       assert %User{slack_support_notifications: false} = Repo.reload!(user)
@@ -161,7 +161,7 @@ defmodule Rail.Users.Actions.SetSlackNotificationsTest do
     test "a tester can still turn them off", %{user: user, team_id: team_id} do
       {:ok, linked} = Users.update_user(system_scope(), user, %{slack_user_id: "U1", slack_team_id: team_id})
       {:ok, _on} = linked |> User.slack_notifications_changeset(%{slack_support_notifications: true}) |> Repo.update()
-      {:ok, tester} = Users.update_user(system_scope(), Repo.reload!(user), %{role: :tester})
+      {:ok, tester} = Users.update_user(system_scope(), Repo.reload!(user), %{roles: [:tester]})
 
       assert {:ok, %User{slack_support_notifications: false}} =
                Users.set_slack_notifications(Scope.for_user(tester), :support, false)

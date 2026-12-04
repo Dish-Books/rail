@@ -225,7 +225,7 @@ defmodule RailWeb.InitiativesLiveTest do
   end
 
   test "someone whose role has no Issues tab is sent to their own home tab", %{conn: conn, user: user} do
-    {:ok, user} = Users.update_user(system_scope(), user, %{role: :support})
+    {:ok, user} = Users.update_user(system_scope(), user, %{roles: [:support]})
     assert {:error, {:redirect, %{to: "/support"}}} = live(log_in_user(conn, user), ~p"/initiatives")
   end
 

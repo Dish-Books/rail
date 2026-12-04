@@ -9,7 +9,7 @@ defmodule Rail.Users.Utils.AdmitUser do
 
   @doc """
   Lets a signed-in identity become a user, inside the caller's transaction: a returning user, the first one,
-  or an open invite's address, whose role, projects and admin it grants. `register` creates or refreshes the user, rolling back when it cannot.
+  or an open invite's address, whose roles, projects and admin it grants. `register` creates or refreshes the user, rolling back when it cannot.
   A removed user is not a returning one: only a new invite lets them back, and redeeming it restores them.
   """
   def admit_user(github_id, email, register) when is_function(register, 0) do
@@ -36,7 +36,7 @@ defmodule Rail.Users.Utils.AdmitUser do
 
     user =
       user
-      |> User.changeset(%{project_ids: invite.project_ids, role: invite.role})
+      |> User.changeset(%{project_ids: invite.project_ids, roles: invite.roles})
       |> Ecto.Changeset.change(removed_at: nil)
       |> Repo.update!()
 

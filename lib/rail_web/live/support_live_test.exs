@@ -205,7 +205,7 @@ defmodule RailWeb.SupportLiveTest do
       })
 
     for {role, home} <- [tester: "/testing"] do
-      {:ok, user} = Users.update_user(system_scope(), user, %{role: role})
+      {:ok, user} = Users.update_user(system_scope(), user, %{roles: [role]})
 
       assert {:error, {:redirect, %{to: ^home}}} = live(log_in_user(conn, user), ~p"/support")
     end
@@ -815,7 +815,7 @@ defmodule RailWeb.SupportLiveTest do
     user: user,
     conversation: conversation
   } do
-    {:ok, _user} = Users.update_user(system_scope(), user, %{role: :tester})
+    {:ok, _user} = Users.update_user(system_scope(), user, %{roles: [:tester]})
 
     {:ok, view, _html} = live(conn, ~p"/testing")
     refute has_element?(view, "#nav-support")

@@ -259,7 +259,7 @@ defmodule RailWeb.UserAuthTest do
       for {role, home} <- [support: "/support", tester: "/testing"] do
         conn =
           conn
-          |> assign(:current_scope, Scope.for_user(%{user | role: role}))
+          |> assign(:current_scope, Scope.for_user(%{user | roles: [role]}))
           |> UserAuth.call({:require_tab, :triage})
 
         assert conn.halted
@@ -268,7 +268,7 @@ defmodule RailWeb.UserAuthTest do
 
       conn =
         conn
-        |> assign(:current_scope, Scope.for_user(%{user | role: :dev}))
+        |> assign(:current_scope, Scope.for_user(%{user | roles: [:dev]}))
         |> UserAuth.call({:require_tab, :triage})
 
       refute conn.halted
@@ -277,9 +277,10 @@ defmodule RailWeb.UserAuthTest do
 
   describe "home_path/1" do
     test "is the first tab the role opens, admin or not", %{user: user} do
-      assert UserAuth.home_path(Scope.for_user(%{user | role: :dev})) == "/"
-      assert UserAuth.home_path(Scope.for_user(%{user | role: :tester, admin: true})) == "/testing"
-      assert UserAuth.home_path(Scope.for_user(%{user | role: :support, admin: true})) == "/support"
+      assert UserAuth.home_path(Scope.for_user(%{user | roles: [:dev]})) == "/"
+      assert UserAuth.home_path(Scope.for_user(%{user | roles: [:tester], admin: true})) == "/testing"
+      assert UserAuth.home_path(Scope.for_user(%{user | roles: [:support], admin: true})) == "/support"
+      assert UserAuth.home_path(Scope.for_user(%{user | roles: [:support, :tester]})) == "/testing"
     end
   end
 
@@ -362,7 +363,7 @@ defmodule RailWeb.UserAuthTest do
       for {role, home} <- [support: "/support", tester: "/testing"] do
         socket = %LiveView.Socket{
           endpoint: RailWeb.Endpoint,
-          assigns: %{__changed__: %{}, current_scope: Scope.for_user(%{user | role: role})}
+          assigns: %{__changed__: %{}, current_scope: Scope.for_user(%{user | roles: [role]})}
         }
 
         assert {:halt, %LiveView.Socket{redirected: {:redirect, %{to: ^home}}}} =
@@ -371,7 +372,7 @@ defmodule RailWeb.UserAuthTest do
 
       socket = %LiveView.Socket{
         endpoint: RailWeb.Endpoint,
-        assigns: %{__changed__: %{}, current_scope: Scope.for_user(%{user | role: :dev})}
+        assigns: %{__changed__: %{}, current_scope: Scope.for_user(%{user | roles: [:dev]})}
       }
 
       assert {:cont, %LiveView.Socket{redirected: nil}} = UserAuth.on_mount({:require_tab, :overview}, %{}, %{}, socket)

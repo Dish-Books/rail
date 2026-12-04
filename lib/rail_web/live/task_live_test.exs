@@ -145,7 +145,7 @@ defmodule RailWeb.TaskLiveTest do
         email: "task_live_role_#{id}@example.com"
       })
 
-    {:ok, user} = Users.update_user(system_scope(), user, %{role: :support})
+    {:ok, user} = Users.update_user(system_scope(), user, %{roles: [:support]})
     {:ok, user} = Users.unlink_github(Scope.for_user(user))
 
     assert {:error, {:redirect, %{to: "/support"}}} =
@@ -368,7 +368,7 @@ defmodule RailWeb.TaskLiveTest do
     assert has_element?(view, "a#task-line[href='/sandboxes']", "Waiting for its account to sign in")
 
     held |> Ecto.Changeset.change(platform: :ios) |> Repo.update!()
-    {:ok, _user} = Users.update_user(system_scope(), user, %{role: :tester})
+    {:ok, _user} = Users.update_user(system_scope(), user, %{roles: [:tester]})
     assert {:ok, view, _html} = live(conn, ~p"/tasks/#{task.id}")
 
     assert has_element?(view, "[data-qa='task_status_chip']", "Implement waiting for resources")
@@ -2351,7 +2351,7 @@ defmodule RailWeb.TaskLiveTest do
     end
 
     test "a tester sees the proposals with no link to All learnings", %{conn: conn, scope: %{user: user}, task: task} do
-      {:ok, _user} = Users.update_user(system_scope(), user, %{role: :tester})
+      {:ok, _user} = Users.update_user(system_scope(), user, %{roles: [:tester]})
       {:ok, view, _html} = live(conn, ~p"/tasks/#{task.id}?item=learnings")
 
       assert has_element?(view, "#task-learnings-empty", "The curator is reading this task")
@@ -6873,7 +6873,7 @@ defmodule RailWeb.TaskLiveTest do
       refute has_element?(view, "#decide-skip-unhandled-nil")
       assert has_element?(view, "#finish-review")
 
-      {:ok, _user} = Users.update_user(system_scope(), user, %{role: :tester})
+      {:ok, _user} = Users.update_user(system_scope(), user, %{roles: [:tester]})
       assert {:ok, view, _html} = live(conn, ~p"/tasks/#{task.id}")
 
       assert has_element?(view, "#finding-suppressor", "Don't flag a missing nil clause")

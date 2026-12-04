@@ -124,13 +124,20 @@ defmodule Rail.Users.Actions.CanTest do
             tester: [:testing, :issues],
             dev: [:overview, :support, :triage, :testing, :issues, :learnings, :sandboxes]
           ] do
-        scope = Scope.for_user(%{admin: false, role: role})
+        scope = Scope.for_user(%{admin: false, roles: [role]})
         assert Enum.filter(tabs, &Users.can?(scope, &1, :view)) == opens
       end
     end
 
+    test "a user with several roles opens every tab each of them opens" do
+      scope = Scope.for_user(%{admin: false, roles: [:tester, :support]})
+      tabs = [:overview, :support, :triage, :testing, :issues, :learnings, :sandboxes]
+
+      assert Enum.filter(tabs, &Users.can?(scope, &1, :view)) == [:support, :testing, :issues]
+    end
+
     test "being an admin widens no role" do
-      scope = Scope.for_user(%{admin: true, role: :support})
+      scope = Scope.for_user(%{admin: true, roles: [:support]})
 
       assert Users.can?(scope, :support, :view)
       refute Users.can?(scope, :issues, :view)
@@ -142,7 +149,7 @@ defmodule Rail.Users.Actions.CanTest do
       assert Users.can?(Scope.for_system(), :triage, :view)
       refute Users.can?(nil, :support, :view)
       refute Users.can?(%Scope{user: nil}, :support, :view)
-      refute Users.can?(Scope.for_user(%{admin: true, role: :manager}), :support, :view)
+      refute Users.can?(Scope.for_user(%{admin: true, roles: [:manager]}), :support, :view)
     end
   end
 end

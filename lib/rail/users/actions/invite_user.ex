@@ -32,11 +32,14 @@ defmodule Rail.Users.Actions.InviteUser do
     end
   end
 
+  defp default_roles([]), do: [:dev]
+  defp default_roles(roles), do: roles
+
   defp normalize(attrs) do
     %{
       email: attrs |> Attrs.get(:email) |> to_string() |> String.trim() |> String.downcase(),
       admin: Attrs.get(attrs, :admin) in [true, "true", "on"],
-      role: Attrs.get(attrs, :role) || :dev,
+      roles: attrs |> Attrs.get(:roles) |> List.wrap() |> Enum.reject(&(&1 in [nil, ""])) |> default_roles(),
       project_ids: attrs |> Attrs.get(:project_ids) |> List.wrap() |> Enum.reject(&(&1 in [nil, ""])) |> Enum.uniq()
     }
   end

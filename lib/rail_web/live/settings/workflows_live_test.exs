@@ -43,7 +43,7 @@ defmodule RailWeb.Settings.WorkflowsLiveTest do
       })
 
     for {role, home} <- [support: "/support"] do
-      {:ok, user} = Users.update_user(system_scope(), user, %{role: role})
+      {:ok, user} = Users.update_user(system_scope(), user, %{roles: [role]})
 
       assert {:error, {:redirect, %{to: ^home}}} = live(log_in_user(conn, user), ~p"/settings/workflows")
     end

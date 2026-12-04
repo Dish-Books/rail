@@ -60,10 +60,10 @@ defmodule Rail.Users.Actions.SignInAccessUserTest do
   end
 
   test "a person invited as a tester signs in as a tester", %{key: key, admin: admin, claims: claims, email: email} do
-    {:ok, %Invite{}} = Users.invite_user(Scope.for_user(admin), %{email: email, role: :tester})
+    {:ok, %Invite{}} = Users.invite_user(Scope.for_user(admin), %{email: email, roles: [:tester]})
     {_jws, token} = key |> JOSE.JWT.sign(%{"alg" => "RS256"}, claims) |> JOSE.JWS.compact()
 
-    assert {:ok, %User{email: ^email, role: :tester}} = Users.sign_in_access_user(token)
+    assert {:ok, %User{email: ^email, roles: [:tester]}} = Users.sign_in_access_user(token)
   end
 
   test "signs a returning developer in to their account by email, leaving their GitHub as it was", %{

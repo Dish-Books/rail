@@ -152,7 +152,7 @@ defmodule RailWeb.InitiativeLiveTest do
     user: user,
     initiative: initiative
   } do
-    {:ok, user} = Users.update_user(system_scope(), user, %{role: :support})
+    {:ok, user} = Users.update_user(system_scope(), user, %{roles: [:support]})
     assert {:error, {:redirect, %{to: "/support"}}} = live(log_in_user(conn, user), ~p"/initiatives/#{initiative.id}")
   end
 

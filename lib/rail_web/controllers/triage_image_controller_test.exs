@@ -45,7 +45,7 @@ defmodule RailWeb.TriageImageControllerTest do
   end
 
   test "a tester is sent to Testing rather than served", %{conn: conn, user: user, message_id: message_id} do
-    {:ok, user} = Users.update_user(system_scope(), user, %{role: :tester})
+    {:ok, user} = Users.update_user(system_scope(), user, %{roles: [:tester]})
 
     conn = get(log_in_user(conn, user), ~p"/triage/messages/#{message_id}/images/F_SHOT")
 

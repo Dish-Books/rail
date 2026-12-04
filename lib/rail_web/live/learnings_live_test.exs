@@ -51,7 +51,7 @@ defmodule RailWeb.LearningsLiveTest do
       })
 
     for {role, home} <- [tester: "/testing", support: "/support"] do
-      {:ok, user} = Users.update_user(system_scope(), user, %{role: role})
+      {:ok, user} = Users.update_user(system_scope(), user, %{roles: [role]})
 
       assert {:error, {:redirect, %{to: ^home}}} = live(log_in_user(conn, user), ~p"/learnings")
     end

@@ -289,11 +289,12 @@ defmodule RailWeb.Components.NavTest do
     tabs = ["overview", "support", "triage", "testing", "issues", "initiatives", "learnings", "sandboxes", "settings"]
 
     for {scope, expected} <- [
-          {temp_user_scope(role: :support), ["support"]},
-          {temp_user_scope(role: :tester), ["testing", "issues", "initiatives"]},
-          {temp_user_scope(role: :dev),
+          {temp_user_scope(roles: [:support]), ["support"]},
+          {temp_user_scope(roles: [:tester]), ["testing", "issues", "initiatives"]},
+          {temp_user_scope(roles: [:support, :tester]), ["support", "testing", "issues", "initiatives"]},
+          {temp_user_scope(roles: [:dev]),
            ["overview", "support", "triage", "testing", "issues", "initiatives", "learnings", "sandboxes"]},
-          {temp_user_scope(role: :support, admin: true), ["support", "settings"]}
+          {temp_user_scope(roles: [:support], admin: true), ["support", "settings"]}
         ] do
       html = render_component(&Nav.nav/1, current_scope: scope, current_section: :overview)
 
@@ -303,7 +304,7 @@ defmodule RailWeb.Components.NavTest do
 
   test "the Rail mark takes each role to its first tab" do
     for {role, home} <- [support: "/support", tester: "/testing", dev: "/"] do
-      html = render_component(&Nav.nav/1, current_scope: temp_user_scope(role: role), current_section: :tasks)
+      html = render_component(&Nav.nav/1, current_scope: temp_user_scope(roles: [role]), current_section: :tasks)
 
       assert [_whole, mark_tag] = Regex.run(~r/(<a[^>]*id="app-brand"[^>]*>)/, html)
       assert mark_tag =~ ~s(href="#{home}")
@@ -315,7 +316,7 @@ defmodule RailWeb.Components.NavTest do
       html =
         render_component(&Nav.top_app_bar/1,
           current_section: :support,
-          current_scope: temp_user_scope(role: role),
+          current_scope: temp_user_scope(roles: [role]),
           projects: []
         )
 
