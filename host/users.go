@@ -141,9 +141,12 @@ func (h *Host) removeUser(ctx context.Context, u User) error {
 
 	_, _ = h.sys.Run(ctx, Cmd{Argv: []string{"launchctl", "bootout", "user/" + uid}})
 	_, _ = h.sys.Run(ctx, Cmd{Argv: []string{"dseditgroup", "-o", "edit", "-d", u.Name, "-t", "user", sandboxGroup}})
-	_, _ = h.sys.Run(ctx, Cmd{Argv: []string{"dscl", ".", "-delete", "/Users/" + u.Name}})
+	out, derr := h.sys.Run(ctx, Cmd{Argv: []string{"dscl", ".", "-delete", "/Users/" + u.Name}})
 	if _, ok := h.userUID(ctx, u.Name); ok {
-		return fmt.Errorf("sandbox user %s is still there after dscl -delete", u.Name)
+		if derr == nil {
+			derr = errors.New(tail(out))
+		}
+		return fmt.Errorf("sandbox user %s is still there after dscl -delete: %w", u.Name, derr)
 	}
 	herr := os.RemoveAll(u.Home)
 	_, _ = h.sys.Run(ctx, Cmd{Argv: []string{"find", "/private/tmp", "/private/var/folders", "-xdev", "-user", uid,

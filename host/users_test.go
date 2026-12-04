@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"slices"
@@ -114,6 +115,10 @@ func TestRemoveUser(t *testing.T) {
 	u, _ = env.h.addUser(context.Background())
 	env.sys.setOutput("dscl . -delete", "")
 	if err := env.h.removeUser(context.Background(), *u); err == nil || !strings.Contains(err.Error(), "still there") {
+		t.Fatal(err)
+	}
+	env.sys.setFail("dscl . -delete", errors.New("eDSPermissionError"))
+	if err := env.h.removeUser(context.Background(), *u); err == nil || !strings.Contains(err.Error(), "still there after dscl -delete: eDSPermissionError") {
 		t.Fatal(err)
 	}
 
