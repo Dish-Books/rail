@@ -11,6 +11,9 @@ defmodule RailWeb.Mcp.TaskJSON do
   @doc "Tasks with their issue and its owner loaded, and the waits read for them by task id."
   def index(%{tasks: tasks, waits: waits}), do: %{tasks: Enum.map(tasks, &task(&1, waits[&1.id]))}
 
+  @doc "One task with its issue and its owner loaded, and the wait read for it, or nil."
+  def show(%{task: %Task{} = task, wait: wait}), do: %{task: task(task, wait)}
+
   defp task(%Task{issue: %Issue{} = issue} = task, wait) do
     %{
       identifier: issue.identifier,
