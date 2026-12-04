@@ -205,6 +205,23 @@ func TestBuildCacheFails(t *testing.T) {
 	}
 }
 
+func TestBuildCacheFailsAndKeepsItsUser(t *testing.T) {
+	env, _ := cacheHost(t)
+	env.sys.setOutput("dscl . -delete", "")
+	env.sys.setHook(func(c Cmd, inner []string, _ string) ([]byte, error, bool) {
+		if inner[0] == "/bin/sh" && inner[2] == "bin/setup" {
+			return []byte("boom"), errors.New("exit status 1"), true
+		}
+		return nil, nil, false
+	})
+	env.h.cache(context.Background(), job())
+	env.h.nextBuild(context.Background())
+	env.h.bg.Wait()
+	if log := env.log.String(); !strings.Contains(log, "the setup command failed") || !strings.Contains(log, "is still there after dscl -delete") {
+		t.Fatal(log)
+	}
+}
+
 func TestBuildGivesWay(t *testing.T) {
 	env, _ := cacheHost(t)
 	hook := env.sys.hook

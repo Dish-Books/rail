@@ -304,6 +304,29 @@ func TestRecover(t *testing.T) {
 	}
 }
 
+func TestRecoverRemovesHomesLeftWithoutAUser(t *testing.T) {
+	env := newTestHost(t, nil)
+	for _, name := range []string{"rail704", "rail900", "other"} {
+		os.MkdirAll(filepath.Join(homesDir, name, "Library"), 0o755)
+	}
+	env.sys.users[705] = "someone"
+	os.MkdirAll(filepath.Join(homesDir, "rail705"), 0o755)
+
+	env.h.recover(context.Background())
+
+	if _, err := os.Stat(filepath.Join(homesDir, "rail704")); !os.IsNotExist(err) {
+		t.Fatal("rail704's home is still there")
+	}
+	for _, name := range []string{"rail900", "other", "rail705"} {
+		if _, err := os.Stat(filepath.Join(homesDir, name)); err != nil {
+			t.Fatal(name, err)
+		}
+	}
+	if len(env.sys.ran("-user 704 -prune")) != 1 || len(env.sys.ran("-user 705")) != 0 {
+		t.Fatal(env.sys.calls)
+	}
+}
+
 func TestLoadAndSave(t *testing.T) {
 	env := newTestHost(t, nil)
 	if err := env.h.load(); err != nil {

@@ -145,9 +145,7 @@ func (h *Host) buildCache(ctx context.Context, j cacheJob) (err error) {
 	}
 	cleanup := context.WithoutCancel(ctx)
 	defer func() {
-		if rerr := h.removeUser(cleanup, *u); err == nil {
-			err = rerr
-		}
+		err = errors.Join(err, h.removeUser(cleanup, *u))
 	}()
 	log, err := os.OpenFile(h.dir("logs", "cache-"+j.Project+".log"), os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o600)
 	if err != nil {

@@ -61,7 +61,7 @@ func (h *Host) addUser(ctx context.Context) (*User, error) {
 	uid := 0
 	for id := cfg.UIDMin; id <= cfg.UIDMax; id++ {
 
-		if _, ok := taken[id]; !ok && !names[userName(id)] && !h.reserved[id] {
+		if _, ok := taken[id]; !ok && !names[userName(id)] && !h.reserved[id] && !exists(homesDir+"/"+userName(id)) {
 			uid = id
 			break
 		}
@@ -145,16 +145,23 @@ func (h *Host) removeUser(ctx context.Context, u User) error {
 	if _, ok := h.userUID(ctx, u.Name); ok {
 		return fmt.Errorf("sandbox user %s is still there after dscl -delete", u.Name)
 	}
-	if err := os.RemoveAll(u.Home); err != nil {
-		return err
-	}
+	herr := os.RemoveAll(u.Home)
 	_, _ = h.sys.Run(ctx, Cmd{Argv: []string{"find", "/private/tmp", "/private/var/folders", "-xdev", "-user", uid,
 		"-prune", "-exec", "rm", "-rf", "{}", "+"}})
 	h.mu.Lock()
 	delete(h.reserved, u.UID)
 	h.mu.Unlock()
+	if herr != nil {
+		h.logf("deleted sandbox user %s, but not its home: %v", u.Name, herr)
+		return errors.Join(perr, fmt.Errorf("removing %s's home: %w", u.Name, herr))
+	}
 	h.logf("deleted sandbox user %s", u.Name)
 	return perr
+}
+
+func exists(path string) bool {
+	_, err := os.Lstat(path)
+	return !errors.Is(err, fs.ErrNotExist)
 }
 
 func (h *Host) killUser(ctx context.Context, uid int, grace time.Duration) {

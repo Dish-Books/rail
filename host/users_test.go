@@ -126,6 +126,28 @@ func TestRemoveUser(t *testing.T) {
 	}
 }
 
+func TestRemoveUserKeepsNoUIDForAHomeItCannotRemove(t *testing.T) {
+	env := newTestHost(t, func(c *Config) { c.UIDMin, c.UIDMax = 700, 701 })
+	u, _ := env.h.addUser(context.Background())
+	os.MkdirAll(filepath.Join(u.Home, "Library", "x"), 0o755)
+	os.Chmod(filepath.Join(u.Home, "Library"), 0o500)
+	t.Cleanup(func() { os.Chmod(filepath.Join(u.Home, "Library"), 0o755) })
+
+	if err := env.h.removeUser(context.Background(), *u); err == nil || !strings.Contains(err.Error(), "removing rail700's home") {
+		t.Fatal(err)
+	}
+	if env.h.reserved[700] || !strings.Contains(env.log.String(), "deleted sandbox user rail700, but not its home") {
+		t.Fatal(env.h.reserved, env.log.String())
+	}
+	next, err := env.h.addUser(context.Background())
+	if err != nil || next.UID != 701 {
+		t.Fatal(next, err)
+	}
+	if _, err := env.h.addUser(context.Background()); err == nil || !strings.Contains(err.Error(), "no free UID") {
+		t.Fatal(err)
+	}
+}
+
 func TestKillUser(t *testing.T) {
 	env := newTestHost(t, nil)
 

@@ -219,12 +219,14 @@ func (h *Host) recover(ctx context.Context) {
 	h.save()
 	h.mu.Unlock()
 
-	for uid, name := range users {
-		if uid >= cfg.UIDMin && uid <= cfg.UIDMax && !held[uid] && name == userName(uid) {
-			h.logf("deleting %s, which no sandbox holds", name)
-			if err := h.removeUser(ctx, User{Name: name, UID: uid, Home: homesDir + "/" + name}); err != nil {
-				h.logf("%v", err)
-			}
+	for uid := cfg.UIDMin; uid <= cfg.UIDMax; uid++ {
+		name, home := userName(uid), homesDir+"/"+userName(uid)
+		if held[uid] || (users[uid] != name && (users[uid] != "" || !exists(home))) {
+			continue
+		}
+		h.logf("deleting %s, which no sandbox holds", name)
+		if err := h.removeUser(ctx, User{Name: name, UID: uid, Home: home}); err != nil {
+			h.logf("%v", err)
 		}
 	}
 }
