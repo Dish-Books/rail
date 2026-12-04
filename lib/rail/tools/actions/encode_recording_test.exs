@@ -27,8 +27,13 @@ defmodule Rail.Tools.Actions.EncodeRecordingTest do
 
       assert argv ==
                ["-y", "-f", "concat", "-safe", "0", "-i", manifest] ++
-                 ["-vf", "scale=1920:1080:force_original_aspect_ratio=decrease,pad=1920:1080:(ow-iw)/2:(oh-ih)/2"] ++
-                 ["-c:v", "libvpx-vp9", "-crf", "36", "-b:v", "0", "-row-mt", "1", "-pix_fmt", "yuv420p", video]
+                 [
+                   "-vf",
+                   "scale=1920:1080:force_original_aspect_ratio=decrease:out_range=tv,pad=1920:1080:(ow-iw)/2:(oh-ih)/2"
+                 ] ++
+                 ["-fps_mode", "cfr", "-r", "30", "-g", "60"] ++
+                 ["-c:v", "libvpx-vp9", "-crf", "36", "-b:v", "0", "-row-mt", "1"] ++
+                 ["-pix_fmt", "yuv420p", "-color_range", "tv", video]
 
       refute Enum.any?(argv, &String.contains?(&1, "drawtext"))
 

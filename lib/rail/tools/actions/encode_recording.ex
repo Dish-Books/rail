@@ -23,6 +23,14 @@ defmodule Rail.Tools.Actions.EncodeRecording do
   What the page did from a recorder's cut to the next caption is setup, so no
   beat gets it, and a cut also ends the beat before it.
 
+  The video itself still plays at a steady 30 frames a second with a keyframe
+  every two seconds, a held frame repeated rather than left as a gap. Chrome
+  given a frame that holds for seconds, and a keyframe a minute, stops decoding
+  the picture while the voice-over plays on, and fails to seek at all. The
+  frames are JPEGs in full-range color, and they go into the video as the
+  limited range video uses, since Chrome fails to decode a full-range VP9 one
+  load in four.
+
   A machine with no ffmpeg is a machine that records but cannot encode. That is
   reported rather than raised: the frames are still there, and whoever reads the
   error can install it and encode the same recording again.
@@ -83,8 +91,23 @@ defmodule Rail.Tools.Actions.EncodeRecording do
   end
 
   defp encode(video) do
-    ["-vf", "scale=1920:1080:force_original_aspect_ratio=decrease,pad=1920:1080:(ow-iw)/2:(oh-ih)/2"] ++
-      ["-c:v", "libvpx-vp9", "-crf", "36", "-b:v", "0", "-row-mt", "1", "-pix_fmt", "yuv420p", video]
+    ["-vf", "scale=1920:1080:force_original_aspect_ratio=decrease:out_range=tv,pad=1920:1080:(ow-iw)/2:(oh-ih)/2"] ++
+      ["-fps_mode", "cfr", "-r", "30", "-g", "60"] ++
+      [
+        "-c:v",
+        "libvpx-vp9",
+        "-crf",
+        "36",
+        "-b:v",
+        "0",
+        "-row-mt",
+        "1",
+        "-pix_fmt",
+        "yuv420p",
+        "-color_range",
+        "tv",
+        video
+      ]
   end
 
   defp concat(frames) do
