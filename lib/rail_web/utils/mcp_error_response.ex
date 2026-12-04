@@ -5,6 +5,7 @@ defmodule RailWeb.Utils.McpErrorResponse do
   """
 
   alias Anubis.Server.Response
+  alias Rail.Issues.Schemas.Issue
   alias Rail.Pipeline.Schemas.Task
 
   def mcp_error_response(reason), do: Response.error(Response.tool(), message(reason))
@@ -18,6 +19,9 @@ defmodule RailWeb.Utils.McpErrorResponse do
 
   defp message({:issue_not_found, identifier}),
     do: "No ticket #{identifier} in a project you can open. Use its identifier, such as RAIL-12."
+
+  defp message({:issue_finished, identifier, state}),
+    do: "#{identifier} is #{Issue.state_label(state)}, so no task starts on it."
 
   defp message({:invalid, field, detail}), do: "#{field} #{detail}."
 
