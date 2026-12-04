@@ -456,6 +456,7 @@ func (d *daemon) snapshot(path string) (head, wip string, err error) {
 	index := filepath.Join(gitDir, "rail-wip-index")
 	defer os.Remove(index)
 	_ = os.Remove(index)
+	_ = os.Remove(index + ".lock")
 	idx := map[string]string{"GIT_INDEX_FILE": index}
 	if _, err := d.git(path, idx, "read-tree", "HEAD"); err != nil {
 		return "", "", err

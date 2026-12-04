@@ -278,6 +278,55 @@ func TestCheckoutAdvance(t *testing.T) {
 	}
 }
 
+func TestSnapshotAfterAKilledSnapshot(t *testing.T) {
+	r := newFakeRail(t)
+	bare, _ := seedTaskRepo(t)
+	r.bare = bare
+	startDaemon(t, r, "")
+	fc := r.next(t)
+	work := filepath.Join(t.TempDir(), "task")
+	params := map[string]any{"path": work, "branch": "feature"}
+	fc.callOK(t, "checkout", params)
+	writeT(t, filepath.Join(work, "a.txt"), "one\ntwo\n")
+
+	leftovers := []string{filepath.Join(work, ".git", "rail-wip-index"), filepath.Join(work, ".git", "rail-wip-index.lock")}
+	leave := func() {
+		for _, f := range leftovers {
+			writeT(t, f, "left by a killed git\n")
+		}
+	}
+
+	leave()
+	res := fc.callOK(t, "sync", map[string]any{"path": work, "branch": "feature"})
+	wip, _ := res["wip"].(string)
+	if got := gitT(t, bare, "show", wip+":a.txt"); got != "one\ntwo" {
+		t.Fatalf("wip a.txt %q", got)
+	}
+	for _, f := range leftovers {
+		if _, err := os.Stat(f); err == nil {
+			t.Fatalf("%s survived the sync", f)
+		}
+	}
+
+	upstream := t.TempDir()
+	gitT(t, upstream, "init", "-q")
+	gitT(t, upstream, "fetch", "-q", bare, "refs/remotes/origin/main:refs/heads/main")
+	gitT(t, upstream, "checkout", "-q", "main")
+	writeT(t, filepath.Join(upstream, "c.txt"), "fixed\n")
+	gitT(t, upstream, "add", "c.txt")
+	gitT(t, upstream, "commit", "-q", "-m", "the fix")
+	gitT(t, upstream, "push", "-q", bare, "main:refs/remotes/origin/main")
+
+	leave()
+	params["head"] = gitT(t, upstream, "rev-parse", "HEAD")
+	if res := fc.callOK(t, "checkout", params); res["head"] != params["head"] {
+		t.Fatalf("advance %v, want head %s", res, params["head"])
+	}
+	if got := readT(t, filepath.Join(work, "a.txt")); got != "one\ntwo\n" {
+		t.Fatalf("a.txt %q", got)
+	}
+}
+
 func TestCheckoutMissingBranch(t *testing.T) {
 	r := newFakeRail(t)
 	r.bare, _ = seedTaskRepo(t)
