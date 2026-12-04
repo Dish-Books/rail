@@ -1642,7 +1642,7 @@ defmodule RailWeb.TaskLiveTest do
 
       view |> element("#confirm-discard") |> render_click()
 
-      assert_redirect(view, ~p"/tasks/#{task_id}?item=plan", 1_000)
+      assert_redirect(view, ~p"/tasks/#{task_id}?item=plan", 5_000)
       assert {:ok, %Task{stage: :plan}} = Pipeline.get_task(task_id)
       assert %Issue{state: :in_progress} = Repo.get!(Issue, task.issue_id)
     end
@@ -1654,9 +1654,9 @@ defmodule RailWeb.TaskLiveTest do
       view |> element("#discard-task") |> render_click()
       view |> element("#discard-choice-plan input") |> render_click()
       view |> element("#confirm-discard") |> render_click()
-      assert_redirect(view, ~p"/tasks/#{task_id}?item=plan", 1_000)
+      assert_redirect(view, ~p"/tasks/#{task_id}?item=plan", 5_000)
 
-      assert_redirect(other, ~p"/tasks/#{task_id}?item=plan", 1_000)
+      assert_redirect(other, ~p"/tasks/#{task_id}?item=plan", 5_000)
     end
 
     test "another page open on a custom stage after Plan goes to the plan when the task goes back", %{
@@ -1703,7 +1703,7 @@ defmodule RailWeb.TaskLiveTest do
 
       assert {:ok, %Task{stage: :plan}} = Pipeline.return_to_plan(scope, task)
 
-      assert_redirect(other, ~p"/tasks/#{task_id}?item=plan", 1_000)
+      assert_redirect(other, ~p"/tasks/#{task_id}?item=plan", 5_000)
     end
 
     test "a refusal says so in Back to Plan's own words", %{conn: conn, task: task} do

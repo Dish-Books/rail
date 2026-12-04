@@ -269,8 +269,13 @@ func writeConfig(t *testing.T, path string, c any) {
 	}
 }
 
+var testHosts []*Host
+
 func newTestHost(t *testing.T, edit func(*Config)) *testEnv {
 	t.Helper()
+	for _, h := range testHosts {
+		h.bg.Wait()
+	}
 	dir := shortDir(t)
 	cfg := Config{
 		URL:       "ws://127.0.0.1:1/sandbox/socket",
@@ -318,6 +323,8 @@ func newTestHost(t *testing.T, edit func(*Config)) *testEnv {
 	env.h = newHost(loaded, path, env.sys, log.New(env.log, "", 0))
 	env.h.isolated = true
 
+	testHosts = append(testHosts, env.h)
+	t.Cleanup(func() { testHosts = nil })
 	t.Cleanup(env.h.bg.Wait)
 	if err := env.h.setup(); err != nil {
 		t.Fatal(err)
