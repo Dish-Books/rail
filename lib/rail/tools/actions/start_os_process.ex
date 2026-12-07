@@ -1,6 +1,7 @@
 defmodule Rail.Tools.Actions.StartOsProcess do
   @moduledoc false
 
+  import Ecto.Query
   import Rail.Tools.Utils.PlaceOnAccount
 
   alias Rail.Mcp
@@ -25,6 +26,10 @@ defmodule Rail.Tools.Actions.StartOsProcess do
   role, the executable and config directory from the account it is placed on,
   and the working directory and stream path from its task. `argv` is arguments only. Nothing is wired in for
   the exit: `run_finished/3` works from the row the spawn writes.
+
+  The run's pending answer is already in `argv`, so it comes off the run before the sandbox is asked for, and goes
+  back only when the turn could not start. A caller that dies while the sandbox starts leaves no answer behind for a
+  later turn to be sent in place of its brief.
 
   A spawn is a spawn whether it carries a stage's work or a message the human
   just typed, so nothing here asks which it was and nothing here touches the
@@ -54,6 +59,7 @@ defmodule Rail.Tools.Actions.StartOsProcess do
     stream_path = Path.join([task.scratch_path, "streams", "#{run.id}.ndjson"])
     {token, token_hash} = Mcp.issue_run_token()
     os_process = insert_os_process(run, stream_path, token_hash)
+    :ok = take_answer(run)
 
     case place_on_account(os_process, run, argv, token) do
       {:ok, os_process} -> finalize(task, run, os_process)
@@ -77,16 +83,16 @@ defmodule Rail.Tools.Actions.StartOsProcess do
   end
 
   defp fail(run, reason, _started_or_settled) do
-    {:ok, run} = Pipeline.get_run(run.id)
+    {:ok, current} = Pipeline.get_run(run.id)
+    error = current.error || "Failed to spawn runner: #{inspect(reason)}"
+    {:ok, failed} = Pipeline.update_run(current, %{error: error, pending_answer: run.pending_answer})
 
-    {:ok, run} =
-      if is_binary(run.error) do
-        {:ok, run}
-      else
-        Pipeline.update_run(run, %{error: "Failed to spawn runner: #{inspect(reason)}"})
-      end
+    {:error, {:spawn_failed, reason, failed}}
+  end
 
-    {:error, {:spawn_failed, reason, run}}
+  defp take_answer(%Run{id: id}) do
+    {_taken, _rows} = Repo.update_all(from(r in Run, where: r.id == ^id), set: [pending_answer: nil])
+    :ok
   end
 
   defp insert_os_process(%Run{task: %Task{} = task} = run, stream_path, token_hash) do
