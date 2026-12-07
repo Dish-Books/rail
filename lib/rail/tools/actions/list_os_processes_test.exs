@@ -100,4 +100,17 @@ defmodule Rail.Tools.Actions.ListOsProcessesTest do
 
     assert [] = Tools.list_os_processes(status: [:running], sandboxed: true)
   end
+
+  test "lists each process without its launch", %{run: run} do
+    Repo.insert!(%OsProcess{
+      run_id: run.id,
+      task_id: run.task_id,
+      stream_path: "/dev/null",
+      status: :waiting_for_resources,
+      started_at: DateTime.utc_now(),
+      launch: Jason.encode!(%{"files" => [String.duplicate("a", 1024)]})
+    })
+
+    assert [%OsProcess{launch: nil}] = Tools.list_os_processes(status: :waiting_for_resources)
+  end
 end
