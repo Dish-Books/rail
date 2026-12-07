@@ -44,7 +44,8 @@ config :rail, Oban,
     learnings_embed: 5,
     support: 5,
     support_agent: 3,
-    issue_chat: 3
+    issue_chat: 3,
+    testing_agent: 3
   ],
   lifeline: [rescue_after: {30, :minutes}],
   plugins: [
