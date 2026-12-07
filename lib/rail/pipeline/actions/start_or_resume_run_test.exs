@@ -49,6 +49,28 @@ defmodule Rail.Pipeline.Actions.StartOrResumeRunTest do
     assert {:ok, %Run{ci_failure_streak: 0, error: nil}} = Pipeline.start_or_resume_run(task, role, worktree)
   end
 
+  test "a fresh run drops the answer left on it with its conversation, and a resumed one keeps both", %{
+    task: task,
+    role: role,
+    worktree: worktree
+  } do
+    stub(Git, :branch_fingerprint, fn %{checkout_path: ^worktree} -> nil end)
+    {:ok, run} = Pipeline.start_or_resume_run(task, role, worktree)
+
+    {:ok, _left} =
+      run
+      |> Run.changeset(%{status: :finished, conversation_id: "sess_left", pending_answer: "Revise the fix plan."})
+      |> Repo.update()
+
+    assert {:ok, %Run{conversation_id: "sess_left", pending_answer: "Revise the fix plan."}} =
+             Pipeline.start_or_resume_run(task, role, worktree)
+
+    assert {:ok, %Run{conversation_id: nil, pending_answer: nil}} =
+             Pipeline.start_or_resume_run(task, role, worktree, fresh: true)
+
+    assert %Run{conversation_id: nil, pending_answer: nil} = Repo.get!(Run, run.id)
+  end
+
   test "leaves the fingerprint nil when git cannot answer", %{task: task, role: role, worktree: worktree} do
     expect(Git, :branch_fingerprint, fn %{checkout_path: ^worktree} -> nil end)
 

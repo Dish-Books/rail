@@ -242,6 +242,29 @@ defmodule Rail.Tools.Actions.StartOsProcessTest do
              Tools.start_os_process(run, ["2"])
   end
 
+  test "takes the run's pending answer off it before its sandbox starts, so a caller that dies then leaves none behind",
+       %{run: run} do
+    {:ok, %Run{id: run_id} = run} = Pipeline.update_run(run, %{pending_answer: "Revise the fix plan."})
+
+    expect(FollowerSupervisor, :start_follower, fn _os_process ->
+      assert %Run{pending_answer: nil} = Repo.get!(Run, run_id)
+      {:ok, self()}
+    end)
+
+    assert {:ok, %OsProcess{run: %Run{pending_answer: nil}}} = Tools.start_os_process(run, ["2"])
+    assert %Run{pending_answer: nil} = Repo.get!(Run, run_id)
+  end
+
+  test "a turn that could not start puts its pending answer back on the run", %{run: run} do
+    {:ok, run} = Pipeline.update_run(run, %{pending_answer: "Revise the fix plan."})
+    expect(FollowerSupervisor, :start_follower, fn _os_process -> {:error, :no_follower} end)
+
+    assert {:error, {:spawn_failed, :no_follower, %Run{pending_answer: "Revise the fix plan."}}} =
+             Tools.start_os_process(run, ["2"])
+
+    assert %Run{pending_answer: "Revise the fix plan."} = Repo.get!(Run, run.id)
+  end
+
   test "hands the started row to a Follower", %{backend: %Backend{id: backend_id}, run: run} do
     test_pid = self()
 

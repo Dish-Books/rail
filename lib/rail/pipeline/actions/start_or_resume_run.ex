@@ -11,7 +11,8 @@ defmodule Rail.Pipeline.Actions.StartOrResumeRun do
   Marks the run for a task/role pair as running, creating it on first use. QA and the demo have one per platform,
   which `platform:` names.
 
-  A resumed run keeps its history and, unless `fresh: true`, its conversation. The checkout is
+  A resumed run keeps its history and, unless `fresh: true`, its conversation. A fresh run also drops any answer
+  left on it, since that answer was for a conversation it no longer has and would be sent in place of the brief. The checkout is
   fingerprinted here and stamped on the row, so later gates can tell whether the
   tree moved underneath them.
 
@@ -34,7 +35,10 @@ defmodule Rail.Pipeline.Actions.StartOrResumeRun do
       stage_fingerprint_dirty_digest: dirty_digest
     }
 
-    attrs = if Keyword.get(opts, :fresh, false), do: Map.put(attrs, :conversation_id, nil), else: attrs
+    attrs =
+      if Keyword.get(opts, :fresh, false),
+        do: Map.merge(attrs, %{conversation_id: nil, pending_answer: nil}),
+        else: attrs
 
     platform = Keyword.get(opts, :platform)
     query = from r in Run, where: r.task_id == ^task.id and r.role_id == ^role.id
