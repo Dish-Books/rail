@@ -23,6 +23,7 @@ defmodule RailWeb.SandboxListenerTest do
     end)
 
     listener = start_supervised!(RailWeb.SandboxListener)
+    ref = Process.monitor(listener)
     assert :sys.get_state(listener) == nil
 
     send(listener, :listen)
@@ -37,7 +38,6 @@ defmodule RailWeb.SandboxListenerTest do
 
     send(listener, {:EXIT, self(), :normal})
     assert :sys.get_state(listener) == servers
-    ref = Process.monitor(listener)
     Process.exit(loopback, :kill)
     assert_receive {:DOWN, ^ref, :process, ^listener, :killed}
   end

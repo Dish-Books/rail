@@ -160,6 +160,14 @@ func TestTCPChannel(t *testing.T) {
 	if _, m := c.readChannel(t, 3); m["t"] != "eof" {
 		t.Fatal(m)
 	}
+	eventually(t, "sshd's eof to be noted", func() bool {
+		env.h.mu.Lock()
+		ch := env.h.chans[3]
+		env.h.mu.Unlock()
+		ch.mu.Lock()
+		defer ch.mu.Unlock()
+		return ch.sentEOF
+	})
 	c.send(t, map[string]any{"t": "eof", "ch": 3, "stream": 0})
 	if _, m := c.readChannel(t, 3); m["t"] != "close" || m["error"] != nil {
 		t.Fatal(m)
