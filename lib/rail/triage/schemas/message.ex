@@ -2,7 +2,7 @@ defmodule Rail.Triage.Schemas.Message do
   @moduledoc """
   One Slack message in a triaged thread, with what the last pass that read it
   said about it: which passages raised or changed which item, or why it needed
-  no response. It keeps the images that came with the message.
+  no response. It keeps the images and videos that came with the message, under `images`.
   """
   use Rail.Schema
 
@@ -57,6 +57,9 @@ defmodule Rail.Triage.Schemas.Message do
   end
 
   def via_rail?(%__MODULE__{sent_by_user_id: user_id}), do: is_binary(user_id)
+
+  def video?(%__MODULE__.Image{mimetype: "video/" <> _subtype}), do: true
+  def video?(%__MODULE__.Image{}), do: false
 
   @doc """
   Splits the text into `{text, item_position | nil}` runs, marking each passage

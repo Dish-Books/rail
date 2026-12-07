@@ -764,7 +764,13 @@ defmodule RailWeb.TriageLiveTest do
                 "mimetype" => "image/png",
                 "url_private" => "https://files.slack.com/files-pri/T1-F_THREE/three.png"
               },
-              %{"id" => "F_DOC", "name" => "notes.pdf", "mimetype" => "application/pdf"}
+              %{"id" => "F_DOC", "name" => "notes.pdf", "mimetype" => "application/pdf"},
+              %{
+                "id" => "F_CLIP",
+                "name" => "approve.mov",
+                "mimetype" => "video/quicktime",
+                "url_private" => "https://files.slack.com/files-pri/T1-F_CLIP/approve.mov"
+              }
             ]
           })
         )
@@ -815,7 +821,8 @@ defmodule RailWeb.TriageLiveTest do
                "triage-image-#{shots.id}-F_ONE",
                "triage-image-#{shots.id}-F_HIDDEN",
                "triage-image-#{shots.id}-F_TWO",
-               "triage-image-#{shots.id}-F_THREE"
+               "triage-image-#{shots.id}-F_THREE",
+               "triage-image-#{shots.id}-F_CLIP"
              ]
 
       assert has_element?(view, "#triage-image-#{shots.id}-F_ONE", "one.png")
@@ -853,6 +860,33 @@ defmodule RailWeb.TriageLiveTest do
 
       assert has_element?(view, "#{tile} [data-qa='triage-image-failed']", "two.png")
       refute has_element?(view, "#{tile} [data-qa='triage-image-failed'][phx-click]")
+    end
+
+    test "a video plays in place from Rail, named, and opens no enlarged view", %{
+      conn: conn,
+      thread: thread,
+      shots: shots
+    } do
+      {:ok, view, _html} = live(conn, ~p"/triage/#{thread.id}")
+      view |> element("#triage-panel-thread") |> render_click()
+      tile = "#triage-image-#{shots.id}-F_CLIP[data-qa='triage-image-video']"
+
+      assert has_element?(
+               view,
+               ~s(#{tile} video[src="/triage/messages/#{shots.id}/images/F_CLIP"][controls][preload="metadata"][aria-label="approve.mov"])
+             )
+
+      assert has_element?(view, tile, "approve.mov")
+      refute has_element?(view, "#{tile} img")
+      refute has_element?(view, "#{tile} button")
+
+      render_hook(view, "open_image", %{"message_id" => shots.id, "file_id" => "F_CLIP"})
+      refute has_element?(view, "#triage-image-view")
+
+      view |> element("#triage-image-open-#{shots.id}-F_THREE") |> render_click()
+      assert has_element?(view, "#triage-image-name", "three.png")
+      render_hook(view, "step_image", %{"direction" => "next"})
+      assert has_element?(view, "#triage-image-name", "three.png")
     end
 
     test "a file Slack withheld is an unnamed placeholder that opens nothing", %{

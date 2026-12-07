@@ -74,7 +74,7 @@ defmodule Rail.Triage.Actions.HandleSlackEventTest do
            ] = Repo.all(from m in Message, where: m.thread_id == ^thread_id)
   end
 
-  test "of the files posted with a message only the images are kept, and a withheld file is kept unread", %{
+  test "of the files posted with a message only the images and videos are kept, and a withheld file is kept unread", %{
     workspace: workspace,
     channel: channel
   } do
@@ -90,6 +90,12 @@ defmodule Rail.Triage.Actions.HandleSlackEventTest do
                      "name" => "button.png",
                      "mimetype" => "image/png",
                      "url_private" => "https://files.slack.com/files-pri/T1-F_SHOT/button.png"
+                   },
+                   %{
+                     "id" => "F_CLIP",
+                     "name" => "approve.mov",
+                     "mimetype" => "video/quicktime",
+                     "url_private" => "https://files.slack.com/files-pri/T1-F_CLIP/approve.mov"
                    },
                    %{
                      "id" => "F_PDF",
@@ -108,6 +114,12 @@ defmodule Rail.Triage.Actions.HandleSlackEventTest do
                text: "",
                images: [
                  %Message.Image{external_id: "F_SHOT"},
+                 %Message.Image{
+                   external_id: "F_CLIP",
+                   name: "approve.mov",
+                   mimetype: "video/quicktime",
+                   url: "https://files.slack.com/files-pri/T1-F_CLIP/approve.mov"
+                 },
                  %Message.Image{external_id: "F_HIDDEN", name: nil, mimetype: nil, url: nil}
                ]
              }

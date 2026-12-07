@@ -9,7 +9,13 @@ defmodule RailWeb.TriageImageControllerTest do
   setup %{conn: conn} do
     %{project: project} = triage_project()
     %{workspace: workspace, channel: channel} = connect_slack_channel(project)
-    stub_slack(files: %{"/files-pri/T1-F_SHOT/button.png" => {"image/png", "png-bytes"}})
+
+    stub_slack(
+      files: %{
+        "/files-pri/T1-F_SHOT/button.png" => {"image/png", "png-bytes"},
+        "/files-pri/T1-F_CLIP/approve.mov" => {"video/quicktime", "0123456789"}
+      }
+    )
 
     {:ok, %Thread{id: thread_id}} =
       Triage.handle_slack_event(
@@ -29,7 +35,13 @@ defmodule RailWeb.TriageImageControllerTest do
               "mimetype" => "image/png",
               "url_private" => "https://files.slack.com/files-pri/T1-F_GONE/gone.png"
             },
-            %{"id" => "F_HIDDEN", "file_access" => "check_file_info"}
+            %{"id" => "F_HIDDEN", "file_access" => "check_file_info"},
+            %{
+              "id" => "F_CLIP",
+              "name" => "approve.mov",
+              "mimetype" => "video/quicktime",
+              "url_private" => "https://files.slack.com/files-pri/T1-F_CLIP/approve.mov"
+            }
           ]
         })
       )
@@ -102,5 +114,33 @@ defmodule RailWeb.TriageImageControllerTest do
   test "an image Slack will not serve and a file Slack withheld are not found", %{conn: conn, message_id: message_id} do
     assert conn |> get(~p"/triage/messages/#{message_id}/images/F_GONE") |> response(404) == "Not found"
     assert conn |> get(~p"/triage/messages/#{message_id}/images/F_HIDDEN") |> response(404) == "Not found"
+  end
+
+  test "a video is served whole, or by the byte range a player asks for", %{conn: conn, message_id: message_id} do
+    path = ~p"/triage/messages/#{message_id}/images/F_CLIP"
+
+    whole = get(conn, path)
+    assert response(whole, 200) == "0123456789"
+    assert get_resp_header(whole, "content-type") == ["video/quicktime"]
+    assert get_resp_header(whole, "accept-ranges") == ["bytes"]
+
+    for {asked, part, served} <- [
+          {"bytes=0-1", "01", "bytes 0-1/10"},
+          {"bytes=4-", "456789", "bytes 4-9/10"},
+          {"bytes=7-99", "789", "bytes 7-9/10"},
+          {"bytes=-3", "789", "bytes 7-9/10"}
+        ] do
+      ranged = conn |> put_req_header("range", asked) |> get(path)
+      assert response(ranged, 206) == part
+      assert get_resp_header(ranged, "content-range") == [served]
+    end
+
+    for asked <- ["bytes=10-", "bytes=5-2", "bytes=-0", "bytes=-"] do
+      refused = conn |> put_req_header("range", asked) |> get(path)
+      assert response(refused, 416) == ""
+      assert get_resp_header(refused, "content-range") == ["bytes */10"]
+    end
+
+    assert conn |> put_req_header("range", "bytes=0-1,4-5") |> get(path) |> response(200) == "0123456789"
   end
 end

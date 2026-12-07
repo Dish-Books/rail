@@ -91,7 +91,7 @@ defmodule Rail.Slack.Client do
       %URI{scheme: "https", host: "files.slack.com"} ->
         [method: :get, url: url, auth: {:bearer, token}, decode_body: false]
         |> Req.request(Keyword.get(config(), :req_options, []))
-        |> image()
+        |> media()
 
       %URI{} ->
         {:error, :not_a_slack_file}
@@ -153,14 +153,15 @@ defmodule Rail.Slack.Client do
     |> answer()
   end
 
-  defp image({:ok, %{status: 200} = response}) do
+  defp media({:ok, %{status: 200} = response}) do
     case Req.Response.get_header(response, "content-type") do
       ["image/" <> _subtype | _rest] -> {:ok, response.body}
-      _not_an_image -> {:error, {:slack_error, :not_an_image}}
+      ["video/" <> _subtype | _rest] -> {:ok, response.body}
+      _not_media -> {:error, {:slack_error, :not_media}}
     end
   end
 
-  defp image(other), do: answer(other)
+  defp media(other), do: answer(other)
 
   defp answer({:ok, %{status: 200, body: %{"ok" => true} = body}}), do: {:ok, body}
   defp answer({:ok, %{status: 200, body: %{"error" => error}}}), do: {:error, {:slack_error, error}}
