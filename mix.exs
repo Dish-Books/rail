@@ -57,15 +57,15 @@ defmodule Rail.MixProject do
       {:decimal, "~> 3.2"},
       {:decorator, "~> 1.4"},
       {:dotenv, "~> 3.1", only: [:dev, :test]},
-      {:ecto_sql, "~> 3.14"},
+      {:ecto_sql, "~> 3.15"},
       {:esbuild, "~> 0.10", runtime: Mix.env() == :dev},
       {:excoveralls, "~> 0.18", only: :test},
       {:floki, "~> 0.38"},
-      {:gettext, "~> 1.0"},
+      {:gettext, "~> 1.1"},
       {:goth, "~> 1.4"},
       {:jason, "~> 1.4"},
       {:jose, "~> 1.11"},
-      {:mdex, "~> 0.14"},
+      {:mdex, "~> 0.15"},
       {:lazy_html, "~> 0.1", only: :test},
       {:logger_json, "~> 7.0"},
       {:lumis, "~> 0.10"},
@@ -84,7 +84,7 @@ defmodule Rail.MixProject do
       {:phoenix, "~> 1.8.17"},
       {:pgvector, "~> 0.4"},
       {:postgrex, "~> 0.23"},
-      {:posthog, "~> 2.24"},
+      {:posthog, "~> 2.28"},
       {:req, "~> 0.7"},
       {:sobelow, "~> 0.19", only: [:dev, :test], runtime: false},
       {:styler, "~> 1.12", only: [:dev, :test], runtime: false},
@@ -95,7 +95,7 @@ defmodule Rail.MixProject do
       {:ueberauth, "~> 0.11"},
       {:ueberauth_github, "~> 0.8"},
       {:uxid, "~> 2.10"},
-      {:yaml_elixir, "~> 2.12"}
+      {:yaml_elixir, "~> 2.13"}
     ]
   end
 
