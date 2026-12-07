@@ -2,7 +2,7 @@ defmodule Rail.Learnings.Actions.CurateLearnings do
   @moduledoc """
   The daily curator pass, cleanup only: what no pass has read, folded in one transaction into links and proposals to
   merge, rewrite, retire, flag or promote active rules. It never adds a rule, and nothing it proposes applies until a
-  person approves it.
+  person approves it. A promotion of a rule already being promoted is dropped.
   A failed pass stamps nothing, so its observations go to the next one.
   """
 
@@ -11,6 +11,7 @@ defmodule Rail.Learnings.Actions.CurateLearnings do
   import Rail.Learnings.Utils.BuildRulesFile
   import Rail.Learnings.Utils.EnqueueEmbedding
   import Rail.Learnings.Utils.EnqueuePullRequests
+  import Rail.Learnings.Utils.ListPromotions
   import Rail.Learnings.Utils.RunCuratorRole
 
   alias Rail.Learnings.Schemas.CuratorPass
@@ -214,6 +215,7 @@ defmodule Rail.Learnings.Actions.CurateLearnings do
   defp pending(project_id) do
     from(p in LearningProposal, where: p.project_id == ^project_id and p.status == :pending)
     |> Repo.all()
+    |> Enum.concat(Map.values(list_promotions(project_id)))
     |> MapSet.new(&same/1)
   end
 
@@ -291,7 +293,7 @@ defmodule Rail.Learnings.Actions.CurateLearnings do
     Everything is in #{dir}:
 
     - observations.md, every sighting no pass has read: corrections people made, pull request comments, and lessons distilled from finished tasks.
-    - rules.md, the active rules, each under its id.
+    - rules.md, the active rules, each under its id. A rule already being promoted says so: do not propose promoting it again.
     - proposals.md, what is already waiting on a person, with each draft's rule id.
     - broken.md, findings raised against a rule a run was given anyway.
     - rejected.md, what people turned down this month. Do not propose it again.
@@ -308,7 +310,7 @@ defmodule Rail.Learnings.Actions.CurateLearnings do
     - `rewrite` the rule in `targets` with clearer wording, when it is vague or is broken because it is misread. A rewrite changes the rule itself; one that only adds to its why is not a rewrite.
     - `retire` a rule whose code is gone, or that a newer rule contradicts.
     - `conflict` flags two rules that disagree, for a person to settle.
-    - `promote` a rule broken again and again out of the knowledge base to `credo_check` (a lint check the project runs), `role_prompt` (the prompt of the roles it is for) or `claude_md` (a line in the repository's CLAUDE.md). Approving it opens an issue to do that. Say it here, not in a rewrite's why.
+    - `promote` a rule broken again and again out of the knowledge base to `credo_check` (a lint check the project runs), `role_prompt` (the prompt of the roles it is for) or `claude_md` (a line in the repository's CLAUDE.md). Approving it opens an issue to do that, titled with your `title`: name the change it makes, such as "A Credo check refuses Repo calls in a LiveView", never "Promote a rule". Say it here, not in a rewrite's why. A rule rules.md says is already being promoted is not promoted again.
 
     Weigh the evidence before you propose:
 
@@ -328,7 +330,7 @@ defmodule Rail.Learnings.Actions.CurateLearnings do
         {"action": "rewrite", "targets": ["lrn_..."], "title": "...", "rule": "...", "why": "...", "kind": "decision", "roles": [], "evidence": []},
         {"action": "retire", "learning": "lrn_...", "summary": "code gone in #109", "evidence": []},
         {"action": "conflict", "learning": "lrn_...", "targets": ["lrn_..."], "summary": "RAIL-46 and RAIL-63 disagree", "evidence": []},
-        {"action": "promote", "learning": "lrn_...", "promote_to": "credo_check", "summary": "broken 3 times", "evidence": []}
+        {"action": "promote", "learning": "lrn_...", "promote_to": "credo_check", "title": "A Credo check refuses Repo calls in a LiveView", "summary": "broken 3 times", "evidence": []}
       ]
     }
 

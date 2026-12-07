@@ -3,6 +3,8 @@ defmodule Rail.Mcp.Utils.RunToolSaveLearningProposal do
   Saves a rule change the curator proposes from a task, or revises one of its own still pending.
   """
 
+  import Rail.Learnings.Utils.ListPromotions
+
   alias Rail.Learnings
   alias Rail.Learnings.Schemas.LearningProposal
   alias Rail.Pipeline.Schemas.Task
@@ -37,6 +39,9 @@ defmodule Rail.Mcp.Utils.RunToolSaveLearningProposal do
       {:error, :unchanged} ->
         {:refused,
          "Nothing saved: a rewrite must change the rule's wording. To move a rule somewhere it is enforced, use promote."}
+
+      {:error, {:promotion_underway, promotion}} ->
+        {:refused, "Nothing saved: that rule is already being promoted. #{describe_promotion(promotion)}"}
 
       {:error, %Ecto.Changeset{}} = invalid ->
         invalid

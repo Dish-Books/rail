@@ -610,7 +610,9 @@ defmodule RailWeb.Live.TaskDetailTest do
     screen: screen
   } do
     stub(@clock, :monotonic_ms, fn -> 0 end)
-    recommended = Map.put(code, :recommendation, :new_issue)
+
+    recommended =
+      Map.merge(code, %{recommendation: :new_issue, issue_title: "Only members who can edit a task send its comments"})
 
     {:ok, _first} = Pipeline.save_finding(task, Map.put(recommended, :key, "view-only-send"))
     {:ok, _second} = Pipeline.save_finding(task, Map.put(screen, :key, "send-twice"))
@@ -621,6 +623,12 @@ defmodule RailWeb.Live.TaskDetailTest do
     view |> element("#finding-view-only-send") |> render_click()
     assert has_element?(view, "#finding-issue[data-filed=false]", "Filed if you rule New issue")
     assert has_element?(view, "[data-qa=finding_recommendation]", "recommends New issue")
+
+    assert has_element?(
+             view,
+             "#finding-issue [data-qa=finding_issue_title]",
+             "Only members who can edit a task send its comments"
+           )
 
     view |> element("#decide-new_issue-view-only-send") |> render_click()
     assert has_element?(view, "#finding-send-twice[aria-current=true]")
@@ -646,7 +654,13 @@ defmodule RailWeb.Live.TaskDetailTest do
     task: task,
     code: code
   } do
-    recommended = code |> Map.put(:key, "view-only-send") |> Map.put(:recommendation, :new_issue)
+    recommended =
+      Map.merge(code, %{
+        key: "view-only-send",
+        recommendation: :new_issue,
+        issue_title: "Only members who can edit a task send its comments"
+      })
+
     {:ok, _finding} = Pipeline.save_finding(task, recommended)
     {:ok, _pass} = Pipeline.save_review(task)
 

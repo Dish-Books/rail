@@ -53,7 +53,7 @@ defmodule Rail.Pipeline.Actions.StartCuratorRun do
     - questions.md, every question an agent asked and who answered it.
     - transcripts/, each run's transcript, named by stage.
     - compare.diff, when it is there: what people changed after Review last read the code.
-    - rules.md, the project's rules, each under its id.
+    - rules.md, the project's rules, each under its id. A rule already being promoted says so, with the proposal or issue doing it.
     - observations.md, the corrections already recorded for this task.
     - proposals.md, what you or an earlier curator proposed on this task and how each was decided. Do not propose a rejected one again.
 
@@ -66,7 +66,8 @@ defmodule Rail.Pipeline.Actions.StartCuratorRun do
     - `add` drafts a new rule. Cite in `evidence` the ids from observations.md it comes from, such as a person's answer or comment: they become its sources once approved, and a decision rule from an answer is how Rail answers the same question again.
     - `rewrite` refines the rule named in `target` with new wording, which replaces it once approved. It must change the rule itself.
     - `retire` removes the rule named in `target` when its code is gone or this task contradicts it.
-    - `promote` moves the rule named in `target`, when runs keep breaking it, to `promote_to`: `credo_check`, `role_prompt` or `claude_md`. Approving it opens an issue to do that. Propose it this way, never in a rewrite's why.
+    - `promote` moves the rule named in `target`, when runs keep breaking it, to `promote_to`: `credo_check`, `role_prompt` or `claude_md`. Approving it opens an issue to do that, titled with your `title`: name the change it makes, such as "A Credo check refuses Repo calls in a LiveView", never "Promote a rule". Propose it this way, never in a rewrite's why.
+      Check first that the move is not already underway. Do not promote a rule rules.md says is already being promoted. Then search the project's tickets with `search_issues` for the check, prompt line or CLAUDE.md line it would add, and open the near ones with `get_issue`. When an unfinished ticket already does it, propose nothing and say which ticket in your summary of the turn.
 
     Nothing you do not propose becomes a rule: a person's corrections on this task are only in observations.md until you propose them and a person approves.
 

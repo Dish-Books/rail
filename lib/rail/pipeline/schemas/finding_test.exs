@@ -41,9 +41,19 @@ defmodule Rail.Pipeline.Schemas.FindingTest do
     assert Finding.where(finding) == "lib/a.ex:3-9"
   end
 
-  test "the lead can recommend New issue", %{attrs: attrs} do
-    assert %{valid?: true, changes: %{recommendation: :new_issue}} =
-             Finding.raise_changeset(%Finding{}, %{attrs | "recommendation" => "new_issue"})
+  test "the lead can recommend New issue, naming the change the ticket makes", %{attrs: attrs} do
+    title = "A task with no worktree opens with its checkout missing"
+
+    assert %{valid?: true, changes: %{recommendation: :new_issue, issue_title: ^title}} =
+             Finding.raise_changeset(
+               %Finding{},
+               Map.merge(attrs, %{"recommendation" => "new_issue", "issue_title" => title})
+             )
+  end
+
+  test "New issue is refused without the title of the ticket it files", %{attrs: attrs} do
+    assert %{issue_title: ["is required to recommend New issue: the change to make, as the title of the ticket it files"]} =
+             errors_on(Finding.raise_changeset(%Finding{}, %{attrs | "recommendation" => "new_issue"}))
   end
 
   test "a finding with no evidence and no place is refused naming both", %{attrs: attrs} do
@@ -58,6 +68,7 @@ defmodule Rail.Pipeline.Schemas.FindingTest do
   test "every field is held to its limit", %{attrs: attrs} do
     long = %{
       "title" => String.duplicate("t", 91),
+      "issue_title" => String.duplicate("i", 91),
       "problem" => String.duplicate("p", 501),
       "fix" => String.duplicate("f", 301),
       "why" => String.duplicate("w", 201),
@@ -66,6 +77,7 @@ defmodule Rail.Pipeline.Schemas.FindingTest do
 
     assert %{
              title: ["should be at most 90 character(s)"],
+             issue_title: ["should be at most 90 character(s)"],
              problem: ["should be at most 500 character(s)"],
              fix: ["should be at most 300 character(s)"],
              why: ["should be at most 200 character(s)"],
@@ -281,6 +293,9 @@ defmodule Rail.Pipeline.Schemas.FindingTest do
     assert description =~ ~r/Raised in Review of \[RAIL-131\]\([^)]+\)\z/
     assert %{priority: :low} = Finding.calculate_issue(%{finding | severity: :minor}, task)
     assert %{priority: :low} = Finding.calculate_issue(%{finding | severity: :nit}, task)
+
+    assert %{title: "The Issues page keeps its sort through a sync"} =
+             Finding.calculate_issue(%{finding | issue_title: "The Issues page keeps its sort through a sync"}, task)
   end
 
   test "the issue of a finding with several places numbers each after its Where, and one with a single place does not" do

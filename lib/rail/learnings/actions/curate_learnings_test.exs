@@ -486,4 +486,48 @@ defmodule Rail.Learnings.Actions.CurateLearningsTest do
 
     refute Repo.get_by(Learning, rule: "Merged again")
   end
+
+  test "a rule whose promotion's issue is not finished is marked in rules.md and not promoted again", %{
+    project: project
+  } do
+    test = self()
+
+    [filed, %Learning{id: canceled_id} = canceled] =
+      for n <- 1..2, do: learning(project, %{rule: "Rule #{n}", kind: :convention})
+
+    {:ok, %{identifier: identifier} = open} =
+      Rail.Issues.create_issue(system_scope(), project, %{title: "A Credo check", description: ""})
+
+    {:ok, closed} = Rail.Issues.create_issue(system_scope(), project, %{title: "A role prompt", description: ""})
+    closed |> Ecto.Changeset.change(state: :canceled) |> Repo.update!()
+
+    for {rule, issue} <- [{filed, open}, {canceled, closed}] do
+      Repo.insert!(%LearningProposal{
+        project_id: project.id,
+        action: :promote,
+        learning_id: rule.id,
+        promote_to: :credo_check,
+        status: :approved,
+        issue_id: issue.id
+      })
+    end
+
+    proposals =
+      for rule <- [filed, canceled], do: %{"action" => "promote", "learning" => rule.id, "promote_to" => "credo_check"}
+
+    expect(Tools, :run_agent, fn _role, _argv, opts ->
+      send(test, {:rules, File.read!(Path.join(opts[:cd], "rules.md"))})
+      File.write!(Path.join(opts[:cd], "result.json"), Jason.encode!(%{"proposals" => proposals}))
+      {:ok, ""}
+    end)
+
+    {:ok, _pass} = Learnings.curate_learnings(project)
+
+    assert_received {:rules, rules}
+    assert rules =~ "Rule 1\n\nAlready being promoted: #{identifier} moves it into a lint check and is not finished."
+    refute rules =~ "Rule 2\n\nAlready being promoted"
+
+    assert [%LearningProposal{learning_id: ^canceled_id}] =
+             Repo.all(from p in LearningProposal, where: p.project_id == ^project.id and p.status == :pending)
+  end
 end

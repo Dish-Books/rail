@@ -15,8 +15,8 @@ defmodule Rail.Learnings.Utils.ApplyProposal do
 
   @doc """
   Applies `proposal` as `scope`: a system scope activates its draft as `auto`, and the sightings it cites become the
-  rule's. Returns `{:ok, proposal}`,
-  `{:error, :retired}` for a draft no longer proposed, or the error opening a promotion's issue gave.
+  rule's. A promotion's issue is titled with the change the proposal names, or the rule it moves. Returns
+  `{:ok, proposal}`, `{:error, :retired}` for a draft no longer proposed, or the error opening a promotion's issue gave.
   """
   def apply_proposal(%Scope{} = scope, %LearningProposal{} = proposal) do
     %LearningProposal{learning: %Learning{} = learning} = proposal = Repo.preload(proposal, [:project, :learning])
@@ -75,7 +75,8 @@ defmodule Rail.Learnings.Utils.ApplyProposal do
   defp promote(%Scope{} = scope, %LearningProposal{learning: %Learning{} = learning} = proposal) do
     attrs = %{
       title:
-        "Make #{LearningProposal.promote_label(proposal.promote_to || :claude_md)} of a rule that keeps being broken",
+        proposal.title ||
+          "Move into #{LearningProposal.promote_label(proposal.promote_to || :claude_md)}: #{learning.rule}",
       description: """
       Rail's curator proposed promoting this rule out of the knowledge base, because agents given it keep breaking it.
 

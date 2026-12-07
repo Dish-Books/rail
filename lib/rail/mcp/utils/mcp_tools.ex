@@ -487,6 +487,12 @@ defmodule Rail.Mcp.Utils.McpTools do
             "type" => "string",
             "description" => "The one thing that goes wrong, as the person it happens to would notice it, 90 characters."
           },
+          "issue_title" => %{
+            "type" => "string",
+            "description" =>
+              "The title of the ticket a New issue ruling files: the change to make, as the app behaves once it is " <>
+                "made, 90 characters. Required with recommendation `new_issue`; write it on every finding."
+          },
           "problem" => %{
             "type" => "string",
             "description" =>
@@ -551,7 +557,9 @@ defmodule Rail.Mcp.Utils.McpTools do
             "type" => "string",
             "enum" => ["fix", "skip", "new_issue"],
             "description" =>
-              "Whether you would fix it, skip it or file it as a new issue. Your advice; the human decides."
+              "Whether you would fix it, skip it or file it as a new issue. Your advice; the human decides. Search " <>
+                "the project's tickets with `search_issues` before `new_issue`: when one already covers the change, " <>
+                "recommend `skip` and name that ticket in `why`."
           },
           "checklist_rule" => %{
             "type" => "string",
@@ -730,7 +738,8 @@ defmodule Rail.Mcp.Utils.McpTools do
             "enum" => Enum.map(LearningProposal.promote_targets(), &Atom.to_string/1),
             "description" =>
               "For promote: `credo_check` (a lint check the project runs), `role_prompt` (the prompt of the " <>
-                "roles it is for) or `claude_md` (a line in the repository's CLAUDE.md). Approving opens an issue to do it."
+                "roles it is for) or `claude_md` (a line in the repository's CLAUDE.md). Approving opens an issue to do it. " <>
+                "A rule rules.md says is already being promoted is refused."
           },
           "evidence" => %{
             "type" => "array",
@@ -738,7 +747,12 @@ defmodule Rail.Mcp.Utils.McpTools do
             "description" =>
               "For add, the `obs_...` ids from observations.md the rule comes from. They become its sources once approved."
           },
-          "title" => %{"type" => "string", "description" => "One line saying what this changes."},
+          "title" => %{
+            "type" => "string",
+            "description" =>
+              "One line saying what this changes. For promote it is the title of the issue approving opens: the " <>
+                "change, such as \"A Credo check refuses Repo calls in a LiveView\"."
+          },
           "summary" => %{"type" => "string", "description" => "A few words on why, from this task."},
           "rule" => %{"type" => "string", "description" => "For add and rewrite, the rule as one instruction."},
           "why" => %{"type" => "string", "description" => "What breaks without it."},

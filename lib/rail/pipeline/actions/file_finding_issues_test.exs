@@ -92,4 +92,41 @@ defmodule Rail.Pipeline.Actions.FileFindingIssuesTest do
 
     refute_received {:output_saved, ^task_id}
   end
+
+  test "a finding whose title an unfinished ticket already has is linked to that ticket and files none", %{
+    project: project,
+    task: task,
+    first: %{id: first_id} = first
+  } do
+    {:ok, %{id: tracked_id}} =
+      Issues.create_issue(system_scope(), project, %{title: "the branch overflows ", description: "Filed by hand"})
+
+    reject(&Issues.create_issue/3)
+
+    assert {:ok, [%Finding{id: ^first_id, issue: %{id: ^tracked_id}}]} =
+             Pipeline.file_finding_issues(system_scope(), task, [first])
+
+    assert %Finding{issue_id: ^tracked_id} = Repo.get!(Finding, first_id)
+  end
+
+  test "a finished ticket with the same title does not stop a new one being filed", %{
+    project: project,
+    task: task,
+    first: first
+  } do
+    {:ok, done} = Issues.create_issue(system_scope(), project, %{title: "The branch overflows", description: "Done"})
+    done |> Ecto.Changeset.change(state: :done) |> Repo.update!()
+
+    assert {:ok, [%Finding{issue: %{id: filed_id, title: "The branch overflows"}}]} =
+             Pipeline.file_finding_issues(system_scope(), task, [first])
+
+    refute filed_id == done.id
+  end
+
+  test "the ticket is filed under the change the finding names", %{task: task, first: first} do
+    first = first |> Ecto.Changeset.change(issue_title: "The branch name truncates in the header") |> Repo.update!()
+
+    assert {:ok, [%Finding{issue: %{title: "The branch name truncates in the header"}}]} =
+             Pipeline.file_finding_issues(system_scope(), task, [first])
+  end
 end

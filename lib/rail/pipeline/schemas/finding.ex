@@ -7,6 +7,9 @@ defmodule Rail.Pipeline.Schemas.Finding do
   The lead recommends and the human decides; `decision` is only ever written by a person. A finding ruled New issue
   is filed as `issue` on Send, and once filed its ruling no longer changes.
 
+  `issue_title` is the title the issue is filed under: the change to make, where `title` is the problem seen. The lead
+  writes it when it recommends New issue, and a finding without one is filed under its `title`.
+
   `key` is the lead's own stable name for the problem, which lets a later pass note the same row rather than
   raise it twice. `rule_id` is the checklist rule it came from; one a calibration rule says not to raise is
   kept, `suppressed_by` that rule, and sits apart until a person decides Fix anyway.
@@ -38,6 +41,7 @@ defmodule Rail.Pipeline.Schemas.Finding do
     field :round, :integer
     field :carried_round, :integer
     field :title, :string
+    field :issue_title, :string
     field :problem, :string
     field :file, :string
     field :line, :integer
@@ -74,6 +78,7 @@ defmodule Rail.Pipeline.Schemas.Finding do
     :kind,
     :raised_by,
     :title,
+    :issue_title,
     :problem,
     :file,
     :line,
@@ -89,7 +94,7 @@ defmodule Rail.Pipeline.Schemas.Finding do
   ]
 
   @required [:key, :kind, :raised_by, :title, :problem, :fix, :why, :rule, :severity, :recommendation]
-  @texts [:title, :problem, :fix, :why, :rule, :screen, :steps]
+  @texts [:title, :issue_title, :problem, :fix, :why, :rule, :screen, :steps]
 
   @doc """
   Builds a changeset for a finding as the lead raises it: evidence, a Where, a place, the rule and Why are
@@ -104,6 +109,7 @@ defmodule Rail.Pipeline.Schemas.Finding do
     |> validate_format(:key, @key, message: "must be lowercase letters, digits and hyphens")
     |> validate_length(:key, max: 60)
     |> validate_length(:title, max: 90)
+    |> validate_length(:issue_title, max: 90)
     |> validate_length(:problem, max: 500)
     |> validate_length(:fix, max: 300)
     |> validate_length(:why, max: 200)
@@ -112,6 +118,7 @@ defmodule Rail.Pipeline.Schemas.Finding do
     |> validate_number(:line, greater_than: 0, message: "must be a positive whole number")
     |> validate_number(:end_line, greater_than: 0, message: "must be a positive whole number")
     |> validate_where()
+    |> validate_issue_title()
     |> validate_some(:places, "needs every place the rule applies, at least one")
     |> validate_some(:evidence, "needs at least one highlighted code range, screenshot, file or note")
     |> validate_no_markup(@texts)
@@ -217,7 +224,8 @@ defmodule Rail.Pipeline.Schemas.Finding do
 
   @doc """
   The issue `finding` is filed as, `%{title:, description:, priority:}`, linking back to `task`, its issue loaded.
-  The preview card and the filing both read it, so the card shows what Send files.
+  The preview card and the filing both read it, so the card shows what Send files. Its title is the change to make,
+  `issue_title`, or the problem's `title` on a finding raised without one.
   """
   def calculate_issue(%__MODULE__{} = finding, %Task{issue: %Issue{} = issue} = task) do
     pr = if task.pr_url, do: " · [PR ##{task.pr_number}](#{task.pr_url})", else: ""
@@ -234,7 +242,7 @@ defmodule Rail.Pipeline.Schemas.Finding do
         "\n\n"
       )
 
-    %{title: finding.title, description: description, priority: issue_priority(finding.severity)}
+    %{title: finding.issue_title || finding.title, description: description, priority: issue_priority(finding.severity)}
   end
 
   def severities, do: @severities
@@ -293,6 +301,17 @@ defmodule Rail.Pipeline.Schemas.Finding do
       nil ->
         changeset
     end
+  end
+
+  defp validate_issue_title(changeset) do
+    if get_field(changeset, :recommendation) == :new_issue and is_nil(get_field(changeset, :issue_title)),
+      do:
+        add_error(
+          changeset,
+          :issue_title,
+          "is required to recommend New issue: the change to make, as the title of the ticket it files"
+        ),
+      else: changeset
   end
 
   defp validate_some(changeset, field, message) do
