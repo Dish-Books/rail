@@ -326,7 +326,6 @@ defmodule RailWeb.Components.LearningDetail do
   end
 
   defp calculate_byline(%Learning{status: :retired, retired_at: at}), do: "retired #{calculate_date(at)}"
-  defp calculate_byline(%Learning{status: :provisional, inserted_at: at}), do: "provisional since #{calculate_date(at)}"
   defp calculate_byline(%Learning{status: :proposed, inserted_at: at}), do: "drafted #{calculate_date(at)}"
   defp calculate_byline(%Learning{auto: true, activated_at: at}), do: "by the curator, #{calculate_date(at)}"
 

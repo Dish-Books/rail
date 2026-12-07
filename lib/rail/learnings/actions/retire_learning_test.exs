@@ -8,7 +8,7 @@ defmodule Rail.Learnings.Actions.RetireLearningTest do
   test "retiring sets the status and time, rejects every proposal pending on the rule and broadcasts", %{
     project: %{id: project_id} = project
   } do
-    rule = learning(project, %{rule: "Don't flag docs", kind: :calibration}, status: :provisional)
+    rule = learning(project, %{rule: "Don't flag docs", kind: :calibration})
     override = Repo.insert!(%LearningProposal{project_id: project.id, action: :override, learning_id: rule.id})
     confirm = Repo.insert!(%LearningProposal{project_id: project.id, action: :add, learning_id: rule.id})
     Phoenix.PubSub.subscribe(Rail.PubSub, "learnings")

@@ -18,7 +18,7 @@ defmodule Rail.Learnings.Workers.EmbedPending do
       model = Vertex.model()
 
       from(l in Learning,
-        where: l.status in [:proposed, :provisional, :active],
+        where: l.status in [:proposed, :active],
         where: is_nil(l.embedding) or is_nil(l.embedding_model) or l.embedding_model != ^model
       )
       |> Repo.all()

@@ -9,10 +9,10 @@ defmodule Rail.Learnings.Utils.BuildRulesFile do
   alias Rail.Projects.Schemas.Project
 
   @doc """
-  Every active and provisional rule of `project`, as the rules file's content.
+  Every active rule of `project`, as the rules file's content.
   """
   def build_rules_file(%Project{id: project_id, name: name}) do
-    rules = search_learnings([project_id: project_id, statuses: [:active, :provisional]], nil)
+    rules = search_learnings([project_id: project_id, statuses: [:active]], nil)
     entries = Enum.map(rules, &entry/1)
     body = if entries == [], do: "There are no rules yet.\n", else: Enum.join(entries, "\n")
 

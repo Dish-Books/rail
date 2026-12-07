@@ -1,12 +1,12 @@
 defmodule Rail.Learnings.Actions.CurateLearnings do
   @moduledoc """
-  The daily curator pass: what no pass has read, folded in one transaction into proposals, links, auto-activations and
-  deletions of provisional rules proposed for retiring.
+  The daily curator pass, cleanup only: what no pass has read, folded in one transaction into links and proposals to
+  merge, rewrite, retire, flag or promote active rules. It never adds a rule, and nothing it proposes applies until a
+  person approves it.
   A failed pass stamps nothing, so its observations go to the next one.
   """
 
   import Ecto.Query
-  import Rail.Learnings.Utils.ApplyProposal
   import Rail.Learnings.Utils.BroadcastLearningsChanged
   import Rail.Learnings.Utils.BuildRulesFile
   import Rail.Learnings.Utils.EnqueueEmbedding
@@ -21,10 +21,8 @@ defmodule Rail.Learnings.Actions.CurateLearnings do
   alias Rail.Pipeline.Schemas.Task
   alias Rail.Projects.Schemas.Project
   alias Rail.Repo
-  alias Rail.Scope
 
-  @proposed [:add, :merge, :rewrite, :retire, :conflict, :promote]
-  @auto_tasks 3
+  @proposed [:merge, :rewrite, :retire, :conflict, :promote]
 
   @doc """
   Runs one pass over `project`. Returns `{:ok, pass}` as it finished, or
@@ -162,27 +160,17 @@ defmodule Rail.Learnings.Actions.CurateLearnings do
 
     {:ok, :ok} =
       Repo.transaction(fn ->
-        {proposals, _pending} =
+        _pending =
           result["proposals"]
           |> List.wrap()
-          |> Enum.reduce({[], pending(project_id)}, fn attrs, {proposals, pending} ->
+          |> Enum.reduce(pending(project_id), fn attrs, pending ->
             case propose(attrs, project_id, pass_id, read, rules, pending) do
-              %LearningProposal{} = proposal -> {[proposal | proposals], MapSet.put(pending, same(proposal))}
-              nil -> {proposals, pending}
+              %LearningProposal{} = proposal -> MapSet.put(pending, same(proposal))
+              nil -> pending
             end
           end)
 
-        proposals = Enum.reverse(proposals)
-
-        linked = for attrs <- List.wrap(result["outcomes"]), proposal = link(attrs, project_id, read, rules), do: proposal
-
-        (proposals ++ linked)
-        |> Enum.filter(&(&1.action == :add))
-        |> Enum.uniq_by(& &1.id)
-        |> Enum.filter(&backed?/1)
-        |> Enum.each(&activate/1)
-
-        delete_provisional_retires(project_id)
+        Enum.each(List.wrap(result["outcomes"]), &link(&1, read, rules))
 
         Repo.update_all(from(o in Observation, where: o.id in ^MapSet.to_list(read)), set: [curator_pass_id: pass_id])
         Repo.update_all(from(p in CuratorPass, where: p.id == ^pass_id), set: [finished_at: DateTime.utc_now()])
@@ -201,30 +189,21 @@ defmodule Rail.Learnings.Actions.CurateLearnings do
 
     with true <- action != nil,
          true <- Enum.all?(evidence, &MapSet.member?(read, &1)),
-         true <- Enum.all?(targets, &Map.has_key?(rules, &1)),
+         true <- Enum.all?(targets, &(Map.get(rules, &1) == :active)),
          false <- MapSet.member?(pending, same(action, subject, targets)),
          {:ok, learning} <- subject(action, subject, attrs, project_id, rules, targets) do
-      proposal =
-        %LearningProposal{project_id: project_id}
-        |> LearningProposal.changeset(%{
-          action: action,
-          title: string(attrs["title"]),
-          summary: string(attrs["summary"]),
-          learning_id: learning.id,
-          target_ids: targets,
-          evidence_ids: evidence,
-          promote_to: Enum.find(LearningProposal.promote_targets(), &(Atom.to_string(&1) == attrs["promote_to"])),
-          curator_pass_id: pass_id
-        })
-        |> Repo.insert!()
-
-      if action == :add do
-        Repo.update_all(from(o in Observation, where: o.id in ^evidence and is_nil(o.learning_id)),
-          set: [learning_id: learning.id]
-        )
-      end
-
-      proposal
+      %LearningProposal{project_id: project_id}
+      |> LearningProposal.changeset(%{
+        action: action,
+        title: string(attrs["title"]),
+        summary: string(attrs["summary"]),
+        learning_id: learning.id,
+        target_ids: targets,
+        evidence_ids: evidence,
+        promote_to: Enum.find(LearningProposal.promote_targets(), &(Atom.to_string(&1) == attrs["promote_to"])),
+        curator_pass_id: pass_id
+      })
+      |> Repo.insert!()
     else
       _foreign_or_malformed -> nil
     end
@@ -243,18 +222,13 @@ defmodule Rail.Learnings.Actions.CurateLearnings do
 
   defp same(%LearningProposal{action: action, learning_id: id, target_ids: targets}), do: same(action, id, targets)
 
-  defp same(:add, nil, _targets), do: make_ref()
   defp same(action, id, targets), do: {action, id, MapSet.new(targets)}
 
-  defp subject(:add, id, _attrs, _project_id, rules, _targets) when is_binary(id) do
-    if Map.get(rules, id) == :provisional, do: {:ok, Repo.get!(Learning, id)}, else: :foreign
-  end
-
-  defp subject(action, nil, attrs, project_id, _rules, targets) when action in [:add, :merge, :rewrite] do
+  defp subject(action, nil, attrs, project_id, _rules, targets) when action in [:merge, :rewrite] do
     changeset = Learning.changeset(%Learning{project_id: project_id, status: :proposed}, draft(attrs))
 
     cond do
-      action != :add and targets == [] -> :no_targets
+      targets == [] -> :no_targets
       changeset.valid? -> insert_draft(changeset)
       true -> :invalid_draft
     end
@@ -263,7 +237,7 @@ defmodule Rail.Learnings.Actions.CurateLearnings do
   defp subject(action, id, _attrs, _project_id, rules, targets)
        when action in [:retire, :conflict, :promote] and is_binary(id) do
     cond do
-      Map.get(rules, id) not in [:active, :provisional] -> :foreign
+      Map.get(rules, id) != :active -> :foreign
       action == :conflict and targets == [] -> :no_targets
       true -> {:ok, Repo.get!(Learning, id)}
     end
@@ -290,67 +264,13 @@ defmodule Rail.Learnings.Actions.CurateLearnings do
     }
   end
 
-  defp link(%{"observation" => id, "outcome" => "link", "learning" => learning_id}, project_id, read, rules)
+  defp link(%{"observation" => id, "outcome" => "link", "learning" => learning_id}, read, rules)
        when is_binary(id) and is_binary(learning_id) do
-    if MapSet.member?(read, id) and Map.has_key?(rules, learning_id) do
-      Repo.update_all(from(o in Observation, where: o.id == ^id), set: [learning_id: learning_id])
-
-      case Repo.one(
-             from p in LearningProposal,
-               where: p.project_id == ^project_id and p.learning_id == ^learning_id,
-               where: p.action == :add and p.status == :pending and is_nil(p.support_conversation_id),
-               limit: 1
-           ) do
-        %LearningProposal{} = proposal ->
-          proposal |> Ecto.Changeset.change(evidence_ids: Enum.uniq([id | proposal.evidence_ids])) |> Repo.update!()
-
-        nil ->
-          nil
-      end
-    end
+    if MapSet.member?(read, id) and Map.get(rules, learning_id) == :active,
+      do: Repo.update_all(from(o in Observation, where: o.id == ^id), set: [learning_id: learning_id])
   end
 
-  defp link(_dismissed_or_malformed, _project_id, _read, _rules), do: nil
-
-  defp backed?(%LearningProposal{learning_id: learning_id, evidence_ids: evidence}) do
-    tasks =
-      Repo.one(
-        from o in Observation,
-          where: o.id in ^evidence or o.learning_id == ^learning_id,
-          where: not o.abandoned and not is_nil(o.task_id),
-          select: count(o.task_id, :distinct)
-      )
-
-    tasks >= @auto_tasks
-  end
-
-  defp delete_provisional_retires(project_id) do
-    learnings =
-      Repo.all(
-        from l in Learning,
-          join: p in LearningProposal,
-          on: p.learning_id == l.id and p.status == :pending and p.action == :retire and is_nil(p.task_id),
-          where: l.project_id == ^project_id and l.status == :provisional,
-          distinct: true
-      )
-
-    {_count, nil} = Repo.delete_all(from(l in Learning, where: l.id in ^Enum.map(learnings, & &1.id)))
-    :ok
-  end
-
-  defp activate(%LearningProposal{id: id} = proposal) do
-    case apply_proposal(Scope.for_system(), proposal) do
-      {:ok, _applied} ->
-        Repo.update_all(from(p in LearningProposal, where: p.id == ^id),
-          set: [status: :approved, decided_at: DateTime.utc_now()]
-        )
-
-        :ok
-
-      {:error, :retired} ->
-        :ok
-    end
-  end
+  defp link(_dismissed_or_malformed, _read, _rules), do: nil
 
   defp strings(list) when is_list(list), do: Enum.filter(list, &is_binary/1)
   defp strings(_missing), do: []
@@ -366,29 +286,35 @@ defmodule Rail.Learnings.Actions.CurateLearnings do
 
   defp brief(%Project{} = project, dir, checkout) do
     String.trim("""
-    You are #{project.name}'s curator. Once a day you read what Rail has seen since your last pass and propose how the project's rules should change. People decide; you propose. Two things take effect without a person: an add you back with sightings from three or more tasks, which Rail activates itself, and a retire of a provisional rule, which Rail deletes. Retiring an active rule waits on a person.
+    You are #{project.name}'s curator. Once a day you read what Rail has seen since your last pass and propose how to clean up the project's rules. You never add a rule: new rules come only from a task's proposals a person approved. People decide; you propose, and nothing you propose changes a rule until a person approves it.
 
     Everything is in #{dir}:
 
     - observations.md, every sighting no pass has read: corrections people made, pull request comments, and lessons distilled from finished tasks.
-    - rules.md, the active and provisional rules, each under its id.
+    - rules.md, the active rules, each under its id.
     - proposals.md, what is already waiting on a person, with each draft's rule id.
     - broken.md, findings raised against a rule a run was given anyway.
     - rejected.md, what people turned down this month. Do not propose it again.
 
     #{checkout} is a checkout of the default branch. Read it to check whether the code a rule names still exists. Change nothing in it, and write no file.
 
-    Every rule is an instruction to every run that meets it, so a bad one costs every run it reaches and a missing one costs a person correcting the same thing again.
+    Every rule is an instruction to every run that meets it, so a stale, vague or duplicated one costs every run it reaches.
 
     #{Learning.writing_guide()}
 
+    Clean up with these:
+
+    - `merge` rules in `targets` that say the same thing into one.
+    - `rewrite` the rule in `targets` with clearer wording, when it is vague or is broken because it is misread. A rewrite changes the rule itself; one that only adds to its why is not a rewrite.
+    - `retire` a rule whose code is gone, or that a newer rule contradicts.
+    - `conflict` flags two rules that disagree, for a person to settle.
+    - `promote` a rule broken again and again out of the knowledge base to `credo_check` (a lint check the project runs), `role_prompt` (the prompt of the roles it is for) or `claude_md` (a line in the repository's CLAUDE.md). Approving it opens an issue to do that. Say it here, not in a rewrite's why.
+
     Weigh the evidence before you propose:
 
-    - Every observation needs an outcome. Link it to the rule or pending draft it is another sighting of, make it the evidence of a new proposal, or dismiss it as one-off.
-    - A sighting from three tasks is a pattern and from one an anecdote. Count a sighting as evidence only when it is the same lesson, since Rail activates an add on its own once its evidence spans three tasks.
+    - Every observation needs an outcome. Link it to the active rule it is another sighting of, make it the evidence of a proposal, or dismiss it. A lesson no rule covers is dismissed: a task's own curator proposes new rules.
+    - A rule given to runs and broken anyway is not working. Rewrite it so it is followed, or promote it.
     - A sighting from an abandoned task counts for less: the work may have been wrong for reasons no review saw.
-    - A rule given to runs and broken anyway is not working. Rewrite it so it is followed, or promote it out of the knowledge base to somewhere it is enforced or always read.
-    - Propose a calibration rule, which says what review should not raise, only when people dismissed the same kind of finding again and again.
 
     Hand your result in last: call `submit_result` with this object as `result`:
 
@@ -398,9 +324,7 @@ defmodule Rail.Learnings.Actions.CurateLearnings do
         {"observation": "obs_...", "outcome": "dismiss"}
       ],
       "proposals": [
-        {"action": "add", "title": "one line saying what this changes", "summary": "a few words on why, such as the tasks it came from", "rule": "the rule, as an instruction", "why": "why it holds", "kind": "convention", "roles": ["engineer", "review"], "path_glob": null, "evidence": ["obs_..."]},
-        {"action": "add", "learning": "lrn_...", "summary": "confirms a provisional rule", "evidence": ["obs_..."]},
-        {"action": "merge", "targets": ["lrn_...", "lrn_..."], "title": "...", "rule": "...", "why": "...", "kind": "convention", "roles": [], "evidence": []},
+        {"action": "merge", "targets": ["lrn_...", "lrn_..."], "title": "one line saying what this changes", "summary": "a few words on why", "rule": "the rule, as an instruction", "why": "why it holds", "kind": "convention", "roles": [], "path_glob": null, "evidence": []},
         {"action": "rewrite", "targets": ["lrn_..."], "title": "...", "rule": "...", "why": "...", "kind": "decision", "roles": [], "evidence": []},
         {"action": "retire", "learning": "lrn_...", "summary": "code gone in #109", "evidence": []},
         {"action": "conflict", "learning": "lrn_...", "targets": ["lrn_..."], "summary": "RAIL-46 and RAIL-63 disagree", "evidence": []},
@@ -409,11 +333,10 @@ defmodule Rail.Learnings.Actions.CurateLearnings do
     }
 
     - An observation you make the evidence of a proposal needs no outcome of its own.
-    - `kind` is convention, decision, environment, product, design, qa or calibration. A calibration rule says what review should not raise.
-    - `roles` are product, design, architect, engineer, review, qa, demo and triage, and an empty list means every role. `path_glob` scopes a rule to files, such as `lib/rail_web/**`.
-    - Retire a rule whose code is gone, or that a newer decision contradicts. Flag a conflict where two rules disagree. Promote a rule broken again and again to `credo_check` (a lint check the project runs), `role_prompt` (the prompt of the roles it is for) or `claude_md` (a line in the repository's CLAUDE.md).
-    - Ids are only ever ones from these files. A proposal naming any other is dropped.
-    - `{"outcomes": [], "proposals": []}` is right when there was nothing to read.
+    - `kind` is #{Enum.join(Learning.kinds(), ", ")}. A calibration rule says what review should not raise.
+    - `roles` are #{Enum.join(Learning.roles(), ", ")}, and an empty list means every role. `path_glob` scopes a rule to files, such as `lib/rail_web/**`.
+    - Ids are only ever ones from these files, and every rule you name is an active one. A proposal naming any other is dropped.
+    - `{"outcomes": [], "proposals": []}` is right when there was nothing to clean up.
     """)
   end
 end

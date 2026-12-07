@@ -44,6 +44,30 @@ defmodule Rail.Tools.Actions.ReleaseMacTest do
     refute MacGrant.live?(Repo.reload!(grant))
   end
 
+  test "passes the grant to the task's other process still on the Mac, stopping nothing there", %{
+    os_process: %OsProcess{id: os_process_id} = os_process,
+    task: %{id: task_id}
+  } do
+    android =
+      Repo.insert!(%{os_process | id: nil, kind: :ci, platform: :android, started_at: DateTime.utc_now()})
+
+    {:ok, grant, _files} = Tools.grant_mac(os_process)
+    {:ok, %MacGrant{id: grant_id}, _files} = Tools.grant_mac(android)
+    assert grant_id == grant.id
+
+    finished = Repo.update!(OsProcess.changeset(android, %{status: :finished, exit_code: 0}))
+    assert :ok = Tools.release_mac(finished)
+
+    assert %MacGrant{os_process_id: ^os_process_id, released_at: nil} = Repo.reload!(grant)
+    refute_receive {:host_got, {:tell, "stop", _params}}, 50
+
+    web = Repo.insert!(%{os_process | id: nil, kind: :ci, platform: :web, started_at: DateTime.utc_now()})
+    assert web.task_id == task_id
+    assert :ok = Tools.release_mac(Repo.update!(OsProcess.changeset(os_process, %{status: :finished, exit_code: 0})))
+    assert %MacGrant{released_at: %DateTime{}} = Repo.reload!(grant)
+    assert_receive {:host_got, {:tell, "stop", %{sandbox: ^task_id}}}
+  end
+
   test "is nothing for a process that took no Mac", %{os_process: os_process} do
     assert :ok = Tools.release_mac(os_process)
     refute_receive {:host_got, _message}, 50

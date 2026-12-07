@@ -623,6 +623,49 @@ defmodule RailWeb.Live.RunConversationTest do
     assert html =~ "mise run ci"
   end
 
+  test "platforms' CI that finished reads above one still running, in the order each finished", %{
+    task: task,
+    roles: roles,
+    roles_map: roles_map
+  } do
+    {:ok, run} =
+      Pipeline.create_run(%{
+        task_id: task.id,
+        role_id: roles[:engineer].id,
+        status: :running,
+        started_at: DateTime.utc_now()
+      })
+
+    [web, android, ios] =
+      for {platform, {status, exit_code}} <- [web: {:running, nil}, android: {:finished, 0}, ios: {:finished, 255}] do
+        %OsProcess{}
+        |> OsProcess.changeset(%{
+          run_id: run.id,
+          task_id: task.id,
+          kind: :ci,
+          platform: platform,
+          command: "ci #{platform}",
+          exit_code: exit_code,
+          stream_path: "/tmp/#{run.id}-#{platform}.log",
+          status: status,
+          started_at: DateTime.utc_now()
+        })
+        |> Repo.insert!()
+      end
+
+    Pipeline.append_run_events(run.id, web.id, ["web installing"])
+    Pipeline.append_run_events(run.id, ios.id, ["ios building"])
+    Pipeline.append_run_events(run.id, android.id, ["android building"])
+    Pipeline.append_run_events(run.id, android.id, ["android passed"])
+    Pipeline.append_run_events(run.id, web.id, ["web testing"])
+    Pipeline.append_run_events(run.id, ios.id, ["ios failed"])
+    Pipeline.append_run_events(run.id, web.id, ["web still testing"])
+
+    html = render_component(RunConversation, id: "conv", task: task, runs: [run], roles_map: roles_map)
+
+    assert [["ci android"], ["ci ios"], ["ci web"]] = Regex.scan(~r/ci (?:web|ios|android)(?=<)/, html)
+  end
+
   test "each platform's CI and an engineer's platform check name their platform", %{
     task: task,
     roles: roles,

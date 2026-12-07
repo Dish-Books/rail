@@ -8,7 +8,7 @@ defmodule Rail.Learnings.Workers.EmbedPendingTest do
 
   setup %{project: project} do
     unembedded = learning(project, %{rule: "Never embedded", kind: :convention})
-    stale = learning(project, %{rule: "Stale model", kind: :convention}, status: :provisional, embedding: [1.0])
+    stale = learning(project, %{rule: "Stale model", kind: :convention}, embedding: [1.0])
     Repo.update_all(from(l in Learning, where: l.id == ^stale.id), set: [embedding_model: "older-model"])
     draft = learning(project, %{rule: "Draft", kind: :convention}, status: :proposed, embedding: nil)
     current = learning(project, %{rule: "Current", kind: :convention}, embedding: [1.0])

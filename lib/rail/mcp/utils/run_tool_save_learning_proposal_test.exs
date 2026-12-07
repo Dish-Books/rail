@@ -16,10 +16,15 @@ defmodule Rail.Mcp.Utils.RunToolSaveLearningProposalTest do
     %{task: task, context: %RunContext{role: curator, os_process: %OsProcess{task_id: task.id}}}
   end
 
-  test "an add is saved as a pending proposal of the task's, and its id told to the agent", %{
+  test "an add is saved as a pending proposal of the task's, citing its sightings, and its id told to the agent", %{
     task: %{id: task_id} = task,
     context: context
   } do
+    {:ok, [%{id: obs_id}]} =
+      Learnings.record_corrections(task, [
+        %Rail.Pipeline.Schemas.DiffComment{id: "dcm_rtslp", path: "a.ex", line_text: "x", body: "Broadcast later"}
+      ])
+
     arguments = %{
       "action" => "add",
       "title" => "Broadcast after commit",
@@ -27,7 +32,8 @@ defmodule Rail.Mcp.Utils.RunToolSaveLearningProposalTest do
       "kind" => "convention",
       "roles" => ["engineer", 7],
       "path_glob" => "lib/rail/pipeline/**",
-      "why" => 42
+      "why" => 42,
+      "evidence" => [obs_id, 9]
     }
 
     assert {:ok, %{"content" => [%{"text" => "Saved as lpr_" <> _rest}]}} =
@@ -38,6 +44,7 @@ defmodule Rail.Mcp.Utils.RunToolSaveLearningProposalTest do
                action: :add,
                task_id: ^task_id,
                status: :pending,
+               evidence_ids: [^obs_id],
                title: "Broadcast after commit",
                learning: %Learning{status: :proposed, roles: [:engineer], path_glob: "lib/rail/pipeline/**", why: nil}
              }
@@ -54,10 +61,10 @@ defmodule Rail.Mcp.Utils.RunToolSaveLearningProposalTest do
     assert {:error, {:refused, "Nothing saved: a person already decided that proposal" <> _rest}} =
              Mcp.call_run_tool(context, "save_learning_proposal", %{"proposal" => proposal.id, "title" => "Narrow"})
 
-    assert {:error, {:refused, "Nothing saved: no active or provisional rule" <> _rest}} =
+    assert {:error, {:refused, "Nothing saved: no active rule" <> _rest}} =
              Mcp.call_run_tool(context, "save_learning_proposal", %{"action" => "retire", "target" => "lrn_gone"})
 
-    assert {:error, {:refused, "Nothing saved: `action` is add, rewrite or retire" <> _rest}} =
+    assert {:error, {:refused, "Nothing saved: `action` is add, rewrite, retire, or promote" <> _rest}} =
              Mcp.call_run_tool(context, "save_learning_proposal", %{"action" => "merge"})
 
     assert {:error, {:refused, "Refused, nothing saved. rule: is required." <> _rest}} =
@@ -65,6 +72,34 @@ defmodule Rail.Mcp.Utils.RunToolSaveLearningProposalTest do
 
     assert {:ok, %LearningProposal{status: :approved}} = Learnings.get_learning_proposal(proposal.id)
     assert {:ok, [_approved_rule]} = Learnings.list_learnings(project_id: task.project_id, status: :active)
+  end
+
+  test "a rewrite that keeps the rule's wording is refused, and a promote saved in its place", %{
+    project: project,
+    task: task,
+    context: context
+  } do
+    rule = learning(project, %{rule: "Assign the grid in mount.", kind: :convention})
+
+    assert {:error, {:refused, "Nothing saved: a rewrite must change the rule's wording" <> _rest}} =
+             Mcp.call_run_tool(context, "save_learning_proposal", %{
+               "action" => "rewrite",
+               "target" => rule.id,
+               "rule" => "Assign the grid in mount.",
+               "why" => "Missed twice, so promote it to a Credo check.",
+               "kind" => "convention"
+             })
+
+    assert {:ok, %{"content" => [%{"text" => "Saved as lpr_" <> _rest}]}} =
+             Mcp.call_run_tool(context, "save_learning_proposal", %{
+               "action" => "promote",
+               "target" => rule.id,
+               "promote_to" => "credo_check",
+               "summary" => "Missed on two tasks"
+             })
+
+    assert [%LearningProposal{action: :promote, promote_to: :credo_check}] =
+             Learnings.list_learning_proposals(task_id: task.id)
   end
 
   test "a role not offered the tool cannot call it", %{task: task, project: project} do

@@ -249,7 +249,7 @@ defmodule Rail.Pipeline.Actions.SendPlanCommentsTest do
     assert_receive {:resumed, ^run_id}
   end
 
-  test "each sent comment becomes one provisional Design rule for Designer, and a removed one or a resend adds none", %{
+  test "each sent comment is recorded once as a sighting and no rule, and a removed one or a resend adds none", %{
     task: %{id: task_id} = task,
     run: run,
     ada: %{user: %{id: ada_id}} = ada,
@@ -269,9 +269,12 @@ defmodule Rail.Pipeline.Actions.SendPlanCommentsTest do
                actor_id: ^ada_id,
                task_id: ^task_id,
                capture: %{"html" => ~s(<label id="group-by-project">Group by project</label>), "width" => 160},
-               learning: %{status: :provisional, kind: :design, roles: [:plan], rule: "Turn this on by default."}
+               text: "Turn this on by default.",
+               learning_id: nil
              }
-           ] = Repo.all(from o in Observation, where: o.task_id == ^task.id, preload: :learning)
+           ] = Repo.all(from o in Observation, where: o.task_id == ^task.id)
+
+    assert [] = Repo.all(from l in Rail.Learnings.Schemas.Learning, where: l.project_id == ^task.project_id)
   end
 
   test "a run that cannot be messaged keeps the comments unsent and learns nothing", %{
@@ -332,7 +335,7 @@ defmodule Rail.Pipeline.Actions.SendPlanCommentsTest do
     refute_receive {:plan_comments_changed, ^task_id}
   end
 
-  test "one comment each on the design, the ticket and the plan go as one message, and become rules once delivered", %{
+  test "one comment each on the design, the ticket and the plan go as one message, and are recorded once delivered", %{
     task: task,
     run: run,
     ada: ada,
@@ -380,15 +383,15 @@ defmodule Rail.Pipeline.Actions.SendPlanCommentsTest do
              %Observation{
                source_id: ^plan_id,
                source_kind: :plan_comment,
-               learning: %{status: :provisional, roles: [:plan], rule: "Why?"}
+               text: "Why?"
              },
              %Observation{
                source_id: ^ticket_id,
                source_kind: :ticket_comment,
-               learning: %{status: :provisional, kind: :product, roles: [:plan], rule: "Who?"}
+               text: "Who?"
              }
            ] =
-             from(o in Observation, where: o.task_id == ^task.id, preload: :learning)
+             from(o in Observation, where: o.task_id == ^task.id)
              |> Repo.all()
              |> Enum.sort_by(&Enum.find_index([design_id, plan_id, ticket_id], fn id -> id == &1.source_id end))
 

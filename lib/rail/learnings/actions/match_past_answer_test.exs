@@ -9,7 +9,7 @@ defmodule Rail.Learnings.Actions.MatchPastAnswerTest do
   setup %{project: project} do
     task = learnings_task(project, "GAT-1")
     past = %Question{id: "qst_gat_1", prompt: "Indigo or blue?", answer: "Blue.", status: :answered}
-    {:ok, [rule]} = Learnings.record_corrections(task, [past])
+    rule = learn_correction(task, past)
 
     Repo.update_all(from(l in Learning, where: l.id == ^rule.id),
       set: [embedding: Pgvector.new(vector([1.0])), embedding_model: "gemini-embedding-001"]

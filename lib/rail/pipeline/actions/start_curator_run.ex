@@ -63,9 +63,12 @@ defmodule Rail.Pipeline.Actions.StartCuratorRun do
 
     Save each proposal with `save_learning_proposal`:
 
-    - `add` drafts a new rule.
-    - `rewrite` refines the rule named in `target`, active or provisional, with new wording, which replaces it once approved.
-    - `retire` removes the rule named in `target`, active or provisional, when its code is gone or this task contradicts it.
+    - `add` drafts a new rule. Cite in `evidence` the ids from observations.md it comes from, such as a person's answer or comment: they become its sources once approved, and a decision rule from an answer is how Rail answers the same question again.
+    - `rewrite` refines the rule named in `target` with new wording, which replaces it once approved. It must change the rule itself.
+    - `retire` removes the rule named in `target` when its code is gone or this task contradicts it.
+    - `promote` moves the rule named in `target`, when runs keep breaking it, to `promote_to`: `credo_check`, `role_prompt` or `claude_md`. Approving it opens an issue to do that. Propose it this way, never in a rewrite's why.
+
+    Nothing you do not propose becomes a rule: a person's corrections on this task are only in observations.md until you propose them and a person approves.
 
     To change a proposal you saved, save it again with its `proposal` id, giving only what changes. A proposal a person already decided can no longer change. Save nothing for a task that taught nothing new, and say so.
 

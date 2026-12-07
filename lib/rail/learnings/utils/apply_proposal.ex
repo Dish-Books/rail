@@ -9,19 +9,21 @@ defmodule Rail.Learnings.Utils.ApplyProposal do
   alias Rail.Issues
   alias Rail.Learnings.Schemas.Learning
   alias Rail.Learnings.Schemas.LearningProposal
+  alias Rail.Learnings.Schemas.Observation
   alias Rail.Repo
   alias Rail.Scope
 
   @doc """
-  Applies `proposal` as `scope`: a system scope activates its draft as `auto`. Returns `{:ok, proposal}`,
-  `{:error, :retired}` for a rule no longer proposed or provisional, or the error opening a promotion's issue gave.
+  Applies `proposal` as `scope`: a system scope activates its draft as `auto`, and the sightings it cites become the
+  rule's. Returns `{:ok, proposal}`,
+  `{:error, :retired}` for a draft no longer proposed, or the error opening a promotion's issue gave.
   """
   def apply_proposal(%Scope{} = scope, %LearningProposal{} = proposal) do
     %LearningProposal{learning: %Learning{} = learning} = proposal = Repo.preload(proposal, [:project, :learning])
     now = DateTime.utc_now()
 
     case proposal.action do
-      action when action in [:add, :merge, :rewrite] and learning.status not in [:proposed, :provisional] ->
+      action when action in [:add, :merge, :rewrite] and learning.status != :proposed ->
         {:error, :retired}
 
       action when action in [:add, :merge, :rewrite] ->
@@ -33,6 +35,13 @@ defmodule Rail.Learnings.Utils.ApplyProposal do
           approved_by_id: scope.user && scope.user.id
         )
         |> Repo.update!()
+
+        Repo.update_all(
+          from(o in Observation,
+            where: o.id in ^proposal.evidence_ids and o.project_id == ^proposal.project_id and is_nil(o.learning_id)
+          ),
+          set: [learning_id: learning.id]
+        )
 
         retire(proposal, proposal.target_ids, now)
         {:ok, proposal}

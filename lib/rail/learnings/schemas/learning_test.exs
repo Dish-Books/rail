@@ -48,7 +48,7 @@ defmodule Rail.Learnings.Schemas.LearningTest do
              "Calibration"
            ]
 
-    assert Enum.map(Learning.statuses(), &Learning.status_label/1) == ["Proposed", "Provisional", "Active", "Retired"]
+    assert Enum.map(Learning.statuses(), &Learning.status_label/1) == ["Proposed", "Active", "Retired"]
 
     assert Enum.map(Learning.roles(), &Learning.role_label/1) ==
              [

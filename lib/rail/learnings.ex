@@ -1,7 +1,7 @@
 defmodule Rail.Learnings do
   @moduledoc """
   Public context for the knowledge base: the rules each project learned, the sightings behind them and the proposals that change them.
-  Agents never write rules; corrections become provisional when sent, and only the curator's three-task check activates one unasked.
+  Agents never write rules; corrections are sightings for the curator, and only a person's approval or the curator's three-task check makes a rule.
   """
 
   alias Rail.Learnings.Actions

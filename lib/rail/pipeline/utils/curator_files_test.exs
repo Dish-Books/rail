@@ -25,12 +25,23 @@ defmodule Rail.Pipeline.Utils.CuratorFilesTest do
     {:ok, _proposal} =
       Learnings.save_task_proposal(task, %{action: "add", rule: "Lock the row", kind: "convention", title: "Lock"})
 
+    {:ok, [%{id: comment_id}, %{id: answer_id}]} =
+      Learnings.record_corrections(task, [
+        %Rail.Pipeline.Schemas.DiffComment{id: "dcm_crf", path: "a.ex", line_text: "Repo.update!(row)", body: "Lock it"},
+        %Rail.Pipeline.Schemas.Question{id: "qst_crf", prompt: "Which lock?", status: :answered}
+      ])
+
     files = Map.new(Pipeline.list_turn_files(task), &{&1.path, &1.data})
 
     assert files[Path.join(dir, "ticket.md")] == "# CRF-1 Work on CRF-1\n\nThe ticket.\n"
     assert files[Path.join(dir, "rules.md")] =~ "# The rules"
     assert files[Path.join(dir, "findings.md")] =~ "# Every finding on this task"
     assert files[Path.join(dir, "proposals.md")] =~ "Lock the row"
+
+    assert files[Path.join(dir, "observations.md")] =~
+             "## #{comment_id} · Diff comment\n\nLock it\n\n```\nRepo.update!(row)\n```"
+
+    assert files[Path.join(dir, "observations.md")] =~ "## #{answer_id} · Answer\n\nWhich lock?\n"
     assert Map.has_key?(files, Path.join([dir, "transcripts", "curator-#{run.id}.md"]))
     refute Map.has_key?(files, Path.join(dir, "compare.diff"))
     refute File.exists?(dir)

@@ -66,13 +66,15 @@ defmodule Rail.Learnings.Actions.CurateLearningsTest do
     tasks: [one, two | _rest],
     sighting: sighting
   } do
-    first = sighting.(one, %{})
+    %{id: first_id} = first = sighting.(one, %{})
     second = sighting.(two, %{text: "Rows through the factory"})
     retiring = learning(project, %{rule: "Use SyncIssues", kind: :environment})
+    targets = for n <- 1..2, do: learning(project, %{rule: "Factory #{n}", kind: :convention})
     test = self()
 
     expect(Tools, :run_agent, fn _role, argv, opts ->
       assert Enum.any?(argv, &(&1 =~ Learning.writing_guide()))
+      assert Enum.any?(argv, &(&1 =~ "You never add a rule"))
       assert Enum.any?(argv, &(&1 =~ "/workspace is a checkout of the default branch"))
       refute Keyword.has_key?(opts, :read_only_mounts)
 
@@ -87,18 +89,26 @@ defmodule Rail.Learnings.Actions.CurateLearningsTest do
           "outcomes" => [%{"observation" => second.id, "outcome" => "dismiss"}],
           "proposals" => [
             %{
-              "action" => "add",
+              "action" => "merge",
               "title" => "Use the factory",
+              "targets" => Enum.map(targets, & &1.id),
               "rule" => "Tests build rows with the factory",
               "kind" => "convention",
               "roles" => ["engineer", "nonsense"],
               "evidence" => [first.id]
             },
+            %{"action" => "add", "rule" => "A new rule", "kind" => "convention", "evidence" => [first.id]},
             %{"action" => "retire", "learning" => retiring.id, "summary" => "Code gone in #109"},
             %{"action" => "retire", "learning" => "lrn_foreign"},
             %{"action" => "retire"},
             %{"action" => "merge", "targets" => ["lrn_foreign"], "rule" => "x", "kind" => "convention"},
-            %{"action" => "add", "evidence" => ["obs_not_read"], "rule" => "y", "kind" => "convention"},
+            %{
+              "action" => "rewrite",
+              "targets" => [retiring.id],
+              "evidence" => ["obs_not_read"],
+              "rule" => "y",
+              "kind" => "convention"
+            },
             %{"action" => "nonsense"},
             "not a proposal"
           ]
@@ -116,9 +126,10 @@ defmodule Rail.Learnings.Actions.CurateLearningsTest do
 
     assert [
              %LearningProposal{
-               action: :add,
+               action: :merge,
                curator_pass_id: ^pass_id,
-               learning: %Learning{id: draft_id, status: :proposed, roles: [:engineer]}
+               evidence_ids: [^first_id],
+               learning: %Learning{status: :proposed, roles: [:engineer]}
              },
              %LearningProposal{action: :retire, summary: "Code gone in #109"}
            ] =
@@ -126,7 +137,8 @@ defmodule Rail.Learnings.Actions.CurateLearningsTest do
                from p in LearningProposal, where: p.project_id == ^project.id, order_by: p.action, preload: :learning
              )
 
-    assert %Observation{curator_pass_id: ^pass_id, learning_id: ^draft_id} = Repo.reload!(first)
+    refute Repo.get_by(Learning, rule: "A new rule")
+    assert %Observation{curator_pass_id: ^pass_id, learning_id: nil} = Repo.reload!(first)
     assert %Observation{curator_pass_id: ^pass_id, learning_id: nil} = Repo.reload!(second)
     assert_enqueued(worker: CollectPullRequest, args: %{project_id: project.id, number: 31})
 
@@ -163,62 +175,14 @@ defmodule Rail.Learnings.Actions.CurateLearningsTest do
     assert {:error, {{:exit, 1, _reason}, %CuratorPass{error: ^error}}} = Learnings.curate_learnings(project)
   end
 
-  test "an add backed by three tasks that were not abandoned is activated as auto", %{
-    project: project,
-    tasks: [one, two, three, four],
-    sighting: sighting
-  } do
+  test "the curator adds nothing and changes no rule on its own: an add backed by three tasks is dropped, a retire waits",
+       %{project: project, tasks: [one, two, three | _rest], sighting: sighting} do
     backed = Enum.map([one, two, three], &sighting.(&1, %{}))
-    abandoned = sighting.(four, %{abandoned: true})
-
-    curate = fn proposals ->
-      expect(Tools, :run_agent, fn _role, _argv, opts ->
-        File.write!(Path.join(opts[:cd], "result.json"), Jason.encode!(%{"proposals" => proposals}))
-        {:ok, ""}
-      end)
-
-      {:ok, pass} = Learnings.curate_learnings(project)
-      pass
-    end
-
-    curate.([
-      %{"action" => "add", "rule" => "Three tasks", "kind" => "convention", "evidence" => Enum.map(backed, & &1.id)},
-      %{"action" => "add", "rule" => "Two and an abandoned one", "kind" => "convention", "evidence" => [abandoned.id]}
-    ])
-
-    assert %Learning{status: :active, auto: true, approved_by_id: nil} = Repo.get_by!(Learning, rule: "Three tasks")
-    assert %Learning{status: :proposed} = Repo.get_by!(Learning, rule: "Two and an abandoned one")
-  end
-
-  test "a provisional rule proposed for retiring is deleted, also those waiting from earlier passes, while an active rule's retire and a task's wait",
-       %{project: project, tasks: [task | _rest]} do
-    provisional =
-      Repo.insert!(%Learning{project_id: project.id, status: :provisional, rule: "Old habit", kind: :convention})
-
-    tasks_own =
-      Repo.insert!(%Learning{project_id: project.id, status: :provisional, rule: "Vague", kind: :convention})
-
-    task_retire =
-      Repo.insert!(%LearningProposal{
-        project_id: project.id,
-        task_id: task.id,
-        action: :retire,
-        learning_id: tasks_own.id
-      })
-
-    earlier =
-      for n <- 1..10,
-          do: Repo.insert!(%Learning{project_id: project.id, status: :provisional, rule: "Stale #{n}", kind: :convention})
-
-    active = Repo.insert!(%Learning{project_id: project.id, status: :active, rule: "House rule", kind: :convention})
-
-    waiting =
-      for learning <- earlier,
-          do: Repo.insert!(%LearningProposal{project_id: project.id, action: :retire, learning_id: learning.id})
+    active = learning(project, %{rule: "House rule", kind: :convention})
 
     expect(Tools, :run_agent, fn _role, _argv, opts ->
       proposals = [
-        %{"action" => "retire", "learning" => provisional.id, "summary" => "code gone"},
+        %{"action" => "add", "rule" => "Three tasks", "kind" => "convention", "evidence" => Enum.map(backed, & &1.id)},
         %{"action" => "retire", "learning" => active.id, "summary" => "code gone"}
       ]
 
@@ -228,68 +192,40 @@ defmodule Rail.Learnings.Actions.CurateLearningsTest do
 
     {:ok, _pass} = Learnings.curate_learnings(project)
 
-    refute Repo.reload(provisional)
-    refute Enum.any?(earlier, &Repo.reload/1)
-    refute Enum.any?(waiting, &Repo.reload/1)
+    refute Repo.get_by(Learning, rule: "Three tasks")
     assert %Learning{status: :active} = Repo.reload!(active)
-    assert %LearningProposal{status: :pending} = Repo.get_by!(LearningProposal, learning_id: active.id)
-    assert %Learning{status: :provisional} = Repo.reload!(tasks_own)
-    assert %LearningProposal{status: :pending} = Repo.reload!(task_retire)
+    assert [%LearningProposal{action: :retire, status: :pending}] = Repo.all(LearningProposal)
   end
 
-  test "a later sighting linked to a pending add counts towards activating it", %{
+  test "a sighting links only to an active rule, never to a draft or a retired one", %{
     project: project,
     tasks: [one, two, three | _rest],
     sighting: sighting
   } do
-    early = Enum.map([one, two], &sighting.(&1, %{}))
+    %{id: active_id} = learning(project, %{rule: "Active", kind: :convention})
+    draft = learning(project, %{rule: "Draft", kind: :convention}, status: :proposed)
+    retired = learning(project, %{rule: "Retired", kind: :convention}, status: :retired)
+    [seen, drafted, gone] = Enum.map([one, two, three], &sighting.(&1, %{}))
 
     expect(Tools, :run_agent, fn _role, _argv, opts ->
-      File.write!(
-        Path.join(opts[:cd], "result.json"),
-        Jason.encode!(%{
-          "proposals" => [
-            %{
-              "action" => "add",
-              "rule" => "Use the factory",
-              "kind" => "convention",
-              "evidence" => Enum.map(early, & &1.id)
-            }
-          ]
-        })
-      )
+      outcomes = [
+        %{"observation" => seen.id, "outcome" => "link", "learning" => active_id},
+        %{"observation" => drafted.id, "outcome" => "link", "learning" => draft.id},
+        %{"observation" => gone.id, "outcome" => "link", "learning" => retired.id}
+      ]
 
-      {:ok, ""}
-    end)
-
-    {:ok, _pass} = Learnings.curate_learnings(project)
-    draft = Repo.get_by!(Learning, rule: "Use the factory")
-    assert draft.status == :proposed
-
-    later = sighting.(three, %{})
-
-    expect(Tools, :run_agent, fn _role, _argv, opts ->
-      assert File.read!(Path.join(opts[:cd], "proposals.md")) =~ draft.id
-
-      File.write!(
-        Path.join(opts[:cd], "result.json"),
-        Jason.encode!(%{"outcomes" => [%{"observation" => later.id, "outcome" => "link", "learning" => draft.id}]})
-      )
-
+      File.write!(Path.join(opts[:cd], "result.json"), Jason.encode!(%{"outcomes" => outcomes}))
       {:ok, ""}
     end)
 
     {:ok, _pass} = Learnings.curate_learnings(project)
 
-    assert %Learning{status: :active, auto: true} = Repo.reload!(draft)
-
-    assert %LearningProposal{status: :approved, evidence_ids: evidence} =
-             Repo.get_by!(LearningProposal, learning_id: draft.id)
-
-    assert later.id in evidence
+    assert %Observation{learning_id: ^active_id} = Repo.reload!(seen)
+    assert %Observation{learning_id: nil} = Repo.reload!(drafted)
+    assert %Observation{learning_id: nil} = Repo.reload!(gone)
   end
 
-  test "a support rule waits on its chat: proposals.md leaves it out, and three tasks' sightings leave it pending", %{
+  test "a support rule waits on its chat: proposals.md leaves it out, and sightings leave it pending", %{
     project: project,
     tasks: [one, two, three | _rest],
     sighting: sighting
@@ -346,13 +282,14 @@ defmodule Rail.Learnings.Actions.CurateLearningsTest do
     assert %LearningProposal{status: :pending, evidence_ids: []} = Repo.get!(LearningProposal, proposal_id)
   end
 
-  test "a provisional rule is confirmed, rules are linked to, and conflicts and promotions are proposed", %{
+  test "rules are linked to, and conflicts and promotions are proposed between active rules", %{
     project: project,
     tasks: [one | _rest],
     sighting: sighting
   } do
-    provisional = learning(project, %{rule: "Provisional", kind: :convention}, status: :provisional)
+    draft = learning(project, %{rule: "Draft", kind: :convention}, status: :proposed)
     %{id: active_id} = active = learning(project, %{rule: "Active", kind: :decision})
+    other = learning(project, %{rule: "Other", kind: :decision})
     seen = sighting.(one, %{})
 
     expect(Tools, :run_agent, fn _role, _argv, opts ->
@@ -364,15 +301,11 @@ defmodule Rail.Learnings.Actions.CurateLearningsTest do
             %{"observation" => "obs_unread", "outcome" => "link", "learning" => active.id}
           ],
           "proposals" => [
-            %{"action" => "add", "learning" => provisional.id, "summary" => "confirms"},
             %{"action" => "add", "learning" => active.id},
-            %{
-              "action" => "conflict",
-              "learning" => active.id,
-              "targets" => [provisional.id],
-              "summary" => "they disagree"
-            },
+            %{"action" => "conflict", "learning" => active.id, "targets" => [other.id], "summary" => "they disagree"},
+            %{"action" => "conflict", "learning" => active.id, "targets" => [draft.id]},
             %{"action" => "conflict", "learning" => active.id},
+            %{"action" => "retire", "learning" => draft.id},
             %{"action" => "promote", "learning" => active.id, "promote_to" => "credo_check"},
             %{"action" => "rewrite", "rule" => "No targets", "kind" => "convention"},
             %{"action" => "rewrite", "targets" => [active.id], "rule" => "", "kind" => "convention"}
@@ -387,7 +320,7 @@ defmodule Rail.Learnings.Actions.CurateLearningsTest do
 
     assert %Observation{learning_id: ^active_id} = Repo.reload!(seen)
 
-    assert [:add, :conflict, :promote] =
+    assert [:conflict, :promote] =
              Repo.all(
                from p in LearningProposal, where: p.project_id == ^project.id, order_by: p.action, select: p.action
              )
@@ -420,13 +353,12 @@ defmodule Rail.Learnings.Actions.CurateLearningsTest do
     assert {:ok, %CuratorPass{}} = Learnings.curate_learnings(project)
 
     seen = sighting.(one, %{})
+    stale = learning(project, %{rule: "Stale", kind: :convention})
 
     expect(Tools, :run_agent, fn _role, _argv, opts ->
       File.write!(
         Path.join(opts[:cd], "result.json"),
-        Jason.encode!(%{
-          "proposals" => [%{"action" => "add", "rule" => "New", "kind" => "convention", "evidence" => [seen.id]}]
-        })
+        Jason.encode!(%{"proposals" => [%{"action" => "retire", "learning" => stale.id, "evidence" => [seen.id]}]})
       )
 
       {:ok, ""}
@@ -434,14 +366,14 @@ defmodule Rail.Learnings.Actions.CurateLearningsTest do
 
     assert {:ok, %CuratorPass{id: pass_id}} = Learnings.curate_learnings(project)
     assert_received {:learnings_changed, ^project_id}
-    assert [%LearningProposal{action: :add, curator_pass_id: ^pass_id}] = Repo.all(LearningProposal)
+    assert [%LearningProposal{action: :retire, curator_pass_id: ^pass_id}] = Repo.all(LearningProposal)
   end
 
-  test "a pass over a provisional rule from a design comment names it as a design comment", %{
+  test "a pass names a design comment's sighting as a design comment", %{
     project: project,
     tasks: [one | _rest]
   } do
-    {:ok, [_provisional]} =
+    {:ok, [_sighting]} =
       Learnings.record_corrections(one, [
         %PlanComment{
           id: "pcm_cur",
@@ -468,11 +400,11 @@ defmodule Rail.Learnings.Actions.CurateLearningsTest do
     assert observations =~ "Design comment"
   end
 
-  test "a pass over a provisional rule from a ticket comment names it as a ticket comment", %{
+  test "a pass names a ticket comment's sighting as a ticket comment", %{
     project: project,
     tasks: [one | _rest]
   } do
-    {:ok, [_provisional]} =
+    {:ok, [_sighting]} =
       Learnings.record_corrections(one, [
         %PlanComment{
           id: "pcm_cur_ticket",
@@ -498,38 +430,6 @@ defmodule Rail.Learnings.Actions.CurateLearningsTest do
     assert observations =~ "Ticket comment"
   end
 
-  test "a third task's sighting linked to a pending add on a retired rule activates nothing", %{
-    project: project,
-    tasks: [one, two, three | _rest],
-    sighting: sighting
-  } do
-    rule = learning(project, %{rule: "Retired since", kind: :convention}, status: :retired)
-    early = Enum.map([one, two], &sighting.(&1, %{learning_id: rule.id, curator_pass_id: nil}))
-
-    proposal =
-      Repo.insert!(%LearningProposal{
-        project_id: project.id,
-        action: :add,
-        learning_id: rule.id,
-        evidence_ids: Enum.map(early, & &1.id)
-      })
-
-    later = sighting.(three, %{})
-
-    expect(Tools, :run_agent, fn _role, _argv, opts ->
-      File.write!(
-        Path.join(opts[:cd], "result.json"),
-        Jason.encode!(%{"outcomes" => [%{"observation" => later.id, "outcome" => "link", "learning" => rule.id}]})
-      )
-
-      {:ok, ""}
-    end)
-
-    assert {:ok, %CuratorPass{}} = Learnings.curate_learnings(project)
-    assert %Learning{status: :retired} = Repo.reload!(rule)
-    assert %LearningProposal{status: :pending} = Repo.reload!(proposal)
-  end
-
   test "the pass's folder is gone after it, whether it finished or failed", %{project: project} do
     test = self()
 
@@ -551,36 +451,6 @@ defmodule Rail.Learnings.Actions.CurateLearningsTest do
     assert {:error, _failed} = Learnings.curate_learnings(project)
     assert_received {:dir, failed_dir}
     refute File.exists?(failed_dir)
-  end
-
-  test "an add citing a sighting that made a provisional rule leaves the sighting with that rule", %{
-    project: project,
-    tasks: [one, two | _rest],
-    sighting: sighting
-  } do
-    %{id: provisional_id} = learning(project, %{rule: "Scope lists to the task", kind: :convention}, status: :provisional)
-    corrected = sighting.(one, %{source_kind: :diff_comment, learning_id: provisional_id})
-    loose = sighting.(two, %{})
-
-    expect(Tools, :run_agent, fn _role, _argv, opts ->
-      File.write!(
-        Path.join(opts[:cd], "result.json"),
-        Jason.encode!(%{
-          "proposals" => [
-            %{"action" => "add", "rule" => "Scope", "kind" => "convention", "evidence" => [corrected.id, loose.id]}
-          ]
-        })
-      )
-
-      {:ok, ""}
-    end)
-
-    {:ok, _pass} = Learnings.curate_learnings(project)
-    %Learning{id: draft_id} = Repo.get_by!(Learning, rule: "Scope")
-
-    assert %Observation{learning_id: ^provisional_id} = Repo.reload!(corrected)
-    assert %Observation{learning_id: ^draft_id} = Repo.reload!(loose)
-    assert %LearningProposal{evidence_ids: [_corrected, _loose]} = Repo.get_by!(LearningProposal, learning_id: draft_id)
   end
 
   test "a proposal the same as one still pending is dropped, from a later pass or the same one", %{project: project} do

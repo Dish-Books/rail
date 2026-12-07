@@ -48,6 +48,7 @@ defmodule Rail.Git do
   defdelegate delete_remote_branch(project, branch), to: Actions.DeleteRemoteBranch
   defdelegate read_branch_file(task, path), to: Actions.ReadBranchFile
   defdelegate read_default_branch_file(project, path), to: Actions.ReadDefaultBranchFile
+  defdelegate read_merged_change(project, sha), to: Actions.ReadMergedChange
   defdelegate list_default_branch_files(project, directory), to: Actions.ListDefaultBranchFiles
   defdelegate list_default_branch_paths(project, paths), to: Actions.ListDefaultBranchPaths
   defdelegate list_branch_paths(task, paths), to: Actions.ListBranchPaths

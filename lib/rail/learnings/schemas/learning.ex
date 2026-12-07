@@ -11,7 +11,7 @@ defmodule Rail.Learnings.Schemas.Learning do
   alias Rail.Users.Schemas.User
 
   @kinds [:convention, :decision, :environment, :product, :design, :qa, :calibration]
-  @statuses [:proposed, :provisional, :active, :retired]
+  @statuses [:proposed, :active, :retired]
   @roles Role.canonical_stages() -- [:curator]
 
   @primary_key {:id, UXID, autogenerate: true, prefix: "lrn"}
@@ -73,7 +73,6 @@ defmodule Rail.Learnings.Schemas.Learning do
   def kind_label(:calibration), do: "Calibration"
 
   def status_label(:proposed), do: "Proposed"
-  def status_label(:provisional), do: "Provisional"
   def status_label(:active), do: "Active"
   def status_label(:retired), do: "Retired"
 

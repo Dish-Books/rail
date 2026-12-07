@@ -442,35 +442,36 @@ defmodule Rail.Pipeline.Actions.StartPlanRunTest do
     assert {:ok, %OsProcess{}} = Pipeline.start_plan_run(system_scope(), issue)
   end
 
-  test "a rule learned from a design comment on a large element carries no more than the start of its HTML", %{
+  test "a design comment teaches the plan nothing until a rule from it is approved, and then reads as that rule", %{
     project: project,
     issue: issue
   } do
     stub_vertex(%{"source document" => vector([1.0])})
-    html = "<section>" <> String.duplicate("a", 2_000) <> "NEVER_IN_A_BRIEF" <> "</section>"
+    task = learnings_task(project, "SPR-9")
 
-    {:ok, [rule]} =
-      Learnings.record_corrections(learnings_task(project, "SPR-9"), [
-        %PlanComment{
-          id: "pcm_spr_1",
-          target: :design,
-          option_key: "lanes",
-          selector: "#lanes",
-          element_text: "Lanes",
-          element_tag: "section",
-          body: "Fewer lanes",
-          capture: %PlanCommentCapture{html: html, width: 1600, height: 900}
-        }
-      ])
+    comment = %PlanComment{
+      id: "pcm_spr_1",
+      target: :design,
+      option_key: "lanes",
+      selector: "#lanes",
+      element_text: "Lanes",
+      element_tag: "section",
+      body: "Fewer lanes",
+      capture: %PlanCommentCapture{html: "<section>Lanes</section>", width: 1600, height: 900}
+    }
+
+    {:ok, [_sighting]} = Learnings.record_corrections(task, [comment])
+    assert [] = Repo.all(from l in Learning, where: l.project_id == ^project.id)
+
+    rule = learn_correction(task, comment, %{kind: :design, roles: [:plan], rule: "Show fewer lanes."})
 
     Repo.update_all(from(l in Learning, where: l.id == ^rule.id),
       set: [embedding: Pgvector.new(vector([1.0])), embedding_model: "gemini-embedding-001"]
     )
 
     expect(Tools, :start_os_process, fn %Run{} = run, ["-p", prompt | _rest] ->
-      assert prompt =~ "Design (provisional, from a recent correction): Fewer lanes"
-      assert prompt =~ String.slice(html, 0, 2_000)
-      refute prompt =~ "NEVER_IN_A_BRIEF"
+      assert prompt =~ "Design: Show fewer lanes."
+      refute prompt =~ "provisional"
       {:ok, %OsProcess{task_id: run.task_id, run: run, task: run.task}}
     end)
 

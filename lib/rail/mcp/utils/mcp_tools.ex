@@ -67,6 +67,7 @@ defmodule Rail.Mcp.Utils.McpTools do
   """
 
   alias Rail.Learnings.Schemas.Learning
+  alias Rail.Learnings.Schemas.LearningProposal
   alias Rail.Roles.Schemas.Role
 
   @browser %{
@@ -711,17 +712,31 @@ defmodule Rail.Mcp.Utils.McpTools do
       "name" => "save_learning_proposal",
       "description" =>
         "Propose a change to the project's rules from this task: `add` a new rule, `rewrite` the rule in `target` " <>
-          "with new wording, or `retire` the rule in `target`, active or provisional. A person approves or rejects it " <>
+          "with new wording, `retire` the rule in `target`, or `promote` the rule in `target` to `promote_to`, " <>
+          "where it is enforced or always read. A person approves or rejects it " <>
           "beside your conversation. Pass `proposal` with the id an earlier save returned to change that proposal " <>
           "instead, giving only what changes; one a person already decided can no longer change.",
       "inputSchema" => %{
         "type" => "object",
         "properties" => %{
-          "action" => %{"type" => "string", "enum" => ["add", "rewrite", "retire"]},
+          "action" => %{"type" => "string", "enum" => ["add", "rewrite", "retire", "promote"]},
           "proposal" => %{"type" => "string", "description" => "The id of your proposal to change, `lpr_...`."},
           "target" => %{
             "type" => "string",
-            "description" => "For rewrite and retire, the rule's id from rules.md, active or provisional."
+            "description" => "For rewrite, retire and promote, the rule's id from rules.md."
+          },
+          "promote_to" => %{
+            "type" => "string",
+            "enum" => Enum.map(LearningProposal.promote_targets(), &Atom.to_string/1),
+            "description" =>
+              "For promote: `credo_check` (a lint check the project runs), `role_prompt` (the prompt of the " <>
+                "roles it is for) or `claude_md` (a line in the repository's CLAUDE.md). Approving opens an issue to do it."
+          },
+          "evidence" => %{
+            "type" => "array",
+            "items" => %{"type" => "string"},
+            "description" =>
+              "For add, the `obs_...` ids from observations.md the rule comes from. They become its sources once approved."
           },
           "title" => %{"type" => "string", "description" => "One line saying what this changes."},
           "summary" => %{"type" => "string", "description" => "A few words on why, from this task."},

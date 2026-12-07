@@ -8,7 +8,7 @@ FROM ${RUNNER_IMAGE} AS rail-runner
 
 FROM ${ELIXIR_IMAGE} AS build
 
-ARG PNPM_VERSION=12.23.0
+ARG PNPM_VERSION=12.26.0
 
 RUN apt-get update -y && apt-get install -y --no-install-recommends \
     build-essential \

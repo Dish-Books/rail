@@ -8,15 +8,15 @@ defmodule Rail.Learnings.Actions.CountLearnings do
   alias Rail.Repo
 
   @doc """
-  The page's four segments: pending proposals of no task and not from Support, which are decided on the task or in
-  the Support chat, then active, provisional and retired rules, for `:project_id` (one id or a list) or every project.
+  The page's three segments: pending proposals of no task and not from Support, which are decided on the task or in
+  the Support chat, then active and retired rules, for `:project_id` (one id or a list) or every project.
   """
   def count_learnings(opts \\ []) do
     project_id = opts[:project_id]
 
     rules =
       from(l in Learning,
-        where: l.status in [:active, :provisional, :retired],
+        where: l.status in [:active, :retired],
         group_by: l.status,
         select: {l.status, count(l.id)}
       )
@@ -34,7 +34,6 @@ defmodule Rail.Learnings.Actions.CountLearnings do
     %{
       review: review,
       active: Map.get(rules, :active, 0),
-      provisional: Map.get(rules, :provisional, 0),
       retired: Map.get(rules, :retired, 0)
     }
   end

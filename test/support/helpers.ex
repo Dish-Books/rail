@@ -23,6 +23,10 @@ defmodule RailTest.Helpers do
   defdelegate vector(components), to: RailTest.LearningsHelpers
   defdelegate far(), to: RailTest.LearningsHelpers
   defdelegate learning(project, attrs, overrides \\ []), to: RailTest.LearningsHelpers
+
+  defdelegate learn_correction(task, record, attrs \\ %{}, scope \\ Rail.Scope.for_system()),
+    to: RailTest.LearningsHelpers
+
   defdelegate learnings_task(project, identifier, stage \\ :engineer), to: RailTest.LearningsHelpers
 
   defdelegate support_conversation(project, parts \\ []), to: RailTest.SupportHelpers

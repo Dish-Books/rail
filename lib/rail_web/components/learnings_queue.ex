@@ -29,7 +29,6 @@ defmodule RailWeb.Components.LearningsQueue do
       |> assign(:segments, [
         {:review, "To review", assigns.counts.review},
         {:active, "Active", assigns.counts.active},
-        {:provisional, "Provisional", assigns.counts.provisional},
         {:retired, "Retired", assigns.counts.retired}
       ])
       |> assign(:kind_label, if(assigns.kind, do: Learning.kind_label(assigns.kind), else: "Any kind"))
@@ -358,7 +357,7 @@ defmodule RailWeb.Components.LearningsQueue do
   defp calculate_empty(%{query: query}) when query != "", do: :no_match
 
   defp calculate_empty(%{counts: counts} = assigns) do
-    if counts.active + counts.provisional + counts.retired == 0 and not filtered?(assigns),
+    if counts.active + counts.retired == 0 and not filtered?(assigns),
       do: :no_rules,
       else: :filtered
   end

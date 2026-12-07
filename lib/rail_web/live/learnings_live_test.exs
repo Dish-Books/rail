@@ -57,9 +57,8 @@ defmodule RailWeb.LearningsLiveTest do
     end
   end
 
-  test "the four segments are counted and the queue opens on what is waiting", %{conn: conn, project: project} do
+  test "the three segments are counted and the queue opens on what is waiting", %{conn: conn, project: project} do
     rule = learning(project, %{rule: "Use the factory", kind: :convention})
-    learning(project, %{rule: "Fresh correction", kind: :convention}, status: :provisional)
     draft = learning(project, %{rule: "Tests build rows with builders", kind: :convention}, status: :proposed)
 
     Repo.insert!(%LearningProposal{
@@ -77,7 +76,7 @@ defmodule RailWeb.LearningsLiveTest do
     assert has_element?(view, "#learnings-segment-review[aria-pressed=true]", "To review")
     assert has_element?(view, "#learnings-segment-review span.text-amber-600", "1")
     assert has_element?(view, "#learnings-segment-active", "Active")
-    assert has_element?(view, "#learnings-segment-provisional", "1")
+    refute has_element?(view, "#learnings-segment-provisional")
     assert has_element?(view, "#learnings-segment-retired", "0")
     assert has_element?(view, "#learnings-match-line", "1 to review, oldest first")
     assert has_element?(view, "[data-qa=proposal-card]", "Merge 1")
@@ -593,15 +592,11 @@ defmodule RailWeb.LearningsLiveTest do
   end
 
   test "a change from another writer updates an open page", %{conn: conn, project: project} do
-    {:ok, view, _html} = live(conn, ~p"/learnings?status=provisional")
+    {:ok, view, _html} = live(conn, ~p"/learnings?status=active")
     refute has_element?(view, "[data-qa=learning-card]")
 
     task = learnings_task(project, "LLV-2")
-
-    {:ok, [rule]} =
-      Learnings.record_corrections(task, [
-        %DiffComment{id: "dcm_llv", path: "a.ex", line_text: "x", body: "Say why"}
-      ])
+    rule = learn_correction(task, %DiffComment{id: "dcm_llv", path: "a.ex", line_text: "x", body: "Say why"})
 
     assert has_element?(view, "#learning-card-#{rule.id}", "Say why")
     assert has_element?(view, "#learning-sources", "Diff comment")
@@ -621,8 +616,7 @@ defmodule RailWeb.LearningsLiveTest do
 
   describe "every kind of proposal, read in full" do
     setup %{project: project} do
-      provisional =
-        learning(project, %{rule: "Never call Repo.insert! in a test", kind: :convention}, status: :provisional)
+      replaced = learning(project, %{rule: "Never call Repo.insert! in a test", kind: :convention})
 
       active = learning(project, %{rule: "Order findings by severity", kind: :decision})
       other = learning(project, %{rule: "Order findings by file", kind: :decision})
@@ -654,7 +648,7 @@ defmodule RailWeb.LearningsLiveTest do
 
       proposals =
         for attrs <- [
-              %{action: :rewrite, learning_id: rewrite_draft.id, target_ids: [provisional.id], title: "Say it once"},
+              %{action: :rewrite, learning_id: rewrite_draft.id, target_ids: [replaced.id], title: "Say it once"},
               %{
                 action: :conflict,
                 learning_id: active.id,
@@ -685,7 +679,7 @@ defmodule RailWeb.LearningsLiveTest do
 
       {:ok, view, _html} = live(conn, ~p"/learnings/proposals/#{proposals.rewrite.id}")
       assert has_element?(view, "[data-qa=proposal-removed]", "Never call Repo.insert! in a test")
-      assert has_element?(view, "[data-qa=proposal-removed]", "Provisional")
+      assert has_element?(view, "[data-qa=proposal-removed]", "Active · 0 runs")
       assert has_element?(view, "[data-qa=proposal-draft]", "Rows stay valid")
 
       {:ok, view, _html} = live(conn, ~p"/learnings/proposals/#{proposals.conflict.id}")
@@ -851,7 +845,7 @@ defmodule RailWeb.LearningsLiveTest do
       body: "Use the factory here"
     }
 
-    {:ok, [rule]} = Learnings.record_corrections(task, [comment])
+    rule = learn_correction(task, comment, %{why: "From a diff comment on lib/a.ex:\n\n#{comment.context_text}"})
     {:ok, role} = Rail.Roles.get_role(project_id: project.id, stage: :engineer)
 
     {:ok, run} =
@@ -886,12 +880,17 @@ defmodule RailWeb.LearningsLiveTest do
       capture: %PlanCommentCapture{html: html, width: 180, height: 22}
     }
 
-    {:ok, [rule]} = Learnings.record_corrections(task, [comment])
+    rule =
+      learn_correction(task, comment, %{
+        kind: :design,
+        roles: [:plan],
+        why: ~s(From a design comment on waiting-lanes, `#needs` "Needs you 3":\n\n```html\n#{html}\n```)
+      })
 
     {:ok, view, page} = live(conn, ~p"/learnings/#{rule.id}")
 
     assert has_element?(view, "#learning-rule", "Say how long the oldest one has waited.")
-    assert has_element?(view, "[data-qa=learning-status]", "Provisional")
+    assert has_element?(view, "[data-qa=learning-status]", "Active")
     assert has_element?(view, "#learning-detail", "Plan")
     assert has_element?(view, "#learning-sources", "Design comment · Dana Okafor")
     assert has_element?(view, ~s(#learning-sources a[href="/tasks/#{task.id}"]), "LLV-10")
@@ -911,7 +910,7 @@ defmodule RailWeb.LearningsLiveTest do
   test "a diff comment's rule still shows its code block and no preview", %{conn: conn, project: project} do
     task = learnings_task(project, "LLV-11")
     comment = %DiffComment{id: "dcm_llv_11", path: "lib/a.ex", line_text: "x", context_text: "> + x", body: "Name it"}
-    {:ok, [rule]} = Learnings.record_corrections(task, [comment])
+    rule = learn_correction(task, comment, %{why: "From a diff comment on lib/a.ex:\n\n> + x"})
 
     {:ok, view, _html} = live(conn, ~p"/learnings/#{rule.id}")
 

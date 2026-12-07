@@ -5,6 +5,7 @@ defmodule Rail.Learnings.Actions.ApproveLearningProposalTest do
   alias Rail.Learnings
   alias Rail.Learnings.Schemas.Learning
   alias Rail.Learnings.Schemas.LearningProposal
+  alias Rail.Pipeline.Schemas.DiffComment
   alias Rail.Users
 
   setup %{project: project} do
@@ -53,12 +54,32 @@ defmodule Rail.Learnings.Actions.ApproveLearningProposalTest do
              Learnings.list_learning_proposals(task_id: task.id, statuses: [:pending, :approved, :rejected])
   end
 
-  test "an add on a provisional rule confirms it", %{project: project, scope: scope} do
-    rule = learning(project, %{rule: "Provisional", kind: :convention}, status: :provisional)
-    proposal = Repo.insert!(%LearningProposal{project_id: project.id, action: :add, learning_id: rule.id})
+  test "an approved add makes the sightings it cites its rule's, leaving one already another rule's", %{
+    project: project,
+    scope: scope
+  } do
+    %{id: draft_id} = draft = learning(project, %{rule: "Name the factory", kind: :convention}, status: :proposed)
+    %{id: other_id} = learning(project, %{rule: "Other", kind: :convention})
+    task = learnings_task(project, "PRP-0")
+
+    {:ok, [cited, claimed]} =
+      Learnings.record_corrections(task, [
+        %DiffComment{id: "dcm_prp_0", path: "a.ex", line_text: "x", body: "Use the factory"},
+        %Rail.Pipeline.Schemas.Finding{id: "fnd_prp_0", kind: :code, title: "No factory", rule_id: other_id}
+      ])
+
+    proposal =
+      Repo.insert!(%LearningProposal{
+        project_id: project.id,
+        action: :add,
+        learning_id: draft.id,
+        evidence_ids: [cited.id, claimed.id]
+      })
 
     assert {:ok, _approved} = Learnings.approve_learning_proposal(scope, proposal)
-    assert %Learning{status: :active} = Repo.reload!(rule)
+    assert %Learning{status: :active} = Repo.reload!(draft)
+    assert %{learning_id: ^draft_id} = Repo.reload!(cited)
+    assert %{learning_id: ^other_id} = Repo.reload!(claimed)
   end
 
   test "a merge and a rewrite activate the draft and retire their targets", %{project: project, scope: scope} do
@@ -154,7 +175,7 @@ defmodule Rail.Learnings.Actions.ApproveLearningProposalTest do
     project: project,
     project_id: project_id
   } do
-    old_rule = learning(project, %{rule: "Old", kind: :convention}, status: :provisional)
+    old_rule = learning(project, %{rule: "Old", kind: :convention}, status: :proposed)
     %{id: target_id} = target = learning(project, %{rule: "Target", kind: :convention})
     draft = learning(project, %{rule: "Draft", kind: :decision}, status: :proposed)
 
@@ -163,12 +184,10 @@ defmodule Rail.Learnings.Actions.ApproveLearningProposalTest do
 
     task = learnings_task(project, "PRP-1")
 
-    {:ok, [_rule]} =
+    {:ok, [observation]} =
       Learnings.record_corrections(task, [
-        %Rail.Pipeline.Schemas.DiffComment{id: "dcm_prp", path: "a.ex", line_text: "x", body: "Why"}
+        %DiffComment{id: "dcm_prp", path: "a.ex", line_text: "x", body: "Why"}
       ])
-
-    [observation] = Repo.all(from o in Rail.Learnings.Schemas.Observation, where: o.task_id == ^task.id)
 
     %{id: second_id} =
       Repo.insert!(%LearningProposal{
@@ -206,9 +225,9 @@ defmodule Rail.Learnings.Actions.ApproveLearningProposalTest do
     project: project,
     project_id: project_id
   } do
-    near = learning(project, %{rule: "Near", kind: :convention}, status: :provisional, embedding: [0.9, 0.1])
-    far_rule = learning(project, %{rule: "Far", kind: :convention}, status: :provisional, embedding: [0.1, 0.9])
-    unembedded = learning(project, %{rule: "Unembedded", kind: :convention}, status: :provisional)
+    near = learning(project, %{rule: "Near", kind: :convention}, embedding: [0.9, 0.1])
+    far_rule = learning(project, %{rule: "Far", kind: :convention}, embedding: [0.1, 0.9])
+    unembedded = learning(project, %{rule: "Unembedded", kind: :convention})
 
     %{id: far_id} = Repo.insert!(%LearningProposal{project_id: project_id, action: :retire, learning_id: far_rule.id})
     %{id: near_id} = Repo.insert!(%LearningProposal{project_id: project_id, action: :retire, learning_id: near.id})

@@ -1341,7 +1341,7 @@ defmodule Rail.Pipeline.Actions.RunFinishedTest do
     setup %{project: project} do
       earlier = learnings_task(project, "RFG-1")
       past = %Question{id: "qst_rfg_past", prompt: "Postgres or SQLite?", answer: "Postgres.", status: :answered}
-      {:ok, [rule]} = Rail.Learnings.record_corrections(earlier, [past])
+      rule = learn_correction(earlier, past)
 
       Repo.update_all(from(l in Rail.Learnings.Schemas.Learning, where: l.id == ^rule.id),
         set: [embedding: Pgvector.new(vector([1.0])), embedding_model: "gemini-embedding-001"]

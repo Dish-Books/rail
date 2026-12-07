@@ -221,7 +221,9 @@ defmodule Rail.Mcp.Utils.McpToolsTest do
       %Role{stage: :curator} |> mcp_tools() |> Enum.find(&(&1["name"] == "save_learning_proposal"))
 
     assert %{
-             "action" => %{"enum" => ["add", "rewrite", "retire"]},
+             "action" => %{"enum" => ["add", "rewrite", "retire", "promote"]},
+             "promote_to" => %{"enum" => ["credo_check", "role_prompt", "claude_md"]},
+             "evidence" => %{"type" => "array"},
              "kind" => %{"enum" => ["convention" | _kinds]},
              "roles" => %{"type" => "array", "items" => %{"enum" => ["plan" | _roles]}}
            } = properties

@@ -61,7 +61,7 @@ defmodule Rail.Learnings.Actions.ListLearningsTest do
     calibration = learning(project, %{rule: "Calibration", kind: :calibration, roles: [:review]}, activated_at: old)
     everyone = learning(project, %{rule: "Every role", kind: :decision}, auto: true, activated_at: old)
     globbed = learning(project, %{rule: "Web only", kind: :design, path_glob: "lib/rail_web/**"})
-    provisional = learning(project, %{rule: "Provisional", kind: :convention}, status: :provisional, activated_at: old)
+    retired = learning(project, %{rule: "Retired", kind: :convention}, status: :retired, activated_at: old)
 
     ids = fn opts ->
       {:ok, learnings} = Learnings.list_learnings([project_id: project_id] ++ opts)
@@ -69,11 +69,11 @@ defmodule Rail.Learnings.Actions.ListLearningsTest do
     end
 
     assert ids.(kind: :calibration) == [calibration.id]
-    assert ids.(role: :review) == Enum.sort([calibration.id, everyone.id, globbed.id, provisional.id])
-    assert ids.(role: :engineer) == Enum.sort([everyone.id, globbed.id, provisional.id])
+    assert ids.(role: :review) == Enum.sort([calibration.id, everyone.id, globbed.id, retired.id])
+    assert ids.(role: :engineer) == Enum.sort([everyone.id, globbed.id, retired.id])
     assert ids.(auto: true) == [everyone.id]
     assert ids.(activated_since: DateTime.shift(now, week: -1)) == [globbed.id]
-    assert ids.(status: :provisional) == [provisional.id]
+    assert ids.(status: :retired) == [retired.id]
     assert ids.(statuses: [:active]) == Enum.sort([calibration.id, everyone.id, globbed.id])
     assert ids.(path: "lib/rail_web/live/x.ex", kind: :design) == [globbed.id]
     assert ids.(path: "lib/rail/x.ex", kind: :design) == []
@@ -117,7 +117,7 @@ defmodule Rail.Learnings.Actions.ListLearningsTest do
   test "sources come newest first when asked for", %{project: project, project_id: project_id} do
     task = learnings_task(project, "LST-1")
     comment = %Rail.Pipeline.Schemas.DiffComment{id: "dcm_lst", path: "a.ex", line_text: "x", body: "Say why"}
-    {:ok, [rule]} = Learnings.record_corrections(task, [comment])
+    rule = learn_correction(task, comment)
 
     assert {:ok, [%Learning{observations: [%{source_kind: :diff_comment, task: %{issue: %{identifier: "LST-1"}}}]}]} =
              Learnings.list_learnings(project_id: project_id, ids: [rule.id], sources: true)

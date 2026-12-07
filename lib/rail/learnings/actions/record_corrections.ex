@@ -1,12 +1,12 @@
 defmodule Rail.Learnings.Actions.RecordCorrections do
   @moduledoc """
-  Turns the corrections a person sent into provisional rules the same day, each source once, so a resend adds nothing.
-  An answer taken from the rule Rail suggested, or a Fix on a finding raised from a rule, joins that rule instead.
+  Records the corrections a person sent as sightings for the curator, each source once, so a resend adds nothing.
+  A rule comes of one only once a person approves the curator's proposal. An answer taken from the rule Rail
+  suggested, or a Fix on a finding raised from a rule, is a sighting of that rule.
   """
 
   import Ecto.Query
   import Rail.Learnings.Utils.BroadcastLearningsChanged
-  import Rail.Learnings.Utils.EnqueueEmbedding
   import Rail.Learnings.Utils.InsertObservations
 
   alias Rail.Learnings.Schemas.Learning
@@ -22,35 +22,18 @@ defmodule Rail.Learnings.Actions.RecordCorrections do
 
   @doc """
   Records `records`, diff, plan, screen and finding comments, Fix findings and answered questions
-  of `task`, leaving out a comment of pictures alone. Returns `{:ok, learnings}`, the provisional rules it added.
+  of `task`, leaving out a comment of pictures alone. Returns `{:ok, observations}`, the sightings it added.
   """
   def record_corrections(%Task{id: task_id, project_id: project_id}, records) when is_list(records) do
     records = Enum.reject(records, &wordless?/1)
     suggested = suggested_answers(records)
 
-    {:ok, {observations, learnings}} =
-      Repo.transaction(fn ->
-        observations =
-          insert_observations(project_id, Enum.map(records, &Map.put(observation(&1, suggested), :task_id, task_id)))
-
-        sources = Map.new(records, &{source_id(&1), &1})
-
-        learnings =
-          for %Observation{learning_id: nil} = observation <- observations do
-            learning = insert_learning(project_id, Map.fetch!(sources, observation.source_id), observation)
-            observation |> Ecto.Changeset.change(learning_id: learning.id) |> Repo.update!()
-            learning
-          end
-
-        enqueue_embedding(learnings)
-        {observations, learnings}
-      end)
+    observations =
+      insert_observations(project_id, Enum.map(records, &Map.put(observation(&1, suggested), :task_id, task_id)))
 
     if observations != [], do: broadcast_learnings_changed(project_id)
-    {:ok, learnings}
+    {:ok, observations}
   end
-
-  defp source_id(%{id: id}), do: id
 
   defp wordless?(%comment{body: body}) when comment in [DiffComment, ScreenComment, FindingComment, PlanComment],
     do: body in [nil, ""]
@@ -143,98 +126,6 @@ defmodule Rail.Learnings.Actions.RecordCorrections do
     }
   end
 
-  defp insert_learning(project_id, source, %Observation{} = observation) do
-    %Learning{project_id: project_id, status: :provisional}
-    |> Learning.changeset(rule(source, observation))
-    |> Repo.insert!()
-  end
-
-  defp rule(%DiffComment{} = comment, _observation) do
-    %{
-      kind: :convention,
-      roles: [:engineer, :review],
-      rule: clip(comment.body),
-      why: "From a diff comment on #{comment.path}:\n\n#{block(comment)}"
-    }
-  end
-
-  defp rule(%ScreenComment{} = comment, _observation) do
-    %{
-      kind: :convention,
-      roles: [:engineer, :qa],
-      rule: clip(comment.body),
-      why: "From a screen comment on #{screen_line(comment)}"
-    }
-  end
-
-  defp rule(%FindingComment{finding: %Finding{} = finding} = comment, _observation) do
-    quoted = comment.quote |> clip() |> String.split("\n") |> Enum.map_join("\n", &"> #{&1}")
-
-    %{
-      kind: :convention,
-      roles: [raiser_role(finding)],
-      rule: clip(comment.body),
-      why: "From a finding comment on \"#{finding.title}\", its #{comment.label}:\n\n#{quoted}"
-    }
-  end
-
-  defp rule(%PlanComment{target: :design} = comment, _observation) do
-    %{
-      kind: :design,
-      roles: [:plan],
-      rule: clip(comment.body),
-      why: "From a design comment on #{comment.option_key}, #{element_line(comment)}:\n\n#{element_block(comment)}"
-    }
-  end
-
-  defp rule(%PlanComment{target: :ticket} = comment, _observation) do
-    %{kind: :product, roles: [:plan], rule: clip(comment.body), why: line_why("a ticket", comment)}
-  end
-
-  defp rule(%PlanComment{target: :plan} = comment, _observation) do
-    %{kind: :convention, roles: [:plan], rule: clip(comment.body), why: line_why("a plan", comment)}
-  end
-
-  defp rule(%PlanComment{target: :fix_plan} = comment, _observation) do
-    %{kind: :convention, roles: [:review_lead], rule: clip(comment.body), why: line_why("a fix round's plan", comment)}
-  end
-
-  defp rule(%Finding{kind: :screen} = finding, _observation) do
-    Map.merge(%{kind: :convention, roles: [:engineer, :qa]}, finding_rule(finding, "Raised by QA"))
-  end
-
-  defp rule(%Finding{} = finding, _observation) do
-    where = if finding.file, do: " on #{finding.file}", else: ""
-    Map.merge(%{kind: :convention, roles: [:engineer, :review]}, finding_rule(finding, "Raised in review#{where}"))
-  end
-
-  defp rule(%Question{} = question, _observation) do
-    %{kind: :decision, roles: [], rule: Learning.answer_rule(question.prompt, question.answer), why: nil}
-  end
-
-  defp finding_rule(%Finding{rule: rule} = finding, raised) when is_binary(rule) and rule != "" do
-    %{rule: clip(rule), why: why(["#{raised} and sent to be fixed: #{finding.title}", finding.problem, finding.fix])}
-  end
-
-  defp finding_rule(%Finding{} = finding, raised) do
-    %{
-      rule: clip(finding.fix || finding.title),
-      why: why(["#{raised} and sent to be fixed: #{finding.title}", finding.problem])
-    }
-  end
-
-  defp line_why(document, %PlanComment{} = comment) do
-    quoted = comment.element_text |> clip() |> String.split("\n") |> Enum.map_join("\n", &"> #{&1}")
-    "From #{document} comment on #{comment.element_label}:\n\n#{quoted}"
-  end
-
-  defp raiser_role(%Finding{raised_by: :code_reviewer}), do: :review
-  defp raiser_role(%Finding{raised_by: :explorer}), do: :qa
-  defp raiser_role(%Finding{raised_by: :review_lead}), do: :review_lead
-  defp raiser_role(%Finding{raised_by: :coderabbit}), do: :review_lead
-
-  defp why(parts), do: parts |> Enum.reject(&is_nil/1) |> Enum.join("\n\n")
-
   defp block(%DiffComment{context_text: context}) when is_binary(context) and context != "", do: context
   defp block(%DiffComment{line_text: line}), do: line
 
@@ -242,9 +133,6 @@ defmodule Rail.Learnings.Actions.RecordCorrections do
     do: "#{comment.label} (#{comment.key}), shot on #{String.slice(commit, 0, 7)}"
 
   defp screen_line(%ScreenComment{} = comment), do: "#{comment.label} (#{comment.key})"
-
-  defp element_line(%PlanComment{element_text: "", element_tag: tag} = comment), do: "`#{comment.selector}` <#{tag}>"
-  defp element_line(%PlanComment{} = comment), do: ~s(`#{comment.selector}` "#{comment.element_text}")
 
   defp element_block(%PlanComment{capture: %{html: html}}) do
     cut = if String.length(html) > 2_000, do: "\n<!-- Rail cut the element's HTML here, at 2,000 characters. -->"

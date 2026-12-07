@@ -13,7 +13,6 @@ defmodule RailWeb.Components.LearningStatusTest do
 
     assert label.(%Learning{status: :active}, true) =~ "Flagged"
     assert label.(%Learning{status: :active}, false) =~ "Active"
-    assert label.(%Learning{status: :provisional}, false) =~ "Provisional"
     assert label.(%Learning{status: :retired}, true) =~ "Retired"
     assert label.(%Learning{status: :proposed}, false) =~ "Proposed"
     assert label.(%Learning{status: :active, auto: true}, false) =~ "Auto"

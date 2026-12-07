@@ -164,7 +164,24 @@ defmodule RailWeb.Components.TaskLearnings do
                 </span>
               </li>
               <li
-                :if={proposal.action == :retire and proposal.status == :pending and proposal.summary}
+                :if={proposal.action == :promote}
+                data-qa="proposal-promote"
+                class="px-3 py-2.5"
+              >
+                <span class="block text-[13.5px] font-medium text-slate-900 dark:text-slate-100 break-words">
+                  {proposal.learning.rule}
+                </span>
+                <span class="mt-1 block text-xs text-slate-600 dark:text-slate-300">
+                  Approving opens an issue to make this {LearningProposal.promote_label(
+                    proposal.promote_to || :claude_md
+                  )}. The rule is retired once that issue is done.
+                </span>
+              </li>
+              <li
+                :if={
+                  proposal.action in [:retire, :promote] and proposal.status == :pending and
+                    proposal.summary
+                }
                 data-qa="proposal-summary"
                 class="px-3 py-2 text-xs text-slate-600 dark:text-slate-300 break-words"
               >
@@ -193,14 +210,17 @@ defmodule RailWeb.Components.TaskLearnings do
   defp chip_label(:add), do: "New"
   defp chip_label(:rewrite), do: "Rewrite"
   defp chip_label(:retire), do: "Retire"
+  defp chip_label(:promote), do: "Promote"
 
   defp chip_icon(:add), do: "pi-plus-bold"
   defp chip_icon(:rewrite), do: "pi-pencil-simple-bold"
   defp chip_icon(:retire), do: "pi-archive-bold"
+  defp chip_icon(:promote), do: "pi-arrow-fat-line-up-bold"
 
   defp chip_class(:add), do: "border-emerald-600/70 text-emerald-700 dark:text-emerald-300"
   defp chip_class(:rewrite), do: "border-sky-600/70 text-sky-700 dark:text-sky-300"
   defp chip_class(:retire), do: "border-slate-400 dark:border-slate-500 text-slate-700 dark:text-slate-300"
+  defp chip_class(:promote), do: "border-violet-600/70 text-violet-700 dark:text-violet-300"
 
   defp approve_variant(nil), do: "primary"
   defp approve_variant(:approved), do: "success"

@@ -91,9 +91,13 @@ defmodule Rail.Learnings.Actions.BuildTaskFiles do
     observations =
       Repo.all(from o in Observation, where: o.task_id == ^task_id, order_by: [asc: o.inserted_at, asc: o.id])
 
-    entries = Enum.map(observations, &"- #{Observation.source_label(&1.source_kind)}: #{&1.text}")
+    entries =
+      Enum.map(observations, fn %Observation{} = observation ->
+        excerpt = if observation.excerpt, do: "\n\n```\n#{observation.excerpt}\n```", else: ""
+        "## #{observation.id} · #{Observation.source_label(observation.source_kind)}\n\n#{observation.text}#{excerpt}\n"
+      end)
 
-    "# Already recorded for this task\n\n" <> Enum.join(entries, "\n") <> "\n"
+    "# Already recorded for this task\n\n" <> Enum.join(entries, "\n")
   end
 
   defp transcript(%Run{role: %{stage: stage, cli: cli}} = run) do

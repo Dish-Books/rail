@@ -32,7 +32,7 @@ defmodule Rail.Tools.Utils.AdmitSandboxes do
     case Application.get_env(:rail, :admission_lock, :machine) do
       # coveralls-ignore-next-line (production's; the suite runs with :caller)
       :machine -> :rail_sandbox_admission
-      :caller -> {:rail_sandbox_admission, self()}
+      :caller -> {:rail_sandbox_admission, List.last([self() | Process.get(:"$callers", [])])}
     end
   end
 

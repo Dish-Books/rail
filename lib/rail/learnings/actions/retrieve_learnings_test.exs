@@ -19,18 +19,17 @@ defmodule Rail.Learnings.Actions.RetrieveLearningsTest do
     %{run: run, engineer: engineer, task: task}
   end
 
-  test "only active and provisional rules for the role are given, nearest first", %{project: project, run: run} do
+  test "only active rules for the role are given, nearest first", %{project: project, run: run} do
     stub_vertex(%{"ticket" => vector([1.0])})
     %{id: active_id} = learning(project, %{rule: "Active", kind: :convention}, embedding: [1.0])
 
-    %{id: provisional_id} =
-      learning(project, %{rule: "Provisional", kind: :convention}, status: :provisional, embedding: [0.8, 0.2])
+    %{id: further_id} = learning(project, %{rule: "Further", kind: :convention}, embedding: [0.8, 0.2])
 
     learning(project, %{rule: "Retired", kind: :convention}, status: :retired, embedding: [1.0])
     learning(project, %{rule: "Draft", kind: :convention}, status: :proposed, embedding: [1.0])
     learning(project, %{rule: "Reviewer only", kind: :convention, roles: [:review]}, embedding: [1.0])
 
-    assert [%Learning{id: ^active_id}, %Learning{id: ^provisional_id}] = Learnings.retrieve_learnings(run, ["the ticket"])
+    assert [%Learning{id: ^active_id}, %Learning{id: ^further_id}] = Learnings.retrieve_learnings(run, ["the ticket"])
     assert_received {:embedded, "the ticket", "RETRIEVAL_QUERY"}
   end
 

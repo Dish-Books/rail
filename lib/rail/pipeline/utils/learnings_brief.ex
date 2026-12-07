@@ -60,10 +60,9 @@ defmodule Rail.Pipeline.Utils.LearningsBrief do
 
   defp line(%Learning{} = rule, with_id?) do
     id = if with_id?, do: "`#{rule.id}` ", else: ""
-    provisional = if rule.status == :provisional, do: " (provisional, from a recent correction)", else: ""
     glob = if rule.path_glob, do: " Applies to `#{rule.path_glob}`.", else: ""
     why = if rule.why, do: "\n  Why: " <> String.replace(rule.why, "\n", "\n  "), else: ""
 
-    "- #{id}#{Learning.kind_label(rule.kind)}#{provisional}: #{rule.rule}#{glob}#{why}"
+    "- #{id}#{Learning.kind_label(rule.kind)}: #{rule.rule}#{glob}#{why}"
   end
 end

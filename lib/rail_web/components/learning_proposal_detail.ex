@@ -181,8 +181,6 @@ defmodule RailWeb.Components.LearningProposalDetail do
   defp calculate_byline(%LearningProposal{summary: summary}) when is_binary(summary), do: summary
   defp calculate_byline(%LearningProposal{}), do: ""
 
-  defp rule_note(%Learning{status: :provisional}), do: "Provisional"
-
   defp rule_note(%Learning{} = rule) do
     who =
       cond do
