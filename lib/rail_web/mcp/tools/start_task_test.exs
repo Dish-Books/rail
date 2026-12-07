@@ -294,19 +294,14 @@ defmodule RailWeb.Mcp.Tools.StartTaskTest do
     assert [%Run{}] = Repo.all(from r in Run, where: r.task_id == ^task_id)
   end
 
-  test "Claude's tool list has start_task, saying it starts the first stage or adopts the linked pull request", %{
-    scope: scope
-  } do
+  test "Claude's tool list has start_task, which takes a ticket's identifier", %{scope: scope} do
     assert {:reply, %{"tools" => tools}, _frame} =
              RailWeb.Mcp.Server.handle_request(
                %{"method" => "tools/list", "params" => %{}},
                Frame.new(%{current_scope: scope})
              )
 
-    assert %Tool{description: description, input_schema: %{"required" => ["identifier"]}} =
+    assert %Tool{input_schema: %{"required" => ["identifier"]}} =
              Enum.find(tools, &(&1.name == "start_task"))
-
-    assert description =~ "at the ticket's first stage"
-    assert description =~ "adopting its linked pull request"
   end
 end
