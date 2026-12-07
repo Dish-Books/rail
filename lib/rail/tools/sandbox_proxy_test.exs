@@ -26,7 +26,7 @@ defmodule Rail.Tools.SandboxProxyTest do
       })
 
     issue =
-      %Issue{}
+      %Issue{origin: :form}
       |> Issue.changeset(%{project_id: project.id, identifier: "#{key}-1", title: "Proxy", state: :todo})
       |> Repo.insert!()
 

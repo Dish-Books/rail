@@ -22,6 +22,7 @@ defmodule Rail.Issues.Actions.RunIssueChatTest do
 
     {:ok, issue} =
       Issues.create_issue(system_scope(), project, %{
+        origin: :form,
         title: "Up next should show tasks waiting on other people too",
         description: "Up next only shows my own stuff.",
         priority: :medium,
@@ -348,7 +349,7 @@ defmodule Rail.Issues.Actions.RunIssueChatTest do
     scope: scope,
     dir: dir
   } do
-    {:ok, bare} = Issues.create_issue(system_scope(), project, %{title: "Bare"})
+    {:ok, bare} = Issues.create_issue(system_scope(), project, %{origin: :form, title: "Bare"})
     {:ok, _line} = Issues.send_issue_chat(scope, bare, %{"text" => "Still needed?"})
     bare_dir = Path.join(Path.dirname(dir), bare.id)
 

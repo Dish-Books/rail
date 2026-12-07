@@ -40,7 +40,7 @@ defmodule Rail.Pipeline.Utils.CiRunFinishedTest do
       })
 
     issue =
-      %Issue{}
+      %Issue{origin: :form}
       |> Issue.changeset(%{project_id: project.id, identifier: "CIF-1", title: "Both", state: :todo})
       |> Repo.insert!()
 

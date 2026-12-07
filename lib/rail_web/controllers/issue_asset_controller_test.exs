@@ -17,7 +17,8 @@ defmodule RailWeb.IssueAssetControllerTest do
 
     {:ok, user} = Users.update_user(system_scope(), user, %{project_ids: [project.id]})
 
-    {:ok, issue} = Issues.create_issue(system_scope(), project, %{title: "Issue", description: "Issue Asset Issue"})
+    {:ok, issue} =
+      Issues.create_issue(system_scope(), project, %{origin: :form, title: "Issue", description: "Issue Asset Issue"})
 
     %{conn: log_in_user(conn, user), user: user, issue: issue}
   end
@@ -85,8 +86,8 @@ defmodule RailWeb.IssueAssetControllerTest do
       Users.register_oauth_user(%{github_id: "gh_local_asset", login: "local_asset", email: "local_asset@example.com"})
 
     {:ok, user} = Users.update_user(system_scope(), user, %{project_ids: [local.id]})
-    {:ok, %Issue{id: issue_id}} = Issues.create_issue(system_scope(), local, %{title: "Has a screenshot"})
-    {:ok, %Issue{id: other_id}} = Issues.create_issue(system_scope(), local, %{title: "Has none"})
+    {:ok, %Issue{id: issue_id}} = Issues.create_issue(system_scope(), local, %{origin: :form, title: "Has a screenshot"})
+    {:ok, %Issue{id: other_id}} = Issues.create_issue(system_scope(), local, %{origin: :form, title: "Has none"})
     name = "#{Ecto.UUID.generate()}-AST-1-chips.png"
     conn = log_in_user(conn, user)
 
@@ -148,7 +149,7 @@ defmodule RailWeb.IssueAssetControllerTest do
       Users.register_oauth_user(%{github_id: "gh_local_pdf", login: "local_pdf", email: "local_pdf@example.com"})
 
     {:ok, user} = Users.update_user(system_scope(), user, %{project_ids: [local.id]})
-    {:ok, %Issue{id: issue_id}} = Issues.create_issue(system_scope(), local, %{title: "Has a spec"})
+    {:ok, %Issue{id: issue_id}} = Issues.create_issue(system_scope(), local, %{origin: :form, title: "Has a spec"})
     name = "#{Ecto.UUID.generate()}-spec.pdf"
 
     Req.Test.expect(ObjectStorage, fn r2 ->

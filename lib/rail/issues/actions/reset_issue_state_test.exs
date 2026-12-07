@@ -8,7 +8,7 @@ defmodule Rail.Issues.Actions.ResetIssueStateTest do
 
   setup %{project: project} do
     issue =
-      %Issue{}
+      %Issue{origin: :form}
       |> Issue.tracker_changeset(%{
         project_id: project.id,
         identifier: "RST-1",

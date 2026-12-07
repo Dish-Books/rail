@@ -14,7 +14,9 @@ defmodule Rail.Pipeline.Utils.UpdatePlanBranchTest do
   @moduletag :real_update_plan_branch
 
   setup %{project: project} do
-    {:ok, issue} = Issues.create_issue(system_scope(), project, %{title: "Issue", description: "Update Plan Branch"})
+    {:ok, issue} =
+      Issues.create_issue(system_scope(), project, %{origin: :form, title: "Issue", description: "Update Plan Branch"})
+
     {:ok, task} = Pipeline.create_task(issue, :plan)
     on_exit(fn -> File.rm_rf(task.scratch_path) end)
     checkout_path = Path.join(task.scratch_path, "worktree")

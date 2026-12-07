@@ -55,11 +55,11 @@ defmodule RailWeb.Mcp.Tools.GetInitiativeTest do
       })
 
     {:ok, %{identifier: identifier} = mine} =
-      Issues.create_issue(system_scope(), local, %{title: "Mine", owner_user_id: scope.user.id})
+      Issues.create_issue(system_scope(), local, %{origin: :form, title: "Mine", owner_user_id: scope.user.id})
 
     {:ok, mine} = Issues.set_issue_initiative(system_scope(), mine, initiative.id)
     {:ok, _mine} = Issues.set_issue_status(system_scope(), mine, @done)
-    {:ok, theirs} = Issues.create_issue(system_scope(), other, %{title: "Theirs"})
+    {:ok, theirs} = Issues.create_issue(system_scope(), other, %{origin: :form, title: "Theirs"})
     {:ok, _theirs} = Issues.set_issue_initiative(system_scope(), theirs, initiative.id)
     {:ok, _brief} = Initiatives.create_update_brief(system_scope(), initiative)
 

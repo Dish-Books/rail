@@ -39,8 +39,8 @@ defmodule RailWeb.Mcp.Tools.ListIssuesTest do
   end
 
   test "without a project, lists only the projects the person can open", %{local: local, hidden: hidden, scope: scope} do
-    {:ok, %Issue{identifier: shown}} = Issues.create_issue(system_scope(), local, %{title: "Shown"})
-    {:ok, %Issue{identifier: kept_out}} = Issues.create_issue(system_scope(), hidden, %{title: "Kept out"})
+    {:ok, %Issue{identifier: shown}} = Issues.create_issue(system_scope(), local, %{origin: :form, title: "Shown"})
+    {:ok, %Issue{identifier: kept_out}} = Issues.create_issue(system_scope(), hidden, %{origin: :form, title: "Kept out"})
 
     assert {:ok, %{"issues" => issues, "total" => 1}} = call_mcp_tool(scope, "list_issues", %{})
     assert [^shown] = Enum.map(issues, & &1["identifier"])
@@ -56,12 +56,13 @@ defmodule RailWeb.Mcp.Tools.ListIssuesTest do
     scope: scope
   } do
     {:ok, %Issue{identifier: mine}} =
-      Issues.create_issue(system_scope(), local, %{title: "Mine to do", owner_user_id: user.id})
+      Issues.create_issue(system_scope(), local, %{origin: :form, title: "Mine to do", owner_user_id: user.id})
 
-    {:ok, %Issue{identifier: other}} = Issues.create_issue(system_scope(), local, %{title: "Someone else's"})
+    {:ok, %Issue{identifier: other}} =
+      Issues.create_issue(system_scope(), local, %{origin: :form, title: "Someone else's"})
 
     {:ok, %Issue{identifier: done_identifier} = done} =
-      Issues.create_issue(system_scope(), local, %{title: "Finished one"})
+      Issues.create_issue(system_scope(), local, %{origin: :form, title: "Finished one"})
 
     Repo.update_all(from(i in Issue, where: i.id == ^done.id), set: [state: :done])
 
@@ -99,10 +100,11 @@ defmodule RailWeb.Mcp.Tools.ListIssuesTest do
     [%Cycle{id: first_id}, %Cycle{id: second_id} | _later] =
       Repo.all(from(c in Cycle, where: c.project_id == ^local.id, order_by: c.number))
 
-    {:ok, %Issue{identifier: now_identifier} = now} = Issues.create_issue(system_scope(), local, %{title: "This cycle"})
+    {:ok, %Issue{identifier: now_identifier} = now} =
+      Issues.create_issue(system_scope(), local, %{origin: :form, title: "This cycle"})
 
     {:ok, %Issue{identifier: later_identifier} = later} =
-      Issues.create_issue(system_scope(), local, %{title: "Next cycle"})
+      Issues.create_issue(system_scope(), local, %{origin: :form, title: "Next cycle"})
 
     {:ok, _now} = Issues.set_issue_cycle(system_scope(), now, first_id)
     {:ok, _later} = Issues.set_issue_cycle(system_scope(), later, second_id)

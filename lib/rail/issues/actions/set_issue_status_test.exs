@@ -34,8 +34,8 @@ defmodule Rail.Issues.Actions.SetIssueStatusTest do
         default_branch: "main"
       })
 
-    {:ok, parent} = Issues.create_issue(system_scope(), project, %{title: "Split me"})
-    {:ok, child} = Issues.create_issue(system_scope(), project, %{title: "A part", parent: parent})
+    {:ok, parent} = Issues.create_issue(system_scope(), project, %{origin: :form, title: "Split me"})
+    {:ok, child} = Issues.create_issue(system_scope(), project, %{origin: :form, title: "A part", parent: parent})
     Phoenix.PubSub.subscribe(Rail.PubSub, "issues")
 
     %{local_project: project, key: key, parent: parent, child: child}
@@ -78,7 +78,7 @@ defmodule Rail.Issues.Actions.SetIssueStatusTest do
   } do
     %Issue{id: issue_id} =
       issue =
-      %Issue{}
+      %Issue{origin: :form}
       |> Issue.tracker_changeset(%{
         project_id: project.id,
         identifier: "#{project.key}-#{System.unique_integer([:positive])}",
@@ -180,14 +180,14 @@ defmodule Rail.Issues.Actions.SetIssueStatusTest do
       Repo.all(from(c in Cycle, where: c.project_id == ^project.id, order_by: c.number))
 
     stub(Date, :utc_today, fn -> ~D[2026-11-12] end)
-    {:ok, ended} = Issues.create_issue(system_scope(), project, %{title: "Finished in Cycle 1"})
+    {:ok, ended} = Issues.create_issue(system_scope(), project, %{origin: :form, title: "Finished in Cycle 1"})
     {:ok, ended} = Issues.set_issue_cycle(system_scope(), ended, first.id)
     {:ok, ended} = Issues.set_issue_status(system_scope(), ended, %{id: "done", name: "Done", state: :done})
     :ok = Issues.close_cycle_day(~D[2026-11-24])
     stub(Date, :utc_today, fn -> ~D[2026-11-25] end)
 
-    {:ok, none} = Issues.create_issue(system_scope(), project, %{title: "In no cycle"})
-    {:ok, upcoming} = Issues.create_issue(system_scope(), project, %{title: "Planned for Cycle 3"})
+    {:ok, none} = Issues.create_issue(system_scope(), project, %{origin: :form, title: "In no cycle"})
+    {:ok, upcoming} = Issues.create_issue(system_scope(), project, %{origin: :form, title: "Planned for Cycle 3"})
     {:ok, upcoming} = Issues.set_issue_cycle(system_scope(), upcoming, third.id)
     in_progress = %{id: "in_progress", name: "In Progress", state: :in_progress}
 
@@ -196,7 +196,7 @@ defmodule Rail.Issues.Actions.SetIssueStatusTest do
                Issues.set_issue_status(system_scope(), issue, in_progress)
     end
 
-    {:ok, reviewed} = Issues.create_issue(system_scope(), project, %{title: "Straight to review"})
+    {:ok, reviewed} = Issues.create_issue(system_scope(), project, %{origin: :form, title: "Straight to review"})
 
     assert {:ok, %Issue{state: :in_review, cycle_id: ^second_id}} =
              Issues.set_issue_status(system_scope(), reviewed, %{id: "in_review", name: "In Review", state: :in_review})

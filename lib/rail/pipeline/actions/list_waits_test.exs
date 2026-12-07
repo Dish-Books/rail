@@ -38,6 +38,7 @@ defmodule Rail.Pipeline.Actions.ListWaitsTest do
     task_for = fn stage ->
       {:ok, issue} =
         Issues.create_issue(system_scope(), project, %{
+          origin: :form,
           title: "Waits #{System.unique_integer([:positive])}",
           owner_user_id: owner.id
         })
@@ -207,7 +208,12 @@ defmodule Rail.Pipeline.Actions.ListWaitsTest do
     ]
 
     {:ok, issue} =
-      Issues.create_issue(system_scope(), project, %{title: "Dependency updates", stages: stages, owner_user_id: owner.id})
+      Issues.create_issue(system_scope(), project, %{
+        origin: :form,
+        title: "Dependency updates",
+        stages: stages,
+        owner_user_id: owner.id
+      })
 
     {:ok, task} = Pipeline.create_task(issue, {:custom, "License check"})
     on_exit(fn -> File.rm_rf(task.scratch_path) end)

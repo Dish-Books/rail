@@ -20,7 +20,7 @@ defmodule Rail.Issues.Actions.SetBlockersTest do
 
     issues =
       for title <- ["Waits", "First", "Second", "Third"],
-          do: elem(Issues.create_issue(system_scope(), local, %{title: title}), 1)
+          do: elem(Issues.create_issue(system_scope(), local, %{origin: :form, title: title}), 1)
 
     blocked_by = fn %Issue{id: id} ->
       Repo.all(from(r in IssueRelation, where: r.blocked_issue_id == ^id, select: r.blocker_issue_id))
@@ -81,7 +81,7 @@ defmodule Rail.Issues.Actions.SetBlockersTest do
         default_branch: "main"
       })
 
-    {:ok, outsider} = Issues.create_issue(system_scope(), elsewhere, %{title: "Not here"})
+    {:ok, outsider} = Issues.create_issue(system_scope(), elsewhere, %{origin: :form, title: "Not here"})
 
     assert {:error, :not_found} = Issues.set_blockers(scope, issue, [outsider])
   end

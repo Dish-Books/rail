@@ -43,7 +43,7 @@ defmodule Rail.Tools.BootTest do
 
     sandbox = fn name, attrs ->
       issue =
-        %Issue{}
+        %Issue{origin: :form}
         |> Issue.changeset(%{project_id: project.id, identifier: "BOO-#{name}", title: name, state: :todo})
         |> Repo.insert!()
 

@@ -22,7 +22,7 @@ defmodule Rail.Pipeline.Workers.NotifyOwnerTest do
   setup %{project: project} do
     unique = System.unique_integer([:positive])
 
-    {:ok, issue} = Issues.create_issue(system_scope(), project, %{title: "Pick <one> & go"})
+    {:ok, issue} = Issues.create_issue(system_scope(), project, %{origin: :form, title: "Pick <one> & go"})
     {:ok, task} = Pipeline.create_task(issue, :plan)
     on_exit(fn -> File.rm_rf(task.scratch_path) end)
 

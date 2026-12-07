@@ -78,7 +78,10 @@ defmodule RailTest.GitHelpers do
     ExUnit.Callbacks.on_exit(fn -> File.rm_rf(clone) end)
     File.mkdir_p!(Path.dirname(clone))
     git!(Path.dirname(clone), ["clone", "--quiet", remote, clone])
-    {:ok, issue} = Rail.Issues.create_issue(scope, project, %{title: "Issue", description: "A task's checkout"})
+
+    {:ok, issue} =
+      Rail.Issues.create_issue(scope, project, %{origin: :form, title: "Issue", description: "A task's checkout"})
+
     {:ok, task} = Rail.Pipeline.create_task(issue, :engineer)
     {:ok, task} = Rail.Pipeline.update_task(task, Map.new(Keyword.get(opts, :task, [])))
     ExUnit.Callbacks.on_exit(fn -> Enum.each([Path.dirname(task.checkout_path), task.scratch_path], &File.rm_rf/1) end)

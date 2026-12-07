@@ -27,7 +27,10 @@ defmodule RailWeb.Components.IssueUploadTest do
       Users.register_oauth_user(%{github_id: "gh_#{key}", login: "user_#{key}", email: "#{key}@example.com"})
 
     {:ok, user} = Users.update_user(system_scope(), user, %{project_ids: [local.id]})
-    {:ok, issue} = Issues.create_issue(system_scope(), local, %{title: "Has comments", description: "Old text"})
+
+    {:ok, issue} =
+      Issues.create_issue(system_scope(), local, %{origin: :form, title: "Has comments", description: "Old text"})
+
     stub(Issues, :link_pull_request, fn _scope, _issue -> {:ok, nil} end)
 
     %{conn: log_in_user(conn, user), issue: issue}

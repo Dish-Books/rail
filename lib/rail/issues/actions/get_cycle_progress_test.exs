@@ -23,7 +23,7 @@ defmodule Rail.Issues.Actions.GetCycleProgressTest do
       end
 
     insert = fn identifier, cycle, state, estimate, owner ->
-      %Issue{}
+      %Issue{origin: :form}
       |> Issue.tracker_changeset(%{
         project_id: project.id,
         identifier: identifier,
@@ -95,7 +95,7 @@ defmodule Rail.Issues.Actions.GetCycleProgressTest do
 
       [rolled, _kept] =
         for {title, estimate, state} <- [{"Rolls over", 3, :in_progress}, {"Stays", 2, :done}] do
-          {:ok, issue} = Issues.create_issue(system_scope(), local, %{title: title, estimate: estimate})
+          {:ok, issue} = Issues.create_issue(system_scope(), local, %{origin: :form, title: title, estimate: estimate})
           {:ok, issue} = Issues.set_issue_cycle(system_scope(), issue, first.id)
           status = %{id: "#{state}", name: Issue.state_label(state), state: state}
           {:ok, issue} = Issues.set_issue_status(system_scope(), issue, status)

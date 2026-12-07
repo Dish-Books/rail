@@ -20,7 +20,7 @@ defmodule Rail.Pipeline.Actions.PickDesignOptionTest do
 
     {:ok, role} = Roles.get_role(project_id: project.id, stage: :plan)
 
-    {:ok, issue} = Issues.create_issue(scope, project, %{title: "Issue", description: "Pick Design"})
+    {:ok, issue} = Issues.create_issue(scope, project, %{origin: :form, title: "Issue", description: "Pick Design"})
     {:ok, task} = Pipeline.create_task(issue, :plan)
     checkout_path = Path.join(System.tmp_dir!(), "rail_pkd_wt_#{System.unique_integer([:positive])}")
     Enum.each([checkout_path, checkout_path <> ".git"], &File.mkdir_p!/1)

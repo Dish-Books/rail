@@ -8,7 +8,9 @@ defmodule Rail.Pipeline.Actions.SaveDesignOptionTest do
   alias Rail.Tools
 
   setup %{project: project} do
-    {:ok, issue} = Issues.create_issue(system_scope(), project, %{title: "Issue", description: "Save Design Option"})
+    {:ok, issue} =
+      Issues.create_issue(system_scope(), project, %{origin: :form, title: "Issue", description: "Save Design Option"})
+
     {:ok, task} = Pipeline.create_task(issue, :plan)
     dir = Path.join(task.scratch_path, "design")
     bucket = stub_bucket()

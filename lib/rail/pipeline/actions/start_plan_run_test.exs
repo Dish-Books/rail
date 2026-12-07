@@ -94,6 +94,7 @@ defmodule Rail.Pipeline.Actions.StartPlanRunTest do
 
     {:ok, issue} =
       Issues.create_issue(system_scope(), project, %{
+        origin: :form,
         title: "Attachments follow their source document",
         description: "Attachments follow their source document"
       })

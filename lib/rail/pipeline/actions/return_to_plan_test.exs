@@ -37,7 +37,7 @@ defmodule Rail.Pipeline.Actions.ReturnToPlanTest do
     token_path = "/app/installations/#{installation_id}/access_tokens"
 
     issue =
-      %Issue{}
+      %Issue{origin: :form}
       |> Issue.tracker_changeset(%{
         project_id: project.id,
         identifier: "RTP-1",
@@ -388,7 +388,7 @@ defmodule Rail.Pipeline.Actions.ReturnToPlanTest do
 
     test "a child of a split", %{scope: scope, task: task, issue: issue} do
       parent_issue =
-        %Issue{}
+        %Issue{origin: :form}
         |> Issue.tracker_changeset(%{
           project_id: issue.project_id,
           identifier: "RTP-2",

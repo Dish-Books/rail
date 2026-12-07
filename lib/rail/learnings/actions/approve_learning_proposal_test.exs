@@ -131,7 +131,7 @@ defmodule Rail.Learnings.Actions.ApproveLearningProposalTest do
     assert %Learning{status: :active} = Repo.reload!(rule)
   end
 
-  test "a promote opens an issue and keeps the rule active", %{project: project, scope: scope} do
+  test "a promote opens a curator's issue naming no person, and keeps the rule active", %{project: project, scope: scope} do
     rule = learning(project, %{rule: "Context functions take Rail.Scope first", kind: :convention})
 
     proposal =
@@ -145,8 +145,12 @@ defmodule Rail.Learnings.Actions.ApproveLearningProposalTest do
 
     assert {:ok, %LearningProposal{issue_id: issue_id}} = Learnings.approve_learning_proposal(scope, proposal)
 
-    assert %Issue{title: "Make a lint check of a rule that keeps being broken", description: description} =
-             Repo.get!(Issue, issue_id)
+    assert %Issue{
+             title: "Make a lint check of a rule that keeps being broken",
+             description: description,
+             origin: :curator,
+             created_by_user_id: nil
+           } = Repo.get!(Issue, issue_id)
 
     assert description =~ "Context functions take Rail.Scope first"
     assert %Learning{status: :active} = Repo.reload!(rule)

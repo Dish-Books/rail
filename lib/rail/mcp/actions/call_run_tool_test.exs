@@ -158,7 +158,9 @@ defmodule Rail.Mcp.Actions.CallRunToolTest do
 
   describe "the save tools Rail serves each stage" do
     setup %{project: project} do
-      {:ok, issue} = Issues.create_issue(system_scope(), project, %{title: "Issue", description: "Call Run Save"})
+      {:ok, issue} =
+        Issues.create_issue(system_scope(), project, %{origin: :form, title: "Issue", description: "Call Run Save"})
+
       {:ok, task} = Pipeline.create_task(issue, :review)
       on_exit(fn -> File.rm_rf(task.scratch_path) end)
 
@@ -552,12 +554,13 @@ defmodule Rail.Mcp.Actions.CallRunToolTest do
     test "a triage pass, which has no task, gets its project's nearest tickets with their identifier, title and status",
          %{local: local, other: other, triage: triage} do
       {:ok, %Issue{id: near_id, identifier: near}} =
-        Issues.create_issue(system_scope(), local, %{title: "Rows show no wait time"})
+        Issues.create_issue(system_scope(), local, %{origin: :form, title: "Rows show no wait time"})
 
       {:ok, %Issue{id: done_id, identifier: done}} =
-        Issues.create_issue(system_scope(), local, %{title: "Queue order by age"})
+        Issues.create_issue(system_scope(), local, %{origin: :form, title: "Queue order by age"})
 
-      {:ok, %Issue{id: elsewhere_id}} = Issues.create_issue(system_scope(), other, %{title: "Rows show no wait time"})
+      {:ok, %Issue{id: elsewhere_id}} =
+        Issues.create_issue(system_scope(), other, %{origin: :form, title: "Rows show no wait time"})
 
       for {id, components} <- [{near_id, [1.0]}, {done_id, [1.0, 1.0]}, {elsewhere_id, [1.0]}] do
         Repo.update_all(from(i in Issue, where: i.id == ^id), set: [embedding: Pgvector.new(vector(components))])
@@ -591,7 +594,11 @@ defmodule Rail.Mcp.Actions.CallRunToolTest do
 
     test "get_issue opens a ticket by its number with its comments oldest first", %{local: local, triage: triage} do
       {:ok, %Issue{identifier: identifier, number: number, url: url} = issue} =
-        Issues.create_issue(system_scope(), local, %{title: "Rows show no wait time", description: "Up next lists none."})
+        Issues.create_issue(system_scope(), local, %{
+          origin: :form,
+          title: "Rows show no wait time",
+          description: "Up next lists none."
+        })
 
       scope = user_scope(project_ids: [local.id])
       {:ok, issue} = Issues.edit_issue(scope, issue, %{"priority" => "high", "estimate" => 3})
@@ -620,7 +627,7 @@ defmodule Rail.Mcp.Actions.CallRunToolTest do
     end
 
     test "get_issue on a ticket with no description or comments says so", %{local: local, triage: triage} do
-      {:ok, %Issue{identifier: identifier}} = Issues.create_issue(system_scope(), local, %{title: "Bare"})
+      {:ok, %Issue{identifier: identifier}} = Issues.create_issue(system_scope(), local, %{origin: :form, title: "Bare"})
 
       assert {:ok, %{"content" => [%{"text" => text}]}} =
                Mcp.call_run_tool(triage, "get_issue", %{"identifier" => String.downcase(identifier)})
@@ -633,7 +640,9 @@ defmodule Rail.Mcp.Actions.CallRunToolTest do
       other: other,
       triage: triage
     } do
-      {:ok, %Issue{identifier: identifier}} = Issues.create_issue(system_scope(), other, %{title: "Elsewhere"})
+      {:ok, %Issue{identifier: identifier}} =
+        Issues.create_issue(system_scope(), other, %{origin: :form, title: "Elsewhere"})
+
       expected = "No ticket #{identifier} in this project."
 
       assert {:ok, %{"content" => [%{"text" => ^expected}]}} =

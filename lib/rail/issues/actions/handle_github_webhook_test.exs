@@ -26,7 +26,7 @@ defmodule Rail.Issues.Actions.HandleGithubWebhookTest do
         default_branch: "main"
       })
 
-    {:ok, issue} = Issues.create_issue(system_scope(), project, %{title: "Merged outside Rail"})
+    {:ok, issue} = Issues.create_issue(system_scope(), project, %{origin: :form, title: "Merged outside Rail"})
     {:ok, task} = Pipeline.create_task(issue, :plan)
     Phoenix.PubSub.subscribe(Rail.PubSub, "issues")
 
@@ -108,7 +108,7 @@ defmodule Rail.Issues.Actions.HandleGithubWebhookTest do
     {:ok, %Task{id: parent_task_id}} = Pipeline.create_task(parent_issue, :split)
 
     {:ok, %Issue{id: child_id} = child} =
-      Issues.create_issue(system_scope(), project, %{title: "A part", parent: parent_issue})
+      Issues.create_issue(system_scope(), project, %{origin: :form, title: "A part", parent: parent_issue})
 
     project
     |> build_task(child, %{stage: :finalize, split_position: 1, pr_number: 44})
@@ -126,9 +126,14 @@ defmodule Rail.Issues.Actions.HandleGithubWebhookTest do
     task: %Task{branch_name: branch_name},
     closed: closed
   } do
-    {:ok, %Issue{id: branched_id} = branched} = Issues.create_issue(system_scope(), project, %{title: "Branched"})
+    {:ok, %Issue{id: branched_id} = branched} =
+      Issues.create_issue(system_scope(), project, %{origin: :form, title: "Branched"})
+
     Repo.update!(Ecto.Changeset.change(branched, branch_name: "someone/outside-rail"))
-    {:ok, %Issue{id: linked_id} = linked} = Issues.create_issue(system_scope(), project, %{title: "Linked"})
+
+    {:ok, %Issue{id: linked_id} = linked} =
+      Issues.create_issue(system_scope(), project, %{origin: :form, title: "Linked"})
+
     Repo.update!(Issue.pull_request_changeset(linked, %{pr_number: 77}))
 
     assert :ok = Issues.handle_github_webhook(project, "pull_request", closed.(true, 77, "unrelated", "main"))
@@ -163,7 +168,9 @@ defmodule Rail.Issues.Actions.HandleGithubWebhookTest do
 
   test "a Canceled issue stays so when its pull request merges", %{project: project, closed: closed} do
     for state <- [:canceled] do
-      {:ok, %Issue{id: issue_id} = issue} = Issues.create_issue(system_scope(), project, %{title: "Finished"})
+      {:ok, %Issue{id: issue_id} = issue} =
+        Issues.create_issue(system_scope(), project, %{origin: :form, title: "Finished"})
+
       {:ok, _task} = Pipeline.create_task(issue, :plan)
       Repo.update!(Issue.pull_request_changeset(issue, %{pr_number: 46}))
       status = %{id: Atom.to_string(state), name: Issue.state_label(state), state: state}

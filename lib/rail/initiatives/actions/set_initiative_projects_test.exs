@@ -20,7 +20,7 @@ defmodule Rail.Initiatives.Actions.SetInitiativeProjectsTest do
       })
 
     {:ok, initiative} = Initiatives.create_initiative(system_scope(), [project], %{name: "Spans #{key}"})
-    {:ok, issue} = Issues.create_issue(system_scope(), project, %{title: "Ours"})
+    {:ok, issue} = Issues.create_issue(system_scope(), project, %{origin: :form, title: "Ours"})
     {:ok, issue} = Issues.set_issue_initiative(system_scope(), issue, initiative.id)
     %{other: other, initiative: initiative, issue: issue}
   end
@@ -40,7 +40,7 @@ defmodule Rail.Initiatives.Actions.SetInitiativeProjectsTest do
     assert_receive {:initiatives_changed, ^project_id}
     assert_receive {:initiatives_changed, ^other_id}
 
-    {:ok, theirs} = Issues.create_issue(system_scope(), other, %{title: "Theirs"})
+    {:ok, theirs} = Issues.create_issue(system_scope(), other, %{origin: :form, title: "Theirs"})
     assert {:ok, %Issue{initiative_id: ^initiative_id}} = Issues.set_issue_initiative(scope, theirs, initiative_id)
   end
 

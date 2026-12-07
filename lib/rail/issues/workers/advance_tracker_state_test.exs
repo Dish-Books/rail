@@ -37,7 +37,9 @@ defmodule Rail.Issues.Workers.AdvanceTrackerStateTest do
         default_branch: "main"
       })
 
-    {:ok, %Issue{owner_user_id: nil} = issue} = Issues.create_issue(system_scope(), project, %{title: "Unowned"})
+    {:ok, %Issue{owner_user_id: nil} = issue} =
+      Issues.create_issue(system_scope(), project, %{origin: :form, title: "Unowned"})
+
     {:ok, task} = Pipeline.create_task(issue, :plan)
     Phoenix.PubSub.subscribe(Rail.PubSub, "issues")
 
@@ -111,7 +113,7 @@ defmodule Rail.Issues.Workers.AdvanceTrackerStateTest do
     {:ok, %Task{id: parent_task_id}} = Pipeline.create_task(parent_issue, :split)
 
     {:ok, %Issue{id: child_id} = child} =
-      Issues.create_issue(system_scope(), project, %{title: "A part", parent: parent_issue})
+      Issues.create_issue(system_scope(), project, %{origin: :form, title: "A part", parent: parent_issue})
 
     project
     |> build_task(child, %{stage: :merged, split_position: 1})

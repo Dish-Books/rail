@@ -42,7 +42,7 @@ defmodule RailWeb.Hooks.NavHookTest do
     {:ok, user} = Users.update_user(system_scope(), user, %{project_ids: [project.id, other_project.id]})
 
     issue =
-      %Issue{}
+      %Issue{origin: :form}
       |> Issue.tracker_changeset(%{
         project_id: project.id,
         identifier: "TST-1",
@@ -52,7 +52,7 @@ defmodule RailWeb.Hooks.NavHookTest do
       |> Repo.insert!()
 
     other_issue =
-      %Issue{}
+      %Issue{origin: :form}
       |> Issue.tracker_changeset(%{
         project_id: other_project.id,
         identifier: "OTHNH-1",

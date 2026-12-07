@@ -20,7 +20,11 @@ defmodule Rail.Pipeline.Actions.StartEngineerRunTest do
     {:ok, role} = Roles.get_role(project_id: project.id, stage: :engineer)
 
     {:ok, issue} =
-      Issues.create_issue(scope, project, %{title: "Invoice filters", description: "Filter invoices by vendor."})
+      Issues.create_issue(scope, project, %{
+        origin: :form,
+        title: "Invoice filters",
+        description: "Filter invoices by vendor."
+      })
 
     {:ok, task} = Pipeline.create_task(issue, :engineer)
     on_exit(fn -> File.rm_rf(task.scratch_path) end)

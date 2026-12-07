@@ -23,7 +23,7 @@ defmodule RailWeb.Mcp.Tools.CreateCommentTest do
       Users.register_oauth_user(%{github_id: "mcc_#{key}", login: "mcc_#{key}", name: "Mcc", email: "#{key}@example.com"})
 
     {:ok, user} = Users.update_user(system_scope(), user, %{project_ids: [local.id]})
-    {:ok, issue} = Issues.create_issue(system_scope(), local, %{title: "Talk about me"})
+    {:ok, issue} = Issues.create_issue(system_scope(), local, %{origin: :form, title: "Talk about me"})
     %{issue: issue, user: user, scope: Scope.for_user(user)}
   end
 

@@ -16,7 +16,7 @@ defmodule Rail.Pipeline.Actions.ListRunsTest do
 
     {:ok, role} = Roles.get_role(project_id: project.id, stage: :plan)
 
-    {:ok, issue} = Issues.create_issue(scope, project, %{title: "Issue", description: "List Runs Issue"})
+    {:ok, issue} = Issues.create_issue(scope, project, %{origin: :form, title: "Issue", description: "List Runs Issue"})
     {:ok, task} = Pipeline.create_task(issue, :plan)
 
     {:ok, run} =
@@ -53,7 +53,9 @@ defmodule Rail.Pipeline.Actions.ListRunsTest do
 
     [%Run{id: mine_id}, %Run{id: theirs_id}] =
       for {owner_id, n} <- [{user_id, 2}, {rival_id, 3}] do
-        {:ok, issue} = Issues.create_issue(system_scope(), project, %{title: "Issue", description: "List Runs #{n}"})
+        {:ok, issue} =
+          Issues.create_issue(system_scope(), project, %{origin: :form, title: "Issue", description: "List Runs #{n}"})
+
         {:ok, issue} = Issues.update_issue(issue, %{owner_user_id: owner_id})
         {:ok, task} = Pipeline.create_task(issue, :plan)
 

@@ -6,7 +6,7 @@ defmodule Rail.Pipeline.Actions.ListRoundsTest do
   alias Rail.Pipeline.Schemas.Round
 
   setup %{project: project} do
-    {:ok, issue} = Issues.create_issue(system_scope(), project, %{title: "Issue", description: "Rounds"})
+    {:ok, issue} = Issues.create_issue(system_scope(), project, %{origin: :form, title: "Issue", description: "Rounds"})
     {:ok, task} = Pipeline.create_task(issue, :plan)
     on_exit(fn -> File.rm_rf(task.scratch_path) end)
 

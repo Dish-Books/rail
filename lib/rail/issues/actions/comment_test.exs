@@ -20,7 +20,7 @@ defmodule Rail.Issues.Actions.CommentTest do
         default_branch: "main"
       })
 
-    {:ok, issue} = Issues.create_issue(system_scope(), project, %{title: "Talk about it"})
+    {:ok, issue} = Issues.create_issue(system_scope(), project, %{origin: :form, title: "Talk about it"})
     Phoenix.PubSub.subscribe(Rail.PubSub, "issues")
 
     %{issue: issue}

@@ -35,7 +35,7 @@ defmodule Rail.Mcp.Actions.AuthenticateRunTokenTest do
     {:ok, %{id: role_id} = role} = Roles.update_role(scope, engineer, %{mcp_tools: ["linear__*"]})
 
     issue =
-      %Issue{}
+      %Issue{origin: :form}
       |> Issue.changeset(%{
         project_id: project.id,
         identifier: "RT#{unique}-1",
@@ -282,7 +282,7 @@ defmodule Rail.Mcp.Actions.AuthenticateRunTokenTest do
         Rail.Projects.update_project(system_scope(), project, %{triage_user_id: triage_user.id})
 
       {:ok, user} = Users.update_user(system_scope(), triage_user, %{project_ids: [project.id]})
-      {:ok, issue} = Issues.create_issue(system_scope(), project, %{title: "Up next"})
+      {:ok, issue} = Issues.create_issue(system_scope(), project, %{origin: :form, title: "Up next"})
       {:ok, _line} = Issues.send_issue_chat(Scope.for_user(user), issue, %{"text" => "Still needed?"})
       %{issue: issue, triage_role_id: triage_role_id, triage_user_id: triage_user_id}
     end

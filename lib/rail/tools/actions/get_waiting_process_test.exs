@@ -9,7 +9,7 @@ defmodule Rail.Tools.Actions.GetWaitingProcessTest do
 
   setup %{project: project} do
     {:ok, role} = Roles.get_role(project_id: project.id, stage: :engineer)
-    {:ok, issue} = Issues.create_issue(system_scope(), project, %{title: "Wait", description: "Account"})
+    {:ok, issue} = Issues.create_issue(system_scope(), project, %{origin: :form, title: "Wait", description: "Account"})
     {:ok, task} = Pipeline.create_task(issue, :engineer)
 
     {:ok, run} =

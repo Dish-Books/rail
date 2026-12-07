@@ -47,7 +47,9 @@ defmodule RailWeb.TestingLiveTest do
     stub(Issues, :get_blockers, fn _issues -> %{} end)
 
     done = fn project, title ->
-      {:ok, issue} = Issues.create_issue(system_scope(), project, %{title: title, description: "What it does"})
+      {:ok, issue} =
+        Issues.create_issue(system_scope(), project, %{origin: :form, title: title, description: "What it does"})
+
       {:ok, done} = Issues.set_issue_status(system_scope(), issue, @done)
       done
     end
@@ -97,7 +99,7 @@ defmodule RailWeb.TestingLiveTest do
     assert has_element?(view, "#testing-queue-empty", "A ticket joins this queue when it moves to Done.")
     refute has_element?(view, "#testing-bar")
 
-    {:ok, issue} = Issues.create_issue(system_scope(), here, %{title: "Merged on GitHub"})
+    {:ok, issue} = Issues.create_issue(system_scope(), here, %{origin: :form, title: "Merged on GitHub"})
     refute has_element?(view, "#testing-row-#{issue.id}")
 
     {:ok, _done} = Issues.set_issue_status(system_scope(), issue, @done)
@@ -179,7 +181,7 @@ defmodule RailWeb.TestingLiveTest do
     user: user
   } do
     issue = done.(here, "Read it all")
-    {:ok, child} = Issues.create_issue(system_scope(), here, %{title: "A part of it", parent: issue})
+    {:ok, child} = Issues.create_issue(system_scope(), here, %{origin: :form, title: "A part of it", parent: issue})
     {:ok, _comment} = Issues.comment(Rail.Scope.for_user(user), issue, %{body: "Tried it on staging"})
 
     blocker = %Issue{identifier: "BLK-1", title: "Blocking it", state: :todo, id: "iss_tl_b"}
@@ -1340,8 +1342,8 @@ defmodule RailWeb.TestingLiveTest do
     assert has_element?(view, "#issue-title", "Renamed elsewhere")
     assert_received {:blockers_read, _id}
 
-    {:ok, blocker} = Issues.create_issue(system_scope(), here, %{title: "Blocks the open ticket"})
-    {:ok, bystander} = Issues.create_issue(system_scope(), here, %{title: "Blocked elsewhere"})
+    {:ok, blocker} = Issues.create_issue(system_scope(), here, %{origin: :form, title: "Blocks the open ticket"})
+    {:ok, bystander} = Issues.create_issue(system_scope(), here, %{origin: :form, title: "Blocked elsewhere"})
     render_async(view)
     refute_received {:blockers_read, _id}
 

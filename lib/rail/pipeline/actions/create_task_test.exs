@@ -11,7 +11,7 @@ defmodule Rail.Pipeline.Actions.CreateTaskTest do
   setup %{project: project} do
     scope = system_scope()
 
-    {:ok, issue} = Issues.create_issue(scope, project, %{title: "Issue", description: "Create Task Issue"})
+    {:ok, issue} = Issues.create_issue(scope, project, %{origin: :form, title: "Issue", description: "Create Task Issue"})
 
     %{issue: issue}
   end
@@ -19,7 +19,7 @@ defmodule Rail.Pipeline.Actions.CreateTaskTest do
   test "puts the task's own clone under the tasks root, named after the issue's identifier", %{project: project} do
     %Issue{id: issue_id} =
       issue =
-      %Issue{}
+      %Issue{origin: :form}
       |> Issue.tracker_changeset(%{
         project_id: project.id,
         identifier: "CRT-1",

@@ -32,7 +32,7 @@ defmodule Rail.Pipeline.Actions.GetCiStatusTest do
       })
 
     issue =
-      %Issue{}
+      %Issue{origin: :form}
       |> Issue.changeset(%{
         project_id: project.id,
         identifier: "CIS-1",

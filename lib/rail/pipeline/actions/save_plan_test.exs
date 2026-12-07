@@ -44,6 +44,7 @@ defmodule Rail.Pipeline.Actions.SavePlanTest do
   setup %{project: project} do
     {:ok, issue} =
       Issues.create_issue(system_scope(), project, %{
+        origin: :form,
         title: "Issue",
         description: "Save Plan",
         priority: :high,

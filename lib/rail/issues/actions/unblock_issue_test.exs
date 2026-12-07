@@ -19,8 +19,8 @@ defmodule Rail.Issues.Actions.UnblockIssueTest do
         default_branch: "main"
       })
 
-    {:ok, blocker} = Issues.create_issue(system_scope(), local, %{title: "Goes first"})
-    {:ok, blocked} = Issues.create_issue(system_scope(), local, %{title: "Waits"})
+    {:ok, blocker} = Issues.create_issue(system_scope(), local, %{origin: :form, title: "Goes first"})
+    {:ok, blocked} = Issues.create_issue(system_scope(), local, %{origin: :form, title: "Waits"})
     scope = user_scope(project_ids: [local.id])
     :ok = Issues.block_issue(scope, blocker, blocked)
 

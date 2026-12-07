@@ -54,7 +54,8 @@ defmodule RailWeb.Mcp.Tools.CreateIssue do
         owner_user_id: owner_user_id,
         parent: parent,
         cycle_id: cycle_id,
-        initiative_id: initiative_id
+        initiative_id: initiative_id,
+        origin: :mcp
       }
 
       with {:ok, issue} <- Issues.create_issue(scope, project, attrs),

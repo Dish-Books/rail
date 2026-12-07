@@ -68,7 +68,7 @@ defmodule RailWeb.GithubWebhookControllerTest do
         default_branch: "main"
       })
 
-    {:ok, issue} = Issues.create_issue(system_scope(), project, %{title: "Merged on GitHub"})
+    {:ok, issue} = Issues.create_issue(system_scope(), project, %{origin: :form, title: "Merged on GitHub"})
     %Issue{id: issue_id} = Repo.update!(Issue.pull_request_changeset(issue, %{pr_number: 12}))
     delivery = %{"repository" => %{"full_name" => "example/#{key}"}, "installation" => %{"id" => 1}}
     opened = Jason.encode!(Map.merge(delivery, %{"action" => "opened", "issue" => github_issue_json()}))

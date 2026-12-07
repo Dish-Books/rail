@@ -48,13 +48,15 @@ defmodule Rail.Initiatives.Actions.CreateUpdateBriefTest do
     tickets =
       for {title, owner} <- [{"Two API actions", paulo}, {"The Banks sync job", paulo}, {"Bank Reconciliation", nil}] do
         {:ok, issue} =
-          Issues.create_issue(system_scope(), project, %{title: title, owner_user_id: owner && owner.id})
+          Issues.create_issue(system_scope(), project, %{origin: :form, title: title, owner_user_id: owner && owner.id})
 
         {:ok, issue} = Issues.set_issue_initiative(system_scope(), issue, initiative.id)
         issue
       end
 
-    {:ok, review} = Issues.create_issue(system_scope(), project, %{title: "Payroll export", owner_user_id: sam.id})
+    {:ok, review} =
+      Issues.create_issue(system_scope(), project, %{origin: :form, title: "Payroll export", owner_user_id: sam.id})
+
     {:ok, review} = Issues.set_issue_initiative(system_scope(), review, initiative.id)
 
     %{project: project, key: key, initiative: initiative, tickets: tickets, review: review, user: paulo}
@@ -201,7 +203,7 @@ defmodule Rail.Initiatives.Actions.CreateUpdateBriefTest do
       })
 
     {:ok, initiative} = Initiatives.set_initiative_projects(system_scope(), initiative, [project, other])
-    {:ok, theirs} = Issues.create_issue(system_scope(), other, %{title: "Their side"})
+    {:ok, theirs} = Issues.create_issue(system_scope(), other, %{origin: :form, title: "Their side"})
     {:ok, _theirs} = Issues.set_issue_initiative(system_scope(), theirs, initiative.id)
 
     assert {:error, :not_authorized} =

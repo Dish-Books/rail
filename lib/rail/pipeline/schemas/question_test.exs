@@ -16,7 +16,8 @@ defmodule Rail.Pipeline.Schemas.QuestionTest do
     {:ok, backend} =
       Rail.Tools.create_backend(system_scope(), %{name: :claude, executable_path: "/usr/bin/true"})
 
-    {:ok, issue} = Issues.create_issue(system_scope(), project, %{title: "Issue", description: "Question Schema Issue"})
+    {:ok, issue} =
+      Issues.create_issue(system_scope(), project, %{origin: :form, title: "Issue", description: "Question Schema Issue"})
 
     {:ok, task} = Pipeline.create_task(issue, :plan)
 

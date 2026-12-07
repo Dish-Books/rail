@@ -10,13 +10,13 @@ defmodule Rail.Pipeline.Actions.ShareOwnerWithChildrenTest do
   alias Rail.Users
 
   setup %{project: project} do
-    {:ok, parent_issue} = Issues.create_issue(system_scope(), project, %{title: "Work on SOC-1"})
+    {:ok, parent_issue} = Issues.create_issue(system_scope(), project, %{origin: :form, title: "Work on SOC-1"})
     {:ok, parent} = Pipeline.create_task(parent_issue, :split)
     parent = Repo.preload(parent, [:issue, :project])
 
     children =
       for {{identifier, builds_on}, number} <- Enum.with_index([{"SOC-2", []}, {"SOC-3", [1]}], 1) do
-        attrs = %{title: "Child #{identifier}", parent: parent_issue}
+        attrs = %{origin: :form, title: "Child #{identifier}", parent: parent_issue}
         {:ok, issue} = Issues.create_issue(system_scope(), project, attrs)
 
         {:ok, child} =

@@ -21,7 +21,7 @@ defmodule Rail.Issues.Workers.SyncIssueTest do
         default_branch: "main"
       })
 
-    {:ok, issue} = Issues.create_issue(system_scope(), project, %{title: "Kept in Rail"})
+    {:ok, issue} = Issues.create_issue(system_scope(), project, %{origin: :form, title: "Kept in Rail"})
     %{issue: issue}
   end
 

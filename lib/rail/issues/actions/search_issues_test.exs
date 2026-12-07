@@ -29,11 +29,15 @@ defmodule Rail.Issues.Actions.SearchIssuesTest do
     local: %{id: local_id} = local,
     other: other
   } do
-    {:ok, %Issue{id: near_id}} = Issues.create_issue(system_scope(), local, %{title: "Rows show no wait time"})
-    {:ok, %Issue{id: done_id}} = Issues.create_issue(system_scope(), local, %{title: "Queue order by age"})
-    {:ok, %Issue{id: archived_id}} = Issues.create_issue(system_scope(), local, %{title: "Slow Up next"})
-    {:ok, _unembedded} = Issues.create_issue(system_scope(), local, %{title: "Never embedded"})
-    {:ok, %Issue{id: elsewhere_id}} = Issues.create_issue(system_scope(), other, %{title: "Rows show no wait time"})
+    {:ok, %Issue{id: near_id}} =
+      Issues.create_issue(system_scope(), local, %{origin: :form, title: "Rows show no wait time"})
+
+    {:ok, %Issue{id: done_id}} = Issues.create_issue(system_scope(), local, %{origin: :form, title: "Queue order by age"})
+    {:ok, %Issue{id: archived_id}} = Issues.create_issue(system_scope(), local, %{origin: :form, title: "Slow Up next"})
+    {:ok, _unembedded} = Issues.create_issue(system_scope(), local, %{origin: :form, title: "Never embedded"})
+
+    {:ok, %Issue{id: elsewhere_id}} =
+      Issues.create_issue(system_scope(), other, %{origin: :form, title: "Rows show no wait time"})
 
     for {id, components} <- [
           {near_id, [1.0]},

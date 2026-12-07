@@ -54,7 +54,7 @@ defmodule Rail.Tools.Utils.StartSandboxTest do
       })
 
     issue =
-      %Issue{}
+      %Issue{origin: :form}
       |> Issue.changeset(%{project_id: project.id, identifier: "#{key}-1", title: "Pods", state: :todo})
       |> Repo.insert!()
 

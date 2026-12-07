@@ -5,7 +5,9 @@ defmodule Rail.Pipeline.Actions.ReadDesignTest do
   alias Rail.Pipeline
 
   setup %{project: project} do
-    {:ok, issue} = Issues.create_issue(system_scope(), project, %{title: "Issue", description: "Read Design"})
+    {:ok, issue} =
+      Issues.create_issue(system_scope(), project, %{origin: :form, title: "Issue", description: "Read Design"})
+
     {:ok, task} = Pipeline.create_task(issue, :plan)
     %{task: task, dir: Path.join(task.scratch_path, "design")}
   end

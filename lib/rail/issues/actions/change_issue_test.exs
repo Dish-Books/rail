@@ -34,8 +34,8 @@ defmodule Rail.Issues.Actions.ChangeIssueTest do
     :ok = Issues.close_cycle_day(~D[2026-11-10])
     stub(Date, :utc_today, fn -> ~D[2026-11-12] end)
 
-    {:ok, issue} = Issues.create_issue(system_scope(), local, %{title: "Change me"})
-    {:ok, other} = Issues.create_issue(system_scope(), local, %{title: "Another"})
+    {:ok, issue} = Issues.create_issue(system_scope(), local, %{origin: :form, title: "Change me"})
+    {:ok, other} = Issues.create_issue(system_scope(), local, %{origin: :form, title: "Another"})
     cycles = Repo.all(from(c in Cycle, where: c.project_id == ^local.id, order_by: c.number))
 
     %{
@@ -181,7 +181,9 @@ defmodule Rail.Issues.Actions.ChangeIssueTest do
     scope: scope
   } do
     {:ok, parent} = Pipeline.create_task(parent_issue, :split)
-    {:ok, %Issue{id: id} = child} = Issues.create_issue(system_scope(), local, %{title: "A part", parent: parent_issue})
+
+    {:ok, %Issue{id: id} = child} =
+      Issues.create_issue(system_scope(), local, %{origin: :form, title: "A part", parent: parent_issue})
 
     local
     |> build_task(child, %{stage: :engineer, split_position: 1, builds_on: []})
@@ -201,8 +203,8 @@ defmodule Rail.Issues.Actions.ChangeIssueTest do
     other: %Issue{id: other_id} = other,
     scope: scope
   } do
-    {:ok, %Issue{id: second_id} = second} = Issues.create_issue(system_scope(), local, %{title: "Second"})
-    {:ok, third} = Issues.create_issue(system_scope(), local, %{title: "Third"})
+    {:ok, %Issue{id: second_id} = second} = Issues.create_issue(system_scope(), local, %{origin: :form, title: "Second"})
+    {:ok, third} = Issues.create_issue(system_scope(), local, %{origin: :form, title: "Third"})
     {:ok, %Issue{}} = Issues.set_blockers(scope, issue, [other, second])
 
     assert {:error, {:invalid, :blocked_by, "names this ticket itself: " <> ^identifier}} =
@@ -225,7 +227,7 @@ defmodule Rail.Issues.Actions.ChangeIssueTest do
       })
 
     Repo.delete_all(from(c in Cycle, where: c.project_id == ^bare.id))
-    {:ok, issue} = Issues.create_issue(system_scope(), bare, %{title: "Unplanned"})
+    {:ok, issue} = Issues.create_issue(system_scope(), bare, %{origin: :form, title: "Unplanned"})
     scope = %{scope | user: %{teammate | admin: true}}
 
     assert {:error, {:invalid, :cycle, _message}} = Issues.change_issue(scope, issue, %{cycle: "current"})

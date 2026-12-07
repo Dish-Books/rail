@@ -72,7 +72,7 @@ defmodule Rail.Tools.BrowserSessionTest do
   setup %{project: project, chrome_port: chrome_port, chrome_path: chrome_path} = context do
     scope = system_scope()
 
-    {:ok, issue} = Issues.create_issue(scope, project, %{title: "Issue", description: "Browser Session"})
+    {:ok, issue} = Issues.create_issue(scope, project, %{origin: :form, title: "Issue", description: "Browser Session"})
     {:ok, task} = Pipeline.create_task(issue, :review)
 
     File.mkdir_p!(task.scratch_path)
@@ -219,7 +219,7 @@ defmodule Rail.Tools.BrowserSessionTest do
   end
 
   test "two tasks' browsers share nothing", %{task: task, project: project, runner: runner} do
-    {:ok, issue} = Issues.create_issue(system_scope(), project, %{title: "Issue", description: "Other"})
+    {:ok, issue} = Issues.create_issue(system_scope(), project, %{origin: :form, title: "Issue", description: "Other"})
     {:ok, other} = Pipeline.create_task(issue, :review)
     _sandbox = runner.(other)
 

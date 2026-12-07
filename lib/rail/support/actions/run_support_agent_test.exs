@@ -248,7 +248,7 @@ defmodule Rail.Support.Actions.RunSupportAgentTest do
   } do
     %{id: issue_id} =
       issue =
-      %Issue{}
+      %Issue{origin: :form}
       |> Issue.changeset(%{
         project_id: project.id,
         identifier: "#{project.key}-212",
@@ -325,7 +325,7 @@ defmodule Rail.Support.Actions.RunSupportAgentTest do
   } do
     %Issue{identifier: identifier} =
       issue =
-      %Issue{}
+      %Issue{origin: :form}
       |> Issue.changeset(%{
         project_id: project.id,
         identifier: "#{project.key}-9",

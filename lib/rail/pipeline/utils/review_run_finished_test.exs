@@ -19,7 +19,9 @@ defmodule Rail.Pipeline.Utils.ReviewRunFinishedTest do
   setup %{project: project} do
     {:ok, role} = Roles.get_role(project_id: project.id, stage: :review_lead)
 
-    {:ok, issue} = Issues.create_issue(system_scope(), project, %{title: "Issue", description: "Review Finished"})
+    {:ok, issue} =
+      Issues.create_issue(system_scope(), project, %{origin: :form, title: "Issue", description: "Review Finished"})
+
     {:ok, task} = Pipeline.create_task(issue, :review)
     worktree = Path.join(task.scratch_path, "worktree")
     Enum.each([worktree, worktree <> ".git"], &File.mkdir_p!/1)

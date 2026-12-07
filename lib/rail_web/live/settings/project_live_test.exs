@@ -1224,7 +1224,12 @@ defmodule RailWeb.Settings.ProjectLiveTest do
 
           issue =
             Repo.insert!(
-              Issue.changeset(%Issue{}, %{project_id: project_id, identifier: branch, title: branch, state: :todo})
+              Issue.changeset(%Issue{origin: :form}, %{
+                project_id: project_id,
+                identifier: branch,
+                title: branch,
+                state: :todo
+              })
             )
 
           %Task{}

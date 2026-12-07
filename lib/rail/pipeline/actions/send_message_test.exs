@@ -17,7 +17,9 @@ defmodule Rail.Pipeline.Actions.SendMessageTest do
 
     {:ok, role} = Roles.get_role(project_id: project.id, stage: :engineer)
 
-    {:ok, issue} = Issues.create_issue(system_scope(), project, %{title: "Issue", description: "Send Message Issue"})
+    {:ok, issue} =
+      Issues.create_issue(system_scope(), project, %{origin: :form, title: "Issue", description: "Send Message Issue"})
+
     {:ok, task} = Pipeline.create_task(issue, :engineer)
 
     idle = fn ->

@@ -20,7 +20,7 @@ defmodule Rail.Issues.Actions.UploadFileTest do
         default_branch: "main"
       })
 
-    {:ok, issue} = Issues.create_issue(system_scope(), local, %{title: "Has a screenshot"})
+    {:ok, issue} = Issues.create_issue(system_scope(), local, %{origin: :form, title: "Has a screenshot"})
 
     %{issue: issue, scope: user_scope(project_ids: [local.id])}
   end

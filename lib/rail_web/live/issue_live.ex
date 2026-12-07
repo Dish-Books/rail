@@ -112,7 +112,9 @@ defmodule RailWeb.IssueLive do
             owner_editable={
               not match?(%{task: %Task{parent_task_id: parent_id}} when is_binary(parent_id), @issue)
             }
-            workflow={@issue.workflow}
+            show_origin
+            triage_link={Users.can?(@current_scope, :triage, :view)}
+            learnings_link={Users.can?(@current_scope, :learnings, :view)}
             blockers={@blockers}
             cycles={@cycles}
             initiatives={@initiatives}
@@ -323,12 +325,16 @@ defmodule RailWeb.IssueLive do
       :project,
       :owner_user,
       :workflow,
+      :created_by_user,
+      :origin_issue,
+      :learning_proposal,
       :parent,
       :children,
       :links,
       task: [:rounds, runs: :role, parent_task: [children: :issue]],
       comments: [:author_user, replies: :author_user],
-      chat_messages: :user
+      chat_messages: :user,
+      triage_item: [thread: :slack_channel]
     ]
 
     with {:ok, issue} <- Issues.get_issue(id, preload: preload),

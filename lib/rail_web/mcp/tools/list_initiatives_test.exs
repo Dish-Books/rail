@@ -43,7 +43,7 @@ defmodule RailWeb.Mcp.Tools.ListInitiativesTest do
     {:ok, _payroll} = Initiatives.create_initiative(system_scope(), [local], %{name: payroll_name})
 
     for status <- [@done, nil, nil] do
-      {:ok, issue} = Issues.create_issue(system_scope(), local, %{title: "Credo work"})
+      {:ok, issue} = Issues.create_issue(system_scope(), local, %{origin: :form, title: "Credo work"})
       {:ok, issue} = Issues.set_issue_initiative(system_scope(), issue, credo.id)
       if status, do: {:ok, _issue} = Issues.set_issue_status(system_scope(), issue, status)
     end
@@ -84,7 +84,7 @@ defmodule RailWeb.Mcp.Tools.ListInitiativesTest do
     {:ok, shared} = Initiatives.create_initiative(system_scope(), [local, other], %{name: name})
 
     for project <- [local, other] do
-      {:ok, issue} = Issues.create_issue(system_scope(), project, %{title: "Shared work"})
+      {:ok, issue} = Issues.create_issue(system_scope(), project, %{origin: :form, title: "Shared work"})
       {:ok, _issue} = Issues.set_issue_initiative(system_scope(), issue, shared.id)
     end
 

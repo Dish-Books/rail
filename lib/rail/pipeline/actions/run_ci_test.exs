@@ -36,7 +36,7 @@ defmodule Rail.Pipeline.Actions.RunCiTest do
       })
 
     issue =
-      %Issue{}
+      %Issue{origin: :form}
       |> Issue.changeset(%{
         project_id: project.id,
         identifier: "RCI-1",

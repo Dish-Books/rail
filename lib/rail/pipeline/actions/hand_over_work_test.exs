@@ -17,7 +17,7 @@ defmodule Rail.Pipeline.Actions.HandOverWorkTest do
   setup %{project: project} do
     scope = system_scope()
 
-    {:ok, issue} = Issues.create_issue(scope, project, %{title: "Issue", description: "Invoice filters"})
+    {:ok, issue} = Issues.create_issue(scope, project, %{origin: :form, title: "Issue", description: "Invoice filters"})
     {:ok, task} = Pipeline.create_task(issue, :engineer)
     on_exit(fn -> File.rm_rf(task.scratch_path) end)
 

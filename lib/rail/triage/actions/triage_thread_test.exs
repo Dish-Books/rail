@@ -182,7 +182,7 @@ defmodule Rail.Triage.Actions.TriageThreadTest do
          result_path: result_path
        } do
     {:ok, %{id: issue_id, number: number}} =
-      Issues.create_issue(system_scope(), project, %{title: "Up next rows show how long each has waited"})
+      Issues.create_issue(system_scope(), project, %{origin: :form, title: "Up next rows show how long each has waited"})
 
     Repo.update_all(from(i in Issue, where: i.id == ^issue_id), set: [state: :done])
 

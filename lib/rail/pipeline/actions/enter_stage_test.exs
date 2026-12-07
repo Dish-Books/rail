@@ -31,7 +31,12 @@ defmodule Rail.Pipeline.Actions.EnterStageTest do
     ]
 
     {:ok, issue} =
-      Issues.create_issue(system_scope(), project, %{title: "Issue", description: "Enter Stage Issue", stages: stages})
+      Issues.create_issue(system_scope(), project, %{
+        origin: :form,
+        title: "Issue",
+        description: "Enter Stage Issue",
+        stages: stages
+      })
 
     {:ok, task} = Pipeline.create_task(issue, :plan)
 

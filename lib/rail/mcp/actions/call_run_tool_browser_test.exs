@@ -24,7 +24,7 @@ defmodule Rail.Mcp.Actions.CallRunToolBrowserTest do
         {stage, role}
       end)
 
-    {:ok, issue} = Issues.create_issue(scope, project, %{title: "Issue", description: "Qa Tools"})
+    {:ok, issue} = Issues.create_issue(scope, project, %{origin: :form, title: "Issue", description: "Qa Tools"})
     {:ok, task} = Pipeline.create_task(issue, :review)
     File.mkdir_p!(task.scratch_path)
 

@@ -27,7 +27,7 @@ defmodule Rail.Issues.Actions.AssignIssueTest do
       Users.register_oauth_user(%{github_id: "gh_#{key}", login: "mate_#{key}", email: "#{key}@example.com"})
 
     teammate = teammate |> Ecto.Changeset.change(project_ids: [local.id]) |> Repo.update!()
-    {:ok, issue} = Issues.create_issue(system_scope(), local, %{title: "Own me"})
+    {:ok, issue} = Issues.create_issue(system_scope(), local, %{origin: :form, title: "Own me"})
 
     %{local: local, teammate: teammate, issue: issue, scope: user_scope(project_ids: [local.id])}
   end
@@ -75,7 +75,9 @@ defmodule Rail.Issues.Actions.AssignIssueTest do
     scope: scope
   } do
     {:ok, parent} = Pipeline.create_task(parent_issue, :split)
-    {:ok, child_issue} = Issues.create_issue(system_scope(), local, %{title: "A part", parent: parent_issue})
+
+    {:ok, child_issue} =
+      Issues.create_issue(system_scope(), local, %{origin: :form, title: "A part", parent: parent_issue})
 
     local
     |> build_task(child_issue, %{stage: :engineer, split_position: 1, builds_on: []})

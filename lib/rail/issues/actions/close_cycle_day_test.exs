@@ -57,8 +57,8 @@ defmodule Rail.Issues.Actions.CloseCycleDayTest do
     stub(Date, :utc_today, fn -> ~D[2026-11-12] end)
     {:ok, %{cycles: [%{id: cycle_id} | _later]}} = Issues.get_cycles(local)
 
-    {:ok, estimated} = Issues.create_issue(system_scope(), local, %{title: "Estimated", estimate: 3})
-    {:ok, unestimated} = Issues.create_issue(system_scope(), local, %{title: "Unestimated"})
+    {:ok, estimated} = Issues.create_issue(system_scope(), local, %{origin: :form, title: "Estimated", estimate: 3})
+    {:ok, unestimated} = Issues.create_issue(system_scope(), local, %{origin: :form, title: "Unestimated"})
     {:ok, _issue} = Issues.set_issue_cycle(system_scope(), estimated, cycle_id)
     {:ok, _issue} = Issues.set_issue_cycle(system_scope(), unestimated, cycle_id)
 
@@ -92,7 +92,7 @@ defmodule Rail.Issues.Actions.CloseCycleDayTest do
 
     held =
       for state <- Issue.states(), into: %{} do
-        {:ok, issue} = Issues.create_issue(system_scope(), local, %{title: "#{state}"})
+        {:ok, issue} = Issues.create_issue(system_scope(), local, %{origin: :form, title: "#{state}"})
         {:ok, issue} = Issues.set_issue_cycle(system_scope(), issue, first_id)
         status = %{id: "#{state}", name: Issue.state_label(state), state: state}
         {:ok, issue} = if state == :triage, do: {:ok, issue}, else: Issues.set_issue_status(system_scope(), issue, status)
@@ -125,7 +125,7 @@ defmodule Rail.Issues.Actions.CloseCycleDayTest do
 
     stub(Date, :utc_today, fn -> ~D[2026-11-12] end)
 
-    {:ok, issue} = Issues.create_issue(system_scope(), local, %{title: "Rolls over"})
+    {:ok, issue} = Issues.create_issue(system_scope(), local, %{origin: :form, title: "Rolls over"})
     {:ok, %{id: issue_id}} = Issues.set_issue_cycle(system_scope(), issue, first_id)
 
     :ok = Issues.close_cycle_day(~D[2026-11-25])
@@ -145,7 +145,7 @@ defmodule Rail.Issues.Actions.CloseCycleDayTest do
     :ok = Issues.close_cycle_day(~D[2026-11-10])
     [%Cycle{id: first_id} | _later] = Repo.all(from(c in Cycle, where: c.project_id == ^local_id, order_by: c.number))
     stub(Date, :utc_today, fn -> ~D[2026-11-12] end)
-    {:ok, issue} = Issues.create_issue(system_scope(), local, %{title: "Waits"})
+    {:ok, issue} = Issues.create_issue(system_scope(), local, %{origin: :form, title: "Waits"})
     {:ok, %{id: issue_id}} = Issues.set_issue_cycle(system_scope(), issue, first_id)
 
     :ok = Issues.close_cycle_day(~D[2027-02-01])

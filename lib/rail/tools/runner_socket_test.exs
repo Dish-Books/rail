@@ -27,7 +27,7 @@ defmodule Rail.Tools.RunnerSocketTest do
       })
 
     issue =
-      %Issue{}
+      %Issue{origin: :form}
       |> Issue.changeset(%{project_id: project.id, identifier: "#{key}-1", title: "Socket", state: :todo})
       |> Repo.insert!()
 

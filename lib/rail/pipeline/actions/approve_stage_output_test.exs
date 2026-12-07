@@ -30,6 +30,7 @@ defmodule Rail.Pipeline.Actions.ApproveStageOutputTest do
 
     {:ok, issue} =
       Issues.create_issue(system_scope(), project, %{
+        origin: :form,
         title: "Translation sync",
         stages: stages,
         skipped_steps: [:product]

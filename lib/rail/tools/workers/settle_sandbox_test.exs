@@ -47,7 +47,7 @@ defmodule Rail.Tools.Workers.SettleSandboxTest do
       name = "t#{System.unique_integer([:positive])}"
 
       issue =
-        %Issue{}
+        %Issue{origin: :form}
         |> Issue.changeset(%{project_id: project.id, identifier: "#{key}-#{name}", title: name, state: :todo})
         |> Repo.insert!()
 

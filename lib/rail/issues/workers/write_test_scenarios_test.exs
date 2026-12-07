@@ -7,7 +7,7 @@ defmodule Rail.Issues.Workers.WriteTestScenariosTest do
   alias Rail.Tools
 
   test "a ticket nobody asked scenarios for, or one that is gone, runs no agent", %{project: project} do
-    {:ok, issue} = Issues.create_issue(system_scope(), project, %{title: "Export keeps icons"})
+    {:ok, issue} = Issues.create_issue(system_scope(), project, %{origin: :form, title: "Export keeps icons"})
     reject(&Tools.run_agent/3)
 
     assert :ok = perform_job(WriteTestScenarios, %{issue_id: issue.id, merge_sha: "3c9a1f0e2b"})

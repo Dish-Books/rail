@@ -27,7 +27,9 @@ defmodule RailWeb.Live.RunConversationTest do
         {stage, role}
       end)
 
-    {:ok, issue} = Issues.create_issue(system_scope(), project, %{title: "Issue", description: "Conversation Issue"})
+    {:ok, issue} =
+      Issues.create_issue(system_scope(), project, %{origin: :form, title: "Issue", description: "Conversation Issue"})
+
     {:ok, task} = Pipeline.create_task(issue, :plan)
     {:ok, task} = Pipeline.update_task(task, %{stage: :engineer})
 

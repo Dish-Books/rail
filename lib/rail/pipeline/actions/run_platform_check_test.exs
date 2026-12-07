@@ -43,7 +43,7 @@ defmodule Rail.Pipeline.Actions.RunPlatformCheckTest do
       })
 
     issue =
-      %Issue{}
+      %Issue{origin: :form}
       |> Issue.changeset(%{project_id: project.id, identifier: "RPC-1", title: "Check", state: :todo})
       |> Repo.insert!()
 

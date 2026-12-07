@@ -35,12 +35,16 @@ defmodule Rail.Issues.Actions.CreateIssueTest do
     url = RailWeb.Endpoint.url() <> "/issues/" <> drawn_id
 
     assert {:ok, %Issue{id: ^drawn_id, url: ^url}} =
-             Issues.create_issue(system_scope(), project, %{id: drawn_id, title: "Pasted into before saving"})
+             Issues.create_issue(system_scope(), project, %{
+               origin: :form,
+               id: drawn_id,
+               title: "Pasted into before saving"
+             })
 
     assert %Issue{id: ^drawn_id, url: ^url} = Repo.get!(Issue, drawn_id)
 
     assert {:ok, %Issue{id: "iss_" <> _other = other_id}} =
-             Issues.create_issue(system_scope(), project, %{title: "Nothing pasted"})
+             Issues.create_issue(system_scope(), project, %{origin: :form, title: "Nothing pasted"})
 
     refute other_id == drawn_id
   end
@@ -72,6 +76,7 @@ defmodule Rail.Issues.Actions.CreateIssueTest do
               description: "They vanish on reload"
             }} =
              Issues.create_issue(system_scope(), project, %{
+               origin: :form,
                title: "Comments left on diff lines",
                description: "They vanish on reload",
                priority: :high
@@ -80,10 +85,13 @@ defmodule Rail.Issues.Actions.CreateIssueTest do
     assert_receive {:issue_created, ^issue_id}
 
     assert {:ok, %Issue{number: 2, identifier: ^identifier_2, branch_name: ^branch_2}} =
-             Issues.create_issue(system_scope(), project, %{title: "  The diff pane: scrolls past its end!  "})
+             Issues.create_issue(system_scope(), project, %{
+               origin: :form,
+               title: "  The diff pane: scrolls past its end!  "
+             })
 
     assert {:ok, %Issue{number: 3, identifier: ^identifier_3, branch_name: ^branch_3}} =
-             Issues.create_issue(system_scope(), project, %{title: "!!!"})
+             Issues.create_issue(system_scope(), project, %{origin: :form, title: "!!!"})
   end
 
   test "numbers each project on its own", %{project: project, key: key} do
@@ -100,13 +108,13 @@ defmodule Rail.Issues.Actions.CreateIssueTest do
       })
 
     identifier = "#{key}-2"
-    {:ok, _first} = Issues.create_issue(system_scope(), project, %{title: "First"})
+    {:ok, _first} = Issues.create_issue(system_scope(), project, %{origin: :form, title: "First"})
 
     assert {:ok, %Issue{number: 2, identifier: ^identifier}} =
-             Issues.create_issue(system_scope(), project, %{title: "Second"})
+             Issues.create_issue(system_scope(), project, %{origin: :form, title: "Second"})
 
     assert {:ok, %Issue{number: 1, identifier: ^other_identifier}} =
-             Issues.create_issue(system_scope(), other, %{title: "Elsewhere"})
+             Issues.create_issue(system_scope(), other, %{origin: :form, title: "Elsewhere"})
   end
 
   test "links an issue and its sub-issue to their own pages, with nothing sent anywhere and no job queued", %{
@@ -116,7 +124,7 @@ defmodule Rail.Issues.Actions.CreateIssueTest do
     identifier = "#{key}-2"
 
     {:ok, %Issue{id: parent_id, url: parent_url} = parent} =
-      Issues.create_issue(system_scope(), project, %{title: "Split me", priority: :high})
+      Issues.create_issue(system_scope(), project, %{origin: :form, title: "Split me", priority: :high})
 
     assert parent_url == RailWeb.Endpoint.url() <> "/issues/" <> parent_id
 
@@ -128,7 +136,7 @@ defmodule Rail.Issues.Actions.CreateIssueTest do
               state: :todo,
               estimate: 3
             }} =
-             Issues.create_issue(system_scope(), project, %{title: "A part", estimate: 3, parent: parent})
+             Issues.create_issue(system_scope(), project, %{origin: :form, title: "A part", estimate: 3, parent: parent})
 
     child_url = RailWeb.Endpoint.url() <> "/issues/" <> child_id
     assert %Issue{url: ^child_url} = Repo.get!(Issue, child_id)
@@ -143,7 +151,7 @@ defmodule Rail.Issues.Actions.CreateIssueTest do
       Users.register_oauth_user(%{github_id: "gh_sub_issue_owner", login: "sub_owner", email: "sub_owner@example.com"})
 
     {:ok, %Issue{id: parent_id} = parent} =
-      Issues.create_issue(system_scope(), project, %{title: "The whole"})
+      Issues.create_issue(system_scope(), project, %{origin: :form, title: "The whole"})
 
     %Cycle{id: cycle_id} =
       Repo.insert!(%Cycle{project_id: project.id, starts_on: ~D[2026-11-24], ends_on: ~D[2026-12-07]})
@@ -157,6 +165,7 @@ defmodule Rail.Issues.Actions.CreateIssueTest do
               parent_id: ^parent_id
             }} =
              Issues.create_issue(system_scope(), project, %{
+               origin: :form,
                title: "A child",
                estimate: 3,
                owner_user_id: owner_id,
@@ -170,19 +179,23 @@ defmodule Rail.Issues.Actions.CreateIssueTest do
       Rail.Initiatives.create_initiative(system_scope(), [project], %{name: "Credo #{project.key}"})
 
     assert {:ok, %Issue{id: id, initiative_id: ^initiative_id}} =
-             Issues.create_issue(system_scope(), project, %{title: "Grouped", initiative_id: initiative_id})
+             Issues.create_issue(system_scope(), project, %{origin: :form, title: "Grouped", initiative_id: initiative_id})
 
     assert %Issue{initiative_id: ^initiative_id} = Repo.get!(Issue, id)
   end
 
   test "defaults to medium priority", %{project: project} do
     assert {:ok, %Issue{priority: :medium, state: :todo, description: nil}} =
-             Issues.create_issue(system_scope(), project, %{title: "No priority"})
+             Issues.create_issue(system_scope(), project, %{origin: :form, title: "No priority"})
   end
 
   test "refuses a priority that is not one of the known ones", %{project: %{id: project_id} = project} do
     assert {:error, %Ecto.Changeset{} = changeset} =
-             Issues.create_issue(system_scope(), project, %{title: "Bad priority", priority: "invalid_priority"})
+             Issues.create_issue(system_scope(), project, %{
+               origin: :form,
+               title: "Bad priority",
+               priority: "invalid_priority"
+             })
 
     assert %{priority: ["is invalid"]} = errors_on(changeset)
     refute Repo.exists?(from(i in Issue, where: i.project_id == ^project_id))
@@ -190,11 +203,13 @@ defmodule Rail.Issues.Actions.CreateIssueTest do
 
   test "refuses an estimate below 0 or a blank title", %{project: %{id: project_id} = project} do
     assert {:error, %Ecto.Changeset{} = changeset} =
-             Issues.create_issue(system_scope(), project, %{title: "Negative", estimate: -5})
+             Issues.create_issue(system_scope(), project, %{origin: :form, title: "Negative", estimate: -5})
 
     assert %{estimate: ["must be greater than or equal to 0"]} = errors_on(changeset)
 
-    assert {:error, %Ecto.Changeset{} = changeset} = Issues.create_issue(system_scope(), project, %{title: "  "})
+    assert {:error, %Ecto.Changeset{} = changeset} =
+             Issues.create_issue(system_scope(), project, %{origin: :form, title: "  "})
+
     assert %{title: ["can't be blank"]} = errors_on(changeset)
     refute Repo.exists?(from(i in Issue, where: i.project_id == ^project_id))
   end
@@ -210,6 +225,7 @@ defmodule Rail.Issues.Actions.CreateIssueTest do
 
     assert {:ok, %Issue{id: id, workflow_id: ^workflow_id, skipped_steps: [:product, :demo]}} =
              Issues.create_issue(system_scope(), project, %{
+               origin: :workflow,
                title: "Sweep 2026-10-12",
                workflow_id: workflow_id,
                skipped_steps: [:product, :demo]
@@ -218,11 +234,77 @@ defmodule Rail.Issues.Actions.CreateIssueTest do
     assert %Issue{workflow_id: ^workflow_id, skipped_steps: [:product, :demo]} = Repo.get!(Issue, id)
   end
 
+  test "records how it was opened and the scope's user as the one who opened it, and no one for Rail", %{
+    project: project,
+    key: key
+  } do
+    {:ok, %{id: user_id} = user} =
+      Users.register_oauth_user(%{github_id: "gh_#{key}", login: "opener_#{key}", email: "#{key}@example.com"})
+
+    assert {:ok, %Issue{id: id, origin: :mcp, created_by_user_id: ^user_id, origin_issue_id: nil}} =
+             Issues.create_issue(user_scope(user: user), project, %{origin: :mcp, title: "Filed by a teammate"})
+
+    assert %Issue{origin: :mcp, created_by_user_id: ^user_id} = Repo.get!(Issue, id)
+
+    assert {:ok, %Issue{origin: :form, created_by_user_id: nil}} =
+             Issues.create_issue(system_scope(), project, %{origin: :form, title: "Opened by no one"})
+  end
+
+  test "a workflow or curator ticket names no one, even opened under a person's scope", %{project: project, key: key} do
+    {:ok, user} =
+      Users.register_oauth_user(%{github_id: "gh_#{key}", login: "approver_#{key}", email: "#{key}@example.com"})
+
+    assert {:ok, %Issue{origin: :curator, created_by_user_id: nil}} =
+             Issues.create_issue(user_scope(user: user), project, %{origin: :curator, title: "Promote a rule"})
+
+    assert {:ok, %Issue{origin: :workflow, created_by_user_id: nil}} =
+             Issues.create_issue(user_scope(user: user), project, %{origin: :workflow, title: "Sweep"})
+  end
+
+  test "keeps the ticket a Review finding or Testing follow-up came from", %{project: project} do
+    {:ok, %Issue{id: reviewed_id}} = Issues.create_issue(system_scope(), project, %{origin: :form, title: "Reviewed"})
+
+    assert {:ok, %Issue{id: id, origin: :review, origin_issue_id: ^reviewed_id}} =
+             Issues.create_issue(system_scope(), project, %{
+               origin: :review,
+               origin_issue_id: reviewed_id,
+               title: "A finding"
+             })
+
+    assert %Issue{origin_issue_id: ^reviewed_id} = Repo.get!(Issue, id)
+  end
+
+  test "refuses a ticket that names no origin, or the one only old tickets carry", %{project: project} do
+    assert_raise FunctionClauseError, fn -> Issues.create_issue(system_scope(), project, %{title: "Nowhere"}) end
+
+    assert_raise FunctionClauseError, fn ->
+      Issues.create_issue(system_scope(), project, %{origin: :preexisting, title: "Old"})
+    end
+
+    assert [] = Repo.all(from i in Issue, where: i.project_id == ^project.id)
+  end
+
+  test "no edit changes how the ticket was opened, who opened it or what it came from", %{project: project} do
+    {:ok, %Issue{id: source_id}} = Issues.create_issue(system_scope(), project, %{origin: :form, title: "Tested"})
+
+    {:ok, issue} =
+      Issues.create_issue(system_scope(), project, %{origin: :testing, origin_issue_id: source_id, title: "Follow-up"})
+
+    attrs = %{origin: :form, origin_issue_id: nil, created_by_user_id: "usr_someone", title: "Renamed"}
+
+    assert %Ecto.Changeset{changes: %{title: "Renamed"} = changes} = Issue.changeset(issue, attrs)
+    assert map_size(changes) == 1
+    assert %Ecto.Changeset{changes: %{title: "Renamed"} = edits} = Issue.edit_changeset(issue, attrs)
+    assert map_size(edits) == 1
+    assert %Ecto.Changeset{changes: %{title: "Renamed"} = tracked} = Issue.tracker_changeset(issue, attrs)
+    assert map_size(tracked) == 1
+  end
+
   test "two issues can never share a number", %{project: project} do
-    {:ok, %Issue{number: 1}} = Issues.create_issue(system_scope(), project, %{title: "First"})
+    {:ok, %Issue{number: 1}} = Issues.create_issue(system_scope(), project, %{origin: :form, title: "First"})
 
     assert {:error, changeset} =
-             %Issue{}
+             %Issue{origin: :form}
              |> Issue.tracker_changeset(%{
                project_id: project.id,
                identifier: "taken",
@@ -237,7 +319,7 @@ defmodule Rail.Issues.Actions.CreateIssueTest do
 
   test "an issue inserted with an identifier of its own keeps it", %{project: project} do
     assert %Issue{identifier: "OLD-7"} =
-             %Issue{}
+             %Issue{origin: :form}
              |> Issue.tracker_changeset(%{
                project_id: project.id,
                identifier: "OLD-7",
@@ -249,9 +331,9 @@ defmodule Rail.Issues.Actions.CreateIssueTest do
 
   test "only an insert goes without an identifier", %{project: project} do
     assert %Ecto.Changeset{valid?: true} =
-             Issue.changeset(%Issue{}, %{project_id: project.id, title: "t", state: :todo})
+             Issue.changeset(%Issue{origin: :form}, %{project_id: project.id, title: "t", state: :todo})
 
-    {:ok, issue} = Issues.create_issue(system_scope(), project, %{title: "Named"})
+    {:ok, issue} = Issues.create_issue(system_scope(), project, %{origin: :form, title: "Named"})
     assert %{identifier: ["can't be blank"]} = issue |> Issue.changeset(%{identifier: nil}) |> errors_on()
   end
 end

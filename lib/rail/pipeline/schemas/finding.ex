@@ -216,7 +216,8 @@ defmodule Rail.Pipeline.Schemas.Finding do
   def where(%__MODULE__{screen: screen}), do: screen
 
   @doc """
-  The issue `finding` is filed as, `%{title:, description:, priority:}`, linking back to `task`, its issue loaded.
+  The issue `finding` is filed as, `%{title:, description:, priority:, origin:, origin_issue_id:}`, linking back to
+  `task`, its issue loaded.
   The preview card and the filing both read it, so the card shows what Send files.
   """
   def calculate_issue(%__MODULE__{} = finding, %Task{issue: %Issue{} = issue} = task) do
@@ -234,7 +235,13 @@ defmodule Rail.Pipeline.Schemas.Finding do
         "\n\n"
       )
 
-    %{title: finding.title, description: description, priority: issue_priority(finding.severity)}
+    %{
+      title: finding.title,
+      description: description,
+      priority: issue_priority(finding.severity),
+      origin: :review,
+      origin_issue_id: issue.id
+    }
   end
 
   def severities, do: @severities

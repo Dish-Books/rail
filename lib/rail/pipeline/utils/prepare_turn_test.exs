@@ -14,7 +14,9 @@ defmodule Rail.Pipeline.Utils.PrepareTurnTest do
   @moduletag :real_prepare_turn
 
   setup %{project: project} do
-    {:ok, issue} = Issues.create_issue(system_scope(), project, %{title: "Issue", description: "Prepare Turn"})
+    {:ok, issue} =
+      Issues.create_issue(system_scope(), project, %{origin: :form, title: "Issue", description: "Prepare Turn"})
+
     {:ok, task} = Pipeline.create_task(issue, :engineer)
     on_exit(fn -> File.rm_rf(task.scratch_path) end)
     checkout_path = Path.join(task.scratch_path, "worktree")

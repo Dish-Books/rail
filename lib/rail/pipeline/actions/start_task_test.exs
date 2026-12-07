@@ -49,7 +49,7 @@ defmodule Rail.Pipeline.Actions.StartTaskTest do
   end
 
   test "a hand-filed issue starts at Plan with one Plan run", %{project: project, attrs: attrs} do
-    issue = %Issue{} |> Issue.tracker_changeset(attrs) |> Repo.insert!()
+    issue = %Issue{origin: :form} |> Issue.tracker_changeset(attrs) |> Repo.insert!()
     {:ok, %Role{id: role_id}} = Roles.get_role(project_id: project.id, stage: :plan)
 
     expect(Git, :get_or_create_checkout, fn _project, task -> {:ok, task.checkout_path} end)
@@ -67,7 +67,9 @@ defmodule Rail.Pipeline.Actions.StartTaskTest do
     attrs: attrs
   } do
     issue =
-      %Issue{skipped_steps: [:product, :design, :architect]} |> Issue.tracker_changeset(attrs) |> Repo.insert!()
+      %Issue{origin: :form, skipped_steps: [:product, :design, :architect]}
+      |> Issue.tracker_changeset(attrs)
+      |> Repo.insert!()
 
     {:ok, %Role{id: engineer_id}} = Roles.get_role(project_id: project.id, stage: :engineer)
 
@@ -93,7 +95,9 @@ defmodule Rail.Pipeline.Actions.StartTaskTest do
 
   test "a second start of an Engineer task, as from another tab, makes no second round", %{attrs: attrs} do
     issue =
-      %Issue{skipped_steps: [:product, :design, :architect]} |> Issue.tracker_changeset(attrs) |> Repo.insert!()
+      %Issue{origin: :form, skipped_steps: [:product, :design, :architect]}
+      |> Issue.tracker_changeset(attrs)
+      |> Repo.insert!()
 
     stub(Git, :get_or_create_checkout, fn _project, task -> {:ok, task.checkout_path} end)
 
@@ -108,7 +112,9 @@ defmodule Rail.Pipeline.Actions.StartTaskTest do
 
   test "an Engineer start whose worktree cannot be made leaves the issue without a task", %{attrs: attrs} do
     issue =
-      %Issue{skipped_steps: [:product, :design, :architect]} |> Issue.tracker_changeset(attrs) |> Repo.insert!()
+      %Issue{origin: :form, skipped_steps: [:product, :design, :architect]}
+      |> Issue.tracker_changeset(attrs)
+      |> Repo.insert!()
 
     expect(Git, :get_or_create_checkout, fn _project, _task -> {:error, :clone_missing} end)
     reject(Tools, :start_os_process, 2)
@@ -121,7 +127,7 @@ defmodule Rail.Pipeline.Actions.StartTaskTest do
     attrs: attrs,
     starter: %{id: starter_id} = starter
   } do
-    %{id: issue_id} = issue = %Issue{} |> Issue.tracker_changeset(attrs) |> Repo.insert!()
+    %{id: issue_id} = issue = %Issue{origin: :form} |> Issue.tracker_changeset(attrs) |> Repo.insert!()
     Phoenix.PubSub.subscribe(Rail.PubSub, "issues")
 
     expect(Git, :get_or_create_checkout, fn _project, task -> {:ok, task.checkout_path} end)
@@ -142,7 +148,9 @@ defmodule Rail.Pipeline.Actions.StartTaskTest do
   } do
     %{id: issue_id} =
       issue =
-      %Issue{skipped_steps: [:product, :design, :architect]} |> Issue.tracker_changeset(attrs) |> Repo.insert!()
+      %Issue{origin: :form, skipped_steps: [:product, :design, :architect]}
+      |> Issue.tracker_changeset(attrs)
+      |> Repo.insert!()
 
     Phoenix.PubSub.subscribe(Rail.PubSub, "issues")
 
@@ -164,7 +172,9 @@ defmodule Rail.Pipeline.Actions.StartTaskTest do
   } do
     %{id: issue_id} =
       issue =
-      %Issue{skipped_steps: [:product, :design, :architect]} |> Issue.tracker_changeset(attrs) |> Repo.insert!()
+      %Issue{origin: :form, skipped_steps: [:product, :design, :architect]}
+      |> Issue.tracker_changeset(attrs)
+      |> Repo.insert!()
 
     Phoenix.PubSub.subscribe(Rail.PubSub, "issues")
 
@@ -191,7 +201,7 @@ defmodule Rail.Pipeline.Actions.StartTaskTest do
       %IssueStage{stage: :review}
     ]
 
-    %{id: issue_id} = issue = %Issue{stages: stages} |> Issue.tracker_changeset(attrs) |> Repo.insert!()
+    %{id: issue_id} = issue = %Issue{origin: :form, stages: stages} |> Issue.tracker_changeset(attrs) |> Repo.insert!()
 
     stub(Git, :get_or_create_checkout, fn _project, task -> {:ok, task.checkout_path} end)
     expect(Tools, :start_os_process, fn %Run{} = run, _argv -> {:ok, %OsProcess{task_id: run.task_id, run: run}} end)
@@ -208,7 +218,7 @@ defmodule Rail.Pipeline.Actions.StartTaskTest do
     starter: starter,
     teammate: %{id: teammate_id}
   } do
-    %{id: issue_id} = issue = %Issue{} |> Issue.tracker_changeset(attrs) |> Repo.insert!()
+    %{id: issue_id} = issue = %Issue{origin: :form} |> Issue.tracker_changeset(attrs) |> Repo.insert!()
     issue = issue |> Ecto.Changeset.change(owner_user_id: teammate_id) |> Repo.update!()
     Phoenix.PubSub.subscribe(Rail.PubSub, "issues")
 
@@ -227,7 +237,7 @@ defmodule Rail.Pipeline.Actions.StartTaskTest do
     starter: %{id: starter_id} = starter,
     teammate: teammate
   } do
-    issue = %Issue{} |> Issue.tracker_changeset(attrs) |> Repo.insert!()
+    issue = %Issue{origin: :form} |> Issue.tracker_changeset(attrs) |> Repo.insert!()
 
     stub(Git, :get_or_create_checkout, fn _project, task -> {:ok, task.checkout_path} end)
     stub(Tools, :start_os_process, fn %Run{} = run, _argv -> {:ok, %OsProcess{task_id: run.task_id, run: run}} end)
@@ -245,7 +255,9 @@ defmodule Rail.Pipeline.Actions.StartTaskTest do
     teammate: teammate
   } do
     issue =
-      %Issue{skipped_steps: [:product, :design, :architect]} |> Issue.tracker_changeset(attrs) |> Repo.insert!()
+      %Issue{origin: :form, skipped_steps: [:product, :design, :architect]}
+      |> Issue.tracker_changeset(attrs)
+      |> Repo.insert!()
 
     stub(Git, :get_or_create_checkout, fn _project, task -> {:ok, task.checkout_path} end)
     stub(Tools, :start_os_process, fn %Run{} = run, _argv -> {:ok, %OsProcess{task_id: run.task_id, run: run}} end)
@@ -261,7 +273,7 @@ defmodule Rail.Pipeline.Actions.StartTaskTest do
     project: project,
     attrs: attrs
   } do
-    issue = %Issue{} |> Issue.tracker_changeset(attrs) |> Repo.insert!()
+    issue = %Issue{origin: :form} |> Issue.tracker_changeset(attrs) |> Repo.insert!()
 
     {:ok, unlinked} =
       Users.register_oauth_user(%{github_id: "gh_st_none", login: "st-none", email: "st-none@example.com"})
@@ -297,7 +309,7 @@ defmodule Rail.Pipeline.Actions.StartTaskTest do
     for {skipped_steps, number} <- [{[], 1}, {[:product, :design, :architect], 2}] do
       %{id: issue_id} =
         issue =
-        %Issue{skipped_steps: skipped_steps}
+        %Issue{origin: :form, skipped_steps: skipped_steps}
         |> Issue.tracker_changeset(%{attrs | identifier: "STK-1#{number}"})
         |> Repo.insert!()
 
@@ -317,7 +329,9 @@ defmodule Rail.Pipeline.Actions.StartTaskTest do
     starter: starter
   } do
     issue =
-      %Issue{skipped_steps: [:product, :design, :architect]} |> Issue.tracker_changeset(attrs) |> Repo.insert!()
+      %Issue{origin: :form, skipped_steps: [:product, :design, :architect]}
+      |> Issue.tracker_changeset(attrs)
+      |> Repo.insert!()
 
     expect(Git, :get_or_create_checkout, fn _project, task ->
       {:ok, _theirs} = Pipeline.create_task(Repo.preload(issue, :project), :engineer)
@@ -334,7 +348,7 @@ defmodule Rail.Pipeline.Actions.StartTaskTest do
   end
 
   test "a project the person cannot access is refused and nothing starts", %{attrs: attrs} do
-    issue = %Issue{} |> Issue.tracker_changeset(attrs) |> Repo.insert!()
+    issue = %Issue{origin: :form} |> Issue.tracker_changeset(attrs) |> Repo.insert!()
     reject(Git, :get_or_create_checkout, 2)
 
     assert {:error, :not_found} = Pipeline.start_task(user_scope(project_ids: []), issue)
@@ -353,7 +367,7 @@ defmodule Rail.Pipeline.Actions.StartTaskTest do
       %IssueStage{stage: :review}
     ]
 
-    issue = %Issue{stages: stages} |> Issue.tracker_changeset(attrs) |> Repo.insert!()
+    issue = %Issue{origin: :form, stages: stages} |> Issue.tracker_changeset(attrs) |> Repo.insert!()
     {:ok, %Role{id: engineer_id}} = Roles.get_role(project_id: project.id, stage: :engineer)
 
     stub(Git, :get_or_create_checkout, fn _project, task -> {:ok, task.checkout_path} end)

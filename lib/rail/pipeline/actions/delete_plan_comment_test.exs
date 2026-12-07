@@ -15,7 +15,9 @@ defmodule Rail.Pipeline.Actions.DeletePlanCommentTest do
 
     {:ok, role} = Roles.get_role(project_id: project.id, stage: :plan)
 
-    {:ok, issue} = Issues.create_issue(system_scope(), project, %{title: "Issue", description: "Plan Comments"})
+    {:ok, issue} =
+      Issues.create_issue(system_scope(), project, %{origin: :form, title: "Issue", description: "Plan Comments"})
+
     {:ok, task} = Pipeline.create_task(issue, :plan)
     checkout_path = Path.join(System.tmp_dir!(), "rail_dpc_wt_#{System.unique_integer([:positive])}")
     Enum.each([checkout_path, checkout_path <> ".git"], &File.mkdir_p!/1)

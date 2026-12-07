@@ -6,7 +6,9 @@ defmodule Rail.Pipeline.Actions.FileFindingIssuesTest do
   alias Rail.Pipeline.Schemas.Finding
 
   setup %{project: project} do
-    {:ok, issue} = Issues.create_issue(system_scope(), project, %{title: "Issue", description: "File Finding Issues"})
+    {:ok, %{id: reviewed_id} = issue} =
+      Issues.create_issue(system_scope(), project, %{origin: :form, title: "Issue", description: "File Finding Issues"})
+
     {:ok, task} = Pipeline.create_task(issue, :review)
     task = Repo.preload(task, [:issue, :project])
     on_exit(fn -> File.rm_rf(task.scratch_path) end)
@@ -32,13 +34,14 @@ defmodule Rail.Pipeline.Actions.FileFindingIssuesTest do
     {:ok, first} = Pipeline.decide_finding(system_scope(), first, :new_issue)
     {:ok, second} = Pipeline.decide_finding(system_scope(), second, :new_issue)
 
-    %{task: task, first: first, second: second}
+    %{task: task, first: first, second: second, reviewed_id: reviewed_id}
   end
 
-  test "files one issue per finding, oldest first, and a second filing of the same findings files none", %{
+  test "files one issue per finding, oldest first, each naming the reviewed ticket, and a second filing files none", %{
     task: %{id: task_id} = task,
     first: first,
-    second: second
+    second: second,
+    reviewed_id: reviewed_id
   } do
     Phoenix.PubSub.subscribe(Rail.PubSub, "outputs:#{task_id}")
 
@@ -50,10 +53,15 @@ defmodule Rail.Pipeline.Actions.FileFindingIssuesTest do
                   identifier: "TST-" <> _first,
                   number: first_number,
                   title: "The branch overflows",
-                  state: :todo
+                  state: :todo,
+                  origin: :review,
+                  origin_issue_id: ^reviewed_id
                 }
               },
-              %Finding{key: "resort", issue: %{number: second_number, title: "The list re-sorts", state: :todo}}
+              %Finding{
+                key: "resort",
+                issue: %{number: second_number, title: "The list re-sorts", state: :todo, origin_issue_id: ^reviewed_id}
+              }
             ]} = Pipeline.file_finding_issues(system_scope(), task, [second, first])
 
     assert first_number < second_number

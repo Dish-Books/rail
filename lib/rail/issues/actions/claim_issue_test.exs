@@ -22,7 +22,7 @@ defmodule Rail.Issues.Actions.ClaimIssueTest do
         default_branch: "main"
       })
 
-    {:ok, issue} = Issues.create_issue(system_scope(), project, %{title: "Up for grabs"})
+    {:ok, issue} = Issues.create_issue(system_scope(), project, %{origin: :form, title: "Up for grabs"})
 
     [claimer, rival] =
       Enum.map(["claimer", "rival"], fn login ->

@@ -23,7 +23,7 @@ defmodule Rail.Pipeline.Actions.EnsurePlatformSetupTest do
       |> Repo.insert!()
 
     issue =
-      %Issue{}
+      %Issue{origin: :form}
       |> Issue.changeset(%{project_id: project.id, identifier: "EPS-1", title: "Setup", state: :todo})
       |> Repo.insert!()
 

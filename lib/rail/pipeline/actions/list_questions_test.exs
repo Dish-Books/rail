@@ -18,7 +18,8 @@ defmodule Rail.Pipeline.Actions.ListQuestionsTest do
         {stage, role}
       end)
 
-    {:ok, issue} = Issues.create_issue(system_scope(), project, %{title: "Issue", description: "List Questions Issue"})
+    {:ok, issue} =
+      Issues.create_issue(system_scope(), project, %{origin: :form, title: "Issue", description: "List Questions Issue"})
 
     {:ok, task} = Pipeline.create_task(issue, :plan)
 

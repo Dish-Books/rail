@@ -12,7 +12,11 @@ defmodule Rail.Issues.Actions.WriteTestScenariosTest do
     stub(Git, :read_merged_change, fn _project, "3c9a1f0e2b" -> {:ok, "commit 3c9a1f0e2b\n+six icons\n"} end)
 
     {:ok, issue} =
-      Issues.create_issue(system_scope(), project, %{title: "Export keeps icons", description: "Six icons fit."})
+      Issues.create_issue(system_scope(), project, %{
+        origin: :form,
+        title: "Export keeps icons",
+        description: "Six icons fit."
+      })
 
     {:ok, done} = Issues.set_issue_status(system_scope(), issue, %{id: "done", name: "Done", state: :done})
     {:ok, earlier} = Issues.add_testing_scenario(system_scope(), done, "Kept from before")
@@ -203,7 +207,7 @@ defmodule Rail.Issues.Actions.WriteTestScenariosTest do
         default_branch: "main"
       })
 
-    {:ok, other} = Issues.create_issue(system_scope(), bare, %{title: "No QA"})
+    {:ok, other} = Issues.create_issue(system_scope(), bare, %{origin: :form, title: "No QA"})
     {:ok, other} = Issues.request_test_scenarios(other, "3c9a1f0e2b")
 
     assert :ok = Issues.write_test_scenarios(other, "3c9a1f0e2b")

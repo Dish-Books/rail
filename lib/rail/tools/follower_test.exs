@@ -39,7 +39,7 @@ defmodule Rail.Tools.FollowerTest do
     File.mkdir_p!(tmp_dir)
 
     issue =
-      %Issue{}
+      %Issue{origin: :form}
       |> Issue.changeset(%{
         project_id: project.id,
         identifier: "FOL-#{System.unique_integer([:positive])}",
@@ -543,7 +543,9 @@ defmodule Rail.Tools.FollowerTest do
         stage: :engineer
       })
 
-    {:ok, issue} = Issues.create_issue(system_scope(), project, %{title: "Issue", description: "Task 12505"})
+    {:ok, issue} =
+      Issues.create_issue(system_scope(), project, %{origin: :form, title: "Issue", description: "Task 12505"})
+
     {:ok, task} = Pipeline.create_task(issue, :plan)
     {:ok, task} = Pipeline.update_task(task, %{stage: :engineer})
 

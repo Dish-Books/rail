@@ -18,7 +18,9 @@ defmodule Rail.Pipeline.Actions.TimeOutCoderabbitReviewTest do
     on_exit(fn -> File.rm_rf(scratch) end)
     stub(Git, :branch_fingerprint, fn _path -> %{head_sha: String.duplicate("e", 40), dirty_digest: "clean"} end)
 
-    {:ok, issue} = Issues.create_issue(system_scope(), project, %{title: "Issue", description: "CodeRabbit timeout"})
+    {:ok, issue} =
+      Issues.create_issue(system_scope(), project, %{origin: :form, title: "Issue", description: "CodeRabbit timeout"})
+
     {:ok, task} = Pipeline.create_task(issue, :review)
 
     {:ok, task} =

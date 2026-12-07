@@ -21,7 +21,7 @@ defmodule Rail.Issues.Schemas.IssueTest do
       project_id: "prj_test_123"
     }
 
-    changeset = Issue.changeset(%Issue{}, attrs)
+    changeset = Issue.changeset(%Issue{origin: :form}, attrs)
     assert changeset.valid?
     assert get_field(changeset, :project_id) == "prj_test_123"
     assert get_field(changeset, :state) == :in_progress
@@ -29,7 +29,7 @@ defmodule Rail.Issues.Schemas.IssueTest do
   end
 
   test "validates required fields" do
-    changeset = Issue.changeset(%Issue{}, %{})
+    changeset = Issue.changeset(%Issue{origin: :form}, %{})
 
     refute changeset.valid?
     errors = errors_on(changeset)
@@ -48,7 +48,7 @@ defmodule Rail.Issues.Schemas.IssueTest do
       state: :todo
     }
 
-    changeset = Issue.changeset(%Issue{}, attrs)
+    changeset = Issue.changeset(%Issue{origin: :form}, attrs)
     assert changeset.valid?
     assert get_field(changeset, :project_id) == "prj_from_attrs"
   end
@@ -71,12 +71,12 @@ defmodule Rail.Issues.Schemas.IssueTest do
       project_id: project_id
     }
 
-    changeset = Issue.changeset(%Issue{}, issue_attrs)
+    changeset = Issue.changeset(%Issue{origin: :form}, issue_attrs)
 
     assert {:ok, %Issue{id: "iss_" <> _id, project_id: ^project_id}} =
              Repo.insert(changeset)
 
-    duplicate_changeset = Issue.changeset(%Issue{}, issue_attrs)
+    duplicate_changeset = Issue.changeset(%Issue{origin: :form}, issue_attrs)
     assert {:error, failed_changeset} = Repo.insert(duplicate_changeset)
     assert errors_on(failed_changeset)[:number] == ["has already been taken"]
   end
@@ -93,7 +93,7 @@ defmodule Rail.Issues.Schemas.IssueTest do
     assert %{
              priority: ["is invalid"],
              state: ["is invalid"]
-           } = errors_on(Issue.changeset(%Issue{}, attrs))
+           } = errors_on(Issue.changeset(%Issue{origin: :form}, attrs))
   end
 
   describe "enums, labels, and helper functions" do
@@ -288,7 +288,7 @@ defmodule Rail.Issues.Schemas.IssueTest do
 
     test "a ticket cannot be left with no testing state", %{project: project} do
       issue =
-        %Issue{}
+        %Issue{origin: :form}
         |> Issue.tracker_changeset(%{
           project_id: project.id,
           identifier: "NT-1",
@@ -362,9 +362,9 @@ defmodule Rail.Issues.Schemas.IssueTest do
       attrs = %{cycle_id: "cyc_1", parent_id: "iss_parent"}
 
       assert %{changes: %{cycle_id: "cyc_1", parent_id: "iss_parent"}} =
-               Issue.tracker_changeset(%Issue{}, attrs)
+               Issue.tracker_changeset(%Issue{origin: :form}, attrs)
 
-      assert %{changes: changes} = Issue.changeset(%Issue{}, attrs)
+      assert %{changes: changes} = Issue.changeset(%Issue{origin: :form}, attrs)
       refute Map.has_key?(changes, :cycle_id)
       refute Map.has_key?(changes, :parent_id)
     end

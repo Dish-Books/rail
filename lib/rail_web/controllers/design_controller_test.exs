@@ -15,7 +15,9 @@ defmodule RailWeb.DesignControllerTest do
 
     {:ok, user} = Users.update_user(system_scope(), user, %{project_ids: [project.id]})
 
-    {:ok, issue} = Issues.create_issue(system_scope(), project, %{title: "Issue", description: "Design Controller"})
+    {:ok, issue} =
+      Issues.create_issue(system_scope(), project, %{origin: :form, title: "Issue", description: "Design Controller"})
+
     {:ok, task} = Pipeline.create_task(issue, :plan)
     bucket = stub_bucket()
     put_design(task, [%{key: "cards", title: "Cards", html: "<h1>Cards</h1>"}], bucket: bucket)

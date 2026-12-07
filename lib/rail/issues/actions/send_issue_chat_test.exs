@@ -11,7 +11,7 @@ defmodule Rail.Issues.Actions.SendIssueChatTest do
   alias Rail.Users
 
   setup %{project: project} do
-    {:ok, issue} = Issues.create_issue(system_scope(), project, %{title: "Up next lists waiting tasks"})
+    {:ok, issue} = Issues.create_issue(system_scope(), project, %{origin: :form, title: "Up next lists waiting tasks"})
     unique = System.unique_integer([:positive])
 
     {:ok, user} =

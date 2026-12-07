@@ -57,18 +57,24 @@ defmodule RailWeb.Mcp.Tools.ListTasksTest do
     scope: scope
   } do
     {:ok, %{identifier: mine} = issue} =
-      Issues.create_issue(system_scope(), local, %{title: "Mine at Review", owner_user_id: user.id})
+      Issues.create_issue(system_scope(), local, %{origin: :form, title: "Mine at Review", owner_user_id: user.id})
 
     {:ok, %Task{branch_name: branch} = task} = Pipeline.create_task(issue, :review)
     {:ok, _opened} = Pipeline.update_task(task, %{pr_number: 7, pr_url: "https://github.com/example/pull/7"})
 
     {:ok, implementing} =
-      Issues.create_issue(system_scope(), local, %{title: "Mine at Implement", owner_user_id: user.id})
+      Issues.create_issue(system_scope(), local, %{origin: :form, title: "Mine at Implement", owner_user_id: user.id})
 
     {:ok, _task} = Pipeline.create_task(implementing, :engineer)
-    {:ok, theirs} = Issues.create_issue(system_scope(), local, %{title: "Theirs", owner_user_id: teammate.id})
+
+    {:ok, theirs} =
+      Issues.create_issue(system_scope(), local, %{origin: :form, title: "Theirs", owner_user_id: teammate.id})
+
     {:ok, _task} = Pipeline.create_task(theirs, :review)
-    {:ok, out_of_reach} = Issues.create_issue(system_scope(), hidden, %{title: "Hidden", owner_user_id: user.id})
+
+    {:ok, out_of_reach} =
+      Issues.create_issue(system_scope(), hidden, %{origin: :form, title: "Hidden", owner_user_id: user.id})
+
     {:ok, _task} = Pipeline.create_task(out_of_reach, :review)
 
     assert {:ok,
@@ -95,10 +101,10 @@ defmodule RailWeb.Mcp.Tools.ListTasksTest do
     hidden: hidden,
     scope: scope
   } do
-    {:ok, %{identifier: older} = first} = Issues.create_issue(system_scope(), local, %{title: "Older"})
+    {:ok, %{identifier: older} = first} = Issues.create_issue(system_scope(), local, %{origin: :form, title: "Older"})
     {:ok, split} = Pipeline.create_task(first, :plan)
     {:ok, _split} = Pipeline.update_task(split, %{stage: :split})
-    {:ok, %{identifier: newer} = second} = Issues.create_issue(system_scope(), local, %{title: "Newer"})
+    {:ok, %{identifier: newer} = second} = Issues.create_issue(system_scope(), local, %{origin: :form, title: "Newer"})
     {:ok, %Task{branch_name: branch}} = Pipeline.create_task(second, :engineer)
 
     assert {:ok,
@@ -128,7 +134,7 @@ defmodule RailWeb.Mcp.Tools.ListTasksTest do
     {:ok, engineer} = Roles.get_role(project_id: local.id, stage: :engineer)
 
     {:ok, %{identifier: asking_key} = asking_issue} =
-      Issues.create_issue(system_scope(), local, %{title: "Three questions", owner_user_id: user.id})
+      Issues.create_issue(system_scope(), local, %{origin: :form, title: "Three questions", owner_user_id: user.id})
 
     {:ok, %Task{id: asking_id} = asking} = Pipeline.create_task(asking_issue, :plan)
 
@@ -144,7 +150,7 @@ defmodule RailWeb.Mcp.Tools.ListTasksTest do
     {:ok, _parked} = Pipeline.update_run(asking_run, %{status: :blocked_on_input})
 
     {:ok, %{identifier: planned_key} = planned_issue} =
-      Issues.create_issue(system_scope(), local, %{title: "Plan to review", owner_user_id: user.id})
+      Issues.create_issue(system_scope(), local, %{origin: :form, title: "Plan to review", owner_user_id: user.id})
 
     {:ok, %Task{id: planned_id} = planned} = Pipeline.create_task(planned_issue, :plan)
 
@@ -158,7 +164,7 @@ defmodule RailWeb.Mcp.Tools.ListTasksTest do
       })
 
     {:ok, %{identifier: failed_key} = failed_issue} =
-      Issues.create_issue(system_scope(), local, %{title: "Engineer failed", owner_user_id: user.id})
+      Issues.create_issue(system_scope(), local, %{origin: :form, title: "Engineer failed", owner_user_id: user.id})
 
     {:ok, %Task{id: failed_id} = failed} = Pipeline.create_task(failed_issue, :engineer)
 
@@ -172,7 +178,7 @@ defmodule RailWeb.Mcp.Tools.ListTasksTest do
       })
 
     {:ok, %{identifier: working_key} = working_issue} =
-      Issues.create_issue(system_scope(), local, %{title: "Still working", owner_user_id: user.id})
+      Issues.create_issue(system_scope(), local, %{origin: :form, title: "Still working", owner_user_id: user.id})
 
     {:ok, working} = Pipeline.create_task(working_issue, :engineer)
 
@@ -180,14 +186,16 @@ defmodule RailWeb.Mcp.Tools.ListTasksTest do
       Pipeline.create_run(%{task_id: working.id, role_id: engineer.id, status: :running, started_at: now})
 
     {:ok, theirs_issue} =
-      Issues.create_issue(system_scope(), local, %{title: "Theirs", owner_user_id: teammate.id})
+      Issues.create_issue(system_scope(), local, %{origin: :form, title: "Theirs", owner_user_id: teammate.id})
 
     {:ok, theirs} = Pipeline.create_task(theirs_issue, :engineer)
 
     {:ok, _failed} =
       Pipeline.create_run(%{task_id: theirs.id, role_id: engineer.id, status: :failed, error: "Boom", started_at: now})
 
-    {:ok, hidden_issue} = Issues.create_issue(system_scope(), hidden, %{title: "Hidden", owner_user_id: user.id})
+    {:ok, hidden_issue} =
+      Issues.create_issue(system_scope(), hidden, %{origin: :form, title: "Hidden", owner_user_id: user.id})
+
     {:ok, hidden_task} = Pipeline.create_task(hidden_issue, :engineer)
     {:ok, hidden_engineer} = Roles.get_role(project_id: hidden.id, stage: :engineer)
 
@@ -250,7 +258,9 @@ defmodule RailWeb.Mcp.Tools.ListTasksTest do
   end
 
   test "with waiting and nothing waiting on me, the list is empty", %{local: local, user: user, scope: scope} do
-    {:ok, issue} = Issues.create_issue(system_scope(), local, %{title: "Not started", owner_user_id: user.id})
+    {:ok, issue} =
+      Issues.create_issue(system_scope(), local, %{origin: :form, title: "Not started", owner_user_id: user.id})
+
     {:ok, _task} = Pipeline.create_task(issue, :engineer)
 
     assert {:ok, %{"tasks" => []}} = call_mcp_tool(scope, "list_tasks", %{"waiting" => true, "assignee" => "me"})

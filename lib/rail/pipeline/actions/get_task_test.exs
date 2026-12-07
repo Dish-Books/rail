@@ -15,7 +15,8 @@ defmodule Rail.Pipeline.Actions.GetTaskTest do
 
     {:ok, backend} = Rail.Tools.create_backend(scope, %{name: :claude, executable_path: "/usr/bin/true"})
 
-    {:ok, issue} = Issues.create_issue(system_scope(), project, %{title: "Issue", description: "Get Task Issue"})
+    {:ok, issue} =
+      Issues.create_issue(system_scope(), project, %{origin: :form, title: "Issue", description: "Get Task Issue"})
 
     {:ok, task} = Pipeline.create_task(issue, :plan)
 

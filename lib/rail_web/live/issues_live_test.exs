@@ -157,7 +157,7 @@ defmodule RailWeb.IssuesLiveTest do
 
     authed_conn = log_in_user(conn, user)
 
-    {:ok, issue} = Issues.create_issue(system_scope(), project, %{title: "Demo title"})
+    {:ok, issue} = Issues.create_issue(system_scope(), project, %{origin: :form, title: "Demo title"})
 
     {:ok, issue} =
       Issues.update_issue(issue, %{
@@ -205,7 +205,7 @@ defmodule RailWeb.IssuesLiveTest do
 
     authed_conn = log_in_user(conn, user)
 
-    {:ok, issue_urgent} = Issues.create_issue(system_scope(), project, %{title: "Urgent issue"})
+    {:ok, issue_urgent} = Issues.create_issue(system_scope(), project, %{origin: :form, title: "Urgent issue"})
 
     {:ok, issue_urgent} =
       Issues.update_issue(issue_urgent, %{
@@ -213,7 +213,7 @@ defmodule RailWeb.IssuesLiveTest do
         state: :todo
       })
 
-    {:ok, issue_high_1} = Issues.create_issue(system_scope(), project, %{title: "High issue 1"})
+    {:ok, issue_high_1} = Issues.create_issue(system_scope(), project, %{origin: :form, title: "High issue 1"})
 
     {:ok, issue_high_1} =
       Issues.update_issue(issue_high_1, %{
@@ -221,7 +221,7 @@ defmodule RailWeb.IssuesLiveTest do
         state: :todo
       })
 
-    {:ok, issue_high_2} = Issues.create_issue(system_scope(), project, %{title: "High issue 2"})
+    {:ok, issue_high_2} = Issues.create_issue(system_scope(), project, %{origin: :form, title: "High issue 2"})
 
     {:ok, issue_high_2} =
       Issues.update_issue(issue_high_2, %{
@@ -229,7 +229,7 @@ defmodule RailWeb.IssuesLiveTest do
         state: :todo
       })
 
-    {:ok, issue_low} = Issues.create_issue(system_scope(), project, %{title: "Low issue"})
+    {:ok, issue_low} = Issues.create_issue(system_scope(), project, %{origin: :form, title: "Low issue"})
 
     {:ok, issue_low} =
       Issues.update_issue(issue_low, %{
@@ -285,7 +285,7 @@ defmodule RailWeb.IssuesLiveTest do
       })
 
     mine =
-      %Issue{}
+      %Issue{origin: :form}
       |> Issue.changeset(%{
         project_id: project.id,
         identifier: "MIN-1",
@@ -296,7 +296,7 @@ defmodule RailWeb.IssuesLiveTest do
       |> Repo.insert!()
 
     theirs =
-      %Issue{}
+      %Issue{origin: :form}
       |> Issue.changeset(%{
         project_id: project.id,
         identifier: "MIN-2",
@@ -340,7 +340,7 @@ defmodule RailWeb.IssuesLiveTest do
 
     [here, hidden] =
       for {project_id, n} <- [{project.id, 1}, {other_id, 2}] do
-        %Issue{}
+        %Issue{origin: :form}
         |> Issue.changeset(%{
           project_id: project_id,
           identifier: "GRA-#{n}",
@@ -383,7 +383,7 @@ defmodule RailWeb.IssuesLiveTest do
 
     [opened, filed] =
       for {workflow_id, n} <- [{workflow.id, 1}, {nil, 2}] do
-        %Issue{}
+        %Issue{origin: :form}
         |> Issue.tracker_changeset(%{
           project_id: project.id,
           workflow_id: workflow_id,
@@ -421,14 +421,14 @@ defmodule RailWeb.IssuesLiveTest do
 
     authed_conn = log_in_user(conn, user)
 
-    {:ok, active_issue} = Issues.create_issue(system_scope(), project, %{title: "Active task"})
+    {:ok, active_issue} = Issues.create_issue(system_scope(), project, %{origin: :form, title: "Active task"})
 
     {:ok, active_issue} =
       Issues.update_issue(active_issue, %{
         state: :in_progress
       })
 
-    {:ok, done_issue} = Issues.create_issue(system_scope(), project, %{title: "Done task"})
+    {:ok, done_issue} = Issues.create_issue(system_scope(), project, %{origin: :form, title: "Done task"})
 
     {:ok, done_issue} =
       Issues.update_issue(done_issue, %{
@@ -436,7 +436,7 @@ defmodule RailWeb.IssuesLiveTest do
       })
 
     duplicate_issue =
-      %Issue{}
+      %Issue{origin: :form}
       |> Issue.tracker_changeset(%{
         project_id: project.id,
         identifier: "FIN-3",
@@ -475,7 +475,7 @@ defmodule RailWeb.IssuesLiveTest do
       })
 
     issue =
-      %Issue{}
+      %Issue{origin: :form}
       |> Issue.tracker_changeset(%{
         project_id: project.id,
         identifier: "FIN-4",
@@ -504,7 +504,7 @@ defmodule RailWeb.IssuesLiveTest do
 
     authed_conn = log_in_user(conn, user)
 
-    {:ok, issue} = Issues.create_issue(system_scope(), project, %{title: "Bring local feature"})
+    {:ok, issue} = Issues.create_issue(system_scope(), project, %{origin: :form, title: "Bring local feature"})
 
     {:ok, issue} =
       Issues.update_issue(issue, %{
@@ -539,7 +539,9 @@ defmodule RailWeb.IssuesLiveTest do
       %IssueStage{stage: :review}
     ]
 
-    {:ok, issue} = Issues.create_issue(system_scope(), project, %{title: "Dependency updates", stages: stages})
+    {:ok, issue} =
+      Issues.create_issue(system_scope(), project, %{origin: :form, title: "Dependency updates", stages: stages})
+
     {:ok, issue} = Issues.update_issue(issue, %{state: :in_progress})
     {:ok, task} = Pipeline.create_task(issue, {:custom, "License check"})
     on_exit(fn -> File.rm_rf(task.scratch_path) end)
@@ -568,13 +570,13 @@ defmodule RailWeb.IssuesLiveTest do
 
     authed_conn = log_in_user(conn, user)
 
-    {:ok, parent_issue} = Issues.create_issue(system_scope(), project, %{title: "Work on ISW-1"})
+    {:ok, parent_issue} = Issues.create_issue(system_scope(), project, %{origin: :form, title: "Work on ISW-1"})
     {:ok, parent} = Pipeline.create_task(parent_issue, :split)
     parent = Repo.preload(parent, [:issue, :project])
 
     [%{issue: first_issue}, %{issue: waiting_issue}] =
       for {{identifier, builds_on}, number} <- Enum.with_index([{"ISW-2", []}, {"ISW-3", [1]}], 1) do
-        attrs = %{title: "Child #{identifier}", parent: parent_issue}
+        attrs = %{origin: :form, title: "Child #{identifier}", parent: parent_issue}
         {:ok, issue} = Issues.create_issue(system_scope(), project, attrs)
 
         {:ok, child} =
@@ -603,7 +605,7 @@ defmodule RailWeb.IssuesLiveTest do
         admin: true
       })
 
-    {:ok, issue} = Issues.create_issue(system_scope(), project, %{title: "Retry after failure"})
+    {:ok, issue} = Issues.create_issue(system_scope(), project, %{origin: :form, title: "Retry after failure"})
     {:ok, issue} = Issues.update_issue(issue, %{state: :todo})
     {:ok, task} = Pipeline.create_task(issue, :review)
     {:ok, lead} = Roles.get_role(project_id: project.id, stage: :review_lead)
@@ -641,7 +643,7 @@ defmodule RailWeb.IssuesLiveTest do
         admin: true
       })
 
-    {:ok, issue} = Issues.create_issue(system_scope(), project, %{title: "Findings to rule"})
+    {:ok, issue} = Issues.create_issue(system_scope(), project, %{origin: :form, title: "Findings to rule"})
     {:ok, issue} = Issues.update_issue(issue, %{state: :todo})
     {:ok, task} = Pipeline.create_task(issue, :review)
     on_exit(fn -> File.rm_rf(task.scratch_path) end)
@@ -672,7 +674,7 @@ defmodule RailWeb.IssuesLiveTest do
         admin: true
       })
 
-    {:ok, issue} = Issues.create_issue(system_scope(), project, %{title: "Finished review"})
+    {:ok, issue} = Issues.create_issue(system_scope(), project, %{origin: :form, title: "Finished review"})
     {:ok, issue} = Issues.update_issue(issue, %{state: :todo})
     {:ok, task} = Pipeline.create_task(issue, :review)
     on_exit(fn -> File.rm_rf(task.scratch_path) end)
@@ -709,7 +711,7 @@ defmodule RailWeb.IssuesLiveTest do
     [oldest | _rest] =
       issues =
       Enum.map(1..51, fn n ->
-        %Issue{}
+        %Issue{origin: :form}
         |> Issue.changeset(%{
           project_id: project_id,
           identifier: "PAGE-#{n}",
@@ -810,7 +812,7 @@ defmodule RailWeb.IssuesLiveTest do
       stub(Issues, :get_statuses, fn _scope, _project -> {:ok, statuses} end)
 
       issue =
-        %Issue{}
+        %Issue{origin: :form}
         |> Issue.tracker_changeset(%{
           project_id: project.id,
           identifier: "STS-1",
@@ -857,7 +859,7 @@ defmodule RailWeb.IssuesLiveTest do
 
     test "a dimmed copy of a parent keeps its plain mark", %{conn: conn, project: project} do
       insert = fn identifier, attrs ->
-        %Issue{}
+        %Issue{origin: :form}
         |> Issue.tracker_changeset(
           Map.merge(
             %{
@@ -958,7 +960,7 @@ defmodule RailWeb.IssuesLiveTest do
       project: project
     } do
       low =
-        %Issue{}
+        %Issue{origin: :form}
         |> Issue.tracker_changeset(%{
           project_id: project.id,
           identifier: "BCK-1",
@@ -1068,7 +1070,7 @@ defmodule RailWeb.IssuesLiveTest do
       end
 
       insert = fn identifier, attrs ->
-        %Issue{}
+        %Issue{origin: :form}
         |> Issue.tracker_changeset(
           Map.merge(
             %{
@@ -2572,7 +2574,7 @@ defmodule RailWeb.IssuesLiveTest do
       end)
 
       insert = fn identifier, project_id, attrs ->
-        %Issue{}
+        %Issue{origin: :form}
         |> Issue.tracker_changeset(
           Map.merge(
             %{
@@ -2937,7 +2939,7 @@ defmodule RailWeb.IssuesLiveTest do
         })
 
       insert = fn identifier, attrs ->
-        %Issue{}
+        %Issue{origin: :form}
         |> Issue.tracker_changeset(
           Map.merge(
             %{
@@ -3024,10 +3026,11 @@ defmodule RailWeb.IssuesLiveTest do
           default_branch: "main"
         })
 
-      {:ok, %Issue{id: blocked_id} = blocked} = Issues.create_issue(system_scope(), local, %{title: "Waits"})
+      {:ok, %Issue{id: blocked_id} = blocked} =
+        Issues.create_issue(system_scope(), local, %{origin: :form, title: "Waits"})
 
       {:ok, %Issue{identifier: blocker_identifier} = blocker} =
-        Issues.create_issue(system_scope(), local, %{title: "Goes first"})
+        Issues.create_issue(system_scope(), local, %{origin: :form, title: "Goes first"})
 
       stub(Issues, :get_blockers, fn issues -> call_original(Issues, :get_blockers, [issues]) end)
 
@@ -3211,9 +3214,9 @@ defmodule RailWeb.IssuesLiveTest do
       :ok = Issues.close_cycle_day(~D[2026-11-10])
       stub(Date, :utc_today, fn -> ~D[2026-11-12] end)
       {:ok, %{cycles: [first | _later]}} = Issues.get_cycles(local)
-      {:ok, %{id: rolled_id} = rolled} = Issues.create_issue(system_scope(), local, %{title: "Rolls over"})
-      {:ok, %{id: merged_id} = merged} = Issues.create_issue(system_scope(), local, %{title: "Merges"})
-      {:ok, %{id: kept_id} = kept} = Issues.create_issue(system_scope(), local, %{title: "Stays"})
+      {:ok, %{id: rolled_id} = rolled} = Issues.create_issue(system_scope(), local, %{origin: :form, title: "Rolls over"})
+      {:ok, %{id: merged_id} = merged} = Issues.create_issue(system_scope(), local, %{origin: :form, title: "Merges"})
+      {:ok, %{id: kept_id} = kept} = Issues.create_issue(system_scope(), local, %{origin: :form, title: "Stays"})
       {:ok, task} = merged |> Repo.preload(:project) |> Pipeline.create_task(:engineer)
       in_progress = %{id: "in_progress", name: "In Progress", state: :in_progress}
       done = %{id: "done", name: "Done", state: :done}
@@ -3232,7 +3235,7 @@ defmodule RailWeb.IssuesLiveTest do
       {:ok, _merged} = Pipeline.update_task(task, %{stage: :merged, cleaned_up_at: DateTime.utc_now()})
       {:ok, _done} = Issues.set_issue_status(system_scope(), merged, done)
       {:ok, _reopened} = Issues.set_issue_status(system_scope(), kept, %{id: "todo", name: "Todo", state: :todo})
-      {:ok, %{id: loose_id}} = Issues.create_issue(system_scope(), local, %{title: "In no cycle"})
+      {:ok, %{id: loose_id}} = Issues.create_issue(system_scope(), local, %{origin: :form, title: "In no cycle"})
 
       {:ok, view, _html} = live(conn, ~p"/issues?finished=true")
       render_async(view)
@@ -3267,8 +3270,11 @@ defmodule RailWeb.IssuesLiveTest do
       stub(Date, :utc_today, fn -> ~D[2026-11-10] end)
       :ok = Issues.close_cycle_day(~D[2026-11-10])
       {:ok, %{cycles: [first, second | _later]}} = Issues.get_cycles(local)
-      {:ok, %{id: started_id} = started} = Issues.create_issue(system_scope(), local, %{title: "Started now"})
-      {:ok, %{id: planned_id} = planned} = Issues.create_issue(system_scope(), local, %{title: "Planned"})
+
+      {:ok, %{id: started_id} = started} =
+        Issues.create_issue(system_scope(), local, %{origin: :form, title: "Started now"})
+
+      {:ok, %{id: planned_id} = planned} = Issues.create_issue(system_scope(), local, %{origin: :form, title: "Planned"})
       {:ok, _planned} = Issues.set_issue_cycle(system_scope(), planned, first.id)
 
       {:ok, view, _html} = live(conn, ~p"/issues?cycle=1")

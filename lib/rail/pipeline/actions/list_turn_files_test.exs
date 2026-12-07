@@ -9,7 +9,9 @@ defmodule Rail.Pipeline.Actions.ListTurnFilesTest do
   alias Rail.Tools
 
   setup %{project: project} do
-    {:ok, issue} = Issues.create_issue(system_scope(), project, %{title: "Issue", description: "List Turn Files"})
+    {:ok, issue} =
+      Issues.create_issue(system_scope(), project, %{origin: :form, title: "Issue", description: "List Turn Files"})
+
     {:ok, task} = Pipeline.create_task(issue, :review)
     %{task: task, bucket: stub_bucket()}
   end

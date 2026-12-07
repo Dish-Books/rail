@@ -23,6 +23,7 @@ defmodule Rail.Pipeline.Actions.StartCustomStageRunTest do
 
     {:ok, issue} =
       Issues.create_issue(system_scope(), project, %{
+        origin: :form,
         title: "Dependency updates",
         description: "Update the dependencies.",
         stages: stages

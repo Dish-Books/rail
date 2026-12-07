@@ -12,7 +12,9 @@ defmodule Rail.Pipeline.Utils.SendBackRefusedPushTest do
   alias Rail.Tools.Schemas.OsProcess
 
   setup %{project: project} do
-    {:ok, issue} = Issues.create_issue(system_scope(), project, %{title: "Issue", description: "Send Back Push"})
+    {:ok, issue} =
+      Issues.create_issue(system_scope(), project, %{origin: :form, title: "Issue", description: "Send Back Push"})
+
     {:ok, task} = Pipeline.create_task(issue, :engineer)
     worktree = Path.join(task.scratch_path, "worktree")
     Enum.each([worktree, worktree <> ".git"], &File.mkdir_p!/1)

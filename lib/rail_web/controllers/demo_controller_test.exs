@@ -18,7 +18,9 @@ defmodule RailWeb.DemoControllerTest do
 
     {:ok, user} = Users.update_user(system_scope(), user, %{project_ids: [project.id]})
 
-    {:ok, issue} = Issues.create_issue(system_scope(), project, %{title: "Issue", description: "Demo Controller"})
+    {:ok, issue} =
+      Issues.create_issue(system_scope(), project, %{origin: :form, title: "Issue", description: "Demo Controller"})
+
     {:ok, task} = Pipeline.create_task(issue, :review)
     video = "tasks/#{task.id}/demo/web/demo.webm"
     Repo.insert!(%Demo{task_id: task.id, video: video})

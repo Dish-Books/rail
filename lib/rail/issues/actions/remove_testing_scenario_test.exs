@@ -18,7 +18,7 @@ defmodule Rail.Issues.Actions.RemoveTestingScenarioTest do
         default_branch: "main"
       })
 
-    {:ok, issue} = Issues.create_issue(system_scope(), project, %{title: "Export keeps icons"})
+    {:ok, issue} = Issues.create_issue(system_scope(), project, %{origin: :form, title: "Export keeps icons"})
     {:ok, waiting} = Issues.set_issue_status(system_scope(), issue, %{id: "done", name: "Done", state: :done})
     agent = TestingScenario.agent("Wrong guess")
     {:ok, written} = waiting |> Issue.testing_scenarios_changeset([agent], :agent) |> Repo.update()

@@ -21,8 +21,11 @@ defmodule RailWeb.Mcp.Tools.SearchIssuesTest do
   end
 
   test "returns the nearest tickets of one project", %{local: local, scope: scope} do
-    {:ok, %Issue{id: near_id, identifier: near}} = Issues.create_issue(system_scope(), local, %{title: "Rows wait"})
-    {:ok, %Issue{id: far_id, identifier: far}} = Issues.create_issue(system_scope(), local, %{title: "Colors"})
+    {:ok, %Issue{id: near_id, identifier: near}} =
+      Issues.create_issue(system_scope(), local, %{origin: :form, title: "Rows wait"})
+
+    {:ok, %Issue{id: far_id, identifier: far}} =
+      Issues.create_issue(system_scope(), local, %{origin: :form, title: "Colors"})
 
     for {id, components} <- [{near_id, [1.0]}, {far_id, [0.0, 1.0]}] do
       Repo.update_all(from(i in Issue, where: i.id == ^id), set: [embedding: Pgvector.new(vector(components))])

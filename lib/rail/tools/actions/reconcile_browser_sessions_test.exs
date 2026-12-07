@@ -13,7 +13,9 @@ defmodule Rail.Tools.Actions.ReconcileBrowserSessionsTest do
 
     scope = system_scope()
 
-    {:ok, issue} = Issues.create_issue(scope, project, %{title: "Issue", description: "Reconcile Browsers"})
+    {:ok, issue} =
+      Issues.create_issue(scope, project, %{origin: :form, title: "Issue", description: "Reconcile Browsers"})
+
     {:ok, task} = Pipeline.create_task(issue, :review)
     on_exit(fn -> File.rm_rf(task.scratch_path) end)
 

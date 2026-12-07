@@ -340,7 +340,8 @@ defmodule RailWeb.Components.CaptureIssueModal do
              id: socket.assigns.issue_id,
              title: title,
              description: description,
-             priority: priority
+             priority: priority,
+             origin: :form
            }) do
         {:ok, issue} -> {:noreply, assign(socket, :created, issue)}
         {:error, reason} -> {:noreply, assign(socket, :error, error_message(reason))}

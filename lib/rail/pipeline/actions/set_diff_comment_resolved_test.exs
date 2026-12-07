@@ -13,7 +13,9 @@ defmodule Rail.Pipeline.Actions.SetDiffCommentResolvedTest do
 
     {:ok, role} = Roles.get_role(project_id: project.id, stage: :engineer)
 
-    {:ok, issue} = Issues.create_issue(system_scope(), project, %{title: "Issue", description: "Diff Comments"})
+    {:ok, issue} =
+      Issues.create_issue(system_scope(), project, %{origin: :form, title: "Issue", description: "Diff Comments"})
+
     {:ok, task} = Pipeline.create_task(issue, :engineer)
     on_exit(fn -> File.rm_rf(task.scratch_path) end)
 

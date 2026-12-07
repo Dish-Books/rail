@@ -50,7 +50,7 @@ defmodule Rail.Projects.Actions.CreateProjectTest do
                default_branch: "main"
              })
 
-    {:ok, _issue} = Issues.create_issue(Scope.for_system(), project, %{title: "First"})
+    {:ok, _issue} = Issues.create_issue(Scope.for_system(), project, %{origin: :form, title: "First"})
 
     assert {:error, changeset} = Projects.update_project(Scope.for_system(), project, %{key: "#{key}x"})
     assert %{key: ["cannot change once the project has issues"]} = errors_on(changeset)

@@ -30,7 +30,7 @@ defmodule RailWeb.TriageLiveTest do
     %{workspace: workspace, channel: channel} = connect_slack_channel(project, users: %{"U_PRIYA" => "Priya Natarajan"})
 
     {:ok, %Issue{identifier: tracked} = existing} =
-      Issues.create_issue(system_scope(), project, %{title: "Ruling a finding scrolls the list to the top"})
+      Issues.create_issue(system_scope(), project, %{origin: :form, title: "Ruling a finding scrolls the list to the top"})
 
     {:ok, thread} =
       Triage.handle_slack_event(

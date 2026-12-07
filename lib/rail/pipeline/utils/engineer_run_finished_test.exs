@@ -18,7 +18,7 @@ defmodule Rail.Pipeline.Utils.EngineerRunFinishedTest do
 
     {:ok, role} = Roles.get_role(project_id: project.id, stage: :engineer)
 
-    {:ok, issue} = Issues.create_issue(scope, project, %{title: "Issue", description: "Engineer Finished"})
+    {:ok, issue} = Issues.create_issue(scope, project, %{origin: :form, title: "Issue", description: "Engineer Finished"})
     {:ok, task} = Pipeline.create_task(issue, :engineer)
     checkout_path = Path.join(task.scratch_path, "worktree")
     Enum.each([checkout_path, checkout_path <> ".git"], &File.mkdir_p!/1)

@@ -49,7 +49,9 @@ defmodule Rail.Pipeline.Actions.StartPlanTest do
   setup %{project: project} do
     {:ok, plan_role} = Roles.get_role(project_id: project.id, stage: :plan)
 
-    {:ok, issue} = Issues.create_issue(system_scope(), project, %{title: "Issue", description: "The raw ask."})
+    {:ok, issue} =
+      Issues.create_issue(system_scope(), project, %{origin: :form, title: "Issue", description: "The raw ask."})
+
     {:ok, task} = Pipeline.create_task(issue, :plan)
     on_exit(fn -> File.rm_rf(task.scratch_path) end)
     checkout_path = Path.join(task.scratch_path, "worktree")
