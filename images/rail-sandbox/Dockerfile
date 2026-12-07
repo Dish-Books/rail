@@ -44,7 +44,7 @@ RUN groupadd -g 1000 rail && \
 
 ENV DISABLE_AUTOUPDATER=1
 
-ARG MISE_VERSION=v2026.12.0
+ARG MISE_VERSION=v2026.12.5
 RUN curl -fsSL https://mise.run | MISE_VERSION="${MISE_VERSION}" MISE_INSTALL_PATH=/usr/local/bin/mise sh \
   && mkdir -p /opt/mise /etc/mise /workspace \
   && chown rail:rail /opt/mise /workspace \
