@@ -163,13 +163,21 @@ defmodule Rail.Slack.ClientTest do
       assert {:ok, "png-bytes"} = Slack.download_file(workspace, url)
     end
 
-    test "a page that is not an image is an error, as Slack answers an app without files:read", %{
+    test "hands back a video's bytes too", %{workspace: workspace, url: url} do
+      Req.Test.expect(Slack, fn conn ->
+        conn |> Plug.Conn.put_resp_content_type("video/quicktime", nil) |> Plug.Conn.send_resp(200, "mov-bytes")
+      end)
+
+      assert {:ok, "mov-bytes"} = Slack.download_file(workspace, url)
+    end
+
+    test "a page that is neither an image nor a video is an error, as Slack answers an app without files:read", %{
       workspace: workspace,
       url: url
     } do
       Req.Test.expect(Slack, &Req.Test.html(&1, "<html>Sign in to Slack</html>"))
 
-      assert {:error, {:slack_error, :not_an_image}} = Slack.download_file(workspace, url)
+      assert {:error, {:slack_error, :not_media}} = Slack.download_file(workspace, url)
     end
 
     test "a file Slack will not serve is an error", %{workspace: workspace, url: url} do

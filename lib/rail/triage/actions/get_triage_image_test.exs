@@ -78,7 +78,7 @@ defmodule Rail.Triage.Actions.GetTriageImageTest do
   end
 
   test "an image Slack will not serve is an error", %{message_id: message_id} do
-    assert {:error, {:slack_error, :not_an_image}} = Triage.get_triage_image(system_scope(), message_id, "F_GONE")
+    assert {:error, {:slack_error, :not_media}} = Triage.get_triage_image(system_scope(), message_id, "F_GONE")
 
     Req.Test.stub(Rail.Slack, &Plug.Conn.send_resp(&1, 404, "gone"))
 

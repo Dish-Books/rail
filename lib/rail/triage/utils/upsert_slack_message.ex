@@ -38,10 +38,13 @@ defmodule Rail.Triage.Utils.UpsertSlackMessage do
                 %{"id" => id, "mimetype" => "image/" <> _subtype = mimetype} = file ->
                   [%{external_id: id, name: file["name"], mimetype: mimetype, url: file["url_private"]}]
 
+                %{"id" => id, "mimetype" => "video/" <> _subtype = mimetype} = file ->
+                  [%{external_id: id, name: file["name"], mimetype: mimetype, url: file["url_private"]}]
+
                 %{"id" => id, "file_access" => "check_file_info"} ->
                   [%{external_id: id}]
 
-                _not_an_image ->
+                _not_media ->
                   []
               end)
           })

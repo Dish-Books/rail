@@ -2,6 +2,7 @@ defmodule RailWeb.Components.TriageImage do
   @moduledoc """
   One image a Slack message came with, as a tile under its text that opens the
   enlarged view. The browser says whether it loaded, through the ImageFallback hook.
+  A video plays in place instead.
   """
   use RailWeb, :html
 
@@ -9,6 +10,28 @@ defmodule RailWeb.Components.TriageImage do
 
   attr :message_id, :string, required: true
   attr :image, Image, required: true
+
+  def triage_image(%{image: %Image{url: url, mimetype: "video/" <> _subtype}} = assigns) when is_binary(url) do
+    ~H"""
+    <div
+      id={"triage-image-#{@message_id}-#{@image.external_id}"}
+      data-qa="triage-image-video"
+      class="w-[280px] overflow-hidden rounded-lg border bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-700"
+    >
+      <video
+        src={~p"/triage/messages/#{@message_id}/images/#{@image.external_id}"}
+        aria-label={@image.name}
+        controls
+        playsinline
+        preload="metadata"
+        class="block w-full max-h-[200px] bg-black"
+      ></video>
+      <span class="block truncate px-2 py-1 font-mono text-[10.5px] text-slate-500 dark:text-slate-400">
+        {@image.name}
+      </span>
+    </div>
+    """
+  end
 
   def triage_image(%{image: %Image{url: url}} = assigns) when is_binary(url) do
     ~H"""

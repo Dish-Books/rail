@@ -840,7 +840,122 @@ defmodule Rail.Triage.Actions.TriageThreadTest do
                  ~r/### 1790000100\.000200 · Priya · [^\n]+\n\nImage attached: #{Regex.escape(path)} \(button\.png\)\n/
 
         assert Enum.any?(argv, &(&1 =~ "never mark it as needing no response for having no text"))
-        assert Enum.any?(argv, &(&1 =~ "asks and reports nothing, in its text or its images"))
+        assert Enum.any?(argv, &(&1 =~ "asks and reports nothing, in its text, its images or its videos"))
+        File.write!(result_path, Jason.encode!(%{"items" => []}))
+        {:ok, ""}
+      end)
+
+      assert :ok = Triage.triage_thread(thread)
+    end
+
+    test "a screen recording reaches the pass as its frames, timed, for the agent to open in order", %{
+      workspace: workspace,
+      channel: channel,
+      thread: thread,
+      result_path: result_path
+    } do
+      stub_slack(
+        users: %{"U_LUIS" => "Luis"},
+        files: %{"/files-pri/T1-F_CLIP/approve.mov" => {"video/quicktime", "mov-bytes"}}
+      )
+
+      {:ok, thread} =
+        Triage.handle_slack_event(
+          workspace,
+          slack_message_event(channel, %{
+            "subtype" => "file_share",
+            "ts" => "1790000100.000200",
+            "thread_ts" => thread.external_id,
+            "user" => "U_LUIS",
+            "text" => "",
+            "files" => [
+              %{
+                "id" => "F_CLIP",
+                "name" => "approve.mov",
+                "mimetype" => "video/quicktime",
+                "url_private" => "https://files.slack.com/files-pri/T1-F_CLIP/approve.mov"
+              }
+            ]
+          })
+        )
+
+      images = Path.join(Thread.scratch_path(thread), "images")
+      video = Path.join(images, "1790000100.000200-1.mov")
+      frames = Path.join(images, "1790000100.000200-1-frames")
+
+      stub(Tools, :run, fn
+        "ffprobe", _args, _opts ->
+          {"120.0\n", 0}
+
+        "ffmpeg", args, _opts ->
+          assert video in args
+          assert File.read!(video) == "mov-bytes"
+          for n <- 1..2, do: File.write!(Path.join(frames, "000#{n}.jpg"), "frame #{n}")
+          {"", 0}
+      end)
+
+      expect(Tools, :run_agent, fn _role, argv, _opts ->
+        read = thread |> Thread.scratch_path() |> Path.join("thread.md") |> File.read!()
+
+        assert read =~
+                 "\n\nVideo attached: #{video} (approve.mov). Its frames, in order, at the time each was taken:\n" <>
+                   "- 0:00 #{Path.join(frames, "0001.jpg")}\n- 0:02 #{Path.join(frames, "0002.jpg")}\n"
+
+        assert Enum.any?(argv, &(&1 =~ "open every frame, in order, before you judge the message"))
+        File.write!(result_path, Jason.encode!(%{"items" => []}))
+        {:ok, ""}
+      end)
+
+      assert :ok = Triage.triage_thread(thread)
+    end
+
+    test "a video Rail cannot take frames from is still named, and one it cannot download says so", %{
+      workspace: workspace,
+      channel: channel,
+      thread: thread,
+      result_path: result_path
+    } do
+      stub_slack(
+        users: %{"U_LUIS" => "Luis"},
+        files: %{"/files-pri/T1-F_CLIP/approve.mov" => {"video/quicktime", "mov-bytes"}}
+      )
+
+      {:ok, thread} =
+        Triage.handle_slack_event(
+          workspace,
+          slack_message_event(channel, %{
+            "subtype" => "file_share",
+            "ts" => "1790000100.000200",
+            "thread_ts" => thread.external_id,
+            "user" => "U_LUIS",
+            "text" => "",
+            "files" => [
+              %{
+                "id" => "F_CLIP",
+                "name" => "approve.mov",
+                "mimetype" => "video/quicktime",
+                "url_private" => "https://files.slack.com/files-pri/T1-F_CLIP/approve.mov"
+              },
+              %{
+                "id" => "F_GONE",
+                "name" => "again.mp4",
+                "mimetype" => "video/mp4",
+                "url_private" => "https://files.slack.com/files-pri/T1-F_GONE/again.mp4"
+              }
+            ]
+          })
+        )
+
+      video = Path.join([Thread.scratch_path(thread), "images", "1790000100.000200-1.mov"])
+      stub(Tools, :run, fn "ffprobe", _args, _opts -> {"Invalid data found\n", 1} end)
+
+      expect(Tools, :run_agent, fn _role, _argv, _opts ->
+        read = thread |> Thread.scratch_path() |> Path.join("thread.md") |> File.read!()
+
+        assert read =~
+                 "\n\nVideo attached: #{video} (approve.mov), but Rail could not take frames from it.\n" <>
+                   "Video attached, but Rail could not read it: again.mp4\n"
+
         File.write!(result_path, Jason.encode!(%{"items" => []}))
         {:ok, ""}
       end)
