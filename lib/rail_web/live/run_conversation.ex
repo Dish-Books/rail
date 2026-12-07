@@ -2175,38 +2175,6 @@ defmodule RailWeb.Live.RunConversation do
   attr :wait, :map, required: true
   attr :target, :any, required: true
 
-  defp usage_card(%{wait: %{pinned: %Backend{} = pinned}} = assigns) do
-    assigns = assign(assigns, :pinned, pinned)
-
-    ~H"""
-    <div
-      id="usage-wait-card"
-      data-qa="usage-wait-card"
-      class="rounded-lg border border-violet-300 dark:border-violet-500/30 bg-violet-50 dark:bg-violet-950/20 text-xs"
-    >
-      <p class="flex items-center gap-2 px-3 pt-2 pb-1.5 font-semibold text-violet-700 dark:text-violet-300">
-        <.icon name="pi-gauge" class="h-4 w-4 shrink-0" />
-        <span class="min-w-0 truncate" title={Backend.display_name(@pinned)}>
-          This conversation lives on the {account_name(@pinned)} account
-        </span>
-        <button
-          type="button"
-          id="usage-wait-stop"
-          data-qa="usage-wait-stop"
-          phx-click="stop_run"
-          phx-target={@target}
-          class="ml-auto inline-flex items-center gap-1 shrink-0 font-semibold text-red-600 dark:text-red-500 hover:underline cursor-pointer"
-        >
-          <.icon name="pi-stop-fill" class="h-3.5 w-3.5" />Stop
-        </button>
-      </p>
-      <ul class="border-t border-violet-200 dark:border-violet-500/20">
-        <.usage_account :for={account <- @wait.accounts} account={account} earliest={@wait.resets_at} />
-      </ul>
-    </div>
-    """
-  end
-
   defp usage_card(assigns) do
     ~H"""
     <div

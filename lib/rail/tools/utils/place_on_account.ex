@@ -1,7 +1,6 @@
 defmodule Rail.Tools.Utils.PlaceOnAccount do
   @moduledoc false
 
-  import Ecto.Query
   import Rail.Tools.Utils.BackendEnv
   import Rail.Tools.Utils.EnqueueSandbox
   import Rail.Tools.Utils.EnsureExecutable
@@ -17,8 +16,9 @@ defmodule Rail.Tools.Utils.PlaceOnAccount do
   alias Rail.Tools.Workers.StartAfterUsageReset
 
   @doc """
-  Puts an agent turn on an account and hands it to the sandbox line: the one its
-  conversation lives on when `run` is resumable, or the one standing highest.
+  Puts an agent turn on the account standing highest and hands it to the sandbox
+  line. A resumed conversation goes wherever there is room, since its transcript
+  is on its task's own disk.
 
   The pick and the stamp are one step on this machine, so turns started together
   see each other and split across accounts. When every account it could go to is
@@ -32,11 +32,9 @@ defmodule Rail.Tools.Utils.PlaceOnAccount do
   resets_at}`, or `{:error, reason}` with the row failed to start.
   """
   def place_on_account(%OsProcess{} = os_process, %Run{task: %Task{} = task, role: %Role{} = role} = run, argv, token) do
-    pinned = pinned(run)
-
     placed =
       :global.trans({:rail_account_placement, self()}, fn ->
-        case pick_backend(role.cli, role.model, pinned) do
+        case pick_backend(role.cli, role.model) do
           {placed, backend} when placed in [:ok, :held] ->
             {:ok, backend, os_process |> OsProcess.changeset(%{backend_id: backend.id}) |> Repo.update!()}
 
@@ -53,40 +51,20 @@ defmodule Rail.Tools.Utils.PlaceOnAccount do
         end
 
       {:wait, resets_at} ->
-        park(os_process, run, pinned, %{"argv" => argv, "token" => token}, resets_at)
+        park(os_process, run, %{"argv" => argv, "token" => token}, resets_at)
 
       {:error, :no_account} ->
         refuse(os_process, Backend.no_account_error(role.model, role.name))
-
-      {:error, {:unavailable, backend}} ->
-        refuse(
-          os_process,
-          "This conversation lives on #{Backend.display_name(backend)}, which Rail cannot run. " <>
-            "Fix it on Settings › Backends to continue it."
-        )
     end
   end
 
-  defp pinned(%Run{id: run_id} = run) do
-    if Run.resumable?(run) do
-      Repo.one(
-        from b in Backend,
-          join: p in OsProcess,
-          on: p.backend_id == b.id,
-          where: p.run_id == ^run_id and p.kind == :agent,
-          order_by: [desc: p.inserted_at, desc: p.id],
-          limit: 1
-      )
-    end
-  end
-
-  defp park(%OsProcess{} = os_process, %Run{} = run, pinned, kept, resets_at) do
+  defp park(%OsProcess{} = os_process, %Run{} = run, kept, resets_at) do
     parked =
       os_process
       |> OsProcess.changeset(%{
         status: :waiting_for_usage,
         queued_at: DateTime.utc_now(),
-        backend_id: pinned && pinned.id,
+        backend_id: nil,
         launch: Jason.encode!(kept)
       })
       |> Repo.update!()
@@ -96,15 +74,8 @@ defmodule Rail.Tools.Utils.PlaceOnAccount do
     at = Calendar.strftime(resets_at, "%-I:%M %p UTC on %b %-d")
 
     line =
-      case pinned do
-        %Backend{} ->
-          "[rail] This conversation lives on #{Backend.display_name(pinned)}, which has used up its usage, " <>
-            "so this turn waits for it. It starts on its own when it resets, at #{at}."
-
-        nil ->
-          "[rail] Every signed-in account offering #{run.role.model} has used up its usage, so this turn waits. " <>
-            "It starts on its own when the earliest resets, at #{at}."
-      end
+      "[rail] Every signed-in account offering #{run.role.model} has used up its usage, so this turn waits. " <>
+        "It starts on its own when the earliest resets, at #{at}."
 
     Pipeline.append_run_events(run.id, parked.id, [line])
     {:ok, _job} = %{os_process_id: parked.id} |> StartAfterUsageReset.new(scheduled_at: resets_at) |> Oban.insert()

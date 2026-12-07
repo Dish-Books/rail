@@ -16,8 +16,8 @@ defmodule Rail.Tools.Actions.StartOsProcess do
   Starts a detached CLI runner for a run in a sandbox of its own, records the
   row, starts its Follower, and settles the dispatch either way.
 
-  The turn runs on the account its conversation lives on, or the one with the
-  most usage to spare. When every account it could go to is used up, it waits
+  The turn runs on the account with the most usage to spare, a resumed
+  conversation too. When every account it could go to is used up, it waits
   for usage. A sandbox holds what the run's role reserves; when the machine lacks
   that, the row waits in line. Either way the run reads as waiting and starts on
   its own.

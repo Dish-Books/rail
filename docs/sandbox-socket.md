@@ -159,7 +159,7 @@ The runner forwards a request's method, path and an allowlist of headers in `ope
 - **`claude`**: Rail forwards only `POST /v1/messages` and `/v1/messages/count_tokens`, for an agent process running in this sandbox, to `api.anthropic.com` with the OAuth token of the account the turn was placed on (`Rail.Tools.SandboxProxy`). Claude Code runs with `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1`, so it sends nothing but messages.
 - **`mcp`**: Rail's MCP server answers it, for a run token whose process runs in this sandbox.
 
-**Claude's config and transcripts.** An agent's `CLAUDE_CONFIG_DIR` is `/tmp/rail-claude` in the pod. Its turn puts `.claude.json` there and, for a turn that resumes a conversation, the transcript at the path the CLI reads. After each turn the Follower fetches the transcript on a `get` channel and keeps it in the account's session folder, where the next turn on that account takes it from. A fetch that fails is retried once and logged as an error.
+**Claude's config and transcripts.** An agent's `CLAUDE_CONFIG_DIR` is `/tmp/rail-claude` in the pod. It is the `claude` folder on the task's own disk, so a conversation's transcript stays there between pods and `--resume` needs nothing from Rail. Each turn puts `.claude.json` there, trusting the checkout. Since no transcript belongs to an account, a resumed conversation runs on whichever account has the most usage to spare.
 
 ### Flow control
 

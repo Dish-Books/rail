@@ -40,7 +40,7 @@ defmodule Rail.Tools.Actions.RunAgent do
     if Application.get_env(:rail, :no_dispatch, false) do
       {:error, :dispatch_disabled}
     else
-      case pick_backend(role.cli, role.model, nil) do
+      case pick_backend(role.cli, role.model) do
         {:ok, backend} -> run(role, backend, argv, opts)
         {:wait, resets_at} -> {:error, {:waiting_for_usage, resets_at}}
         {:held, _signed_out} -> {:error, :backend_signed_out}
