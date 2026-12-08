@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"strconv"
 	"strings"
 	"syscall"
 	"time"
@@ -27,6 +28,7 @@ type build struct {
 	done   chan struct{}
 
 	stopped bool
+	uid     int
 }
 
 var commitRE = regexp.MustCompile(`^[0-9a-f]{40}([0-9a-f]{24})?$`)
@@ -101,7 +103,7 @@ func (h *Host) nextBuild(ctx context.Context) {
 	h.building = b
 	h.background(func() {
 		defer close(b.done)
-		err := h.buildCache(bctx, j)
+		err := h.buildCache(bctx, b)
 		cancel()
 		h.mu.Lock()
 		h.building = nil
@@ -127,22 +129,32 @@ func (h *Host) nextBuild(ctx context.Context) {
 func (h *Host) stopBuild() {
 	h.mu.Lock()
 	b := h.building
+	uid := 0
 	if b != nil {
 		b.stopped = true
+		uid = b.uid
 	}
 	h.mu.Unlock()
-	if b != nil {
-		b.cancel()
-		<-b.done
+	if b == nil {
+		return
 	}
+	b.cancel()
+	if uid != 0 {
+		_, _ = h.sys.Run(context.Background(), Cmd{Argv: []string{"pkill", "-KILL", "-u", strconv.Itoa(uid)}})
+	}
+	<-b.done
 }
 
-func (h *Host) buildCache(ctx context.Context, j cacheJob) (err error) {
+func (h *Host) buildCache(ctx context.Context, b *build) (err error) {
+	j := b.job
 	cfg := h.reload()
 	u, err := h.takeUser(ctx)
 	if err != nil {
 		return err
 	}
+	h.mu.Lock()
+	b.uid = u.UID
+	h.mu.Unlock()
 	cleanup := context.WithoutCancel(ctx)
 	defer func() {
 		err = errors.Join(err, h.removeUser(cleanup, *u))

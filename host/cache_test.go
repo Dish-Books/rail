@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"syscall"
 	"testing"
@@ -225,13 +226,19 @@ func TestBuildCacheFailsAndKeepsItsUser(t *testing.T) {
 func TestBuildGivesWay(t *testing.T) {
 	env, _ := cacheHost(t)
 	hook := env.sys.hook
-	running, release := make(chan struct{}), make(chan struct{})
+	running, killed := make(chan struct{}), make(chan struct{})
+	var builder string
 	env.sys.setHook(func(c Cmd, inner []string, dir string) ([]byte, error, bool) {
-		if len(inner) > 2 && inner[2] == "bin/setup" {
+		switch {
+		case len(inner) > 2 && inner[2] == "bin/setup":
+			builder = strconv.Itoa(env.h.building.uid)
 			close(running)
 
-			<-release
-			return nil, errors.New("killed"), true
+			<-killed
+			return nil, errors.New("signal: killed"), true
+		case strings.Join(inner, " ") == "pkill -KILL -u "+builder:
+			close(killed)
+			return nil, nil, true
 		}
 		return hook(c, inner, dir)
 	})
@@ -241,14 +248,6 @@ func TestBuildGivesWay(t *testing.T) {
 	go env.h.runBuilds(ctx)
 	env.h.cache(context.Background(), job())
 	<-running
-	go func() {
-		eventually(t, "the build stopping", func() bool {
-			env.h.mu.Lock()
-			defer env.h.mu.Unlock()
-			return env.h.building != nil && env.h.building.stopped
-		})
-		close(release)
-	}()
 	env.create(t, "sbx_1")
 	if env.h.building != nil || env.h.builds["prj_1"] != job() || !strings.Contains(env.log.String(), "gave way") {
 		t.Fatal(env.h.builds, env.log.String())
