@@ -83,6 +83,7 @@ defmodule Rail.Pipeline.Workers.NotifyOwnerTest do
   end
 
   describe "a turn that left the task waiting" do
+    @tag :real_issue_numbers
     test "with three questions posts one message to the owner naming the task and linking to it", %{
       task: task,
       run: run,

@@ -243,6 +243,7 @@ defmodule RailWeb.InitiativeLiveTest do
     refute has_element?(view, "#details-form")
   end
 
+  @tag :real_issue_numbers
   test "Create update brief posts the snapshot with a Copy button, and a second lists only what finished since", %{
     conn: conn,
     key: key,

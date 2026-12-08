@@ -9,6 +9,8 @@ defmodule Rail.Issues.Actions.CreateIssue do
   to wait for them would be an issue nothing could act on yet.
   """
 
+  import Rail.Issues.Utils.NextIssueNumber
+
   alias Rail.Issues.Schemas.Issue
   alias Rail.Issues.Tracker
   alias Rail.Projects.Schemas.Project
@@ -17,6 +19,7 @@ defmodule Rail.Issues.Actions.CreateIssue do
 
   @origins List.delete(Issue.origins(), :preexisting)
   @opened_by_rail [:workflow, :curator]
+  @draws 5
 
   @doc """
   Creates the ticket and inserts the issue it came back as.
@@ -31,6 +34,9 @@ defmodule Rail.Issues.Actions.CreateIssue do
   the cycle the ticket opens in, and `:initiative_id`, the initiative it joins, both of which the caller has already
   checked, and `:support_conversation_id`, the support conversation it was created from. The ticket is opened in Todo,
   the scope's user its creator unless Rail opened it. Broadcasts `{:issue_created, issue_id}` on `"issues"`.
+
+  The issue is filed under the project's next number, drawn again when another issue took it first, up to #{@draws}
+  times.
   """
   def create_issue(%Scope{} = scope, %Project{} = project, %{origin: origin} = attrs) when origin in @origins do
     case Issue.edit_changeset(%Issue{}, Map.take(attrs, [:title, :estimate])) do
@@ -59,7 +65,7 @@ defmodule Rail.Issues.Actions.CreateIssue do
         }
         |> Issue.changeset(local)
         |> Ecto.Changeset.put_change(:id, tracked[:id])
-        |> Repo.insert(returning: true)
+        |> insert_numbered(project, @draws)
         |> case do
           {:ok, %Issue{} = issue} ->
             Phoenix.PubSub.broadcast(Rail.PubSub, "issues", {:issue_created, issue.id})
@@ -71,6 +77,18 @@ defmodule Rail.Issues.Actions.CreateIssue do
 
       %Ecto.Changeset{} = changeset ->
         {:error, changeset}
+    end
+  end
+
+  defp insert_numbered(changeset, project, draws) do
+    mode = if Repo.in_transaction?(), do: :savepoint, else: :transaction
+
+    changeset
+    |> Ecto.Changeset.put_change(:number, next_issue_number(project))
+    |> Repo.insert(returning: true, mode: mode)
+    |> case do
+      {:error, %Ecto.Changeset{errors: [number: _taken]}} when draws > 1 -> insert_numbered(changeset, project, draws - 1)
+      inserted -> inserted
     end
   end
 end

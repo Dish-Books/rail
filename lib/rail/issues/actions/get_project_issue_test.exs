@@ -31,6 +31,7 @@ defmodule Rail.Issues.Actions.GetProjectIssueTest do
     assert {:ok, %Issue{id: ^issue_id}} = Issues.get_project_issue(project, identifier)
   end
 
+  @tag :real_issue_numbers
   test "finds an issue by its identifier in any case, or by its number, and nowhere else", %{
     project: project,
     key: key

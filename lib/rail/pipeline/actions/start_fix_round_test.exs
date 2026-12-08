@@ -1155,6 +1155,7 @@ defmodule Rail.Pipeline.Actions.StartFixRoundTest do
       }
     end
 
+    @tag :real_issue_numbers
     test "a Send with a Fix finding and a New issue finding resumes the lead on the Fix one alone and files the other once",
          %{task: task, run: run, crash: crash, nit: nit} do
       {:ok, _ruled} = Pipeline.decide_finding(system_scope(), crash, :fix)
@@ -1181,6 +1182,7 @@ defmodule Rail.Pipeline.Actions.StartFixRoundTest do
       assert %FixPlan{findings: [%FixPlan.Finding{key: "nil-crash"}]} = Pipeline.read_fix_plan(task)
     end
 
+    @tag :real_issue_numbers
     test "Finish review with only New issue rulings files each once, says so in the conversation and finishes", %{
       task: task,
       run: run,
@@ -1214,6 +1216,7 @@ defmodule Rail.Pipeline.Actions.StartFixRoundTest do
       assert {:error, :nothing_to_start} = Pipeline.start_fix_round(system_scope(), run)
     end
 
+    @tag :real_issue_numbers
     test "an issue that could not be filed stops the Send, gives the comment back and leaves the issue already filed, filed once",
          %{task: task, run: run, crash: crash, nit: nit, ada: ada, diff: diff} do
       {:ok, _ruled} = Pipeline.decide_finding(system_scope(), crash, :new_issue)
@@ -1292,6 +1295,7 @@ defmodule Rail.Pipeline.Actions.StartFixRoundTest do
       assert {:error, :fix_plan_waiting} = Pipeline.start_fix_round(ada, run)
     end
 
+    @tag :real_issue_numbers
     test "while a plan waits, a Fix finding moved to New issue is a changed ruling the revision names with its issue", %{
       task: task,
       run: run,

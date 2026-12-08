@@ -30,6 +30,7 @@ defmodule RailWeb.ConnCase do
       setup {Rail.DataCase, :stub_ensure_clone}
       setup {Rail.DataCase, :stub_prepare_turn}
       setup {Rail.DataCase, :stub_update_plan_branch}
+      setup {Rail.DataCase, :stub_issue_numbers}
     end
   end
 

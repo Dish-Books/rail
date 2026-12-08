@@ -57,6 +57,7 @@ Mimic.copy(Rail.Tools.FollowerSupervisor)
 Mimic.copy(Rail.Tools.KubeEngine)
 Mimic.copy(Rail.Tools.Utils.StartSandbox)
 Mimic.copy(Rail.Issues.Tracker)
+Mimic.copy(Rail.Issues.Utils.NextIssueNumber)
 
 Req.default_options(adapter: fn req -> raise "Unmocked call to #{req.url}" end)
 

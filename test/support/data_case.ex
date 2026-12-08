@@ -31,6 +31,7 @@ defmodule Rail.DataCase do
       setup :stub_ensure_clone
       setup :stub_prepare_turn
       setup :stub_update_plan_branch
+      setup :stub_issue_numbers
     end
   end
 
@@ -116,6 +117,21 @@ defmodule Rail.DataCase do
 
   def stub_update_plan_branch(_context) do
     Mimic.stub(Rail.Pipeline.Utils.UpdatePlanBranch, :update_plan_branch, fn _run -> :ok end)
+
+    :ok
+  end
+
+  @doc """
+  Files every issue a test opens under a number no other test draws. Tests that shared a number would each wait for
+  the other's to be rolled back, as a project's numbers are unique. `@tag :real_issue_numbers` numbers them as Rail
+  does, from 1 up.
+  """
+  def stub_issue_numbers(%{real_issue_numbers: true}), do: :ok
+
+  def stub_issue_numbers(_context) do
+    Mimic.stub(Rail.Issues.Utils.NextIssueNumber, :next_issue_number, fn _project ->
+      1_000_000 + System.unique_integer([:positive, :monotonic])
+    end)
 
     :ok
   end

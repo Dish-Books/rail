@@ -13,6 +13,8 @@ defmodule Rail.Issues.Actions.CreateIssueTest do
   alias Rail.Workflows.Schemas.Workflow
   alias Rail.Workflows.Schemas.WorkflowDefinition
 
+  @moduletag :real_issue_numbers
+
   setup do
     key = "Loc#{System.unique_integer([:positive])}"
 
@@ -25,7 +27,11 @@ defmodule Rail.Issues.Actions.CreateIssueTest do
         default_branch: "main"
       })
 
-    %{project: project, key: key}
+    draw = fn numbers ->
+      for number <- numbers, do: expect(Rail.Issues.Utils.NextIssueNumber, :next_issue_number, fn _project -> number end)
+    end
+
+    %{project: project, key: key, draw: draw}
   end
 
   test "an issue created with an id drawn first keeps it in its row and URL, and one without gets its own", %{
@@ -314,6 +320,31 @@ defmodule Rail.Issues.Actions.CreateIssueTest do
              })
              |> Repo.insert()
 
+    assert %{number: ["has already been taken"]} = errors_on(changeset)
+  end
+
+  test "a number another issue took first is drawn again, inside a transaction too", %{
+    project: project,
+    key: key,
+    draw: draw
+  } do
+    {:ok, %Issue{number: 1}} = Issues.create_issue(system_scope(), project, %{origin: :form, title: "First"})
+    identifier = "#{key}-2"
+
+    draw.([1, 1, 2])
+
+    assert {:ok, {{:ok, %Issue{number: 2, identifier: ^identifier}}, 2}} =
+             Repo.transaction(fn ->
+               {Issues.create_issue(system_scope(), project, %{origin: :form, title: "Second"}),
+                length(Repo.all_by(Issue, project_id: project.id))}
+             end)
+  end
+
+  test "a number taken five draws running is the changeset's error", %{project: project, draw: draw} do
+    {:ok, %Issue{number: 1}} = Issues.create_issue(system_scope(), project, %{origin: :form, title: "First"})
+    draw.([1, 1, 1, 1, 1])
+
+    assert {:error, changeset} = Issues.create_issue(system_scope(), project, %{origin: :form, title: "Again"})
     assert %{number: ["has already been taken"]} = errors_on(changeset)
   end
 

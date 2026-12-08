@@ -1,7 +1,7 @@
 defmodule Rail.Issues.Tracker do
   @moduledoc """
-  Rail's tickets. The `issues` rows and their comments, relations and links are the tickets, Postgres numbers and names
-  each issue as it is inserted, and every status move writes the row. Its cycles are the `cycles` rows, which
+  Rail's tickets. The `issues` rows and their comments, relations and links are the tickets, Postgres names each issue
+  as it is inserted, and every status move writes the row. Its cycles are the `cycles` rows, which
   `Rail.Issues.close_cycle_day/1` schedules and records.
   """
 
