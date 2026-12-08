@@ -169,12 +169,25 @@ defmodule Rail.Pipeline.Actions.SavePlanTest do
       assert_received {:output_saved, ^task_id}
     end
 
-    test "a save takes a sent plan back from the tech leads and tells Overview", %{task: %Task{id: task_id} = task} do
-      {:ok, round} = Pipeline.save_plan(task, %{plan: @plan})
-      round |> Round.ready_changeset(nil) |> Repo.update!()
+    test "a save that changes nothing leaves a sent plan sent, and one that changes it takes it back and tells Overview",
+         %{task: %Task{id: task_id} = task, plan: plan, write_options: write_options} do
+      write_options.()
+      saved = %{"title" => "Issue", "description" => "Save Plan", "plan" => @plan, "design" => "rows"}
+      {:ok, round} = Pipeline.save_plan(task, saved)
+      %Round{plan_version: version, plan_saved_at: saved_at} = round |> Round.ready_changeset(nil) |> Repo.update!()
       Phoenix.PubSub.subscribe(Rail.PubSub, "pipeline")
 
-      assert {:ok, %Round{ready_at: nil, ready_by_id: nil}} = Pipeline.save_plan(task, %{plan: @plan})
+      assert {:ok, %Round{ready_at: %DateTime{}, plan_version: ^version, plan_saved_at: ^saved_at}} =
+               Pipeline.save_plan(task, saved)
+
+      assert {:ok, %Round{ready_at: %DateTime{}, plan_version: ^version}} =
+               Pipeline.save_plan(task, %{"plan" => @plan, "design" => "rows", "record_demo" => false})
+
+      changed = String.replace(plan, "Extend the module.", "Replace the module.")
+
+      assert {:ok, %Round{ready_at: nil, ready_by_id: nil}} =
+               Pipeline.save_plan(task, %{saved | "plan" => changed})
+
       assert %Round{ready_at: nil} = Pipeline.read_plan(task)
       assert_received {:pipeline_changed, ^task_id}
     end

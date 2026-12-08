@@ -76,6 +76,32 @@ defmodule Rail.Pipeline.Schemas.RoundTest do
                Ecto.Changeset.apply_changes(changeset)
     end
 
+    test "a save that changes nothing is no new version and keeps the plan sent" do
+      sent = DateTime.utc_now()
+      design = %Round.Design{key: "rows", title: "Charts in the row"}
+      round = %Round{plan: "Guard nil.", plan_version: 3, design: design, ready_at: sent, ready_by_id: "usr_lead"}
+
+      changeset =
+        Round.plan_changeset(round, %{
+          plan: "Guard nil.\n",
+          record_demo: false,
+          design: %{key: "rows", title: "Charts in the row"}
+        })
+
+      expected = %{}
+      assert %Ecto.Changeset{valid?: true, changes: ^expected} = changeset
+
+      assert %Round{plan_version: 3, plan_saved_at: nil, ready_at: ^sent, ready_by_id: "usr_lead"} =
+               Ecto.Changeset.apply_changes(changeset)
+    end
+
+    test "a save for another design option is a new version" do
+      round = %Round{plan: "Guard nil.", plan_version: 3, design: %Round.Design{key: "rows", title: "Charts in the row"}}
+      changeset = Round.plan_changeset(round, %{plan: "Guard nil.", design: %{key: "panel", title: "Usage panel"}})
+
+      assert %Round{plan_version: 4, design: %Round.Design{key: "panel"}} = Ecto.Changeset.apply_changes(changeset)
+    end
+
     test "a plan is required" do
       assert %{plan: ["can't be blank"]} = errors_on(Round.plan_changeset(%Round{}, %{}))
     end

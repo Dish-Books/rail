@@ -58,7 +58,7 @@ defmodule Rail.Pipeline.Schemas.Round do
   Takes the round's next save from `attrs` as its next version: the `plan`, the `ticket`, the `design` option the
   plan is written for and whether it asks for a demo. A ticket field left out keeps what the last save set. Round 1
   needs its ticket and takes its plan when there is one, in the sections Rail lays a plan out by; a later round
-  needs its plan.
+  needs its plan. A save that changes none of them is no new version, so a plan sent to the tech leads stays sent.
   """
   def plan_changeset(%__MODULE__{number: number} = round, attrs) do
     round
@@ -67,8 +67,9 @@ defmodule Rail.Pipeline.Schemas.Round do
     |> validate_plan_given()
     |> cast_embed(:ticket, with: &ticket_changeset/2, required: number == 1)
     |> cast_embed(:design, with: &cast(&1, &2, [:key, :title]))
+    |> keep_same_design(round)
     |> validate_plan(number)
-    |> change(plan_version: round.plan_version + 1, plan_saved_at: DateTime.utc_now(), ready_at: nil, ready_by_id: nil)
+    |> next_version(round)
     |> unique_constraint([:task_id, :number])
   end
 
@@ -171,4 +172,27 @@ defmodule Rail.Pipeline.Schemas.Round do
   end
 
   defp validate_plan(changeset, _later), do: validate_required(changeset, [:plan])
+
+  defp keep_same_design(%Ecto.Changeset{} = changeset, %__MODULE__{design: %__MODULE__.Design{} = design}) do
+    case fetch_change(changeset, :design) do
+      {:ok, %Ecto.Changeset{} = given} ->
+        if apply_changes(given) == design, do: delete_change(changeset, :design), else: changeset
+
+      _unchanged_or_cleared ->
+        changeset
+    end
+  end
+
+  defp keep_same_design(%Ecto.Changeset{} = changeset, %__MODULE__{}), do: changeset
+
+  defp next_version(%Ecto.Changeset{changes: changes} = changeset, %__MODULE__{}) when changes == %{}, do: changeset
+
+  defp next_version(%Ecto.Changeset{} = changeset, %__MODULE__{} = round),
+    do:
+      change(changeset,
+        plan_version: round.plan_version + 1,
+        plan_saved_at: DateTime.utc_now(),
+        ready_at: nil,
+        ready_by_id: nil
+      )
 end
