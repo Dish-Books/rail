@@ -7,6 +7,8 @@ defmodule Rail.Projects.Actions.GetSlackChannelTest do
   alias Rail.Projects.Schemas.SlackWorkspace
   alias Rail.Slack
 
+  @moduletag :own_project
+
   setup %{project: project} do
     unique = System.unique_integer([:positive])
     Req.Test.expect(Slack, &Req.Test.json(&1, %{"ok" => true, "team_id" => "T#{unique}"}))
@@ -16,12 +18,16 @@ defmodule Rail.Projects.Actions.GetSlackChannelTest do
     %{channel_id: "C#{unique}", workspace: workspace}
   end
 
-  test "finds a channel with its workspace and project", %{channel_id: channel_id, workspace: %{id: workspace_id}} do
+  test "finds a channel with its workspace and project", %{
+    channel_id: channel_id,
+    workspace: %{id: workspace_id},
+    project: %{id: project_id}
+  } do
     assert {:ok,
             %SlackChannel{
               external_id: ^channel_id,
               slack_workspace: %SlackWorkspace{id: ^workspace_id},
-              project: %Project{id: "prj_test_seed", triage_user: nil}
+              project: %Project{id: ^project_id, triage_user: nil}
             }} = Projects.get_slack_channel(external_id: channel_id)
 
     assert {:error, :not_found} = Projects.get_slack_channel(external_id: "C_NONE")

@@ -50,7 +50,7 @@ defmodule RailWeb.ConnCase do
 
     {:ok,
      conn: conn,
-     project: :persistent_term.get({RailTest, :project}),
+     project: Rail.DataCase.project_for(tags),
      github_project: :persistent_term.get({RailTest, :github_project})}
   end
 end

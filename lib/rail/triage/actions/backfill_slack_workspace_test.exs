@@ -8,6 +8,8 @@ defmodule Rail.Triage.Actions.BackfillSlackWorkspaceTest do
   alias Rail.Triage.Schemas.Message
   alias Rail.Triage.Schemas.Thread
 
+  @moduletag :own_project
+
   setup %{project: project} do
     Phoenix.PubSub.subscribe(Rail.PubSub, "triage")
     %{workspace: workspace, channel: channel} = connect_slack_channel(project)

@@ -74,6 +74,7 @@ defmodule Rail.Tools.Actions.RefreshUsageTest do
              Tools.refresh_usage()
   end
 
+  @tag :own_project
   test "a ready backend found signed out is marked and its projects told once, until it is signed in again", %{
     project: project
   } do

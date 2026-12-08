@@ -11,6 +11,8 @@ defmodule Rail.Mcp.Utils.RunToolBrowserConnectTest do
   alias Rail.Tools.BrowserSession
   alias Rail.Tools.Schemas.OsProcess
 
+  @moduletag :own_project
+
   setup %{project: project} do
     stub(Rail.Git, :read_default_branch_file, fn _project, path -> {:error, "fatal: path '#{path}' does not exist"} end)
 

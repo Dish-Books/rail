@@ -7,6 +7,7 @@ defmodule Rail.DataCase do
   use ExUnit.CaseTemplate
 
   alias Ecto.Adapters.SQL.Sandbox
+  alias Rail.Roles.Schemas.Role
   alias Rail.Tools.FollowerSupervisor
   alias Rail.Tools.KubeEngine
 
@@ -49,9 +50,41 @@ defmodule Rail.DataCase do
     Rail.DataCase.setup_sandbox(tags)
 
     %{
-      project: :persistent_term.get({RailTest, :project}),
+      project: Rail.DataCase.project_for(tags),
       github_project: :persistent_term.get({RailTest, :github_project})
     }
+  end
+
+  @doc """
+  The project a test gets as `project`: the seeded one every test shares, or with `@tag :own_project` one of its own,
+  for a test that changes it.
+
+  The seeded project refuses any update. Filing an issue locks its project until the test ends, so two tests that each
+  update the shared project and file an issue in it, in opposite orders, deadlock.
+  """
+  def project_for(%{own_project: true}), do: own_project()
+  def project_for(_tags), do: :persistent_term.get({RailTest, :project})
+
+  @doc """
+  A copy of the seeded project, under a key and repository of its own, with a copy of each of its roles.
+  """
+  def own_project do
+    seed = :persistent_term.get({RailTest, :project})
+    unique = System.unique_integer([:positive])
+
+    project =
+      Rail.Repo.insert!(
+        Ecto.put_meta(
+          %{seed | id: nil, github_repo: "example/test-#{unique}", key: "TST#{unique}"},
+          state: :built
+        )
+      )
+
+    for role <- Rail.Repo.all_by(Role, project_id: seed.id) do
+      Rail.Repo.insert!(Ecto.put_meta(%{role | id: nil, project_id: project.id}, state: :built))
+    end
+
+    project
   end
 
   @doc """

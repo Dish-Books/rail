@@ -7,6 +7,8 @@ defmodule Rail.Triage.SlackSocketTest do
   alias Rail.Triage.Schemas.Message
   alias Rail.Triage.SlackSocket
 
+  @moduletag :own_project
+
   @connect_timeout 15_000
 
   setup %{project: project} do

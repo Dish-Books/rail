@@ -361,6 +361,7 @@ defmodule Rail.Pipeline.Actions.StartEngineerRunTest do
     assert {:ok, %OsProcess{run: %Run{}}} = Pipeline.start_engineer_run(run)
   end
 
+  @tag :own_project
   test "tells the engineer CI runs on its commit, that failures come back to it, and that it clears any failure",
        %{project: project, run: run} do
     {:ok, _project} = Projects.update_project(system_scope(), project, %{ci_command: "mise run ci"})
@@ -376,6 +377,7 @@ defmodule Rail.Pipeline.Actions.StartEngineerRunTest do
     assert {:ok, %OsProcess{}} = Pipeline.start_engineer_run(run)
   end
 
+  @tag :own_project
   test "an engineer on a task spanning platforms hears each platform's CI and how to check another platform",
        %{project: project, task: task, run: run} do
     {:ok, _project} =

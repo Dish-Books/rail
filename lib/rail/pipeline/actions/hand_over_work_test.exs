@@ -169,6 +169,7 @@ defmodule Rail.Pipeline.Actions.HandOverWorkTest do
       assert {:error, {:invalid_stage, :review}} = Pipeline.hand_over_work(scope, %{run | task: task})
     end
 
+    @tag :own_project
     test "with CI, the commit waits on CI, holding the go-ahead for when it passes", %{
       scope: scope,
       project: project,
@@ -190,6 +191,7 @@ defmodule Rail.Pipeline.Actions.HandOverWorkTest do
       assert %Task{stage: :engineer} = Repo.reload!(task)
     end
 
+    @tag :own_project
     test "with CI that cannot start, says why and drops the go-ahead", %{
       scope: scope,
       project: project,
@@ -205,6 +207,7 @@ defmodule Rail.Pipeline.Actions.HandOverWorkTest do
       assert %Task{stage: :engineer} = Repo.reload!(task)
     end
 
+    @tag :own_project
     test "a commit CI already passed is pushed without running CI again, and goes on to review", %{
       scope: scope,
       project: project,

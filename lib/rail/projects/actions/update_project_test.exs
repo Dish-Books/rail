@@ -8,6 +8,8 @@ defmodule Rail.Projects.Actions.UpdateProjectTest do
   alias Rail.Projects.Schemas.SlackWorkspace
   alias Rail.Scope
 
+  @moduletag :own_project
+
   test "admin updates project successfully" do
     admin_scope = Scope.for_user(%{admin: true})
     repo = "example/update-repo-#{System.unique_integer([:positive])}"

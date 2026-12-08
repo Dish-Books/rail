@@ -8,6 +8,7 @@ defmodule Rail.Tools.Actions.RunAgentTest do
   alias Rail.Tools.Schemas.Sandbox
 
   @moduletag :real_spawn
+  @moduletag :own_project
 
   setup %{project: project} do
     dir = Path.join(System.tmp_dir!(), "run_agent_#{System.unique_integer([:positive])}")

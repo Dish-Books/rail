@@ -116,6 +116,7 @@ defmodule Rail.Pipeline.Utils.EngineerRunFinishedTest do
     assert {:open, %Run{}} = engineer_run_finished(%{run | pending_chat: "Also retake the empty state."}, [])
   end
 
+  @tag :own_project
   test "a later round whose HEAD has not passed CI runs CI, with review to follow a pass",
        %{project: project, task: task, run: %Run{id: run_id} = run} do
     {:ok, _project} = Projects.update_project(system_scope(), project, %{ci_command: "mise run ci"})
@@ -136,6 +137,7 @@ defmodule Rail.Pipeline.Utils.EngineerRunFinishedTest do
     assert %Run{id: ^run_id, status: :running, review_on_ci_pass: true} = engineer_run_finished(run, [])
   end
 
+  @tag :own_project
   test "a later round whose CI could not start says why", %{project: project, task: task, run: run} do
     {:ok, _project} = Projects.update_project(system_scope(), project, %{ci_command: "mise run ci"})
     {:ok, _first} = Pipeline.create_round(task)

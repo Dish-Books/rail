@@ -345,6 +345,8 @@ defmodule Rail.Pipeline.Utils.DispatchMessageTest do
   end
 
   describe "a worktree that still needs setting up" do
+    @describetag :own_project
+
     setup %{project: project, task: task} do
       {:ok, _project} = Projects.update_project(system_scope(), project, %{setup_script: "bin/setup"})
       {:ok, engineer} = Roles.get_role(project_id: project.id, stage: :engineer)
@@ -442,6 +444,7 @@ defmodule Rail.Pipeline.Utils.DispatchMessageTest do
       assert %Run{stage_outcome: :in_progress, status: :running} = Repo.reload!(lead)
     end
 
+    @tag :own_project
     test "whose worktree setup cannot start reads failed, not done", %{project: project, lead: lead} do
       {:ok, _project} = Projects.update_project(system_scope(), project, %{setup_script: "bin/setup"})
 

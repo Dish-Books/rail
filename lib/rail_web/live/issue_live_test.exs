@@ -148,6 +148,7 @@ defmodule RailWeb.IssueLiveTest do
     assert has_element?(view, "#issue-owner", "Issue Live")
   end
 
+  @tag :own_project
   test "a ticket from a Slack thread names its channel, linked to the thread for a dev and plain for a tester", %{
     conn: conn,
     user: user,

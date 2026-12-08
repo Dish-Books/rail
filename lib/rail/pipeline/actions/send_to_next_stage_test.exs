@@ -246,6 +246,7 @@ defmodule Rail.Pipeline.Actions.SendToNextStageTest do
       for stage <- [:qa, :review, :demo], do: assert_received({:started, ^stage})
     end
 
+    @tag :own_project
     test "of a project that names no unseen files starts QA", %{project: project, run: run} do
       {:ok, _project} = Projects.update_project(system_scope(), project, %{qa_skip_paths: []})
       reject(Git, :list_round_paths, 2)
@@ -298,6 +299,7 @@ defmodule Rail.Pipeline.Actions.SendToNextStageTest do
     assert {:error, {:invalid_stage, :review}} = Pipeline.send_to_next_stage(run)
   end
 
+  @tag :own_project
   test "a project with CI sends nothing to review that CI has not passed", %{project: project, task: task, run: run} do
     {:ok, _project} = Projects.update_project(system_scope(), project, %{ci_command: "mise run ci"})
 
@@ -305,6 +307,7 @@ defmodule Rail.Pipeline.Actions.SendToNextStageTest do
     assert %Task{stage: :engineer} = Repo.reload!(task)
   end
 
+  @tag :own_project
   test "a pass for an earlier commit is not a pass for this one", %{project: project, run: run} do
     {:ok, _project} = Projects.update_project(system_scope(), project, %{ci_command: "mise run ci"})
 

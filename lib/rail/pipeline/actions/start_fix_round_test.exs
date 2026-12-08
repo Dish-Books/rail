@@ -213,6 +213,7 @@ defmodule Rail.Pipeline.Actions.StartFixRoundTest do
     assert %Run{status: :finished, stage_outcome: :done, error: nil} = Repo.reload!(run)
   end
 
+  @tag :own_project
   test "on a project with CI, nothing ruled Fix finishes only once CI passed on HEAD", %{
     project: project,
     task: task,
@@ -253,10 +254,12 @@ defmodule Rail.Pipeline.Actions.StartFixRoundTest do
       started_at: DateTime.utc_now()
     })
 
+    pull = "/repos/#{project.github_repo}/pulls/9"
+
     Req.Test.expect(Client, 3, fn conn ->
       case {conn.method, conn.request_path} do
         {"POST", "/app/installations/1/access_tokens"} -> Req.Test.json(conn, %{"token" => "ghs_token"})
-        {"GET", "/repos/example/test-seed/pulls/9"} -> Req.Test.json(conn, %{"number" => 9, "node_id" => "PR_9"})
+        {"GET", ^pull} -> Req.Test.json(conn, %{"number" => 9, "node_id" => "PR_9"})
         {"POST", "/graphql"} -> Req.Test.json(conn, %{"data" => %{"markPullRequestReadyForReview" => %{}}})
       end
     end)
