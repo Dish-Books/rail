@@ -822,6 +822,34 @@ defmodule RailWeb.Live.TaskDetailTest do
     refute has_element?(view, "[data-qa=review_finding_state]", "Needs your call")
   end
 
+  test "a round runs while any platform's QA does, though the last one started has finished", %{
+    conn: conn,
+    project: project,
+    task: task
+  } do
+    {:ok, qa} = Roles.get_role(project_id: project.id, stage: :qa)
+    started = DateTime.utc_now()
+
+    for {platform, status, seconds} <- [{nil, :running, 0}, {:ios, :running, 4}, {:android, :finished, 9}] do
+      {:ok, _testing} =
+        Pipeline.create_run(%{
+          task_id: task.id,
+          role_id: qa.id,
+          platform: platform,
+          status: status,
+          started_at: DateTime.shift(started, second: seconds)
+        })
+    end
+
+    {:ok, view, _html} = live(conn, ~p"/tasks/#{task.id}")
+
+    assert has_element?(view, "#review-status[data-phase=round]")
+    assert has_element?(view, "[data-qa=review_status_agent]", "qa role · Web")
+    assert has_element?(view, "[data-qa=review_status_agent]", "qa role · iOS")
+    refute has_element?(view, "[data-qa=review_status_agent]", "qa role · Android")
+    assert has_element?(view, "#review-item-findings [data-qa=review_item_running]")
+  end
+
   test "CI on the fix commit and CI failed three times show their headline and line, with no log", %{
     conn: conn,
     project: project,

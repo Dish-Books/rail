@@ -80,7 +80,7 @@ defmodule RailWeb.Components.ReviewStatusTest do
              doc |> Floki.find("[data-qa=review_status_body]") |> Floki.text() |> String.trim()
 
     assert "Answer the engineer" = doc |> Floki.find("#review-status-open-engineer") |> Floki.text() |> String.trim()
-    assert ["engineer"] = doc |> Floki.find("#review-status-open-engineer") |> Floki.attribute("phx-value-stage")
+    assert ["engineer"] = doc |> Floki.find("#review-status-open-engineer") |> Floki.attribute("phx-value-agent")
   end
 
   test "an engineer whose questions are all answered waits on them being sent" do

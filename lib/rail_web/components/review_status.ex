@@ -111,7 +111,7 @@ defmodule RailWeb.Components.ReviewStatus do
         type="button"
         id="review-status-open-engineer"
         phx-click="pick_agent"
-        phx-value-stage="engineer"
+        phx-value-agent="engineer"
         class="shrink-0 text-xs font-semibold text-blue-600 dark:text-blue-400 hover:underline cursor-pointer rounded focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-500"
       >
         {if @phase == :blocked, do: "Answer the engineer", else: "Open the engineer's conversation"}

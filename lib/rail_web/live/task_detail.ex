@@ -13,6 +13,7 @@ defmodule RailWeb.Live.TaskDetail do
   """
   use RailWeb, :live_component
 
+  import RailWeb.Utils.AgentRuns
   import RailWeb.Utils.BuildFixPlanLines
   import RailWeb.Utils.CalculateDocumentComments
   import RailWeb.Utils.ConsumeImages
@@ -46,6 +47,13 @@ defmodule RailWeb.Live.TaskDetail do
 
   @double_click_ms 400
   @no_code %{where: nil, places: %{}, where_place: nil}
+  @agent_work [
+    engineer: "Builds the round",
+    qa: "Tests the running app and shoots each screen state",
+    review: "Reads the diff",
+    demo: "Records the demo",
+    review_lead: "Turns the reports into findings and the next plan"
+  ]
 
   @impl true
   def mount(socket) do
@@ -979,9 +987,9 @@ defmodule RailWeb.Live.TaskDetail do
     socket |> assign(:item, item) |> assign(:finding_url, {nil, nil})
   end
 
-  defp assign_demo_and_browsers(%{assigns: %{task: task}} = socket, runs) do
+  defp assign_demo_and_browsers(%{assigns: %{task: task}} = socket) do
     recording = Tools.get_browser_recording(task) != nil
-    sessions = sessions(task, runs, recording)
+    sessions = sessions(task, recording)
     browser = picked_browser(sessions, socket.assigns.browser)
 
     socket
@@ -1028,12 +1036,12 @@ defmodule RailWeb.Live.TaskDetail do
     |> assign(:counts, counts)
     |> assign(
       :agents,
-      if(socket.assigns.item == :findings and phase in [:round, :planning, :fixing], do: agents(runs), else: [])
+      if(socket.assigns.item == :findings and phase in [:round, :planning, :fixing], do: agents(task), else: [])
     )
     |> assign(:tally, tally(phase, counts, findings, passes))
     |> assign_branch(passes)
     |> assign_screen_comments()
-    |> assign_demo_and_browsers(runs)
+    |> assign_demo_and_browsers()
     |> assign_proposals()
     |> assign_custom_stage()
     |> assign_items()
@@ -1730,7 +1738,7 @@ defmodule RailWeb.Live.TaskDetail do
   defp approve?(%Task{}, _plan_state, _scope), do: false
 
   defp phase(runs, %Task{} = task, passes, ci, plan_state) do
-    checking? = Enum.any?([:qa, :review, :review_lead], &Run.running?(runs[&1]))
+    checking? = Enum.any?(agent_runs(task.runs, [:qa, :review, :review_lead]), &Run.running?(&1.run))
 
     cond do
       match?(%{state: :running}, ci) -> :ci
@@ -1764,7 +1772,12 @@ defmodule RailWeb.Live.TaskDetail do
   defp first_line(text), do: text |> String.trim() |> String.split("\n", parts: 2) |> hd()
 
   defp role_runs(%Task{runs: runs}) do
-    for %Run{role: %Role{stage: stage}} = run <- runs, is_atom(stage) and stage != nil, into: %{}, do: {stage, run}
+    runs
+    |> Enum.filter(&match?(%Run{role: %Role{stage: stage}} when is_atom(stage) and stage != nil, &1))
+    |> Enum.group_by(& &1.role.stage)
+    |> Map.new(fn {stage, stage_runs} ->
+      {stage, Enum.max_by(stage_runs, &(&1.started_at || &1.inserted_at), DateTime)}
+    end)
   end
 
   defp plan_label(%Task{stage: :plan}, plan_run, _first),
@@ -1910,8 +1923,8 @@ defmodule RailWeb.Live.TaskDetail do
     end
   end
 
-  defp sessions(%Task{} = task, runs, recording) do
-    running = Enum.any?(Map.values(runs), &Run.running?/1)
+  defp sessions(%Task{} = task, recording) do
+    running = Enum.any?(task.runs, &Run.running?/1)
 
     for session <- Tools.list_browser_sessions(task) do
       state =
@@ -1929,17 +1942,10 @@ defmodule RailWeb.Live.TaskDetail do
     if Enum.any?(sessions, &(&1.name == picked)), do: picked, else: sessions |> List.first() |> then(&(&1 && &1.name))
   end
 
-  defp agents(runs) do
-    for {stage, work} <- [
-          engineer: "Builds the round",
-          qa: "Tests the running app and shoots each screen state",
-          review: "Reads the diff",
-          demo: "Records the demo",
-          review_lead: "Turns the reports into findings and the next plan"
-        ],
-        %Run{} = run <- [runs[stage]],
+  defp agents(%Task{runs: runs}) do
+    for %{name: name, run: run} <- agent_runs(runs, Keyword.keys(@agent_work)),
         Run.running?(run),
-        do: %{name: run.role.name, work: work, running: true}
+        do: %{name: name, work: @agent_work[run.role.stage], running: true}
   end
 
   defp stale(%{commit: commit}, %{commits: [_latest | _earlier] = commits}) when is_binary(commit) do
