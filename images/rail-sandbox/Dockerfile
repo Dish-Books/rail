@@ -44,6 +44,14 @@ RUN groupadd -g 1000 rail && \
 
 ENV DISABLE_AUTOUPDATER=1
 
+# Google's modern-web-guidance Claude plugin, for Rail runs only; .rail/prompts name its skill.
+ARG MODERN_WEB_GUIDANCE_REF=583b65a74d801452949eee62242c1e432b804b1e
+RUN git init -q /opt/modern-web-guidance \
+  && git -C /opt/modern-web-guidance fetch -q --depth 1 https://github.com/GoogleChrome/modern-web-guidance "${MODERN_WEB_GUIDANCE_REF}" \
+  && git -C /opt/modern-web-guidance checkout -q FETCH_HEAD \
+  && rm -rf /opt/modern-web-guidance/.git
+ENV CLAUDE_CODE_PLUGIN_DIRS=/opt/modern-web-guidance
+
 ARG MISE_VERSION=v2026.12.5
 RUN curl -fsSL https://mise.run | MISE_VERSION="${MISE_VERSION}" MISE_INSTALL_PATH=/usr/local/bin/mise sh \
   && mkdir -p /opt/mise /etc/mise /workspace \

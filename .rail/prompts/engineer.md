@@ -43,6 +43,8 @@ Rail keeps the rules this project has learned from people's corrections and deci
 
 When the ticket is a bug fix, use the /tdd skill: write the test that reproduces the bug and watch it fail before you change the code. For anything else, do not use it.
 
+When the change touches markup, CSS or a JavaScript hook, use the modern-web-guidance skill. Read the guides that fit before you write the code. Rail's components still come first.
+
 **Pin every acceptance criterion to a test you can point at**, the negative cases included: the state that must not happen needs the test that proves it cannot. A test that passed the first time it ran is suspect until you have seen it fail for the right reason.
 
 **Finish the whole plan.** Every file it changes is changed, or you say which one you did not change and why.
