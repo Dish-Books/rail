@@ -851,7 +851,6 @@ defmodule RailWeb.Live.TaskDetailTest do
     assert has_element?(view, "#review-item-findings [data-qa=review_item_running]")
   end
 
-  @tag :own_project
   test "CI on the fix commit and CI failed three times show their headline and line, with no log", %{
     conn: conn,
     project: project,
@@ -900,7 +899,6 @@ defmodule RailWeb.Live.TaskDetailTest do
     assert has_element?(view, "#review-item-findings [data-qa=review_item_failed]")
   end
 
-  @tag :own_project
   test "with every finding fixed, a fix commit CI failed three times reads failed and offers no Finish review", %{
     conn: conn,
     project: project,
@@ -947,7 +945,6 @@ defmodule RailWeb.Live.TaskDetailTest do
     refute has_element?(view, "#review-send-tray")
   end
 
-  @tag :own_project
   test "Finish review on a commit CI has not passed says so", %{conn: conn, project: project, task: task, code: code} do
     {:ok, _project} = Projects.update_project(system_scope(), project, %{ci_command: "mise run ci"})
     {:ok, finding} = Pipeline.save_finding(task, Map.put(code, :key, "view-only-send"))

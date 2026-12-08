@@ -1183,8 +1183,6 @@ defmodule Rail.Pipeline.Actions.RunFinishedTest do
   end
 
   describe "CI that passed on a commit" do
-    @describetag :own_project
-
     setup %{project: project, task: task, worktree: worktree, head: head} do
       {:ok, _project} = Projects.update_project(system_scope(), project, %{ci_command: "mise run ci"})
       {:ok, task} = Pipeline.update_task(task, %{stage: :engineer, checkout_path: worktree})

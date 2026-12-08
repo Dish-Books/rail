@@ -605,7 +605,6 @@ defmodule RailWeb.LearningsLiveTest do
     assert [%Observation{}] = Repo.all(from o in Observation, where: o.task_id == ^task.id)
   end
 
-  @tag :own_project
   test "a rename of the project in another tab shows on an open page", %{conn: conn, project: project} do
     {:ok, view, _html} = live(conn, ~p"/learnings?status=active")
     assert has_element?(view, "#learnings-empty", "No rules in #{project.name} yet")

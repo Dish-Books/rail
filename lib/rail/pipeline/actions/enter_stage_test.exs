@@ -223,7 +223,6 @@ defmodule Rail.Pipeline.Actions.EnterStageTest do
     assert {:ok, %Run{error: "No such CLI binary"}} = Pipeline.enter_stage(task, :review)
   end
 
-  @tag :own_project
   test "runs the project's setup script in a new worktree before the stage's agent", %{
     project: project,
     task: task
@@ -239,7 +238,6 @@ defmodule Rail.Pipeline.Actions.EnterStageTest do
     assert {:ok, %Run{status: :running}} = Pipeline.enter_stage(task, :review)
   end
 
-  @tag :own_project
   test "a worktree already set up goes straight to the stage's agent", %{project: project, task: task} do
     {:ok, _project} = Projects.update_project(system_scope(), project, %{setup_script: "scripts/setup.sh"})
     {:ok, task} = Pipeline.update_task(task, %{setup_finished_at: DateTime.utc_now()})
@@ -250,7 +248,6 @@ defmodule Rail.Pipeline.Actions.EnterStageTest do
     assert {:ok, %Run{status: :running}} = Pipeline.enter_stage(task, :review)
   end
 
-  @tag :own_project
   test "a setup script that cannot be started fails the run on why", %{project: project, task: task} do
     {:ok, _project} = Projects.update_project(system_scope(), project, %{setup_script: "scripts/setup.sh"})
 
