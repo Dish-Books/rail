@@ -610,7 +610,9 @@ defmodule RailWeb.Live.TaskDetailTest do
     screen: screen
   } do
     stub(@clock, :monotonic_ms, fn -> 0 end)
-    recommended = Map.put(code, :recommendation, :new_issue)
+
+    recommended =
+      Map.merge(code, %{recommendation: :new_issue, issue_title: "Only members who can edit a task send its comments"})
 
     {:ok, _first} = Pipeline.save_finding(task, Map.put(recommended, :key, "view-only-send"))
     {:ok, _second} = Pipeline.save_finding(task, Map.put(screen, :key, "send-twice"))
@@ -621,6 +623,12 @@ defmodule RailWeb.Live.TaskDetailTest do
     view |> element("#finding-view-only-send") |> render_click()
     assert has_element?(view, "#finding-issue[data-filed=false]", "Filed if you rule New issue")
     assert has_element?(view, "[data-qa=finding_recommendation]", "recommends New issue")
+
+    assert has_element?(
+             view,
+             "#finding-issue [data-qa=finding_issue_title]",
+             "Only members who can edit a task send its comments"
+           )
 
     view |> element("#decide-new_issue-view-only-send") |> render_click()
     assert has_element?(view, "#finding-send-twice[aria-current=true]")
@@ -646,7 +654,13 @@ defmodule RailWeb.Live.TaskDetailTest do
     task: task,
     code: code
   } do
-    recommended = code |> Map.put(:key, "view-only-send") |> Map.put(:recommendation, :new_issue)
+    recommended =
+      Map.merge(code, %{
+        key: "view-only-send",
+        recommendation: :new_issue,
+        issue_title: "Only members who can edit a task send its comments"
+      })
+
     {:ok, _finding} = Pipeline.save_finding(task, recommended)
     {:ok, _pass} = Pipeline.save_review(task)
 
@@ -806,6 +820,34 @@ defmodule RailWeb.Live.TaskDetailTest do
     assert has_element?(view, "#review-finding-footer", "1 so far · rule once round 1 finishes")
     refute has_element?(view, "#decide-fix-view-only-send")
     refute has_element?(view, "[data-qa=review_finding_state]", "Needs your call")
+  end
+
+  test "a round runs while any platform's QA does, though the last one started has finished", %{
+    conn: conn,
+    project: project,
+    task: task
+  } do
+    {:ok, qa} = Roles.get_role(project_id: project.id, stage: :qa)
+    started = DateTime.utc_now()
+
+    for {platform, status, seconds} <- [{nil, :running, 0}, {:ios, :running, 4}, {:android, :finished, 9}] do
+      {:ok, _testing} =
+        Pipeline.create_run(%{
+          task_id: task.id,
+          role_id: qa.id,
+          platform: platform,
+          status: status,
+          started_at: DateTime.shift(started, second: seconds)
+        })
+    end
+
+    {:ok, view, _html} = live(conn, ~p"/tasks/#{task.id}")
+
+    assert has_element?(view, "#review-status[data-phase=round]")
+    assert has_element?(view, "[data-qa=review_status_agent]", "qa role · Web")
+    assert has_element?(view, "[data-qa=review_status_agent]", "qa role · iOS")
+    refute has_element?(view, "[data-qa=review_status_agent]", "qa role · Android")
+    assert has_element?(view, "#review-item-findings [data-qa=review_item_running]")
   end
 
   test "CI on the fix commit and CI failed three times show their headline and line, with no log", %{

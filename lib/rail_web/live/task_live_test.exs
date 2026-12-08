@@ -510,12 +510,12 @@ defmodule RailWeb.TaskLiveTest do
     refute has_element?(view, "#task-usage-starts")
   end
 
-  test "a resumed conversation waiting on its own account can be stopped from its card, and never starts", %{
+  test "a run waiting for usage can be stopped from its banner, and never starts", %{
     conn: conn,
     task: task,
     project: project
   } do
-    model = "claude-task-pinned-#{System.unique_integer([:positive])}"
+    model = "claude-task-usage-#{System.unique_integer([:positive])}"
     {:ok, engineer} = Roles.get_role(project_id: project.id, stage: :engineer)
     {:ok, engineer} = Roles.update_role(system_scope(), engineer, %{model: model})
 
@@ -556,7 +556,6 @@ defmodule RailWeb.TaskLiveTest do
         task_id: task.id,
         role_id: engineer.id,
         status: :waiting_for_usage,
-        conversation_id: "conv_pinned",
         started_at: now
       })
 
@@ -564,7 +563,6 @@ defmodule RailWeb.TaskLiveTest do
       Repo.insert!(%OsProcess{
         run_id: run.id,
         task_id: task.id,
-        backend_id: work.id,
         stream_path: "/dev/null",
         status: :waiting_for_usage,
         started_at: now,
@@ -572,16 +570,17 @@ defmodule RailWeb.TaskLiveTest do
         launch: Jason.encode!(%{"argv" => ["2"], "token" => "tok"})
       })
 
-    Pipeline.append_run_events(run.id, waiting.id, ["[rail] This conversation lives on Claude Code · work."])
+    Pipeline.append_run_events(run.id, waiting.id, ["[rail] Every signed-in account has used up its usage."])
 
     assert {:ok, view, _html} = live(conn, ~p"/tasks/#{task.id}?item=plan&agent=engineer")
-    assert has_element?(view, "#usage-wait-card", "This conversation lives on the work account")
+    assert has_element?(view, "#usage-wait-card", "Claude Code · work")
 
-    view |> element("#usage-wait-stop") |> render_click()
+    view |> element("#usage-banner #stop-run") |> render_click()
 
     assert %OsProcess{status: :finished, ended_reason: :stopped} = Repo.get!(OsProcess, waiting.id)
     assert %Run{status: :finished} = Repo.get!(Run, run.id)
     refute has_element?(view, "#usage-wait-card")
+    refute has_element?(view, "#usage-banner")
     assert {:error, :not_waiting} = Tools.start_after_usage_reset(waiting.id)
   end
 
@@ -2274,6 +2273,38 @@ defmodule RailWeb.TaskLiveTest do
       assert has_element?(view, "#conversation-role-#{qa.id}")
       assert has_element?(view, "#conversation-closed", "This is a record of what this agent did.")
       refute has_element?(view, "#composer-root")
+    end
+
+    test "each platform's QA run is its own agent beside the plan, so one still running shows when the last started has finished",
+         %{conn: conn, task: task, project: project} do
+      {:ok, qa} = Roles.get_role(project_id: project.id, stage: :qa)
+      {:ok, task} = Pipeline.update_task(task, %{stage: :review})
+      started = DateTime.utc_now()
+
+      for {platform, status, seconds} <- [{nil, :running, 0}, {:ios, :running, 4}, {:android, :finished, 9}] do
+        {:ok, _testing} =
+          Pipeline.create_run(%{
+            task_id: task.id,
+            role_id: qa.id,
+            platform: platform,
+            status: status,
+            started_at: DateTime.shift(started, second: seconds)
+          })
+      end
+
+      assert {:ok, view, _html} = live(conn, ~p"/tasks/#{task.id}?item=plan")
+
+      assert has_element?(view, "#conversation-agent-qa", "qa role · Web")
+      assert has_element?(view, "#conversation-agent-qa [data-qa='conversation_agent_running']")
+      assert has_element?(view, "#conversation-agent-qa-ios", "qa role · iOS")
+      assert has_element?(view, "#conversation-agent-qa-ios [data-qa='conversation_agent_running']")
+      assert has_element?(view, "#conversation-agent-qa-android", "qa role · Android")
+      refute has_element?(view, "#conversation-agent-qa-android [data-qa='conversation_agent_running']")
+
+      view |> element("#conversation-agent-qa-ios") |> render_click()
+
+      assert_patch(view, ~p"/tasks/#{task.id}?item=plan&agent=qa-ios")
+      assert has_element?(view, "#conversation-agent-qa-ios[aria-current='true']")
     end
 
     test "an agent that has not run is not offered beside the plan", %{conn: conn, task: task} do

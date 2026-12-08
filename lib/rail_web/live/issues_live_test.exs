@@ -763,6 +763,50 @@ defmodule RailWeb.IssuesLiveTest do
     assert has_element?(bad_page, "#issues-page-range", "Showing 1–50 of 51")
   end
 
+  test "a search looks past every filter, and the filters come back once it is cleared", %{
+    conn: conn,
+    project: project
+  } do
+    {:ok, user} =
+      Users.register_oauth_user(%{
+        github_id: "gh_issues_live_search_all",
+        login: "issues_live_search_all",
+        email: "issues_live_search_all@example.com",
+        admin: true
+      })
+
+    insert = fn identifier, attrs ->
+      %Issue{origin: :form}
+      |> Issue.changeset(Map.merge(%{project_id: project.id, identifier: identifier}, attrs))
+      |> Repo.insert!()
+    end
+
+    finished = insert.("FIND-1", %{title: "Export invoices", state: :done, priority: :low})
+
+    shown =
+      insert.("FIND-2", %{title: "Export receipts", state: :todo, priority: :high, owner_user_id: user.id})
+
+    {:ok, view, _html} = live(log_in_user(conn, user), ~p"/issues?priority=high&mine=true")
+    assert has_element?(view, "#issue-card-#{shown.id}")
+    refute has_element?(view, "#issue-card-#{finished.id}")
+    refute has_element?(view, "#issues-filters[inert]")
+    refute has_element?(view, "#issues-search-note")
+
+    view |> element("#issues-search-form") |> render_change(%{"q" => "export"})
+    assert_patched(view, ~p"/issues?#{[q: "export", priority: "high", mine: true]}")
+    assert has_element?(view, "#issue-card-#{finished.id}")
+    assert has_element?(view, "#issue-card-#{shown.id}")
+    assert has_element?(view, "#issues-page-range", "Showing 1–2 of 2")
+    assert has_element?(view, "#issues-filters[inert]")
+    assert has_element?(view, "#issues-search-note", "Searching every issue")
+
+    view |> element("#issues-search-form") |> render_change(%{"q" => ""})
+    assert_patched(view, ~p"/issues?#{[priority: "high", mine: true]}")
+    assert has_element?(view, "#issue-card-#{shown.id}")
+    refute has_element?(view, "#issue-card-#{finished.id}")
+    refute has_element?(view, "#issues-filters[inert]")
+  end
+
   test "handles subtitle for projects with and without team keys", %{conn: conn} do
     {:ok, user} =
       Users.register_oauth_user(%{
@@ -1268,11 +1312,12 @@ defmodule RailWeb.IssuesLiveTest do
       refute has_element?(view, "#issue-card-#{working.id}")
     end
 
-    test "the arrows step through cycles and stop at either end, and a search keeps narrowing inside one", %{
+    test "the arrows step through cycles and stop at either end, and a search looks past the cycle", %{
       conn: conn,
       insert: insert,
       viewer: viewer,
-      reviewing: reviewing
+      reviewing: reviewing,
+      outside: outside
     } do
       ended = insert.("CYC-5", %{state: :done, cycle_id: "cyc_11"})
 
@@ -1298,6 +1343,16 @@ defmodule RailWeb.IssuesLiveTest do
       render_async(view)
       assert has_element?(view, "#issue-card-#{reviewing.id}")
       assert has_element?(view, "#filter-priority-all", "All (1)")
+
+      {:ok, view, _html} = live(conn, ~p"/issues?cycle=12&owner=#{reviewing.owner_user_id}&q=CYC-4")
+      render_async(view)
+      assert has_element?(view, "#issues-list #issue-card-#{outside.id}")
+      refute has_element?(view, "#cycle-issues")
+
+      view |> element("#issues-search-form") |> render_change(%{"q" => ""})
+      assert_patched(view, ~p"/issues?cycle=12&owner=#{reviewing.owner_user_id}")
+      assert has_element?(view, "#cycle-issues #issue-card-#{reviewing.id}")
+      refute has_element?(view, "#issue-card-#{outside.id}")
     end
 
     test "a cycle moving its only issue out shows the empty state, not the whole list", %{

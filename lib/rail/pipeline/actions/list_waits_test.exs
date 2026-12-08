@@ -256,6 +256,37 @@ defmodule Rail.Pipeline.Actions.ListWaitsTest do
     assert [%{id: ^wait}] = Pipeline.list_waits(owner_user_id: teammate.id)
   end
 
+  test "with a task, only that task's wait, and none for a task waiting on nobody", %{
+    project: project,
+    roles: roles,
+    task_for: task_for
+  } do
+    [failing, other, working] = Enum.map([:engineer, :engineer, :engineer], task_for)
+
+    {:ok, %Run{id: failed_id}} =
+      Pipeline.create_run(%{
+        task_id: failing.id,
+        role_id: roles[:engineer].id,
+        status: :failed,
+        error: "Exited with code 1",
+        started_at: DateTime.utc_now()
+      })
+
+    for {task, attrs} <- [{other, %{status: :failed, error: "Boom"}}, {working, %{status: :running}}] do
+      {:ok, _run} =
+        attrs
+        |> Map.merge(%{task_id: task.id, role_id: roles[:engineer].id, started_at: DateTime.utc_now()})
+        |> Pipeline.create_run()
+    end
+
+    assert [_failing, _other] = Pipeline.list_waits(project_id: project.id)
+
+    assert [%{kind: :failed, run: %Run{id: ^failed_id}}] =
+             Pipeline.list_waits(project_id: project.id, task_id: failing.id)
+
+    assert [] = Pipeline.list_waits(project_id: project.id, task_id: working.id)
+  end
+
   test "a run the old code settled after the backfill is named by when it completed until it is stamped", %{
     roles: roles,
     task_for: task_for

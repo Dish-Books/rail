@@ -146,7 +146,7 @@ defmodule Rail.Learnings.Actions.ApproveLearningProposalTest do
     assert {:ok, %LearningProposal{issue_id: issue_id}} = Learnings.approve_learning_proposal(scope, proposal)
 
     assert %Issue{
-             title: "Make a lint check of a rule that keeps being broken",
+             title: "Move into a lint check: Context functions take Rail.Scope first",
              description: description,
              origin: :curator,
              created_by_user_id: nil
@@ -154,6 +154,22 @@ defmodule Rail.Learnings.Actions.ApproveLearningProposalTest do
 
     assert description =~ "Context functions take Rail.Scope first"
     assert %Learning{status: :active} = Repo.reload!(rule)
+  end
+
+  test "a promote's issue is titled with the change the curator named", %{project: project, scope: scope} do
+    rule = learning(project, %{rule: "LiveViews never call Repo", kind: :convention})
+
+    proposal =
+      Repo.insert!(%LearningProposal{
+        project_id: project.id,
+        action: :promote,
+        learning_id: rule.id,
+        promote_to: :credo_check,
+        title: "A Credo check refuses Repo calls in a LiveView"
+      })
+
+    assert {:ok, %LearningProposal{issue_id: issue_id}} = Learnings.approve_learning_proposal(scope, proposal)
+    assert %Issue{title: "A Credo check refuses Repo calls in a LiveView"} = Repo.get!(Issue, issue_id)
   end
 
   test "a promote whose issue cannot be opened is not approved", %{project: project, scope: scope} do

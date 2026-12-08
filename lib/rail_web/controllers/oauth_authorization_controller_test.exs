@@ -116,6 +116,7 @@ defmodule RailWeb.OAuthAuthorizationControllerTest do
              "list_tasks",
              "post_initiative_update",
              "search_issues",
+             "start_task",
              "update_initiative",
              "update_issue"
            ] =

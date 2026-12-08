@@ -126,7 +126,7 @@ defmodule Rail.Tools.Boot do
     if diff > timeout_seconds do
       {:ok, updated_os_process} =
         os_process
-        |> OsProcess.changeset(%{status: :finished})
+        |> OsProcess.changeset(%{status: :finished, launch: nil})
         |> Repo.update()
 
       if os_process.run do
@@ -187,7 +187,13 @@ defmodule Rail.Tools.Boot do
 
     {:ok, updated_os_process} =
       os_process
-      |> OsProcess.changeset(%{status: :adopted_dead, exit_code: exit_code, ended_at: now, ended_reason: :finished})
+      |> OsProcess.changeset(%{
+        status: :adopted_dead,
+        exit_code: exit_code,
+        ended_at: now,
+        ended_reason: :finished,
+        launch: nil
+      })
       |> Repo.update()
 
     conversation_id = event_state.conversation_id || run.conversation_id

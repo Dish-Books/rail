@@ -71,6 +71,7 @@ defmodule RailWeb.IssuesLive do
         |> assign(:page_title, "Issues")
         |> assign(:current_section, :issues)
         |> assign(:search, params["q"] || "")
+        |> assign(:searching, String.trim(params["q"] || "") != "")
         |> assign(:filter_priority, Enum.find(Issue.priorities(), &(to_string(&1) == params["priority"])))
         |> assign(:show_finished, params["finished"] == "true")
         |> assign(:mine, mine)
@@ -133,151 +134,157 @@ defmodule RailWeb.IssuesLive do
         </div>
 
         <div class="flex items-center gap-2 flex-wrap py-1" id="issues-filters-bar">
-          <button
-            type="button"
-            id="filter-priority-all"
-            data-qa="issues-filter-all"
-            phx-click="filter_priority"
-            phx-value-priority="all"
-            class={[
-              "px-3 py-1 rounded-full text-xs font-semibold transition-colors cursor-pointer",
-              if(is_nil(@filter_priority),
-                do: "bg-blue-600 dark:bg-blue-500 text-white",
-                else:
-                  "bg-slate-200 dark:bg-slate-600 text-slate-900 dark:text-slate-100 hover:bg-slate-100 dark:hover:bg-slate-700"
-              )
-            ]}
+          <div
+            id="issues-filters"
+            inert={@searching}
+            class={["flex items-center gap-2 flex-wrap", @searching && "opacity-40"]}
           >
-            All ({@all_count})
-          </button>
-
-          <%= for p <- Issue.priorities() do %>
             <button
               type="button"
-              id={"filter-priority-#{p}"}
-              data-qa={"issues-filter-#{p}"}
+              id="filter-priority-all"
+              data-qa="issues-filter-all"
               phx-click="filter_priority"
-              phx-value-priority={to_string(p)}
+              phx-value-priority="all"
               class={[
                 "px-3 py-1 rounded-full text-xs font-semibold transition-colors cursor-pointer",
-                if(@filter_priority == p,
+                if(is_nil(@filter_priority),
                   do: "bg-blue-600 dark:bg-blue-500 text-white",
                   else:
                     "bg-slate-200 dark:bg-slate-600 text-slate-900 dark:text-slate-100 hover:bg-slate-100 dark:hover:bg-slate-700"
                 )
               ]}
             >
-              {Issue.priority_label(p)} ({Map.get(@priority_counts, p, 0)})
+              All ({@all_count})
             </button>
-          <% end %>
 
-          <div class="h-4 w-px bg-slate-300 dark:bg-slate-600 mx-1"></div>
+            <%= for p <- Issue.priorities() do %>
+              <button
+                type="button"
+                id={"filter-priority-#{p}"}
+                data-qa={"issues-filter-#{p}"}
+                phx-click="filter_priority"
+                phx-value-priority={to_string(p)}
+                class={[
+                  "px-3 py-1 rounded-full text-xs font-semibold transition-colors cursor-pointer",
+                  if(@filter_priority == p,
+                    do: "bg-blue-600 dark:bg-blue-500 text-white",
+                    else:
+                      "bg-slate-200 dark:bg-slate-600 text-slate-900 dark:text-slate-100 hover:bg-slate-100 dark:hover:bg-slate-700"
+                  )
+                ]}
+              >
+                {Issue.priority_label(p)} ({Map.get(@priority_counts, p, 0)})
+              </button>
+            <% end %>
 
-          <button
-            :if={@show_cycle_chip and not @cycle_on}
-            type="button"
-            id="cycle-toggle"
-            data-qa="issues-cycle-toggle"
-            aria-pressed="false"
-            phx-click="toggle_cycle"
-            class="px-3 py-1 rounded-full text-xs font-semibold transition-colors cursor-pointer bg-slate-200 dark:bg-slate-600 text-slate-900 dark:text-slate-100 hover:bg-slate-100 dark:hover:bg-slate-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-500"
-          >
-            Current cycle
-          </button>
+            <div class="h-4 w-px bg-slate-300 dark:bg-slate-600 mx-1"></div>
 
-          <div
-            :if={@show_cycle_chip and @cycle_on}
-            id="cycle-filter"
-            class="inline-flex items-center gap-0.5 pl-1 pr-0.5 h-[26px] rounded-full text-xs font-semibold bg-blue-100 dark:bg-blue-900 text-blue-800 dark:text-blue-200 border border-blue-600 dark:border-blue-500"
-          >
             <button
+              :if={@show_cycle_chip and not @cycle_on}
               type="button"
               id="cycle-toggle"
               data-qa="issues-cycle-toggle"
-              aria-pressed="true"
+              aria-pressed="false"
               phx-click="toggle_cycle"
-              title="Back to all issues"
-              class="inline-flex items-center gap-1.5 pl-1.5 pr-1 max-w-48 rounded-full cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-500"
+              class="px-3 py-1 rounded-full text-xs font-semibold transition-colors cursor-pointer bg-slate-200 dark:bg-slate-600 text-slate-900 dark:text-slate-100 hover:bg-slate-100 dark:hover:bg-slate-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-500"
             >
-              <.icon name="pi-check-bold" class="h-3.5 w-3.5" />
-              <span class="truncate">{@cycle_label}</span>
+              Current cycle
             </button>
+
+            <div
+              :if={@show_cycle_chip and @cycle_on}
+              id="cycle-filter"
+              class="inline-flex items-center gap-0.5 pl-1 pr-0.5 h-[26px] rounded-full text-xs font-semibold bg-blue-100 dark:bg-blue-900 text-blue-800 dark:text-blue-200 border border-blue-600 dark:border-blue-500"
+            >
+              <button
+                type="button"
+                id="cycle-toggle"
+                data-qa="issues-cycle-toggle"
+                aria-pressed="true"
+                phx-click="toggle_cycle"
+                title="Back to all issues"
+                class="inline-flex items-center gap-1.5 pl-1.5 pr-1 max-w-48 rounded-full cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-500"
+              >
+                <.icon name="pi-check-bold" class="h-3.5 w-3.5" />
+                <span class="truncate">{@cycle_label}</span>
+              </button>
+              <button
+                type="button"
+                id="cycle-previous"
+                aria-label="Previous cycle"
+                title="Previous cycle"
+                disabled={is_nil(@previous_cycle)}
+                phx-click="step_cycle"
+                phx-value-number={@previous_cycle}
+                class="flex items-center justify-center h-6 w-6 rounded-full text-blue-800 dark:text-blue-200 enabled:hover:bg-blue-200 dark:enabled:hover:bg-blue-800 enabled:cursor-pointer disabled:opacity-40 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-500"
+              >
+                <.icon name="pi-caret-left-bold" class="h-3 w-3" />
+              </button>
+              <button
+                type="button"
+                id="cycle-next"
+                aria-label="Next cycle"
+                title="Next cycle"
+                disabled={is_nil(@next_cycle)}
+                phx-click="step_cycle"
+                phx-value-number={@next_cycle}
+                class="flex items-center justify-center h-6 w-6 rounded-full text-blue-800 dark:text-blue-200 enabled:hover:bg-blue-200 dark:enabled:hover:bg-blue-800 enabled:cursor-pointer disabled:opacity-40 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-500"
+              >
+                <.icon name="pi-caret-right-bold" class="h-3 w-3" />
+              </button>
+            </div>
+
+            <button
+              :if={@show_owner_chip}
+              type="button"
+              id="cycle-owner-chip"
+              title="Clear filter"
+              phx-click="pick_owner"
+              phx-value-user_id={@owner}
+              class="inline-flex items-center gap-1.5 max-w-48 px-3 py-1 rounded-full text-xs font-semibold cursor-pointer bg-blue-100 dark:bg-blue-900 text-blue-800 dark:text-blue-200 border border-blue-600 dark:border-blue-500 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-500"
+            >
+              <span class="truncate">{@owner_name}</span>
+              <.icon name="pi-x-bold" class="h-3 w-3 shrink-0" />
+            </button>
+
             <button
               type="button"
-              id="cycle-previous"
-              aria-label="Previous cycle"
-              title="Previous cycle"
-              disabled={is_nil(@previous_cycle)}
-              phx-click="step_cycle"
-              phx-value-number={@previous_cycle}
-              class="flex items-center justify-center h-6 w-6 rounded-full text-blue-800 dark:text-blue-200 enabled:hover:bg-blue-200 dark:enabled:hover:bg-blue-800 enabled:cursor-pointer disabled:opacity-40 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-500"
+              id="issues-mine"
+              data-qa="issues-mine"
+              phx-click="toggle_mine"
+              class={[
+                "px-3 py-1 rounded-full text-xs font-semibold transition-colors cursor-pointer flex items-center gap-1.5",
+                if(@mine,
+                  do:
+                    "bg-blue-100 dark:bg-blue-900 text-blue-800 dark:text-blue-200 border border-blue-600 dark:border-blue-500",
+                  else:
+                    "bg-slate-200 dark:bg-slate-600 text-slate-900 dark:text-slate-100 hover:bg-slate-100 dark:hover:bg-slate-700"
+                )
+              ]}
             >
-              <.icon name="pi-caret-left-bold" class="h-3 w-3" />
+              <.icon :if={@mine} name="pi-check" class="h-3.5 w-3.5" />
+              <span>My issues</span>
             </button>
+
             <button
               type="button"
-              id="cycle-next"
-              aria-label="Next cycle"
-              title="Next cycle"
-              disabled={is_nil(@next_cycle)}
-              phx-click="step_cycle"
-              phx-value-number={@next_cycle}
-              class="flex items-center justify-center h-6 w-6 rounded-full text-blue-800 dark:text-blue-200 enabled:hover:bg-blue-200 dark:enabled:hover:bg-blue-800 enabled:cursor-pointer disabled:opacity-40 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-500"
+              id="issues-show-finished"
+              data-qa="issues-show-finished"
+              phx-click="toggle_show_finished"
+              class={[
+                "px-3 py-1 rounded-full text-xs font-semibold transition-colors cursor-pointer flex items-center gap-1.5",
+                if(@show_finished,
+                  do:
+                    "bg-blue-100 dark:bg-blue-900 text-blue-800 dark:text-blue-200 border border-blue-600 dark:border-blue-500",
+                  else:
+                    "bg-slate-200 dark:bg-slate-600 text-slate-900 dark:text-slate-100 hover:bg-slate-100 dark:hover:bg-slate-700"
+                )
+              ]}
             >
-              <.icon name="pi-caret-right-bold" class="h-3 w-3" />
+              <.icon :if={@show_finished} name="pi-check" class="h-3.5 w-3.5" />
+              <span>Show finished</span>
             </button>
           </div>
-
-          <button
-            :if={@show_owner_chip}
-            type="button"
-            id="cycle-owner-chip"
-            title="Clear filter"
-            phx-click="pick_owner"
-            phx-value-user_id={@owner}
-            class="inline-flex items-center gap-1.5 max-w-48 px-3 py-1 rounded-full text-xs font-semibold cursor-pointer bg-blue-100 dark:bg-blue-900 text-blue-800 dark:text-blue-200 border border-blue-600 dark:border-blue-500 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-500"
-          >
-            <span class="truncate">{@owner_name}</span>
-            <.icon name="pi-x-bold" class="h-3 w-3 shrink-0" />
-          </button>
-
-          <button
-            type="button"
-            id="issues-mine"
-            data-qa="issues-mine"
-            phx-click="toggle_mine"
-            class={[
-              "px-3 py-1 rounded-full text-xs font-semibold transition-colors cursor-pointer flex items-center gap-1.5",
-              if(@mine,
-                do:
-                  "bg-blue-100 dark:bg-blue-900 text-blue-800 dark:text-blue-200 border border-blue-600 dark:border-blue-500",
-                else:
-                  "bg-slate-200 dark:bg-slate-600 text-slate-900 dark:text-slate-100 hover:bg-slate-100 dark:hover:bg-slate-700"
-              )
-            ]}
-          >
-            <.icon :if={@mine} name="pi-check" class="h-3.5 w-3.5" />
-            <span>My issues</span>
-          </button>
-
-          <button
-            type="button"
-            id="issues-show-finished"
-            data-qa="issues-show-finished"
-            phx-click="toggle_show_finished"
-            class={[
-              "px-3 py-1 rounded-full text-xs font-semibold transition-colors cursor-pointer flex items-center gap-1.5",
-              if(@show_finished,
-                do:
-                  "bg-blue-100 dark:bg-blue-900 text-blue-800 dark:text-blue-200 border border-blue-600 dark:border-blue-500",
-                else:
-                  "bg-slate-200 dark:bg-slate-600 text-slate-900 dark:text-slate-100 hover:bg-slate-100 dark:hover:bg-slate-700"
-              )
-            ]}
-          >
-            <.icon :if={@show_finished} name="pi-check" class="h-3.5 w-3.5" />
-            <span>Show finished</span>
-          </button>
 
           <form
             id="issues-search-form"
@@ -298,6 +305,15 @@ defmodule RailWeb.IssuesLive do
             />
           </form>
         </div>
+
+        <p
+          :if={@searching}
+          id="issues-search-note"
+          data-qa="issues-search-note"
+          class="-mt-4 text-xs text-slate-500 dark:text-slate-400"
+        >
+          Searching every issue, finished ones included. The filters come back when the search is cleared.
+        </p>
 
         <div id="issues-content">
           <div :if={@view == :cycle} class="flex flex-col lg:flex-row gap-5 items-start">
@@ -806,6 +822,13 @@ defmodule RailWeb.IssuesLive do
       |> assign(:next_cycle, next)
 
     cond do
+      assigns.searching ->
+        socket
+        |> assign(:owner, assigns.owner_param)
+        |> assign(:owner_name, nil)
+        |> assign(:show_owner_chip, false)
+        |> load_page()
+
       is_binary(assigns.cycle_param) and is_nil(assigns.cycles) ->
         socket
         |> assign(:view, :loading)
@@ -883,16 +906,19 @@ defmodule RailWeb.IssuesLive do
     assigns = socket.assigns
     offset = (assigns.page - 1) * @page_size
 
+    filters =
+      if assigns.searching,
+        do: [show_finished: true],
+        else: [
+          owner_user_id: if(assigns.mine, do: assigns.current_scope.user.id),
+          show_finished: assigns.show_finished,
+          priority: assigns.filter_priority
+        ]
+
     %{issues: issues, total: total, priority_counts: priority_counts} =
       Issues.list_issues(
-        project_id: assigns.project_filter,
-        owner_user_id: if(assigns.mine, do: assigns.current_scope.user.id),
-        show_finished: assigns.show_finished,
-        search: assigns.search,
-        priority: assigns.filter_priority,
-        limit: @page_size,
-        offset: offset,
-        preload: @preload
+        [project_id: assigns.project_filter, search: assigns.search, limit: @page_size, offset: offset, preload: @preload] ++
+          filters
       )
 
     last_page = max(div(total + @page_size - 1, @page_size), 1)
@@ -905,7 +931,7 @@ defmodule RailWeb.IssuesLive do
       |> assign(:rows, Issue.calculate_issue_tree(issues))
       |> assign(
         :empty_title,
-        if(String.trim(assigns.search) == "", do: "No issues in this view", else: "No issues match")
+        if(assigns.searching, do: "No issues match", else: "No issues in this view")
       )
       |> assign_counts(issues, total, priority_counts)
       |> assign_pages(total, offset)

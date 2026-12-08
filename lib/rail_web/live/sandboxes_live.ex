@@ -11,8 +11,6 @@ defmodule RailWeb.SandboxesLive do
 
   on_mount {RailWeb.UserAuth, {:require_tab, :sandboxes}}
 
-  @preload [:stopped_by, :sandbox, run: [:role, :os_processes, task: :issue]]
-
   def mount(_params, _session, socket) do
     if connected?(socket), do: Phoenix.PubSub.subscribe(Rail.PubSub, "sandboxes")
 
@@ -321,15 +319,16 @@ defmodule RailWeb.SandboxesLive do
 
   defp load_sandboxes(socket) do
     now = DateTime.utc_now()
+    preload = [:stopped_by, :sandbox, run: [:role, os_processes: OsProcess.without_launch(), task: :issue]]
 
-    waiting = Tools.list_os_processes(status: [:waiting_for_resources], order: :queue, preload: @preload)
+    waiting = Tools.list_os_processes(status: [:waiting_for_resources], order: :queue, preload: preload)
 
     running =
-      [status: [:starting, :running], sandboxed: true, preload: @preload]
+      [status: [:starting, :running], sandboxed: true, preload: preload]
       |> Tools.list_os_processes()
       |> Enum.sort_by(& &1.started_at, DateTime)
 
-    ended = Tools.list_os_processes(ended_after: DateTime.shift(now, hour: -1), sandboxed: true, preload: @preload)
+    ended = Tools.list_os_processes(ended_after: DateTime.shift(now, hour: -1), sandboxed: true, preload: preload)
 
     visible? = fn
       %OsProcess{id: id, run: %{os_processes: turns, task: %{project_id: project_id, issue: %{}}}} ->

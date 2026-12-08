@@ -90,6 +90,54 @@ defmodule Rail.Learnings.Actions.SaveTaskProposalTest do
              })
   end
 
+  test "a rule already being promoted, by a pending proposal or an unfinished issue, is not promoted again", %{
+    project: project,
+    task: task
+  } do
+    %Learning{id: pending_id} = learning(project, %{rule: "Assign the grid in mount.", kind: :convention})
+    %Learning{id: filed_id} = learning(project, %{rule: "Take Rail.Scope first.", kind: :convention})
+    %Learning{id: canceled_id} = learning(project, %{rule: "Broadcast after commit.", kind: :convention})
+
+    %LearningProposal{id: pending_proposal} =
+      Repo.insert!(%LearningProposal{
+        project_id: project.id,
+        action: :promote,
+        learning_id: pending_id,
+        promote_to: :credo_check
+      })
+
+    {:ok, %{identifier: identifier} = open} =
+      Rail.Issues.create_issue(system_scope(), project, %{title: "A Credo check", description: "", origin: :curator})
+
+    {:ok, canceled} =
+      Rail.Issues.create_issue(system_scope(), project, %{title: "A role prompt", description: "", origin: :curator})
+
+    canceled |> Ecto.Changeset.change(state: :canceled) |> Repo.update!()
+
+    for {id, issue} <- [{filed_id, open}, {canceled_id, canceled}] do
+      Repo.insert!(%LearningProposal{
+        project_id: project.id,
+        action: :promote,
+        learning_id: id,
+        promote_to: :role_prompt,
+        status: :approved,
+        issue_id: issue.id
+      })
+    end
+
+    assert {:error, {:promotion_underway, %LearningProposal{id: ^pending_proposal}}} =
+             Learnings.save_task_proposal(task, %{action: "promote", target: pending_id, promote_to: "role_prompt"})
+
+    assert {:error, {:promotion_underway, %LearningProposal{issue: %{identifier: ^identifier}}}} =
+             Learnings.save_task_proposal(task, %{action: "promote", target: filed_id, promote_to: "claude_md"})
+
+    assert {:ok, %LearningProposal{action: :promote, learning_id: ^canceled_id}} =
+             Learnings.save_task_proposal(task, %{action: "promote", target: canceled_id, promote_to: "claude_md"})
+
+    assert {:ok, %LearningProposal{action: :retire}} =
+             Learnings.save_task_proposal(task, %{action: "retire", target: filed_id})
+  end
+
   test "an add cites only its own task's sightings, which become the rule's once approved", %{
     project: project,
     task: task

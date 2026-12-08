@@ -112,4 +112,40 @@ defmodule Rail.Mcp.Utils.RunToolSaveLearningProposalTest do
     assert [] = Learnings.list_learning_proposals(task_id: task.id)
     assert {:ok, _task} = Pipeline.get_task(task.id)
   end
+
+  test "a promote of a rule already being promoted is refused, naming the proposal or issue doing it", %{
+    project: project,
+    context: context
+  } do
+    %Learning{id: pending_id} = learning(project, %{rule: "Assign the grid in mount.", kind: :convention})
+    %Learning{id: filed_id} = learning(project, %{rule: "Take Rail.Scope first.", kind: :convention})
+
+    %LearningProposal{id: proposal_id} =
+      Repo.insert!(%LearningProposal{project_id: project.id, action: :promote, learning_id: pending_id})
+
+    {:ok, %{identifier: identifier} = issue} =
+      Rail.Issues.create_issue(system_scope(), project, %{title: "A Credo check", description: "", origin: :curator})
+
+    Repo.insert!(%LearningProposal{
+      project_id: project.id,
+      action: :promote,
+      learning_id: filed_id,
+      promote_to: :credo_check,
+      status: :approved,
+      issue_id: issue.id
+    })
+
+    promote = &%{"action" => "promote", "target" => &1, "promote_to" => "role_prompt"}
+
+    assert {:error,
+            {:refused,
+             "Nothing saved: that rule is already being promoted. Proposal #{proposal_id} to promote it to a line in " <>
+               "the repo's CLAUDE.md waits on a person."}} ==
+             Mcp.call_run_tool(context, "save_learning_proposal", promote.(pending_id))
+
+    assert {:error,
+            {:refused,
+             "Nothing saved: that rule is already being promoted. #{identifier} moves it into a lint check and is " <>
+               "not finished."}} == Mcp.call_run_tool(context, "save_learning_proposal", promote.(filed_id))
+  end
 end

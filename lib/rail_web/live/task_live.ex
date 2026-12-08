@@ -15,6 +15,7 @@ defmodule RailWeb.TaskLive do
   """
   use RailWeb, :live_view
 
+  import RailWeb.Utils.AgentRuns
   import RailWeb.Utils.ChildStatus
   import RailWeb.Utils.CustomStageItem
   import RailWeb.Utils.HandleIssueEvent
@@ -334,8 +335,8 @@ defmodule RailWeb.TaskLive do
     {:noreply, handle_issue_event(event, params, socket, &refresh_task/1)}
   end
 
-  def handle_event("pick_agent", %{"stage" => stage}, socket) do
-    {:noreply, push_patch(socket, to: task_path(socket, item: "plan", agent: stage))}
+  def handle_event("pick_agent", %{"agent" => agent}, socket) do
+    {:noreply, push_patch(socket, to: task_path(socket, item: "plan", agent: agent))}
   end
 
   def handle_event("open_discard", _params, socket) do
@@ -755,7 +756,10 @@ defmodule RailWeb.TaskLive do
     """
   end
 
-  attr :agents, :list, required: true, doc: "each agent's latest run on the task, in the order a task meets them"
+  attr :agents, :list,
+    required: true,
+    doc: "`%{key:, name:, run:}` for each agent's latest run on the task, one a platform, in the order a task meets them"
+
   attr :picked, :any, required: true
   attr :chat_run, :any, required: true
 
@@ -768,13 +772,13 @@ defmodule RailWeb.TaskLive do
       class="flex items-center gap-1 overflow-x-auto px-4 py-2 border-b border-slate-200 dark:border-slate-700"
     >
       <button
-        :for={run <- @agents}
+        :for={%{key: key, name: name, run: run} <- @agents}
         type="button"
-        id={"conversation-agent-#{run.role.stage}"}
+        id={"conversation-agent-#{key}"}
         data-qa="conversation_agent"
         aria-current={to_string(@picked != nil and run.id == @picked.id)}
         phx-click="pick_agent"
-        phx-value-stage={run.role.stage}
+        phx-value-agent={key}
         class={[
           "shrink-0 inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-semibold cursor-pointer",
           (@picked != nil and run.id == @picked.id) &&
@@ -788,7 +792,7 @@ defmodule RailWeb.TaskLive do
           data-qa="conversation_agent_running"
           class="size-1.5 rounded-full bg-green-500 motion-safe:animate-pulse"
         />
-        {run.role.name}
+        {name}
         <.icon :if={@chat_run != nil and run.id == @chat_run.id} name="pi-chat-text" class="size-3.5" />
       </button>
     </nav>
@@ -988,16 +992,19 @@ defmodule RailWeb.TaskLive do
         _later -> runs[:review_lead]
       end
 
-    picked =
-      Enum.find_value(runs, fn {stage, run} -> (is_atom(stage) and to_string(stage) == socket.assigns.agent) && run end)
+    agents = agent_runs(task.runs, @agents)
 
-    stage_run = stage_run(runs, task)
+    picked =
+      Enum.find_value(agents, &(&1.key == socket.assigns.agent && &1.run)) ||
+        Enum.find_value(runs, fn {stage, run} -> (is_atom(stage) and to_string(stage) == socket.assigns.agent) && run end)
+
+    stage_run = stage_run(runs, agents, task)
 
     socket
     |> assign(:plan_run, runs[:plan])
     |> assign(:review_run, runs[:review_lead])
     |> assign(:chat_run, chat_run)
-    |> assign(:agents, for(stage <- @agents, %Run{} = run <- [runs[stage]], do: run))
+    |> assign(:agents, agents)
     |> assign(:stage_run, stage_run)
     |> assign(:line, line(stage_run))
     |> assign(:conversation_run, picked || chat_run || runs |> Map.values() |> List.last())
@@ -1167,12 +1174,15 @@ defmodule RailWeb.TaskLive do
   defp role_key(%Role{custom_stage: name}) when is_binary(name), do: {:custom, name}
   defp role_key(%Role{stage: stage}), do: stage
 
-  defp stage_run(runs, %Task{stage: :review}) do
-    Enum.find_value([:qa, :review, :demo], &(Run.running?(runs[&1]) && runs[&1])) || runs[:review_lead]
+  defp stage_run(runs, agents, %Task{stage: :review}) do
+    Enum.find_value(
+      agents,
+      &(&1.run.role.stage in [:qa, :review, :demo] and Run.running?(&1.run) and &1.run)
+    ) || runs[:review_lead]
   end
 
-  defp stage_run(runs, %Task{stage: :custom} = task), do: runs[Task.current_stage(task)]
-  defp stage_run(runs, %Task{stage: stage}), do: runs[Task.role_stage(stage)]
+  defp stage_run(runs, _agents, %Task{stage: :custom} = task), do: runs[Task.current_stage(task)]
+  defp stage_run(runs, _agents, %Task{stage: stage}), do: runs[Task.role_stage(stage)]
 
   defp line(%Run{status: :waiting_for_usage} = run) do
     case Tools.get_usage_wait(run) do

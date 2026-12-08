@@ -11,21 +11,19 @@ defmodule Rail.Tools.Actions.GetUsageWait do
 
   @doc """
   What `run` waits on while it waits for usage: its waiting `os_process`, the
-  `pinned` account its conversation lives on if any, the `model`'s display name,
-  the earliest `resets_at` it can start at, and the `accounts` it waits on.
+  `model`'s display name, the earliest `resets_at` it can start at, and the
+  `accounts` it waits on.
 
   Each account carries the `window` holding it back and when it `resets_at`,
-  earliest first; one not signed in follows, not `waited_on?`. A pinned
-  conversation waits on its own account alone. Returns `{:error, :not_waiting}`
-  for a run not waiting for usage.
+  earliest first; one not signed in follows, not `waited_on?`. Returns
+  `{:error, :not_waiting}` for a run not waiting for usage.
   """
   def get_usage_wait(%Run{id: run_id} = run) do
     query =
       from p in OsProcess,
         where: p.run_id == ^run_id and p.status == :waiting_for_usage,
         order_by: [desc: p.inserted_at, desc: p.id],
-        limit: 1,
-        preload: :backend
+        limit: 1
 
     case Repo.one(query) do
       %OsProcess{} = os_process -> {:ok, wait(os_process, Repo.preload(run, :role).role)}
@@ -33,7 +31,7 @@ defmodule Rail.Tools.Actions.GetUsageWait do
     end
   end
 
-  defp wait(%OsProcess{backend: pinned} = os_process, %Role{cli: cli, model: model}) do
+  defp wait(%OsProcess{} = os_process, %Role{cli: cli, model: model}) do
     now = DateTime.utc_now()
 
     backends =
@@ -41,10 +39,8 @@ defmodule Rail.Tools.Actions.GetUsageWait do
       |> Repo.all()
       |> Enum.filter(fn %Backend{models: models} -> Enum.any?(models, &(&1.id == model)) end)
 
-    if_result = if pinned, do: [pinned], else: backends
-
     accounts =
-      if_result
+      backends
       |> Enum.map(&account(&1, model, now))
       |> Enum.with_index()
       |> Enum.sort_by(fn {account, order} ->
@@ -55,7 +51,6 @@ defmodule Rail.Tools.Actions.GetUsageWait do
 
     %{
       os_process: os_process,
-      pinned: pinned,
       model: Enum.find_value(backends, model, &Enum.find_value(&1.models, fn m -> m.id == model && m.display_name end)),
       resets_at: accounts |> Enum.map(& &1.resets_at) |> Enum.reject(&is_nil/1) |> Enum.min(DateTime, fn -> nil end),
       accounts: accounts

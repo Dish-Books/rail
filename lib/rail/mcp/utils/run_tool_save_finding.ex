@@ -12,6 +12,7 @@ defmodule Rail.Mcp.Utils.RunToolSaveFinding do
     "kind",
     "raised_by",
     "title",
+    "issue_title",
     "problem",
     "file",
     "line",

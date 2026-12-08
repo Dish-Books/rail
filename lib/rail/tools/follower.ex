@@ -384,7 +384,8 @@ defmodule Rail.Tools.Follower do
         status: :finished,
         ended_reason: Keyword.get(opts, :ended_reason, :stopped),
         ended_at: DateTime.utc_now(),
-        stopped_by_id: Keyword.get(opts, :stopped_by_id)
+        stopped_by_id: Keyword.get(opts, :stopped_by_id),
+        launch: nil
       })
       |> Repo.update()
 
@@ -443,7 +444,8 @@ defmodule Rail.Tools.Follower do
             exit_code: exit_code,
             ended_at: DateTime.utc_now(),
             ended_reason: ended_reason(state, exit_code),
-            stopped_by_id: state.stopped_by_id
+            stopped_by_id: state.stopped_by_id,
+            launch: nil
           })
           |> Repo.update()
 

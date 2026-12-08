@@ -9,11 +9,11 @@ defmodule Rail.Pipeline.Actions.ListWaits do
   alias Rail.Pipeline.Schemas.Task
 
   @doc """
-  What waits on each task's owner now, in `:project_id` and on issues `:owner_user_id` owns, oldest first: each as its
-  run, `:kind` (`:questions`, `:review` or `:failed`), `:id` and `:since`. A run that stopped without a verdict is none.
+  What waits on owners now, in `:project_id`, on issues `:owner_user_id` owns, or on `:task_id`, oldest first: each as
+  its run, `:kind` (`:questions`, `:review` or `:failed`), `:id` and `:since`. A run stopped without a verdict is none.
   """
   def list_waits(opts \\ []) do
-    [project_id: opts[:project_id], owner_user_id: opts[:owner_user_id]]
+    [project_id: opts[:project_id], owner_user_id: opts[:owner_user_id], task_id: opts[:task_id]]
     |> list_waiting_stage_runs()
     |> Enum.flat_map(&wait/1)
     |> Enum.sort_by(&{DateTime.to_unix(&1.since, :microsecond), &1.id})

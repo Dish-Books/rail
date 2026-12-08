@@ -2,12 +2,14 @@ defmodule Rail.Learnings.Actions.SaveTaskProposal do
   @moduledoc """
   The curator on a task proposing a rule change, or revising one of its own still pending. It only ever proposes:
   a draft is a `proposed` rule until it is approved. A revise clears the Approve or Reject a person chose, since
-  they chose it for what the proposal said before.
+  they chose it for what the proposal said before. A rule already being promoted, by a proposal waiting on a person or an
+  issue not yet finished, is not proposed for promotion again.
   """
 
   import Ecto.Query
   import Rail.Learnings.Utils.BroadcastLearningsChanged
   import Rail.Learnings.Utils.EnqueueEmbedding
+  import Rail.Learnings.Utils.ListPromotions
 
   alias Rail.Learnings.Schemas.Learning
   alias Rail.Learnings.Schemas.LearningProposal
@@ -20,7 +22,8 @@ defmodule Rail.Learnings.Actions.SaveTaskProposal do
   @doc """
   Saves `attrs` as a proposal of `task`'s. Returns `{:ok, proposal}`, or `{:error, reason}`: `:already_decided`,
   `:not_found` for a proposal not this task's or a rule not active in its project, `:bad_action`, `:unchanged` for a
-  rewrite that keeps the rule's wording, or the invalid changeset.
+  rewrite that keeps the rule's wording, `{:promotion_underway, promotion}` for a rule already being promoted, or the
+  invalid changeset.
   """
   def save_task_proposal(%Task{} = task, attrs) do
     attrs = Map.reject(attrs, fn {_key, value} -> value in [nil, []] end)
@@ -76,10 +79,18 @@ defmodule Rail.Learnings.Actions.SaveTaskProposal do
 
     with {:ok, rule} <- live_rule(task.project_id, attrs[:target]),
          true <- promote_to != nil || {:error, :bad_action},
+         :ok <- not_promoted(task.project_id, rule),
          do: insert_proposal(task, :promote, rule.id, [], Map.put(attrs, :promote_to, promote_to))
   end
 
   defp save(%Task{}, _attrs), do: {:error, :bad_action}
+
+  defp not_promoted(project_id, %Learning{id: id}) do
+    case list_promotions(project_id) do
+      %{^id => promotion} -> {:error, {:promotion_underway, promotion}}
+      %{} -> :ok
+    end
+  end
 
   defp reworded(%Learning{rule: rule}, attrs) do
     if String.trim(attrs[:rule] || "") == rule, do: {:error, :unchanged}, else: :ok

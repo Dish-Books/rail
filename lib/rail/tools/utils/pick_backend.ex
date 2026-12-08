@@ -12,30 +12,18 @@ defmodule Rail.Tools.Utils.PickBackend do
   @unknown_reset_seconds 5 * 60
 
   @doc """
-  Picks the account a conversation on `model` runs on: `pinned`, the one a
-  resumed conversation lives on, or the signed-in account of `cli` offering
-  `model` that stands highest once its standing is shared among its turns in
-  flight. Ties go to fewer turns in flight, then to the account added first.
+  Picks the account a turn on `model` runs on: the signed-in account of `cli`
+  offering `model` that stands highest once its standing is shared among its
+  turns in flight. Ties go to fewer turns in flight, then to the account added
+  first. A resumed conversation is no exception, since its transcript is on its
+  task's own disk.
 
   Returns `{:ok, backend}`, `{:wait, resets_at}` when every account it could go
   to is used up, `{:held, backend}` when the only accounts it could go to are
-  signed out, so the turn waits for one to be signed in again,
-  `{:error, :no_account}` when none offers `model`, or
-  `{:error, {:unavailable, pinned}}` when the conversation's own account cannot run.
+  signed out, so the turn waits for one to be signed in again, or
+  `{:error, :no_account}` when none offers `model`.
   """
-  def pick_backend(cli, model, pinned)
-
-  def pick_backend(_cli, model, %Backend{status: :ready} = pinned) do
-    case Backend.calculate_standing(pinned, model) do
-      %{used_up: []} -> {:ok, pinned}
-      %{resets_at: resets_at} -> {:wait, resets_at || unknown_reset()}
-    end
-  end
-
-  def pick_backend(_cli, _model, %Backend{status: :signed_out} = pinned), do: {:held, pinned}
-  def pick_backend(_cli, _model, %Backend{} = pinned), do: {:error, {:unavailable, pinned}}
-
-  def pick_backend(cli, model, nil) do
+  def pick_backend(cli, model) do
     {offering, signed_out} =
       from(b in Backend,
         where: b.name == ^cli and b.status in [:ready, :signed_out],

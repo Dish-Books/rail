@@ -1,12 +1,15 @@
 defmodule Rail.Pipeline.Actions.FileFindingIssues do
   @moduledoc """
   Files a tracker issue for each finding a Send read as ruled New issue, oldest first, as `Finding.calculate_issue/2`
-  writes it. Each finding is filed under its row lock, so a second Send or a ruling waits and then finds it filed.
+  writes it. Each finding is filed under its row lock, so a second Send or a ruling waits and then finds it filed. A
+  finding whose title an unfinished ticket of the project already has is linked to that ticket and files nothing, so
+  the same change raised in two reviews is tracked once.
   """
 
   import Ecto.Query
 
   alias Rail.Issues
+  alias Rail.Issues.Schemas.Issue
   alias Rail.Pipeline
   alias Rail.Pipeline.Schemas.Finding
   alias Rail.Pipeline.Schemas.Task
@@ -38,7 +41,7 @@ defmodule Rail.Pipeline.Actions.FileFindingIssues do
       finding = Repo.one!(from f in Finding, where: f.id == ^id and f.task_id == ^task.id, lock: "FOR UPDATE")
 
       with true <- Finding.awaiting_issue?(finding),
-           {:ok, issue} <- Issues.create_issue(scope, task.project, Finding.calculate_issue(finding, task)) do
+           {:ok, issue} <- find_or_create(scope, task, Finding.calculate_issue(finding, task)) do
         %{(finding |> Ecto.Changeset.change(issue_id: issue.id) |> Repo.update!()) | issue: issue}
       else
         false -> :skipped
@@ -52,4 +55,16 @@ defmodule Rail.Pipeline.Actions.FileFindingIssues do
       {:error, reason} -> {:halt, {:error, reason, filed}}
     end
   end
+
+  defp find_or_create(%Scope{} = scope, %Task{project: project}, %{title: title} = attrs) do
+    wanted = normalize(title)
+    %{issues: open} = Issues.list_issues(project_id: project.id, search: title, limit: 25)
+
+    case Enum.find(open, fn %Issue{title: open_title} -> normalize(open_title) == wanted end) do
+      %Issue{} = issue -> {:ok, issue}
+      nil -> Issues.create_issue(scope, project, attrs)
+    end
+  end
+
+  defp normalize(title), do: title |> String.trim() |> String.downcase()
 end

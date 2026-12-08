@@ -96,7 +96,6 @@ defmodule Rail.Tools.Actions.GetUsageWaitTest do
     assert {:ok,
             %{
               os_process: %OsProcess{id: ^waiting_id},
-              pinned: nil,
               model: ^model,
               resets_at: ^soonest,
               accounts: [
@@ -111,7 +110,7 @@ defmodule Rail.Tools.Actions.GetUsageWaitTest do
             }} = Tools.get_usage_wait(run)
   end
 
-  test "a resumed conversation waits on its own account alone", %{
+  test "a resumed conversation waits on every account, not only the one it last ran on", %{
     ready_backend: ready_backend,
     at: at,
     run: run
@@ -124,7 +123,7 @@ defmodule Rail.Tools.Actions.GetUsageWaitTest do
 
     OsProcess |> Repo.get!(first_id) |> OsProcess.changeset(%{status: :finished}) |> Repo.update!()
     {:ok, run} = Pipeline.update_run(run, %{conversation_id: "sess-home", status: :finished})
-    _elsewhere = ready_backend.([{"Weekly", 0.0, 1}], %{label: "elsewhere"})
+    %{id: elsewhere_id} = ready_backend.([{"Weekly", 0.0, 1}], %{label: "elsewhere"})
 
     home
     |> Backend.usage_changeset(%{
@@ -141,10 +140,15 @@ defmodule Rail.Tools.Actions.GetUsageWaitTest do
     })
     |> Repo.update!()
 
-    assert {:ok, %OsProcess{status: :waiting_for_usage}} = Tools.start_os_process(run, ["2"])
+    assert {:ok, %OsProcess{status: :waiting_for_usage, backend_id: nil}} = Tools.start_os_process(run, ["2"])
 
-    assert {:ok, %{pinned: %Backend{id: ^home_id}, resets_at: ^reset, accounts: [%{backend: %Backend{id: ^home_id}}]}} =
-             Tools.get_usage_wait(run)
+    elsewhere_reset = at.(1)
+
+    assert {:ok,
+            %{
+              resets_at: ^elsewhere_reset,
+              accounts: [%{backend: %Backend{id: ^elsewhere_id}}, %{backend: %Backend{id: ^home_id}}]
+            }} = Tools.get_usage_wait(run)
   end
 
   test "an account that has room again shows no reset", %{ready_backend: ready_backend, run: run} do

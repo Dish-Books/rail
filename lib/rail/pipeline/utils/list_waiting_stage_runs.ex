@@ -6,13 +6,14 @@ defmodule Rail.Pipeline.Utils.ListWaitingStageRuns do
   alias Rail.Pipeline.Schemas.Task
 
   @doc """
-  Each task's stage run that waits on a human, in `:project_id` and on issues `:owner_user_id` owns, its task holding
-  its runs. Runs are read in a fixed order, so ties between them pick the same stage run on every call.
+  Each task's stage run that waits on a human, in `:project_id`, on issues `:owner_user_id` owns, or for `:task_id`, its
+  task holding its runs. Runs are read in a fixed order, so ties between them pick the same stage run on every call.
   """
   def list_waiting_stage_runs(opts) do
     [
       project_id: opts[:project_id],
       owner_user_id: opts[:owner_user_id],
+      task_id: opts[:task_id],
       order_by: [asc: :inserted_at, asc: :id],
       preload: [:role, :questions, task: [:issue, :rounds, :coderabbit_reviews]]
     ]

@@ -260,7 +260,7 @@ defmodule Rail.Tools.FollowerTest do
     FollowerSupervisor.stop_follower(follower)
   end
 
-  test "an exit settles the run with what the stream and stderr said, and the Follower stops", %{
+  test "an exit settles the run with what the stream and stderr said, drops its launch, and the Follower stops", %{
     os_process: %OsProcess{id: id} = os_process,
     run: run
   } do
@@ -282,6 +282,8 @@ defmodule Rail.Tools.FollowerTest do
 
     assert {:ok, %Run{status: :finished, conversation_id: "sess-exit-1", usage: %{input_tokens: 50}}} =
              Pipeline.get_run(run.id)
+
+    assert %OsProcess{launch: nil} = Repo.reload!(os_process)
 
     assert_receive {:DOWN, ^follower_ref, :process, ^follower, :normal}, 5_000
   end

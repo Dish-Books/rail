@@ -14,6 +14,8 @@ defmodule RailWeb.Mcp.Server do
         "Work that spans cycles, and can span projects, is grouped in initiatives: list_initiatives shows them, " <>
         "get_initiative reads one with its tickets, and create_initiative, update_initiative, delete_initiative and " <>
         "post_initiative_update manage them. " <>
+        "start_task starts a ticket's task as its Plan button does: its first stage, or Review on its linked pull " <>
+        "request. " <>
         "A ticket's task is reviewed in Rail: list_tasks finds tasks, such as yours at review or, with waiting, " <>
         "those waiting on you now; list_findings reads what Review found on one, and decide_finding rules on a finding."
 
@@ -31,6 +33,7 @@ defmodule RailWeb.Mcp.Server do
   component(RailWeb.Mcp.Tools.CreateIssue)
   component(RailWeb.Mcp.Tools.UpdateIssue)
   component(RailWeb.Mcp.Tools.CreateComment)
+  component(RailWeb.Mcp.Tools.StartTask)
   component(RailWeb.Mcp.Tools.ListTasks)
   component(RailWeb.Mcp.Tools.ListFindings)
   component(RailWeb.Mcp.Tools.DecideFinding)

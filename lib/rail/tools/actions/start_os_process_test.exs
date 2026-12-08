@@ -455,21 +455,18 @@ defmodule Rail.Tools.Actions.StartOsProcessTest do
       assert %{"argv" => ["2"], "token" => "" <> _token} = OsProcess.launch_spec(Repo.get!(OsProcess, os_process_id))
     end
 
-    test "a resumed conversation stays on its account, and waits for that account's reset rather than moving", %{
+    test "a resumed conversation moves to the account with the most room once its own is used up", %{
       ready_backend: ready_backend,
       at: at,
       model: model,
       run: run
     } do
       %{id: home_id} = home = ready_backend.(model, [{"Weekly", 90.0, at.(10)}], %{label: "home"})
-      _elsewhere = ready_backend.(model, [{"Weekly", 10.0, at.(150)}], %{label: "elsewhere"})
+      %{id: elsewhere_id} = ready_backend.(model, [{"Weekly", 10.0, at.(150)}], %{label: "elsewhere"})
 
       assert {:ok, %OsProcess{id: first_id, backend_id: ^home_id}} = Tools.start_os_process(run, ["2"])
       OsProcess |> Repo.get!(first_id) |> OsProcess.changeset(%{status: :finished}) |> Repo.update!()
       {:ok, run} = Pipeline.update_run(Repo.get!(Run, run.id), %{conversation_id: "sess-home", status: :finished})
-
-      _higher = ready_backend.(model, [], %{label: "fresh"})
-      reset = at.(5)
 
       home
       |> Backend.usage_changeset(%{
@@ -479,60 +476,34 @@ defmodule Rail.Tools.Actions.StartOsProcessTest do
           %{
             name: "Weekly",
             details: %{
-              "windows" => [%{"label" => "Weekly", "remaining_percent" => 1.0, "resets_at" => DateTime.to_iso8601(reset)}]
+              "windows" => [
+                %{"label" => "Weekly", "remaining_percent" => 0.0, "resets_at" => DateTime.to_iso8601(at.(5))}
+              ]
             }
           }
         ]
       })
       |> Repo.update!()
 
-      assert {:ok, %OsProcess{id: second_id, backend_id: ^home_id, status: :running}} = Tools.start_os_process(run, ["2"])
-      OsProcess |> Repo.get!(second_id) |> OsProcess.changeset(%{status: :finished}) |> Repo.update!()
-
-      Backend
-      |> Repo.get!(home_id)
-      |> Backend.usage_changeset(%{
-        name: :claude,
-        status: :ready,
-        usage: [
-          %{
-            name: "Weekly",
-            details: %{
-              "windows" => [%{"label" => "Weekly", "remaining_percent" => 0.0, "resets_at" => DateTime.to_iso8601(reset)}]
-            }
-          }
-        ]
-      })
-      |> Repo.update!()
-
-      assert {:ok, %OsProcess{id: waiting_id, status: :waiting_for_usage, backend_id: ^home_id}} =
-               Tools.start_os_process(run, ["2"])
-
-      assert_enqueued(worker: StartAfterUsageReset, args: %{os_process_id: waiting_id}, scheduled_at: reset)
-
-      assert run |> Pipeline.list_run_events() |> List.last() |> Map.fetch!(:line) =~
-               "This conversation lives on Claude Code · home"
+      assert {:ok, %OsProcess{backend_id: ^elsewhere_id, status: :running}} = Tools.start_os_process(run, ["2"])
     end
 
-    test "a resumed conversation whose account is signed out is held there, not moved", %{
+    test "a resumed conversation whose account is signed out moves to one that is signed in", %{
       ready_backend: ready_backend,
       model: model,
       run: run
     } do
       %{id: home_id} = home = ready_backend.(model, [], %{label: "home"})
-      assert {:ok, %OsProcess{id: first_id}} = Tools.start_os_process(run, ["2"])
+      assert {:ok, %OsProcess{id: first_id, backend_id: ^home_id}} = Tools.start_os_process(run, ["2"])
       OsProcess |> Repo.get!(first_id) |> OsProcess.changeset(%{status: :finished}) |> Repo.update!()
       {:ok, run} = Pipeline.update_run(Repo.get!(Run, run.id), %{conversation_id: "sess-home", status: :finished})
       home |> Backend.usage_changeset(%{name: :claude, status: :signed_out}) |> Repo.update!()
-      _other = ready_backend.(model, [], %{})
+      %{id: other_id} = ready_backend.(model, [], %{})
 
-      assert {:ok, %OsProcess{status: :waiting_for_resources, backend_id: ^home_id}} = Tools.start_os_process(run, ["2"])
-
-      assert run |> Pipeline.list_run_events() |> List.last() |> Map.fetch!(:line) =~
-               "is held, because the home backend is signed out"
+      assert {:ok, %OsProcess{status: :running, backend_id: ^other_id}} = Tools.start_os_process(run, ["2"])
     end
 
-    test "a resumed conversation whose account Rail cannot run fails, naming that account", %{
+    test "a resumed conversation whose account Rail cannot run moves to one it can", %{
       ready_backend: ready_backend,
       model: model,
       run: run
@@ -542,12 +513,9 @@ defmodule Rail.Tools.Actions.StartOsProcessTest do
       OsProcess |> Repo.get!(first_id) |> OsProcess.changeset(%{status: :finished}) |> Repo.update!()
       {:ok, run} = Pipeline.update_run(Repo.get!(Run, run.id), %{conversation_id: "sess-home", status: :finished})
       home |> Backend.usage_changeset(%{name: :claude, status: :not_configured}) |> Repo.update!()
+      %{id: other_id} = ready_backend.(model, [], %{})
 
-      assert {:error,
-              {:spawn_failed, "This conversation lives on Claude Code · home, which Rail cannot run." <> _how, %Run{}}} =
-               Tools.start_os_process(run, ["2"])
-
-      assert %Run{error: "This conversation lives on Claude Code · home" <> _rest} = Repo.get!(Run, run.id)
+      assert {:ok, %OsProcess{status: :running, backend_id: ^other_id}} = Tools.start_os_process(run, ["2"])
     end
 
     test "with no account that can run the model the run fails at once, naming it", %{

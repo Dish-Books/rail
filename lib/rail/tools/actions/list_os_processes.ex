@@ -12,9 +12,10 @@ defmodule Rail.Tools.Actions.ListOsProcesses do
   `status:` takes one status or a list, `ended_after:` keeps those that ended since
   a time, `sandboxed: true` those holding a reservation, `preload:` loads what each
   belongs to, and `order: :queue` sorts the way the line is walked, oldest first.
+  Each comes without its `launch`.
   """
   def list_os_processes(opts \\ []) do
-    query = from(r in OsProcess, order_by: [desc: r.inserted_at, desc: r.id])
+    query = OsProcess.without_launch(from(r in OsProcess, order_by: [desc: r.inserted_at, desc: r.id]))
 
     query =
       Enum.reduce(opts, query, fn

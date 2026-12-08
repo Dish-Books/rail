@@ -138,6 +138,14 @@ defmodule Rail.Tools.Schemas.OsProcess do
   def launch_spec(%__MODULE__{launch: launch}) when is_binary(launch), do: Jason.decode!(launch)
 
   @doc """
+  Queries processes with every field but `launch`, which can hold tens of megabytes of files a pod has yet to be
+  handed, so a list that only shows processes never reads or decrypts it.
+  """
+  def without_launch(query \\ __MODULE__) do
+    select(query, [o], struct(o, ^(__schema__(:fields) -- [:launch])))
+  end
+
+  @doc """
   What `memory_top` holds as a sentence reads it: `cc1plus 1.9 GB (under g++,
   make, kerl, mise), beam.smp 412 MB`, or nil when nothing was seen.
   """
