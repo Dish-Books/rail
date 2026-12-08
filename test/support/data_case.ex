@@ -32,6 +32,7 @@ defmodule Rail.DataCase do
       setup :stub_ensure_clone
       setup :stub_prepare_turn
       setup :stub_update_plan_branch
+      setup :stub_issue_numbers
     end
   end
 
@@ -59,8 +60,8 @@ defmodule Rail.DataCase do
   The project a test gets as `project`: the seeded one every test shares, or with `@tag :own_project` one of its own,
   for a test that changes it.
 
-  The seeded project refuses any update. Filing an issue locks its project until the test ends, so two tests that each
-  update the shared project and file an issue in it, in opposite orders, deadlock.
+  A test that updates the shared project holds its row until the test ends, so every other test updating it would wait
+  for that one, and two that also filed issues numbered as Rail does could deadlock.
   """
   def project_for(%{own_project: true}), do: own_project()
   def project_for(_tags), do: :persistent_term.get({RailTest, :project})
@@ -149,6 +150,21 @@ defmodule Rail.DataCase do
 
   def stub_update_plan_branch(_context) do
     Mimic.stub(Rail.Pipeline.Utils.UpdatePlanBranch, :update_plan_branch, fn _run -> :ok end)
+
+    :ok
+  end
+
+  @doc """
+  Files every issue a test opens under a number no other test draws. Tests that shared a number would each wait for
+  the other's to be rolled back, as a project's numbers are unique. `@tag :real_issue_numbers` numbers them as Rail
+  does, from 1 up.
+  """
+  def stub_issue_numbers(%{real_issue_numbers: true}), do: :ok
+
+  def stub_issue_numbers(_context) do
+    Mimic.stub(Rail.Issues.Utils.NextIssueNumber, :next_issue_number, fn _project ->
+      1_000_000 + System.unique_integer([:positive, :monotonic])
+    end)
 
     :ok
   end

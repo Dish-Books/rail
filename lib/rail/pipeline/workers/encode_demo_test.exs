@@ -140,6 +140,7 @@ defmodule Rail.Pipeline.Workers.EncodeDemoTest do
     assert "[rail] The demo has no voice-over: ffmpeg is not installed on this machine." in lines
   end
 
+  @tag :real_issue_numbers
   test "a recorded demo is posted on the ticket and linked from the pull request at the issue's address on Rail", %{
     task: %{issue_id: issue_id} = task,
     run: run,
@@ -195,6 +196,7 @@ defmodule Rail.Pipeline.Workers.EncodeDemoTest do
     assert %Demo{video: "tasks/" <> _key} = Pipeline.read_demo(task)
   end
 
+  @tag :real_issue_numbers
   test "an iOS demo is encoded from its folder and linked beside web's on the pull request", %{
     task: %{issue_id: issue_id} = task,
     run: run,

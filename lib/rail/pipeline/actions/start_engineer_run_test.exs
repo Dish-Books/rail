@@ -42,6 +42,7 @@ defmodule Rail.Pipeline.Actions.StartEngineerRunTest do
     %{project: project, task: task, run: run}
   end
 
+  @tag :real_issue_numbers
   test "briefs the engineer on the plan it builds and how its commits are handed over", %{
     task: %Task{checkout_path: checkout_path} = task,
     run: run

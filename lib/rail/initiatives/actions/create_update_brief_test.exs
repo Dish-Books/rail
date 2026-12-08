@@ -62,6 +62,7 @@ defmodule Rail.Initiatives.Actions.CreateUpdateBriefTest do
     %{project: project, key: key, initiative: initiative, tickets: tickets, review: review, user: paulo}
   end
 
+  @tag :real_issue_numbers
   test "posts a brief in the example's format, by the scope's user, and broadcasts it", %{
     key: key,
     project: %{id: project_id},
@@ -103,6 +104,7 @@ defmodule Rail.Initiatives.Actions.CreateUpdateBriefTest do
              Repo.get_by!(InitiativeComment, initiative_id: initiative_id)
   end
 
+  @tag :real_issue_numbers
   test "the first brief lists every Done ticket, and a second only those Done since, not one still Done", %{
     key: key,
     initiative: initiative,
@@ -126,6 +128,7 @@ defmodule Rail.Initiatives.Actions.CreateUpdateBriefTest do
     assert second =~ "**75% done**: 3 of 4 tickets."
   end
 
+  @tag :real_issue_numbers
   test "a brief posted again at once lists nothing as Done since, and a reopened ticket only once Done again", %{
     key: key,
     initiative: initiative,
@@ -186,6 +189,7 @@ defmodule Rail.Initiatives.Actions.CreateUpdateBriefTest do
     refute_received {:initiatives_changed, _project_id}
   end
 
+  @tag :real_issue_numbers
   test "spanning a project the scope cannot open posts nothing, and one who opens both lists tickets of each", %{
     key: key,
     project: project,

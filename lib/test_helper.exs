@@ -57,12 +57,11 @@ Mimic.copy(Rail.Tools.FollowerSupervisor)
 Mimic.copy(Rail.Tools.KubeEngine)
 Mimic.copy(Rail.Tools.Utils.StartSandbox)
 Mimic.copy(Rail.Issues.Tracker)
+Mimic.copy(Rail.Issues.Utils.NextIssueNumber)
 
 Req.default_options(adapter: fn req -> raise "Unmocked call to #{req.url}" end)
 
 ExUnit.start(capture_log: true, assert_receive_timeout: 1_000, exclude: [:docker])
-
-Rail.Repo.query!("DROP TRIGGER IF EXISTS refuse_seed_project_update ON projects")
 
 upsert = [on_conflict: {:replace_all_except, [:id, :inserted_at]}, conflict_target: :id]
 
@@ -125,20 +124,6 @@ end
 
 :persistent_term.put({RailTest, :project}, project)
 :persistent_term.put({RailTest, :github_project}, github_project)
-
-Rail.Repo.query!(~S"""
-CREATE OR REPLACE FUNCTION refuse_seed_project_update() RETURNS trigger AS $$
-BEGIN
-  RAISE EXCEPTION 'every test shares project %: a test that changes its project tags itself @tag :own_project', OLD.id;
-END;
-$$ LANGUAGE plpgsql
-""")
-
-Rail.Repo.query!(~S"""
-CREATE TRIGGER refuse_seed_project_update BEFORE UPDATE ON projects
-FOR EACH ROW WHEN (OLD.id IN ('prj_test_seed', 'prj_test_seed_github'))
-EXECUTE FUNCTION refuse_seed_project_update()
-""")
 
 Rail.Repo.delete_all("oban_jobs")
 
