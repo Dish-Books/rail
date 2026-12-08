@@ -1267,7 +1267,7 @@ defmodule RailWeb.Live.TaskActionsTest do
       assert [%Round{ready_at: %DateTime{}}] = Pipeline.list_rounds(task)
     end
 
-    test "a tech lead who does not own it sees nothing until it is sent, then approves it", %{
+    test "a tech lead who does not own it approves it whether or not it was sent", %{
       conn: conn,
       plan_task: task,
       plan_run: %{id: run_id} = run,
@@ -1276,7 +1276,7 @@ defmodule RailWeb.Live.TaskActionsTest do
     } do
       assert {:ok, view, _html} = live(log_in_user(conn, michael), ~p"/tasks/#{task.id}")
 
-      refute has_element?(view, "#task-approve-plan")
+      assert has_element?(view, "#task-approve-plan", "Approve plan")
       refute has_element?(view, "#task-send-plan")
       refute has_element?(view, "#task-start-plan")
       refute has_element?(view, "#task-plan-sent")
@@ -1381,7 +1381,7 @@ defmodule RailWeb.Live.TaskActionsTest do
       priya: priya
     } do
       {:ok, _owner} = Issues.update_issue(task.issue, %{owner_user_id: priya.id})
-      expect(Pipeline, :approve_plan, fn _scope, _run -> {:error, :plan_not_ready} end)
+      expect(Pipeline, :approve_plan, fn _scope, _run -> {:error, :already_approved} end)
 
       assert {:ok, view, _html} = live(log_in_user(conn, priya), ~p"/tasks/#{task.id}")
 
@@ -1394,7 +1394,7 @@ defmodule RailWeb.Live.TaskActionsTest do
       assert has_element?(
                view,
                "#task-actions-error[role='alert']",
-               "The plan's owner has not sent it to the tech leads yet."
+               "The plan is already approved."
              )
 
       for {reason, sentence} <- [

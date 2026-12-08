@@ -314,17 +314,11 @@ defmodule Rail.Pipeline.Actions.ApprovePlanTest do
       people
     end
 
-    test "waits for the owner to send the plan, then starts the work and records who approved", %{
+    test "starts the work before the owner sends the plan and records who approved", %{
       task: %Task{id: task_id} = task,
       run: run,
-      owner: owner,
       lead: %{user: %{id: lead_id}} = lead
     } do
-      assert {:error, :plan_not_ready} = Pipeline.approve_plan(lead, run)
-      assert %Task{stage: :plan} = Repo.reload!(task)
-
-      {:ok, _sent} = Pipeline.send_plan_to_lead(owner, run)
-
       assert {:ok, %Run{stage_outcome: :done}} = Pipeline.approve_plan(lead, run)
       assert %Task{stage: :engineer} = Repo.reload!(task)
       assert_enqueued(worker: StartEngineer, args: %{task_id: task_id})

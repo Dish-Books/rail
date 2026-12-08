@@ -527,7 +527,7 @@ defmodule RailWeb.Live.TaskActions do
       none
       | send: owner? and not lead? and not sent?,
         start: owner? and not lead?,
-        approve: lead? and (owner? or sent?),
+        approve: lead?,
         sent: sent? and not lead?
     }
   end
@@ -603,7 +603,6 @@ defmodule RailWeb.Live.TaskActions do
   defp message(:stage_running), do: "Something is still running on this task."
   defp message(:not_authorized), do: "Only a tech lead can approve a plan."
   defp message(:not_found), do: "This task is not in a project you can open."
-  defp message(:plan_not_ready), do: "The plan's owner has not sent it to the tech leads yet."
   defp message(:already_approved), do: "The plan is already approved."
   defp message({:unanswered_questions, 1}), do: "Answer or dismiss the open question first."
   defp message({:unanswered_questions, count}), do: "Answer or dismiss the #{count} open questions first."
