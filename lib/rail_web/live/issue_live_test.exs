@@ -1399,17 +1399,21 @@ defmodule RailWeb.IssueLiveTest do
 
       waiting = %Issue{identifier: "REL-7", title: "Waiting", state: :todo, id: "iss_rel_w"}
 
-      stub(Issues, :get_blockers, fn [%Issue{id: id}] when id == parent.id ->
-        %{
-          parent.id => %{
-            blocked_by: [
-              %{issue: blocker, in_project: true},
-              %{issue: elsewhere, in_project: false},
-              %{issue: finished, in_project: true}
-            ],
-            blocks: [%{issue: waiting, in_project: true}]
+      stub(Issues, :get_blockers, fn
+        [%Issue{id: id}] when id == parent.id ->
+          %{
+            parent.id => %{
+              blocked_by: [
+                %{issue: blocker, in_project: true},
+                %{issue: elsewhere, in_project: false},
+                %{issue: finished, in_project: true}
+              ],
+              blocks: [%{issue: waiting, in_project: true}]
+            }
           }
-        }
+
+        [_done_child, _open_child] ->
+          %{}
       end)
 
       {:ok, view, _html} = live(conn, ~p"/issues/#{parent.identifier}")
@@ -1417,7 +1421,13 @@ defmodule RailWeb.IssueLiveTest do
 
       refute has_element?(view, "#issue-parent-link")
       assert has_element?(view, "#issue-sub-issues", "1/2")
-      assert has_element?(view, "#issue-sub-issues a[href='/issues/#{open_child.identifier}']", "In Review")
+
+      assert has_element?(
+               view,
+               "#issue-sub-issues-#{open_child.identifier}-link[href='/issues/#{open_child.identifier}']"
+             )
+
+      assert has_element?(view, "#issue-sub-issues-#{open_child.identifier}-status-trigger[title='In Review']")
       assert has_element?(view, "#issue-blocked-by h2", "2")
       assert has_element?(view, "#issue-blocked-by a[href='/issues/REL-9']", "Blocking")
       assert has_element?(view, "#issue-blocked-by a[href='https://rail.test/issues/iss_oth1']", "In another project")
@@ -1464,9 +1474,13 @@ defmodule RailWeb.IssueLiveTest do
       blocker = insert.("REL-5", %{})
       test_pid = self()
 
-      stub(Issues, :get_blockers, fn [issue] ->
-        send(test_pid, :blockers_read)
-        %{issue.id => %{blocked_by: [%{issue: Repo.get!(Issue, blocker.id), in_project: true}], blocks: []}}
+      stub(Issues, :get_blockers, fn
+        [issue] ->
+          send(test_pid, :blockers_read)
+          %{issue.id => %{blocked_by: [%{issue: Repo.get!(Issue, blocker.id), in_project: true}], blocks: []}}
+
+        [_done_child, _open_child] ->
+          %{}
       end)
 
       {:ok, view, _html} = live(conn, ~p"/issues/#{parent.identifier}")
@@ -1484,6 +1498,487 @@ defmodule RailWeb.IssueLiveTest do
       send(view.pid, {:issue_changed, unrelated.id})
       render_async(view)
       refute_received :blockers_read
+    end
+  end
+
+  describe "a parent's sub-issue rows" do
+    setup %{project: local} do
+      {:ok, parent} = Issues.create_issue(system_scope(), local, %{title: "The whole of it"})
+      {:ok, child} = Issues.create_issue(system_scope(), local, %{title: "A part of it", parent: parent})
+      stub(Issues, :get_blockers, fn issues -> call_original(Issues, :get_blockers, [issues]) end)
+
+      %{local: local, parent: parent, child: child}
+    end
+
+    test "a row's assignee and cycle move that sub-issue alone, and a second page on the parent shows them", %{
+      conn: conn,
+      user: %{id: user_id},
+      local: local,
+      parent: %Issue{id: parent_id} = parent,
+      child: %Issue{id: child_id} = child
+    } do
+      :ok = Issues.close_cycle_day(~D[2026-11-10])
+      stub(Date, :utc_today, fn -> ~D[2026-11-24] end)
+      :ok = Issues.close_cycle_day(~D[2026-11-24])
+      {:ok, %{cycles: [first, %{id: second_id}, _third, %{id: fourth_id}]}} = Issues.get_cycles(local)
+      {:ok, _parent} = Issues.set_issue_cycle(system_scope(), parent, second_id)
+
+      {:ok, view, _html} = live(conn, ~p"/issues/#{parent.identifier}")
+      render_async(view)
+      {:ok, second_page, _html} = live(conn, ~p"/issues/#{parent.identifier}")
+      render_async(second_page)
+      row = "#issue-sub-issues-#{child.identifier}"
+
+      assert has_element?(view, "#{row}-cycle[aria-expanded='false']", "No cycle")
+      assert has_element?(view, "#{row}-owner[aria-label='Assignee: Unassigned. Change assignee']", "Unassigned")
+      refute has_element?(view, "#{row}-cycle-menu")
+
+      view |> element("#{row}-cycle") |> render_click()
+      assert has_element?(view, "#{row}-cycle[aria-expanded='true']")
+
+      assert has_element?(
+               view,
+               "#{row}-cycle-menu[phx-hook='StatusMenu'][data-trigger='#{String.slice(row, 1..-1//1)}-cycle']"
+             )
+
+      assert has_element?(view, "#{row}-cycle-none[aria-current='true']", "No cycle")
+      refute has_element?(view, "#{row}-cycle-#{first.id}")
+      assert has_element?(view, "#{row}-cycle-#{second_id}", "Current · Nov 24 – Dec 7")
+      assert has_element?(view, "#{row}-cycle-#{fourth_id}", "Cycle 4")
+
+      view |> element("#{row}-cycle") |> render_click()
+      refute has_element?(view, "#{row}-cycle-menu")
+      view |> element("#{row}-cycle") |> render_click()
+      view |> element("#{row}-owner") |> render_click()
+      refute has_element?(view, "#{row}-cycle-menu")
+      assert has_element?(view, "#{row}-owner-menu #{row}-assign-none[aria-current='true']", "No assignee")
+      view |> element("#issue-sub-issues") |> render_keydown(%{"key" => "Escape"})
+      refute has_element?(view, "#{row}-owner-menu")
+
+      view |> element("#{row}-cycle") |> render_click()
+      view |> element("#{row}-cycle-#{fourth_id}") |> render_click()
+      refute has_element?(view, "#{row}-cycle-menu")
+      assert has_element?(view, "#{row}-cycle", "Cycle 4")
+      assert has_element?(second_page, "#{row}-cycle", "Cycle 4")
+
+      view |> element("#{row}-owner") |> render_click()
+      view |> element("#{row}-assign-#{user_id}") |> render_click()
+      assert has_element?(view, "#{row}-owner", "Issue Live")
+      assert :ok = perform_job(SyncIssue, %{issue_id: child_id})
+      assert has_element?(second_page, "#{row}-owner", "Issue Live")
+
+      assert %Issue{cycle_id: ^fourth_id, owner_user_id: ^user_id} = Repo.get!(Issue, child_id)
+      assert %Issue{cycle_id: ^second_id, owner_user_id: nil} = Repo.get!(Issue, parent_id)
+      assert has_element?(view, "#issue-cycle", "Cycle 2")
+      assert has_element?(view, "#issue-owner", "Unassigned")
+
+      view |> element("#{row}-owner") |> render_click()
+      view |> element("#{row}-assign-none") |> render_click()
+      view |> element("#{row}-cycle") |> render_click()
+      view |> element("#{row}-cycle-none") |> render_click()
+      assert has_element?(view, "#{row}-owner", "Unassigned")
+      assert has_element?(view, "#{row}-cycle", "No cycle")
+
+      render_click(with_target(view, "#issue-sub-issues"), "set_sub_issue_cycle", %{
+        "issue_id" => child_id,
+        "cycle_id" => first.id
+      })
+
+      assert has_element?(view, "#{row}-error[role='alert']", "That cycle has ended or no longer exists.")
+      assert %Issue{cycle_id: nil} = Repo.get!(Issue, child_id)
+
+      view |> element("#{row}-cycle") |> render_click()
+      view |> element("#{row}-cycle-#{second_id}") |> render_click()
+      refute has_element?(view, "#{row}-error")
+    end
+
+    test "a row names its open blockers, not a finished one, and drops the mark once its blocker is done", %{
+      conn: conn,
+      local: local,
+      parent: parent,
+      child: child
+    } do
+      {:ok, other_child} = Issues.create_issue(system_scope(), local, %{title: "Blocked only by done", parent: parent})
+      {:ok, open_blocker} = Issues.create_issue(system_scope(), local, %{title: "Still open"})
+      {:ok, done_blocker} = Issues.create_issue(system_scope(), local, %{title: "Finished"})
+      {:ok, _done} = Issues.set_issue_status(system_scope(), done_blocker, %{id: "done", name: "Done", state: :done})
+      assert :ok = Issues.block_issue(system_scope(), done_blocker, other_child)
+
+      {:ok, view, _html} = live(conn, ~p"/issues/#{parent.identifier}")
+      render_async(view)
+      row = "#issue-sub-issues-#{child.identifier}"
+
+      refute has_element?(view, "#{row}-blocked")
+      refute has_element?(view, "#issue-sub-issues-#{other_child.identifier}-blocked")
+
+      assert :ok = Issues.block_issue(system_scope(), open_blocker, child)
+      render(view)
+      render_async(view)
+      assert has_element?(view, "#{row}-blocked", "Blocked by")
+      assert has_element?(view, "#{row}-blocker-#{open_blocker.identifier}[href='/issues/#{open_blocker.identifier}']")
+      refute has_element?(view, "#issue-sub-issues-#{other_child.identifier}-blocked")
+
+      send(view.pid, {:issue_relations_changed, ["iss_elsewhere"]})
+      send(view.pid, {:issue_changed, "iss_elsewhere"})
+      render(view)
+      render_async(view)
+      assert has_element?(view, "#{row}-blocked")
+
+      {:ok, _done} = Issues.set_issue_status(system_scope(), open_blocker, %{id: "done", name: "Done", state: :done})
+      render(view)
+      render_async(view)
+      refute has_element?(view, "#{row}-blocked")
+    end
+
+    test "a status picked on a row shows at once with the done count, in a second tab too, and leaves the parent", %{
+      conn: conn,
+      parent: %Issue{id: parent_id} = parent,
+      child: %Issue{id: child_id} = child
+    } do
+      stub(Issues, :get_statuses, fn _scope, _project -> {:ok, [%{id: "done", name: "Done", state: :done}]} end)
+
+      {:ok, view, _html} = live(conn, ~p"/issues/#{parent.identifier}")
+      render_async(view)
+      {:ok, second_page, _html} = live(conn, ~p"/issues/#{parent.identifier}")
+      render_async(second_page)
+      row = "#issue-sub-issues-#{child.identifier}"
+
+      assert has_element?(view, "#issue-sub-issues h2", "0/1")
+      view |> element("#{row}-status-trigger") |> render_click()
+      render_async(view)
+      view |> element("#{row}-status-status-done") |> render_click()
+
+      assert has_element?(view, "#{row}-status-trigger[title='Done']")
+      assert has_element?(view, "#issue-sub-issues h2", "1/1")
+      assert has_element?(second_page, "#issue-sub-issues h2", "1/1")
+      refute has_element?(view, "#{row}-start")
+      refute has_element?(view, "#{row}-no-task")
+      assert %Issue{state: :done} = Repo.get!(Issue, child_id)
+      assert %Issue{state: :todo} = Repo.get!(Issue, parent_id)
+    end
+
+    test "Start on a row reads Starting, holds a second click, then shows the task's stage on a second page too", %{
+      conn: conn,
+      parent: parent,
+      child: %Issue{id: child_id} = child
+    } do
+      test_pid = self()
+
+      stub(Git, :get_or_create_checkout, fn _project, task ->
+        send(test_pid, {:checkout, self()})
+
+        receive do
+          :release -> {:ok, task.checkout_path}
+        end
+      end)
+
+      expect(Tools, :start_os_process, fn %Run{} = run, _argv -> {:ok, %OsProcess{task_id: run.task_id, run: run}} end)
+
+      {:ok, view, _html} = live(conn, ~p"/issues/#{parent.identifier}")
+      render_async(view)
+      {:ok, second_page, _html} = live(conn, ~p"/issues/#{parent.identifier}")
+      render_async(second_page)
+      row = "#issue-sub-issues-#{child.identifier}"
+
+      assert has_element?(view, "#{row}-start[aria-label='Start #{child.identifier}']", "Start")
+      view |> element("#{row}-start") |> render_click()
+      assert_receive {:checkout, checkout}
+
+      assert has_element?(
+               view,
+               "#{row}-start[aria-disabled='true'][aria-label='Starting #{child.identifier}']",
+               "Starting"
+             )
+
+      view |> element("#{row}-start") |> render_click()
+      refute_receive {:checkout, _second}, 100
+
+      send(checkout, :release)
+      render_async(view)
+
+      assert %Task{id: task_id} = Repo.get_by(Task, issue_id: child_id)
+      refute has_element?(view, "#{row}-start")
+      assert has_element?(view, "#{row}-task[href='/tasks/#{task_id}']", "Plan")
+      assert has_element?(second_page, "#{row}-task[href='/tasks/#{task_id}']", "Plan")
+      refute has_element?(view, "#issue-task-link")
+    end
+
+    test "a start that fails says why on its own row and offers Start again", %{
+      conn: conn,
+      local: local,
+      parent: parent,
+      child: %Issue{id: child_id} = child
+    } do
+      {:ok, finishing} = Issues.create_issue(system_scope(), local, %{title: "Closed meanwhile", parent: parent})
+      expect(Git, :get_or_create_checkout, fn _project, _task -> {:error, "no checkout"} end)
+
+      {:ok, view, _html} = live(conn, ~p"/issues/#{parent.identifier}")
+      allow(Git, self(), view.pid)
+      render_async(view)
+      row = "#issue-sub-issues-#{child.identifier}"
+
+      view |> element("#{row}-start") |> render_click()
+      render_async(view)
+      assert has_element?(view, "#{row}-error", "Did not start. Could not create the checkout: no checkout")
+      assert has_element?(view, "#{row}-start:not([aria-disabled])", "Start")
+      refute has_element?(view, "#issue-sub-issues-#{finishing.identifier}-error")
+      refute Repo.get_by(Task, issue_id: child_id)
+
+      expect(Pipeline, :start_task, fn _scope, _issue -> raise "lost the connection" end)
+      allow(Pipeline, self(), view.pid)
+
+      ExUnit.CaptureLog.capture_log(fn ->
+        view |> element("#{row}-start") |> render_click()
+        render_async(view)
+      end)
+
+      assert has_element?(view, "#{row}-error", "Did not finish starting. Try again.")
+      assert has_element?(view, "#{row}-start:not([aria-disabled])", "Start")
+
+      finishing |> Ecto.Changeset.change(state: :canceled) |> Repo.update!()
+      view |> element("#issue-sub-issues-#{finishing.identifier}-start") |> render_click()
+      render_async(view)
+
+      assert has_element?(
+               view,
+               "#issue-sub-issues-#{finishing.identifier}-error",
+               "Did not start. It is finished or no longer in this project."
+             )
+
+      refute has_element?(view, "#issue-sub-issues-#{finishing.identifier}-start")
+    end
+
+    test "a refusal stays while the sub-issue has the task it had, and goes once someone else starts it", %{
+      conn: conn,
+      parent: parent,
+      child: child
+    } do
+      expect(Git, :get_or_create_checkout, fn _project, _task -> {:error, "no checkout"} end)
+
+      {:ok, view, _html} = live(conn, ~p"/issues/#{parent.identifier}")
+      allow(Git, self(), view.pid)
+      render_async(view)
+      row = "#issue-sub-issues-#{child.identifier}"
+
+      view |> element("#{row}-start") |> render_click()
+      render_async(view)
+      assert has_element?(view, "#{row}-error", "Could not create the checkout")
+
+      send(view.pid, {:issue_changed, child.id})
+      render(view)
+      assert has_element?(view, "#{row}-error")
+
+      {:ok, %Task{}} = child |> Repo.preload(:project) |> Pipeline.create_task(:plan)
+      send(view.pid, {:issue_changed, child.id})
+      render(view)
+      refute has_element?(view, "#{row}-error")
+    end
+
+    test "a row offers No task once the work has started, its stage with a task, and neither once finished", %{
+      conn: conn,
+      local: local,
+      parent: parent,
+      child: child
+    } do
+      {:ok, started} = Issues.create_issue(system_scope(), local, %{title: "Under way", parent: parent})
+      started |> Ecto.Changeset.change(state: :in_progress) |> Repo.update!()
+      {:ok, finished} = Issues.create_issue(system_scope(), local, %{title: "Shipped", parent: parent})
+      finished |> Ecto.Changeset.change(state: :done) |> Repo.update!()
+      {:ok, %Task{id: task_id} = task} = child |> Repo.preload(:project) |> Pipeline.create_task(:plan)
+
+      {:ok, view, _html} = live(conn, ~p"/issues/#{parent.identifier}")
+      render_async(view)
+
+      assert has_element?(view, "#issue-sub-issues-#{started.identifier}-no-task", "No task")
+      refute has_element?(view, "#issue-sub-issues-#{started.identifier}-start")
+      assert has_element?(view, "#issue-sub-issues-#{child.identifier}-task[href='/tasks/#{task_id}']")
+      refute has_element?(view, "#issue-sub-issues-#{child.identifier}-start")
+      refute has_element?(view, "#issue-sub-issues-#{finished.identifier}-start")
+      refute has_element?(view, "#issue-sub-issues-#{finished.identifier}-no-task")
+      assert has_element?(view, "#issue-sub-issues-#{finished.identifier}-link.text-slate-500")
+
+      task |> Ecto.Changeset.change(stage: :merged) |> Repo.update!()
+      send(view.pid, {:pipeline_changed, "tsk_elsewhere"})
+      send(view.pid, {:pipeline_changed, task_id})
+      render(view)
+      assert has_element?(view, "#issue-sub-issues-#{child.identifier}-task", "Merged")
+    end
+
+    test "a split child's row shows its owner with no menu, and an assignment sent for it says why and changes nothing",
+         %{conn: conn, user: %{id: user_id}, local: local, parent: parent, child: %Issue{id: child_id} = child} do
+      {:ok, parent_task} = parent |> Repo.preload(:project) |> Pipeline.create_task(:split)
+      {:ok, child_task} = child |> Repo.preload(:project) |> Pipeline.create_task(:engineer)
+      child_task |> Ecto.Changeset.change(parent_task_id: parent_task.id) |> Repo.update!()
+      {:ok, free} = Issues.create_issue(system_scope(), local, %{title: "Not split", parent: parent})
+
+      {:ok, view, _html} = live(conn, ~p"/issues/#{parent.identifier}")
+      render_async(view)
+      row = "#issue-sub-issues-#{child.identifier}"
+
+      assert has_element?(view, "span#{row}-owner[title=\"Follows the parent task's owner\"]", "Unassigned")
+      refute has_element?(view, "button#{row}-owner")
+      assert has_element?(view, "button#issue-sub-issues-#{free.identifier}-owner")
+
+      render_click(with_target(view, "#issue-sub-issues"), "toggle_menu", %{"issue_id" => child_id, "kind" => "owner"})
+      refute has_element?(view, "#{row}-owner-menu")
+
+      render_click(with_target(view, "#issue-sub-issues"), "assign_sub_issue", %{
+        "issue_id" => child_id,
+        "user_id" => user_id
+      })
+
+      assert has_element?(
+               view,
+               "#{row}-error",
+               "Its owner follows the parent task's owner, so it cannot be changed here."
+             )
+
+      assert %Issue{owner_user_id: nil} = Repo.get!(Issue, child_id)
+    end
+
+    test "events naming an issue that is not one of its sub-issues, or someone not offered, change nothing", %{
+      conn: conn,
+      user: %{id: user_id},
+      local: local,
+      parent: %Issue{id: parent_id} = parent,
+      child: %Issue{id: child_id}
+    } do
+      {:ok, %{id: stranger_id}} = Issues.create_issue(system_scope(), local, %{title: "Not a sub-issue"})
+
+      {:ok, view, _html} = live(conn, ~p"/issues/#{parent.identifier}")
+      render_async(view)
+      target = with_target(view, "#issue-sub-issues")
+
+      for issue_id <- [stranger_id, parent_id] do
+        render_click(target, "assign_sub_issue", %{"issue_id" => issue_id, "user_id" => user_id})
+        render_click(target, "set_sub_issue_cycle", %{"issue_id" => issue_id, "cycle_id" => ""})
+        render_click(target, "start_sub_issue", %{"issue_id" => issue_id})
+        render_click(target, "toggle_menu", %{"issue_id" => issue_id, "kind" => "cycle"})
+      end
+
+      render_click(target, "assign_sub_issue", %{"issue_id" => child_id, "user_id" => "usr_not_offered"})
+      render_async(view)
+
+      refute has_element?(view, "#issue-sub-issues [role='menu']")
+      refute has_element?(view, "#issue-sub-issues [role='alert']")
+      assert %Issue{owner_user_id: nil} = Repo.get!(Issue, stranger_id)
+      assert %Issue{owner_user_id: nil} = Repo.get!(Issue, parent_id)
+      assert %Issue{owner_user_id: nil} = Repo.get!(Issue, child_id)
+      assert Repo.all(from(t in Task, where: t.issue_id in ^[stranger_id, parent_id, child_id])) == []
+    end
+
+    test "each refused write says why on its own row, and a parent gone since the page opened lists nothing", %{
+      conn: conn,
+      local: local,
+      parent: parent,
+      child: %Issue{id: child_id} = child
+    } do
+      {:ok, %{id: teammate_id} = teammate} =
+        Users.register_oauth_user(%{
+          github_id: "gh_sub_row_teammate",
+          login: "sub-row-teammate",
+          name: "Row Teammate",
+          email: "sub-row-teammate@example.com"
+        })
+
+      teammate |> Ecto.Changeset.change(project_ids: [local.id]) |> Repo.update!()
+      {:ok, gone} = Issues.create_issue(system_scope(), local, %{title: "Removed meanwhile", parent: parent})
+      {:ok, %Task{id: task_id}} = child |> Repo.preload(:project) |> Pipeline.create_task(:plan)
+      stub(Issues, :get_blockers, fn _issues -> raise "The blockers are down" end)
+
+      {:ok, view, _html} = live(conn, ~p"/issues/#{parent.identifier}")
+      render_async(view)
+      row = "#issue-sub-issues-#{child.identifier}"
+      refute has_element?(view, "#{row}-blocked")
+
+      {:ok, _teammate} = Users.unlink_github(Scope.for_user(teammate))
+      view |> element("#{row}-owner") |> render_click()
+      view |> element("#{row}-assign-#{teammate_id}") |> render_click()
+      assert has_element?(view, "#{row}-error", "That person cannot be assigned to this issue.")
+
+      Repo.delete_all(from(i in Issue, where: i.id == ^gone.id))
+      render_click(with_target(view, "#issue-sub-issues"), "assign_sub_issue", %{"issue_id" => gone.id, "user_id" => ""})
+      refute has_element?(view, "#issue-sub-issues-#{gone.identifier}")
+
+      expect(Issues, :assign_issue, fn _scope, _issue, _owner -> {:error, Ecto.Changeset.change(%Issue{})} end)
+      render_click(with_target(view, "#issue-sub-issues"), "assign_sub_issue", %{"issue_id" => child_id, "user_id" => ""})
+      assert has_element?(view, "#{row}-error", "Could not change the assignee.")
+
+      expect(Issues, :set_issue_cycle, fn _scope, _issue, _cycle -> {:error, Ecto.Changeset.change(%Issue{})} end)
+
+      render_click(with_target(view, "#issue-sub-issues"), "set_sub_issue_cycle", %{
+        "issue_id" => child_id,
+        "cycle_id" => ""
+      })
+
+      assert has_element?(view, "#{row}-error", "Could not change the cycle.")
+
+      Repo.delete_all(from(i in Issue, where: i.id == ^parent.id))
+      send(view.pid, {:pipeline_changed, task_id})
+      render(view)
+      refute has_element?(view, "#{row}")
+    end
+
+    test "someone without GitHub sees each row's status, blockers, assignee and cycle, with no menus or Start", %{
+      conn: conn,
+      user: %{id: user_id} = user,
+      local: local,
+      parent: parent,
+      child: %Issue{id: child_id} = child
+    } do
+      {:ok, blocker} = Issues.create_issue(system_scope(), local, %{title: "In the way"})
+      assert :ok = Issues.block_issue(system_scope(), blocker, child)
+      {:ok, _child} = Issues.assign_issue(system_scope(), child, user_id)
+      {:ok, _user} = Users.unlink_github(Scope.for_user(user))
+
+      {:ok, view, _html} = live(conn, ~p"/issues/#{parent.identifier}")
+      render_async(view)
+      row = "#issue-sub-issues-#{child.identifier}"
+
+      assert has_element?(view, "span#{row}-status[title='Todo']")
+      assert has_element?(view, "#{row}-blocker-#{blocker.identifier}")
+      assert has_element?(view, "span#{row}-owner", "Issue Live")
+      assert has_element?(view, "span#{row}-cycle", "No cycle")
+      refute has_element?(view, "#{row}-status-trigger")
+      refute has_element?(view, "#{row}-start")
+      refute has_element?(view, "#issue-sub-issues button")
+
+      target = with_target(view, "#issue-sub-issues")
+      render_click(target, "assign_sub_issue", %{"issue_id" => child_id, "user_id" => ""})
+      render_click(target, "start_sub_issue", %{"issue_id" => child_id})
+      render_click(target, "toggle_menu", %{"issue_id" => child_id, "kind" => "owner"})
+      render_async(view)
+
+      refute has_element?(view, "#issue-sub-issues [role='menu']")
+      assert %Issue{owner_user_id: ^user_id} = Repo.get!(Issue, child_id)
+      refute Repo.get_by(Task, issue_id: child_id)
+    end
+
+    test "the nightly rollover moves a row's cycle and its menu without a reload", %{
+      conn: conn,
+      local: local,
+      parent: parent,
+      child: child
+    } do
+      :ok = Issues.close_cycle_day(~D[2026-11-10])
+      stub(Date, :utc_today, fn -> ~D[2026-11-12] end)
+      {:ok, %{cycles: [%{id: first_id} | _later]}} = Issues.get_cycles(local)
+      {:ok, _child} = Issues.set_issue_cycle(system_scope(), child, first_id)
+
+      {:ok, view, _html} = live(conn, ~p"/issues/#{parent.identifier}")
+      render_async(view)
+      row = "#issue-sub-issues-#{child.identifier}"
+      assert has_element?(view, "#{row}-cycle", "Cycle 1")
+
+      stub(Date, :utc_today, fn -> ~D[2026-11-24] end)
+      :ok = Issues.close_cycle_day(~D[2026-11-24])
+      render(view)
+
+      assert has_element?(view, "#{row}-cycle", "Cycle 2")
+      assert has_element?(view, "#{row}-cycle", "Nov 24 – Dec 7")
+      view |> element("#{row}-cycle") |> render_click()
+      refute has_element?(view, "#{row}-cycle-#{first_id}")
+      assert has_element?(view, "#{row}-cycle-menu [aria-current='true']", "Cycle 2")
     end
   end
 

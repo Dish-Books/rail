@@ -5,6 +5,7 @@ defmodule Rail.Issues.Schemas.IssueTest do
   alias Rail.Issues.Schemas.Issue
   alias Rail.Issues.Schemas.IssueStage
   alias Rail.Issues.Schemas.TestingScenario
+  alias Rail.Pipeline.Schemas.Task
   alias Rail.Projects
   alias Rail.Projects.Schemas.Project
   alias Rail.Repo
@@ -150,6 +151,15 @@ defmodule Rail.Issues.Schemas.IssueTest do
       for state <- [:todo, :done, :canceled, nil] do
         refute Issue.started_state?(state)
       end
+    end
+
+    test "calculate_start_offer/1 offers Start before the work starts, No task after, and nothing once finished or with a task" do
+      assert Issue.calculate_start_offer(%Issue{state: :todo}) == :start
+      assert Issue.calculate_start_offer(%Issue{state: :in_progress}) == :no_task
+      assert Issue.calculate_start_offer(%Issue{state: :in_review}) == :no_task
+      assert Issue.calculate_start_offer(%Issue{state: :done}) == nil
+      assert Issue.calculate_start_offer(%Issue{state: :canceled}) == nil
+      assert Issue.calculate_start_offer(%Issue{state: :todo, task: %Task{}}) == nil
     end
 
     test "active?/1 identifies non-terminal working states" do

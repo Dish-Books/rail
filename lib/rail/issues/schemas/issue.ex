@@ -382,6 +382,17 @@ defmodule Rail.Issues.Schemas.Issue do
   @doc "The entries of a blocked-by list whose issue is not finished yet."
   def calculate_open_blockers(entries) when is_list(entries), do: Enum.reject(entries, &finished_state?(&1.issue.state))
 
+  @doc "What a row offers an issue without a task: `:start` before its work starts, `:no_task` after, nil with a task or once finished."
+  def calculate_start_offer(%__MODULE__{task: %Task{}}), do: nil
+
+  def calculate_start_offer(%__MODULE__{state: state}) do
+    cond do
+      finished_state?(state) -> nil
+      started_state?(state) -> :no_task
+      true -> :start
+    end
+  end
+
   def finished_state?(state) when is_atom(state), do: state in @finished_states
   def finished_state?(_other), do: false
 

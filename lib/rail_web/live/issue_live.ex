@@ -11,6 +11,7 @@ defmodule RailWeb.IssueLive do
   import RailWeb.Utils.IssueRelative
   import RailWeb.Utils.RefuseImages
   import RailWeb.Utils.StartIssue
+  import RailWeb.Utils.UpdateSubIssues
 
   alias Rail.Initiatives
   alias Rail.Issues
@@ -117,6 +118,7 @@ defmodule RailWeb.IssueLive do
             cycles={@cycles}
             initiatives={@initiatives}
             read_only={!@github_connected}
+            sub_issue_controls
           />
         </div>
         <.agent_chat
@@ -253,14 +255,17 @@ defmodule RailWeb.IssueLive do
 
   def handle_info({:issue_chat_changed, _other_issue_id}, socket), do: {:noreply, socket}
 
-  def handle_info({:pipeline_changed, task_id}, %{assigns: %{issue: %Issue{task: %Task{id: task_id}}}} = socket) do
-    {:noreply, load_issue(socket, socket.assigns.issue.id)}
-  end
+  def handle_info({:pipeline_changed, task_id}, %{assigns: %{issue: issue}} = socket) do
+    update_sub_issues(issue, changed_task_id: task_id)
 
-  def handle_info({:pipeline_changed, _other_task_id}, socket), do: {:noreply, socket}
+    if match?(%Issue{task: %Task{id: ^task_id}}, issue),
+      do: {:noreply, load_issue(socket, issue.id)},
+      else: {:noreply, socket}
+  end
 
   def handle_info({event, changed_id}, %{assigns: %{issue: %Issue{} = issue, blockers: blockers}} = socket)
       when event in [:issue_changed, :issue_created] do
+    update_sub_issues(issue, changed_issue_id: changed_id)
     socket = if issue_relative?(issue, blockers, changed_id), do: load_issue(socket, issue.id), else: socket
     blocker_ids = for %{issue: %Issue{id: id}} <- (blockers && blockers.blocked_by ++ blockers.blocks) || [], do: id
 
@@ -269,7 +274,8 @@ defmodule RailWeb.IssueLive do
     {:noreply, socket}
   end
 
-  def handle_info({:issue_relations_changed, ids}, %{assigns: %{issue: %Issue{id: issue_id}}} = socket) do
+  def handle_info({:issue_relations_changed, ids}, %{assigns: %{issue: %Issue{id: issue_id} = issue}} = socket) do
+    update_sub_issues(issue, changed_relation_ids: ids)
     socket = if issue_id in ids, do: read_blockers(socket), else: socket
     {:noreply, socket}
   end
@@ -280,7 +286,8 @@ defmodule RailWeb.IssueLive do
 
   def handle_info({:workflows_changed, _other_project_id}, socket), do: {:noreply, socket}
 
-  def handle_info({:cycles_changed, project_id}, %{assigns: %{issue: %{project_id: project_id}}} = socket) do
+  def handle_info({:cycles_changed, project_id}, %{assigns: %{issue: %{project_id: project_id} = issue}} = socket) do
+    update_sub_issues(issue, reload_cycles: true)
     socket = socket |> load_issue(socket.assigns.issue.id) |> read_cycles()
     {:noreply, socket}
   end
@@ -324,8 +331,8 @@ defmodule RailWeb.IssueLive do
       :owner_user,
       :workflow,
       :parent,
-      :children,
       :links,
+      children: :task,
       task: [:rounds, runs: :role, parent_task: [children: :issue]],
       comments: [:author_user, replies: :author_user],
       chat_messages: :user
