@@ -2032,10 +2032,14 @@ defmodule RailWeb.TaskLiveTest do
 
     test_pid = self()
 
-    stub(Issues, :get_blockers, fn [%Issue{id: id}] ->
-      send(test_pid, :blockers_read)
-      blocker = %Issue{id: "iss_tlv_b", identifier: "TLV-9", title: "First", state: :todo}
-      %{id => %{blocked_by: [%{issue: blocker, in_project: true}], blocks: []}}
+    stub(Issues, :get_blockers, fn
+      [%Issue{id: id}] when id == issue.id ->
+        send(test_pid, :blockers_read)
+        blocker = %Issue{id: "iss_tlv_b", identifier: "TLV-9", title: "First", state: :todo}
+        %{id => %{blocked_by: [%{issue: blocker, in_project: true}], blocks: []}}
+
+      [%Issue{id: id}] when id == sub_issue.id ->
+        %{}
     end)
 
     assert {:ok, view, _html} = live(conn, ~p"/tasks/#{task.id}?item=issue")
@@ -2071,6 +2075,58 @@ defmodule RailWeb.TaskLiveTest do
     send(view.pid, {:issue_changed, task.issue_id})
     render_async(view)
     assert has_element?(view, "#issue-blocked-by")
+  end
+
+  test "the Issue tab shows the parent page's sub-issue rows, and a cycle picked there moves the sub-issue", %{
+    conn: conn,
+    task: task,
+    issue: issue,
+    project: project
+  } do
+    {:ok, %Issue{id: sub_issue_id} = sub_issue} =
+      Issues.create_issue(system_scope(), project, %{title: "A piece of it", parent: issue})
+
+    {:ok, blocker} = Issues.create_issue(system_scope(), project, %{title: "In its way"})
+    assert :ok = Issues.block_issue(system_scope(), blocker, sub_issue)
+    stub(Issues, :get_blockers, fn issues -> call_original(Issues, :get_blockers, [issues]) end)
+    :ok = Issues.close_cycle_day(~D[2026-11-10])
+    stub(Date, :utc_today, fn -> ~D[2026-11-12] end)
+    {:ok, %{cycles: [%{id: first_id} | _later]}} = Issues.get_cycles(Repo.preload(issue, :project).project)
+
+    assert {:ok, view, _html} = live(conn, ~p"/tasks/#{task.id}?item=issue")
+    render_async(view)
+    row = "#issue-sub-issues-#{sub_issue.identifier}"
+
+    assert has_element?(view, "#issue-sub-issues h2", "0/1")
+    assert has_element?(view, "#{row}-status-trigger[title='Todo']")
+    assert has_element?(view, "#{row}-blocker-#{blocker.identifier}")
+    assert has_element?(view, "#{row}-start", "Start")
+    assert has_element?(view, "button#{row}-owner", "Unassigned")
+
+    view |> element("#{row}-cycle") |> render_click()
+    view |> element("#{row}-cycle-#{first_id}") |> render_click()
+
+    assert has_element?(view, "#{row}-cycle", "Cycle 1")
+    assert %Issue{cycle_id: ^first_id} = Repo.get!(Issue, sub_issue_id)
+    assert %Issue{cycle_id: nil} = Repo.get!(Issue, issue.id)
+
+    stub(Date, :utc_today, fn -> ~D[2026-11-24] end)
+    :ok = Issues.close_cycle_day(~D[2026-11-24])
+    render(view)
+    assert has_element?(view, "#{row}-cycle", "Cycle 2")
+
+    send(view.pid, {:cycles_changed, "prj_elsewhere"})
+    send(view.pid, {:issue_relations_changed, [sub_issue_id]})
+    {:ok, _done} = Issues.set_issue_status(system_scope(), blocker, %{id: "done", name: "Done", state: :done})
+    render(view)
+    render_async(view)
+    refute has_element?(view, "#{row}-blocked")
+
+    render_patch(view, ~p"/tasks/#{task.id}?item=plan")
+    send(view.pid, {:cycles_changed, project.id})
+    send(view.pid, {:pipeline_changed, "tsk_elsewhere"})
+    render(view)
+    refute has_element?(view, "#issue-sub-issues")
   end
 
   test "the Issue tab lands on the cleaned-up page when its issue is gone", %{conn: conn, task: task} do

@@ -20,6 +20,7 @@ defmodule RailWeb.TaskLive do
   import RailWeb.Utils.CustomStageItem
   import RailWeb.Utils.HandleIssueEvent
   import RailWeb.Utils.IssueRelative
+  import RailWeb.Utils.UpdateSubIssues
 
   alias Rail.Issues
   alias Rail.Issues.Schemas.Issue
@@ -138,6 +139,7 @@ defmodule RailWeb.TaskLive do
       Phoenix.PubSub.subscribe(Rail.PubSub, "pipeline")
       Phoenix.PubSub.subscribe(Rail.PubSub, "workflows")
       Phoenix.PubSub.subscribe(Rail.PubSub, "learnings")
+      Phoenix.PubSub.subscribe(Rail.PubSub, "cycles")
     end
 
     {:ok, socket}
@@ -265,6 +267,7 @@ defmodule RailWeb.TaskLive do
               show_task={false}
               owner_editable={@task.parent_task_id == nil}
               blockers={@blockers}
+              sub_issue_controls
             />
           </:issue>
           <:plan>
@@ -596,6 +599,8 @@ defmodule RailWeb.TaskLive do
   end
 
   def handle_info({:pipeline_changed, task_id}, socket) do
+    update_sub_issues(socket.assigns.issue, changed_task_id: task_id)
+
     if MapSet.member?(socket.assigns.family_ids, task_id),
       do: {:noreply, refresh_task(socket)},
       else: {:noreply, socket}
@@ -622,6 +627,7 @@ defmodule RailWeb.TaskLive do
 
   def handle_info({event, issue_id}, socket) when event in [:issue_changed, :issue_created] do
     %{family_issue_ids: family, issue: issue, blockers: blockers} = socket.assigns
+    update_sub_issues(issue, changed_issue_id: issue_id)
 
     cond do
       event == :issue_changed and MapSet.member?(family, issue_id) ->
@@ -642,12 +648,23 @@ defmodule RailWeb.TaskLive do
     end
   end
 
-  def handle_info({:issue_relations_changed, ids}, %{assigns: %{issue: %Issue{id: issue_id}}} = socket) do
+  def handle_info({:issue_relations_changed, ids}, %{assigns: %{issue: %Issue{id: issue_id} = issue}} = socket) do
+    update_sub_issues(issue, changed_relation_ids: ids)
     socket = if issue_id in ids, do: read_blockers(socket, true), else: socket
     {:noreply, socket}
   end
 
   def handle_info({:issue_relations_changed, _ids}, socket), do: {:noreply, socket}
+
+  def handle_info(
+        {:cycles_changed, project_id},
+        %{assigns: %{task: %Task{project_id: project_id} = task, issue: %Issue{} = issue}} = socket
+      ) do
+    update_sub_issues(issue, reload_cycles: true)
+    {:noreply, load_issue(socket, task)}
+  end
+
+  def handle_info({:cycles_changed, _other_project_or_no_issue}, socket), do: {:noreply, socket}
 
   def handle_info({event, _id}, socket) when event in [:issue_comments_changed] do
     {:noreply, socket}
@@ -1082,8 +1099,8 @@ defmodule RailWeb.TaskLive do
       :project,
       :owner_user,
       :parent,
-      :children,
       :links,
+      children: :task,
       task: [runs: :role],
       comments: [:author_user, replies: :author_user]
     ]

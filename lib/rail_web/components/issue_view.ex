@@ -9,7 +9,8 @@ defmodule RailWeb.Components.IssueView do
   someone without GitHub. The events it raises - `assign`,
   `filter_assignees`, `set_cycle`, `set_initiative`, `comment`, `draft_comment`, `start_task`, `adopt_pull_request`,
   `edit_issue` and
-  `remove_relation` - belong to whichever LiveView renders it.
+  `remove_relation` - belong to whichever LiveView renders it. With `sub_issue_controls`, as on the issue and task
+  pages, the sub-issues are `RailWeb.Components.SubIssues`, a live component that handles its own events.
   """
   use RailWeb, :html
 
@@ -20,6 +21,7 @@ defmodule RailWeb.Components.IssueView do
   alias RailWeb.Components.IssuePicker
   alias RailWeb.Components.IssueUpload
   alias RailWeb.Components.StatusPicker
+  alias RailWeb.Components.SubIssues
 
   @estimates [nil | Issue.estimates()]
 
@@ -38,6 +40,7 @@ defmodule RailWeb.Components.IssueView do
   attr :blockers, :any, default: nil
   attr :cycles, :list, default: nil
   attr :initiatives, :list, default: nil
+  attr :sub_issue_controls, :boolean, default: false
 
   def issue_view(assigns) do
     %Issue{id: issue_id} = issue = assigns.issue
@@ -186,11 +189,21 @@ defmodule RailWeb.Components.IssueView do
           </div>
 
           <.issue_relation_list
-            :if={@sub_issues != []}
+            :if={@sub_issues != [] and !@sub_issue_controls}
             id="issue-sub-issues"
             title="Sub-issues"
             count={@sub_issue_count}
             entries={@sub_issues}
+          />
+
+          <.live_component
+            :if={@sub_issues != [] and @sub_issue_controls}
+            module={SubIssues}
+            id="issue-sub-issues"
+            issue={@issue}
+            current_scope={@current_scope}
+            assignees={@assignees}
+            read_only={@read_only}
           />
 
           <section

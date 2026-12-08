@@ -34,8 +34,8 @@ defmodule RailWeb.Components.IssueCard do
     needs = actionable and run != nil and Run.needs_attention?(run)
     finished = Issue.finished_state?(issue.state)
     started = Enum.find([issue.task, finished && issue.merged_task], &match?(%Task{}, &1))
-    no_task = actionable and not assigns.dimmed and is_nil(issue.task) and not finished
-    show_start = no_task and not Issue.started_state?(issue.state)
+    offer = if actionable and not assigns.dimmed, do: Issue.calculate_start_offer(issue)
+    show_start = offer == :start
     show_starting = show_start and assigns.starting
 
     assigns =
@@ -48,7 +48,7 @@ defmodule RailWeb.Components.IssueCard do
       |> assign(:show_start, show_start)
       |> assign(:show_starting, show_starting)
       |> assign(:start_label, start_label(show_starting))
-      |> assign(:show_no_task, no_task and Issue.started_state?(issue.state))
+      |> assign(:show_no_task, offer == :no_task)
       |> assign(:sub_issues_done, done)
       |> assign(:sub_issues, total)
       |> assign(:blocked_title, "Blocked by #{blocker_names}")
