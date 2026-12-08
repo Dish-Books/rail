@@ -21,7 +21,9 @@ defmodule Rail.Pipeline.Actions.RequestCoderabbitReviewTest do
     head = String.duplicate("c", 40)
     stub(Git, :branch_fingerprint, fn _path -> %{head_sha: head, dirty_digest: "clean"} end)
 
-    {:ok, issue} = Issues.create_issue(system_scope(), project, %{title: "Issue", description: "CodeRabbit request"})
+    {:ok, issue} =
+      Issues.create_issue(system_scope(), project, %{origin: :form, title: "Issue", description: "CodeRabbit request"})
+
     {:ok, task} = Pipeline.create_task(issue, :review)
 
     {:ok, task} =

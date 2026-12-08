@@ -49,7 +49,9 @@ defmodule RailWeb.InitiativeLiveTest do
 
     tickets =
       for {title, status} <- [{"Two API actions", @done}, {"Banks sync", @in_progress}, {"Reconciliation", nil}] do
-        {:ok, issue} = Issues.create_issue(system_scope(), project, %{title: title, owner_user_id: user.id})
+        {:ok, issue} =
+          Issues.create_issue(system_scope(), project, %{origin: :form, title: title, owner_user_id: user.id})
+
         {:ok, issue} = Issues.set_issue_initiative(system_scope(), issue, initiative.id)
         if status, do: {:ok, _issue} = Issues.set_issue_status(system_scope(), issue, status)
         issue
@@ -64,7 +66,7 @@ defmodule RailWeb.InitiativeLiveTest do
     initiative: initiative,
     tickets: [done, started, todo]
   } do
-    {:ok, canceled} = Issues.create_issue(system_scope(), local, %{title: "Split the job"})
+    {:ok, canceled} = Issues.create_issue(system_scope(), local, %{origin: :form, title: "Split the job"})
     {:ok, canceled} = Issues.set_issue_initiative(system_scope(), canceled, initiative.id)
     {:ok, _issue} = Issues.set_issue_status(system_scope(), canceled, @canceled)
 
@@ -104,7 +106,7 @@ defmodule RailWeb.InitiativeLiveTest do
     :ok = Issues.close_cycle_day(~D[2026-11-10])
     {:ok, %{cycles: [first | _later]}} = Issues.get_cycles(local)
     {:ok, _todo} = Issues.set_issue_cycle(system_scope(), todo, first.id)
-    {:ok, child} = Issues.create_issue(system_scope(), local, %{title: "A part", parent: todo})
+    {:ok, child} = Issues.create_issue(system_scope(), local, %{origin: :form, title: "A part", parent: todo})
     {:ok, child} = Issues.set_issue_initiative(system_scope(), child, initiative.id)
 
     {:ok, view, _html} = live(conn, ~p"/initiatives/#{initiative.id}")
@@ -118,8 +120,8 @@ defmodule RailWeb.InitiativeLiveTest do
     local: local,
     initiative: initiative
   } do
-    {:ok, parent} = Issues.create_issue(system_scope(), local, %{title: "Umbrella"})
-    {:ok, child} = Issues.create_issue(system_scope(), local, %{title: "A part", parent: parent})
+    {:ok, parent} = Issues.create_issue(system_scope(), local, %{origin: :form, title: "Umbrella"})
+    {:ok, child} = Issues.create_issue(system_scope(), local, %{origin: :form, title: "A part", parent: parent})
     {:ok, _child} = Issues.set_issue_initiative(system_scope(), child, initiative.id)
 
     {:ok, view, _html} = live(conn, ~p"/initiatives/#{initiative.id}")
@@ -136,7 +138,7 @@ defmodule RailWeb.InitiativeLiveTest do
     initiative: initiative,
     tickets: [_done, started, _todo]
   } do
-    {:ok, child} = Issues.create_issue(system_scope(), local, %{title: "A part", parent: started})
+    {:ok, child} = Issues.create_issue(system_scope(), local, %{origin: :form, title: "A part", parent: started})
     {:ok, _child} = Issues.set_issue_initiative(system_scope(), child, initiative.id)
 
     {:ok, view, _html} = live(conn, ~p"/initiatives/#{initiative.id}")
@@ -310,7 +312,7 @@ defmodule RailWeb.InitiativeLiveTest do
     assert has_element?(view, "#initiative-counts", "2 of 2 tickets")
     assert has_element?(view, "#initiative-percent", "100%")
 
-    {:ok, joined} = Issues.create_issue(system_scope(), local, %{title: "Joins later"})
+    {:ok, joined} = Issues.create_issue(system_scope(), local, %{origin: :form, title: "Joins later"})
     Phoenix.PubSub.broadcast(Rail.PubSub, "issues", {:issue_created, joined.id})
     {:ok, _joined} = Issues.set_issue_initiative(system_scope(), joined, initiative.id)
     assert has_element?(view, "#issue-card-#{joined.id}")
@@ -416,7 +418,7 @@ defmodule RailWeb.InitiativeLiveTest do
       })
 
     {:ok, _user} = Users.update_user(system_scope(), user, %{project_ids: [local.id, other.id]})
-    {:ok, theirs} = Issues.create_issue(system_scope(), other, %{title: "Payroll side"})
+    {:ok, theirs} = Issues.create_issue(system_scope(), other, %{origin: :form, title: "Payroll side"})
     {:ok, view, _html} = live(conn, ~p"/initiatives/#{initiative.id}")
 
     view |> element("#initiative-projects") |> render_click()
@@ -452,7 +454,7 @@ defmodule RailWeb.InitiativeLiveTest do
     github_project: other,
     initiative: initiative
   } do
-    {:ok, theirs} = Issues.create_issue(system_scope(), other, %{title: "Not shown"})
+    {:ok, theirs} = Issues.create_issue(system_scope(), other, %{origin: :form, title: "Not shown"})
     {:ok, initiative} = Initiatives.set_initiative_projects(system_scope(), initiative, [local, other])
     {:ok, theirs} = Issues.set_issue_initiative(system_scope(), theirs, initiative.id)
     {:ok, view, _html} = live(conn, ~p"/initiatives/#{initiative.id}")

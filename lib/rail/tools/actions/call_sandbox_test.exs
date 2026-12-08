@@ -8,7 +8,7 @@ defmodule Rail.Tools.Actions.CallSandboxTest do
   alias Rail.Tools.Schemas.Sandbox
 
   setup %{project: project} do
-    {:ok, issue} = Issues.create_issue(system_scope(), project, %{title: "Call", description: "Sandbox"})
+    {:ok, issue} = Issues.create_issue(system_scope(), project, %{origin: :form, title: "Call", description: "Sandbox"})
     {:ok, task} = Pipeline.create_task(issue, :engineer)
     %{task: task}
   end

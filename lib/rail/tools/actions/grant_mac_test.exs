@@ -16,7 +16,9 @@ defmodule Rail.Tools.Actions.GrantMacTest do
 
     [task, other] =
       for n <- 1..2 do
-        {:ok, issue} = Issues.create_issue(system_scope(), project, %{title: "Mac #{n}", description: "Simulator"})
+        {:ok, issue} =
+          Issues.create_issue(system_scope(), project, %{origin: :form, title: "Mac #{n}", description: "Simulator"})
+
         {:ok, task} = Pipeline.create_task(issue, :engineer)
         task
       end

@@ -8,7 +8,7 @@ defmodule RailWeb.SandboxSocketControllerTest do
   alias Rail.Users
 
   setup %{conn: conn, project: project} do
-    {:ok, issue} = Issues.create_issue(system_scope(), project, %{title: "Issue", description: "Socket"})
+    {:ok, issue} = Issues.create_issue(system_scope(), project, %{origin: :form, title: "Issue", description: "Socket"})
     {:ok, task} = Pipeline.create_task(issue, :review)
     token = "token-#{System.unique_integer([:positive])}"
 

@@ -18,7 +18,7 @@ defmodule Rail.Issues.Actions.FindIssueTest do
         default_branch: "main"
       })
 
-    {:ok, issue} = Issues.create_issue(system_scope(), local, %{title: "Look me up"})
+    {:ok, issue} = Issues.create_issue(system_scope(), local, %{origin: :form, title: "Look me up"})
     %{local: local, issue: issue}
   end
 

@@ -18,7 +18,9 @@ defmodule Rail.Issues.Actions.EditIssueTest do
         default_branch: "main"
       })
 
-    {:ok, issue} = Issues.create_issue(system_scope(), local, %{title: "Filed as it was", description: "Old"})
+    {:ok, issue} =
+      Issues.create_issue(system_scope(), local, %{origin: :form, title: "Filed as it was", description: "Old"})
+
     scope = user_scope(project_ids: [local.id])
 
     %{local: local, issue: issue, scope: scope}
@@ -62,7 +64,7 @@ defmodule Rail.Issues.Actions.EditIssueTest do
   end
 
   test "sets and clears the parent from an issue of the same project", %{local: local, issue: issue, scope: scope} do
-    {:ok, %Issue{id: parent_id}} = Issues.create_issue(system_scope(), local, %{title: "The parent"})
+    {:ok, %Issue{id: parent_id}} = Issues.create_issue(system_scope(), local, %{origin: :form, title: "The parent"})
 
     assert {:ok, %Issue{parent_id: ^parent_id}} =
              Issues.edit_issue(scope, issue, %{"parent_id" => parent_id})
@@ -83,7 +85,7 @@ defmodule Rail.Issues.Actions.EditIssueTest do
         default_branch: "main"
       })
 
-    {:ok, %Issue{id: elsewhere_id}} = Issues.create_issue(system_scope(), other, %{title: "Elsewhere"})
+    {:ok, %Issue{id: elsewhere_id}} = Issues.create_issue(system_scope(), other, %{origin: :form, title: "Elsewhere"})
 
     assert {:error, changeset} = Issues.edit_issue(scope, issue, %{"parent_id" => elsewhere_id})
     assert %{parent_id: ["is not an issue in this project"]} = errors_on(changeset)
@@ -94,8 +96,10 @@ defmodule Rail.Issues.Actions.EditIssueTest do
     issue: %Issue{id: issue_id} = issue,
     scope: scope
   } do
-    {:ok, child} = Issues.create_issue(system_scope(), local, %{title: "Child", parent: issue})
-    {:ok, %Issue{id: grandchild_id}} = Issues.create_issue(system_scope(), local, %{title: "Grandchild", parent: child})
+    {:ok, child} = Issues.create_issue(system_scope(), local, %{origin: :form, title: "Child", parent: issue})
+
+    {:ok, %Issue{id: grandchild_id}} =
+      Issues.create_issue(system_scope(), local, %{origin: :form, title: "Grandchild", parent: child})
 
     assert {:error, changeset} = Issues.edit_issue(scope, issue, %{"parent_id" => grandchild_id})
     assert %{parent_id: ["is a sub-issue of this issue"]} = errors_on(changeset)
@@ -107,7 +111,7 @@ defmodule Rail.Issues.Actions.EditIssueTest do
   end
 
   test "a parent change also writes the fields beside it, or neither", %{local: local, issue: issue, scope: scope} do
-    {:ok, child} = Issues.create_issue(system_scope(), local, %{title: "Child", parent: issue})
+    {:ok, child} = Issues.create_issue(system_scope(), local, %{origin: :form, title: "Child", parent: issue})
 
     assert {:error, _changeset} = Issues.edit_issue(scope, issue, %{"title" => "Renamed", "parent_id" => child.id})
     assert %Issue{title: "Filed as it was"} = Repo.get!(Issue, issue.id)

@@ -65,7 +65,7 @@ defmodule Rail.Tools.Actions.StartOsProcessTest do
     {:ok, role} = Roles.update_role(scope, seeded_role, %{model: model})
 
     issue =
-      %Issue{}
+      %Issue{origin: :form}
       |> Issue.changeset(%{
         project_id: project.id,
         identifier: "SR#{unique}-1",

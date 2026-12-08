@@ -14,7 +14,9 @@ defmodule Rail.Pipeline.Actions.ReadStageOutputsTest do
       %IssueStage{stage: :review}
     ]
 
-    {:ok, issue} = Issues.create_issue(system_scope(), project, %{title: "Translation sync", stages: stages})
+    {:ok, issue} =
+      Issues.create_issue(system_scope(), project, %{origin: :form, title: "Translation sync", stages: stages})
+
     {:ok, task} = Pipeline.create_task(issue, {:custom, "License check"})
     on_exit(fn -> File.rm_rf(task.scratch_path) end)
 

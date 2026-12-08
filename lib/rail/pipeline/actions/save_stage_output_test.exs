@@ -14,7 +14,9 @@ defmodule Rail.Pipeline.Actions.SaveStageOutputTest do
       %IssueStage{stage: :review}
     ]
 
-    {:ok, issue} = Issues.create_issue(system_scope(), project, %{title: "Dependency updates", stages: stages})
+    {:ok, issue} =
+      Issues.create_issue(system_scope(), project, %{origin: :form, title: "Dependency updates", stages: stages})
+
     {:ok, task} = Pipeline.create_task(issue, {:custom, "License check"})
     on_exit(fn -> File.rm_rf(task.scratch_path) end)
 

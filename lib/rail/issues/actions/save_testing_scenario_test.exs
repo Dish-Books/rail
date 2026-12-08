@@ -18,7 +18,7 @@ defmodule Rail.Issues.Actions.SaveTestingScenarioTest do
         default_branch: "main"
       })
 
-    {:ok, issue} = Issues.create_issue(system_scope(), project, %{title: "Export keeps icons"})
+    {:ok, issue} = Issues.create_issue(system_scope(), project, %{origin: :form, title: "Export keeps icons"})
     {:ok, waiting} = Issues.set_issue_status(system_scope(), issue, %{id: "done", name: "Done", state: :done})
 
     first = TestingScenario.agent("Open the export")

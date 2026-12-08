@@ -94,11 +94,11 @@ defmodule Rail.Workflows.Actions.RunWorkflowNowTest do
     assert {:error, :invalid} = Workflows.run_workflow_now(system_scope(), stale)
   end
 
-  test "someone given the project opens the workflow's issue", %{
+  test "someone given the project opens the workflow's issue, which names the workflow and no person", %{
     project: project,
     workflow: %{id: workflow_id} = workflow
   } do
-    assert {:ok, %Issue{workflow_id: ^workflow_id}} =
+    assert {:ok, %Issue{workflow_id: ^workflow_id, origin: :workflow, created_by_user_id: nil}} =
              Workflows.run_workflow_now(user_scope(project_ids: [project.id]), workflow)
   end
 

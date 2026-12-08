@@ -8,7 +8,7 @@ defmodule Rail.Issues.Actions.RequestTestScenariosTest do
   alias Rail.Issues.Workers.WriteTestScenarios
 
   setup %{project: project} do
-    {:ok, issue} = Issues.create_issue(system_scope(), project, %{title: "Export keeps icons"})
+    {:ok, issue} = Issues.create_issue(system_scope(), project, %{origin: :form, title: "Export keeps icons"})
     {:ok, done} = Issues.set_issue_status(system_scope(), issue, %{id: "done", name: "Done", state: :done})
     %{issue: done}
   end

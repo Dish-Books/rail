@@ -7,9 +7,14 @@ defmodule Rail.Tools.Actions.ListBrowserSessionsTest do
   alias Rail.Tools.Schemas.BrowserSession
 
   setup %{project: project} do
-    {:ok, issue} = Issues.create_issue(system_scope(), project, %{title: "Issue", description: "List Browsers"})
+    {:ok, issue} =
+      Issues.create_issue(system_scope(), project, %{origin: :form, title: "Issue", description: "List Browsers"})
+
     {:ok, task} = Pipeline.create_task(issue, :review)
-    {:ok, other_issue} = Issues.create_issue(system_scope(), project, %{title: "Issue", description: "Other Browsers"})
+
+    {:ok, other_issue} =
+      Issues.create_issue(system_scope(), project, %{origin: :form, title: "Issue", description: "Other Browsers"})
+
     {:ok, other} = Pipeline.create_task(other_issue, :review)
 
     on_exit(fn ->

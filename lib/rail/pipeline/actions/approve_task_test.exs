@@ -11,7 +11,9 @@ defmodule Rail.Pipeline.Actions.ApproveTaskTest do
   alias Rail.Users.Schemas.User
 
   setup %{project: project} do
-    {:ok, issue} = Issues.create_issue(system_scope(), project, %{title: "Issue", description: "Approve Task"})
+    {:ok, issue} =
+      Issues.create_issue(system_scope(), project, %{origin: :form, title: "Issue", description: "Approve Task"})
+
     {:ok, task} = Pipeline.create_task(issue, :finalize)
     {:ok, task} = Pipeline.update_task(task, %{pr_number: 151, marked_ready_at: DateTime.utc_now()})
 

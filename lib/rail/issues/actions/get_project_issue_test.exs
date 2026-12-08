@@ -26,12 +26,7 @@ defmodule Rail.Issues.Actions.GetProjectIssueTest do
     identifier = "#{key}-401"
 
     %Issue{id: issue_id} =
-      Repo.insert!(%Issue{
-        project_id: project.id,
-        identifier: identifier,
-        title: "Have",
-        state: :todo
-      })
+      Repo.insert!(%Issue{origin: :form, project_id: project.id, identifier: identifier, title: "Have", state: :todo})
 
     assert {:ok, %Issue{id: ^issue_id}} = Issues.get_project_issue(project, identifier)
   end
@@ -40,8 +35,8 @@ defmodule Rail.Issues.Actions.GetProjectIssueTest do
     project: project,
     key: key
   } do
-    {:ok, _first} = Issues.create_issue(system_scope(), project, %{title: "First"})
-    {:ok, %Issue{id: issue_id}} = Issues.create_issue(system_scope(), project, %{title: "Second"})
+    {:ok, _first} = Issues.create_issue(system_scope(), project, %{origin: :form, title: "First"})
+    {:ok, %Issue{id: issue_id}} = Issues.create_issue(system_scope(), project, %{origin: :form, title: "Second"})
 
     assert {:ok, %Issue{id: ^issue_id}} = Issues.get_project_issue(project, String.downcase(key) <> "-2")
     assert {:ok, %Issue{id: ^issue_id}} = Issues.get_project_issue(project, String.upcase(key) <> "-02")

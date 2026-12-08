@@ -35,6 +35,7 @@ defmodule RailWeb.SandboxesLiveTest do
     run_on = fn title ->
       issue =
         Repo.insert!(%Issue{
+          origin: :form,
           project_id: project.id,
           identifier: "DISH-#{System.unique_integer([:positive])}",
           title: title,
@@ -382,6 +383,7 @@ defmodule RailWeb.SandboxesLiveTest do
 
     issue =
       Repo.insert!(%Issue{
+        origin: :form,
         project_id: hidden_project.id,
         identifier: "HSB-1",
         title: "A secret sandbox",

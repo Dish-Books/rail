@@ -22,7 +22,7 @@ defmodule Rail.Issues.Actions.AddTestingImageTest do
         default_branch: "main"
       })
 
-    {:ok, issue} = Issues.create_issue(system_scope(), project, %{title: "Export keeps icons"})
+    {:ok, issue} = Issues.create_issue(system_scope(), project, %{origin: :form, title: "Export keeps icons"})
     {:ok, waiting} = Issues.set_issue_status(system_scope(), issue, %{id: "done", name: "Done", state: :done})
     failed = %{TestingScenario.agent("Six icons fit") | result: :failed}
     other = TestingScenario.agent("Seven wrap")

@@ -18,7 +18,7 @@ defmodule Rail.Pipeline.Actions.PurgeTaskTest do
 
   test "stops only the runs still going and stamps nothing on the task", %{project: project} do
     {:ok, %Task{id: task_id} = task} =
-      %Issue{}
+      %Issue{origin: :form}
       |> Issue.tracker_changeset(%{
         project_id: project.id,
         identifier: "PRG-1",
@@ -49,7 +49,7 @@ defmodule Rail.Pipeline.Actions.PurgeTaskTest do
 
   test "closes the task's open browser sessions", %{project: project} do
     {:ok, %Task{id: task_id} = task} =
-      %Issue{}
+      %Issue{origin: :form}
       |> Issue.tracker_changeset(%{
         project_id: project.id,
         identifier: "PRG-3",
@@ -74,7 +74,7 @@ defmodule Rail.Pipeline.Actions.PurgeTaskTest do
   test "deletes the task's runs with their processes and events", %{project: project} do
     [{:ok, %Task{id: task_id} = task}, {:ok, %Task{id: other_task_id}}] =
       for identifier <- ["lin_purge_rows", "lin_purge_neighbor"] do
-        %Issue{}
+        %Issue{origin: :form}
         |> Issue.tracker_changeset(%{
           project_id: project.id,
           identifier: identifier,
@@ -123,7 +123,7 @@ defmodule Rail.Pipeline.Actions.PurgeTaskTest do
     File.write!(Path.join(scratch_dir, "notes.md"), "temporary content")
 
     {:ok, task} =
-      %Issue{}
+      %Issue{origin: :form}
       |> Issue.tracker_changeset(%{
         project_id: project.id,
         identifier: "PRG-2",

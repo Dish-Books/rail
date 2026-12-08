@@ -35,7 +35,7 @@ defmodule Rail.Pipeline.Actions.DiscardTaskTest do
     token_path = "/app/installations/#{installation_id}/access_tokens"
 
     issue =
-      %Issue{}
+      %Issue{origin: :form}
       |> Issue.tracker_changeset(%{
         project_id: project_id,
         identifier: "DSC-1",
@@ -400,7 +400,7 @@ defmodule Rail.Pipeline.Actions.DiscardTaskTest do
 
     test "a child of a split", %{scope: scope, task: task, issue: issue} do
       parent_issue =
-        %Issue{}
+        %Issue{origin: :form}
         |> Issue.tracker_changeset(%{
           project_id: issue.project_id,
           identifier: "DSC-2",

@@ -13,7 +13,7 @@ defmodule Rail.Tools.Actions.EndTaskSandboxTest do
   setup {Req.Test, :verify_on_exit!}
 
   setup %{project: project} do
-    {:ok, issue} = Issues.create_issue(system_scope(), project, %{title: "Issue", description: "Ending"})
+    {:ok, issue} = Issues.create_issue(system_scope(), project, %{origin: :form, title: "Issue", description: "Ending"})
     {:ok, task} = Pipeline.create_task(issue, :review)
     %{task: task}
   end

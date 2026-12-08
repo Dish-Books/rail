@@ -119,7 +119,9 @@ defmodule RailWeb.SupportLiveTest do
       })
 
     {:ok, user} = Users.update_user(system_scope(), user, %{project_ids: [project.id]})
-    {:ok, tracked} = Issues.create_issue(system_scope(), project, %{title: "A recipe scales from an event's covers"})
+
+    {:ok, tracked} =
+      Issues.create_issue(system_scope(), project, %{origin: :form, title: "A recipe scales from an event's covers"})
 
     items = [
       %{

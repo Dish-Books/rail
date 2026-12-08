@@ -153,7 +153,10 @@ defmodule Rail.Pipeline.Actions.SaveFixPlanTest do
 
     setup %{project: project} do
       {:ok, role} = Roles.get_role(project_id: project.id, stage: :review_lead)
-      {:ok, issue} = Issues.create_issue(system_scope(), project, %{title: "Issue", description: "Asked in chat"})
+
+      {:ok, issue} =
+        Issues.create_issue(system_scope(), project, %{origin: :form, title: "Issue", description: "Asked in chat"})
+
       {:ok, task} = Pipeline.create_task(issue, :finalize)
       task = Repo.preload(task, :issue)
       on_exit(fn -> File.rm_rf(task.scratch_path) end)

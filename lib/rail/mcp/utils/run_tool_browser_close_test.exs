@@ -8,7 +8,9 @@ defmodule Rail.Mcp.Utils.RunToolBrowserCloseTest do
   alias Rail.Tools.Schemas.BrowserSession
 
   setup %{project: project} do
-    {:ok, issue} = Issues.create_issue(system_scope(), project, %{title: "Issue", description: "Close Browsers"})
+    {:ok, issue} =
+      Issues.create_issue(system_scope(), project, %{origin: :form, title: "Issue", description: "Close Browsers"})
+
     {:ok, task} = Pipeline.create_task(issue, :review)
     on_exit(fn -> File.rm_rf(task.scratch_path) end)
 

@@ -266,7 +266,7 @@ defmodule RailWeb.Components.CaptureIssueModalTest do
     conn: conn,
     project: %{id: project_id} = project
   } do
-    {:ok, user} =
+    {:ok, %{id: user_id} = user} =
       Users.register_oauth_user(%{
         github_id: "gh_capture_8",
         login: "capture_user_8",
@@ -293,7 +293,9 @@ defmodule RailWeb.Components.CaptureIssueModalTest do
              identifier: identifier,
              url: url,
              description: "Multiline\nbody",
-             priority: :high
+             priority: :high,
+             origin: :form,
+             created_by_user_id: ^user_id
            } = Repo.get_by!(Issue, title: "Capture via LiveView")
 
     assert has_element?(view, "#capture-idea-dialog #capture-created[role='status']", "Created in Todo")
@@ -396,7 +398,7 @@ defmodule RailWeb.Components.CaptureIssueModalTest do
     view |> element("#global-capture-idea-button") |> render_click()
 
     expect(Rail.Issues, :create_issue, fn _scope, %{id: project_id} = project, %{title: "Only once"} = attrs ->
-      %Issue{}
+      %Issue{origin: :form}
       |> Issue.tracker_changeset(%{
         project_id: project_id,
         identifier: "CAP-301",
@@ -433,7 +435,7 @@ defmodule RailWeb.Components.CaptureIssueModalTest do
     view |> element("#global-capture-idea-button") |> render_click()
 
     expect(Rail.Issues, :create_issue, fn _scope, %{id: project_id} = project, attrs ->
-      %Issue{}
+      %Issue{origin: :form}
       |> Issue.tracker_changeset(%{
         project_id: project_id,
         identifier: "CAP-302",
@@ -476,7 +478,7 @@ defmodule RailWeb.Components.CaptureIssueModalTest do
 
     {:ok, %Issue{id: teammate_issue_id}} =
       Repo.insert(
-        Issue.tracker_changeset(%Issue{}, %{
+        Issue.tracker_changeset(%Issue{origin: :form}, %{
           project_id: project.id,
           identifier: "CAP-402",
           title: "A teammate's issue",

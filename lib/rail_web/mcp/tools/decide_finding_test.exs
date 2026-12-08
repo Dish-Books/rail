@@ -28,7 +28,7 @@ defmodule RailWeb.Mcp.Tools.DecideFindingTest do
         user
       end
 
-    {:ok, issue} = Issues.create_issue(system_scope(), project, %{title: "Ruled", owner_user_id: user.id})
+    {:ok, issue} = Issues.create_issue(system_scope(), project, %{origin: :form, title: "Ruled", owner_user_id: user.id})
     {:ok, task} = Pipeline.create_task(issue, :review)
     on_exit(fn -> File.rm_rf(task.scratch_path) end)
 

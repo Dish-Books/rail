@@ -104,7 +104,7 @@ defmodule RailTest.LearningsHelpers do
   """
   def learnings_task(project, identifier, stage \\ :engineer) do
     issue =
-      %Issue{}
+      %Issue{origin: :form}
       |> Issue.changeset(%{
         project_id: project.id,
         identifier: identifier,

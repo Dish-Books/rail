@@ -20,7 +20,7 @@ defmodule Rail.Issues.Actions.LinkUrlTest do
         default_branch: "main"
       })
 
-    {:ok, issue} = Issues.create_issue(system_scope(), project, %{title: "Reported in Slack"})
+    {:ok, issue} = Issues.create_issue(system_scope(), project, %{origin: :form, title: "Reported in Slack"})
 
     %{issue: issue}
   end

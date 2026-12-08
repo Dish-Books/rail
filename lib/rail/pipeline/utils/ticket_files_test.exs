@@ -8,7 +8,9 @@ defmodule Rail.Pipeline.Utils.TicketFilesTest do
   alias Rail.Pipeline
 
   setup %{project: project} do
-    {:ok, issue} = Issues.create_issue(system_scope(), project, %{title: "Issue", description: "Ticket Files"})
+    {:ok, issue} =
+      Issues.create_issue(system_scope(), project, %{origin: :form, title: "Issue", description: "Ticket Files"})
+
     {:ok, task} = Pipeline.create_task(issue, :plan)
 
     asset = fn holder, file ->
@@ -63,7 +65,7 @@ defmodule Rail.Pipeline.Utils.TicketFilesTest do
     assert ticket_files(task) == []
     assert format_ticket_files(task) == ""
 
-    {:ok, elsewhere} = Issues.create_issue(system_scope(), github_project, %{title: "Elsewhere"})
+    {:ok, elsewhere} = Issues.create_issue(system_scope(), github_project, %{origin: :form, title: "Elsewhere"})
     other = context.asset.(elsewhere, "secret.pdf")
     put_bucket_object(bucket, other.key, "application/pdf", "SECRET")
     context.put_description.("See [secret](#{other.url}) and https://example.com/spec.pdf")
@@ -74,7 +76,7 @@ defmodule Rail.Pipeline.Utils.TicketFilesTest do
 
   test "a file another ticket of the project holds is written too",
        %{project: project, task: task, bucket: bucket} = context do
-    {:ok, parent} = Issues.create_issue(system_scope(), project, %{title: "Parent"})
+    {:ok, parent} = Issues.create_issue(system_scope(), project, %{origin: :form, title: "Parent"})
     %{path: path} = spec = context.asset.(parent, "spec.pdf")
     put_bucket_object(bucket, spec.key, "application/pdf", "SPEC")
     context.put_description.("From the parent: [spec](#{spec.url})")

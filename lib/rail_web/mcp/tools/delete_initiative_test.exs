@@ -30,7 +30,7 @@ defmodule RailWeb.Mcp.Tools.DeleteInitiativeTest do
   test "deletes the initiative and leaves its tickets in none", %{local: local, scope: scope} do
     name = "Credo #{local.key}"
     {:ok, %{id: id} = initiative} = Initiatives.create_initiative(system_scope(), [local], %{name: name})
-    {:ok, issue} = Issues.create_issue(system_scope(), local, %{title: "Kept"})
+    {:ok, issue} = Issues.create_issue(system_scope(), local, %{origin: :form, title: "Kept"})
     {:ok, %{id: issue_id}} = Issues.set_issue_initiative(system_scope(), issue, initiative.id)
 
     assert {:ok, %{"deleted" => ^name}} = call_mcp_tool(scope, "delete_initiative", %{"initiative" => name})

@@ -14,7 +14,9 @@ defmodule Rail.Pipeline.Actions.StopAndSendMessageTest do
 
     {:ok, role} = Roles.get_role(project_id: project.id, stage: :engineer)
 
-    {:ok, issue} = Issues.create_issue(system_scope(), project, %{title: "Issue", description: "Stop And Send Issue"})
+    {:ok, issue} =
+      Issues.create_issue(system_scope(), project, %{origin: :form, title: "Issue", description: "Stop And Send Issue"})
+
     {:ok, task} = Pipeline.create_task(issue, :engineer)
 
     working = fn attrs ->

@@ -54,7 +54,7 @@ defmodule Rail.Tools.Actions.StartAfterUsageResetTest do
     {:ok, role} = Roles.update_role(system_scope(), seeded, %{model: model})
 
     issue =
-      %Issue{}
+      %Issue{origin: :form}
       |> Issue.changeset(%{
         project_id: project.id,
         identifier: "RST#{unique}-1",

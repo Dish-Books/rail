@@ -37,7 +37,7 @@ defmodule Rail.Tools.Actions.StartCommandProcessTest do
       })
 
     issue =
-      %Issue{}
+      %Issue{origin: :form}
       |> Issue.changeset(%{
         project_id: project.id,
         identifier: "CMD-1",

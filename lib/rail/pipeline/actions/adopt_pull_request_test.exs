@@ -43,7 +43,7 @@ defmodule Rail.Pipeline.Actions.AdoptPullRequestTest do
     end
 
     issue =
-      %Issue{}
+      %Issue{origin: :form}
       |> Issue.tracker_changeset(%{
         project_id: project.id,
         identifier: "ADP-1",
@@ -329,7 +329,7 @@ defmodule Rail.Pipeline.Actions.AdoptPullRequestTest do
     assert {:error, :task_exists} = Pipeline.adopt_pull_request(scope, issue)
 
     other =
-      %Issue{}
+      %Issue{origin: :form}
       |> Issue.tracker_changeset(%{
         project_id: project.id,
         identifier: "ADP-2",

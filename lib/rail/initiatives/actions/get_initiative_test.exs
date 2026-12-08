@@ -16,7 +16,7 @@ defmodule Rail.Initiatives.Actions.GetInitiativeTest do
 
     [%{id: first_id}, %{id: second_id}] =
       for title <- ["First", "Second"] do
-        {:ok, issue} = Issues.create_issue(system_scope(), project, %{title: title})
+        {:ok, issue} = Issues.create_issue(system_scope(), project, %{origin: :form, title: title})
         {:ok, issue} = Issues.set_issue_initiative(system_scope(), issue, initiative.id)
         issue
       end

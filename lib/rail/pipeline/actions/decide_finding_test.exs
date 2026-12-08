@@ -13,7 +13,9 @@ defmodule Rail.Pipeline.Actions.DecideFindingTest do
   setup %{project: project} do
     stub(Git, :read_default_branch_file, fn _project, path -> {:error, "fatal: path '#{path}' does not exist"} end)
 
-    {:ok, issue} = Issues.create_issue(system_scope(), project, %{title: "Issue", description: "Decide Finding"})
+    {:ok, issue} =
+      Issues.create_issue(system_scope(), project, %{origin: :form, title: "Issue", description: "Decide Finding"})
+
     {:ok, task} = Pipeline.create_task(issue, :review)
     on_exit(fn -> File.rm_rf(task.scratch_path) end)
 

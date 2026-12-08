@@ -26,9 +26,15 @@ defmodule RailWeb.Mcp.Tools.UpdateIssueTest do
     {:ok, user} = Users.update_user(system_scope(), user, %{project_ids: [local.id]})
 
     {:ok, issue} =
-      Issues.create_issue(system_scope(), local, %{title: "Change me", description: "Kept", priority: :low, estimate: 2})
+      Issues.create_issue(system_scope(), local, %{
+        origin: :form,
+        title: "Change me",
+        description: "Kept",
+        priority: :low,
+        estimate: 2
+      })
 
-    {:ok, blocker} = Issues.create_issue(system_scope(), local, %{title: "In the way"})
+    {:ok, blocker} = Issues.create_issue(system_scope(), local, %{origin: :form, title: "In the way"})
     %{local: local, user: user, issue: issue, blocker: blocker, scope: Scope.for_user(user)}
   end
 
@@ -122,7 +128,7 @@ defmodule RailWeb.Mcp.Tools.UpdateIssueTest do
     scope: scope
   } do
     {:ok, %Issue{id: id, identifier: identifier}} =
-      Issues.create_issue(system_scope(), local, %{title: "A part", parent: parent})
+      Issues.create_issue(system_scope(), local, %{origin: :form, title: "A part", parent: parent})
 
     assert {:ok, %{"issue" => %{"status" => "In Progress", "parent" => %{"identifier" => ^parent_identifier}}}} =
              call_mcp_tool(scope, "update_issue", %{

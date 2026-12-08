@@ -41,7 +41,7 @@ defmodule Rail.Tools.Workers.StartAfterUsageResetTest do
 
     issue =
       Repo.insert!(
-        Issue.changeset(%Issue{}, %{
+        Issue.changeset(%Issue{origin: :form}, %{
           project_id: project.id,
           identifier: "JOB#{n}-1",
           title: "Job",

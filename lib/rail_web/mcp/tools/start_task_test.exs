@@ -31,7 +31,7 @@ defmodule RailWeb.Mcp.Tools.StartTaskTest do
     {:ok, user} = Users.update_user(system_scope(), user, %{project_ids: [project.id]})
 
     insert = fn attrs ->
-      %Issue{stages: attrs[:stages] || []}
+      %Issue{origin: :form, stages: attrs[:stages] || []}
       |> Issue.tracker_changeset(
         Map.merge(
           %{

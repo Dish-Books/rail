@@ -28,7 +28,7 @@ defmodule Rail.Pipeline.Utils.RefreshTaskPlatformsTest do
       |> Repo.insert!()
 
     issue =
-      %Issue{}
+      %Issue{origin: :form}
       |> Issue.changeset(%{project_id: project.id, identifier: "RTP-1", title: "Both", state: :todo})
       |> Repo.insert!()
 

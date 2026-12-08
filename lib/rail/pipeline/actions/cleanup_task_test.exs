@@ -22,7 +22,8 @@ defmodule Rail.Pipeline.Actions.CleanupTaskTest do
 
     {:ok, engineer_role} = Roles.get_role(project_id: project.id, stage: :engineer)
 
-    {:ok, issue} = Issues.create_issue(system_scope(), project, %{title: "Issue", description: "Cleanup Task Issue"})
+    {:ok, issue} =
+      Issues.create_issue(system_scope(), project, %{origin: :form, title: "Issue", description: "Cleanup Task Issue"})
 
     {:ok, task} = Pipeline.create_task(issue, :plan)
 
@@ -58,13 +59,13 @@ defmodule Rail.Pipeline.Actions.CleanupTaskTest do
 
   describe "a split parent" do
     setup %{project: project} do
-      {:ok, parent_issue} = Issues.create_issue(system_scope(), project, %{title: "Work on CLT-10"})
+      {:ok, parent_issue} = Issues.create_issue(system_scope(), project, %{origin: :form, title: "Work on CLT-10"})
       {:ok, parent} = Pipeline.create_task(parent_issue, :split)
       parent = Repo.preload(parent, [:issue, :project])
 
       children =
         for {{identifier, builds_on}, number} <- Enum.with_index([{"CLT-11", []}, {"CLT-12", [1]}], 1) do
-          attrs = %{title: "Child #{identifier}", parent: parent_issue}
+          attrs = %{origin: :form, title: "Child #{identifier}", parent: parent_issue}
           {:ok, issue} = Issues.create_issue(system_scope(), project, attrs)
 
           {:ok, child} =
@@ -232,7 +233,8 @@ defmodule Rail.Pipeline.Actions.CleanupTaskTest do
   end
 
   test "handles cleanup gracefully when checkout_path is already nil", %{project: project, task: _task} do
-    {:ok, issue_8709} = Issues.create_issue(system_scope(), project, %{title: "Issue", description: "Task 8709"})
+    {:ok, issue_8709} =
+      Issues.create_issue(system_scope(), project, %{origin: :form, title: "Issue", description: "Task 8709"})
 
     {:ok, task} = Pipeline.create_task(issue_8709, :plan)
 
@@ -247,7 +249,9 @@ defmodule Rail.Pipeline.Actions.CleanupTaskTest do
   end
 
   test "a task already cleaned up keeps the time it was", %{project: project} do
-    {:ok, issue} = Issues.create_issue(system_scope(), project, %{title: "Issue", description: "Task cleaned twice"})
+    {:ok, issue} =
+      Issues.create_issue(system_scope(), project, %{origin: :form, title: "Issue", description: "Task cleaned twice"})
+
     {:ok, task} = Pipeline.create_task(issue, :plan)
     {:ok, task} = Pipeline.update_task(task, %{stage: :merged})
 

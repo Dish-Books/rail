@@ -44,7 +44,9 @@ defmodule RailWeb.Mcp.Tools.CreateIssueTest do
     user: %{id: user_id, login: login},
     scope: scope
   } do
-    {:ok, %Issue{identifier: parent_identifier}} = Issues.create_issue(system_scope(), local, %{title: "Parent"})
+    {:ok, %Issue{identifier: parent_identifier}} =
+      Issues.create_issue(system_scope(), local, %{origin: :form, title: "Parent"})
+
     assert_receive {:issue_created, _parent_id}
 
     assert {:ok,
@@ -108,8 +110,9 @@ defmodule RailWeb.Mcp.Tools.CreateIssueTest do
     assert Repo.aggregate(from(i in Issue, where: i.project_id == ^local_id), :count) == count
   end
 
-  test "names another assignee, or none", %{
+  test "names another assignee, or none, and records the person filing it as the one who opened it", %{
     local: local,
+    user: %{id: user_id},
     teammate: %{id: teammate_id, login: teammate_login},
     scope: scope
   } do
@@ -120,7 +123,8 @@ defmodule RailWeb.Mcp.Tools.CreateIssueTest do
                "assignee" => String.downcase(teammate_login)
              })
 
-    assert {:ok, %Issue{owner_user_id: ^teammate_id}} = Issues.get_issue(theirs)
+    assert {:ok, %Issue{owner_user_id: ^teammate_id, origin: :mcp, created_by_user_id: ^user_id}} =
+             Issues.get_issue(theirs)
 
     assert {:ok, %{"issue" => %{"assignee" => nil, "description" => ""}}} =
              call_mcp_tool(scope, "create_issue", %{"project" => local.key, "title" => "Nobody's", "assignee" => " "})

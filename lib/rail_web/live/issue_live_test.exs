@@ -12,6 +12,7 @@ defmodule RailWeb.IssueLiveTest do
   alias Rail.Issues.Schemas.Issue
   alias Rail.Issues.Workers.LinkTrackerUrl
   alias Rail.Issues.Workers.SyncIssue
+  alias Rail.Learnings.Schemas.LearningProposal
   alias Rail.Pipeline
   alias Rail.Pipeline.Schemas.Round
   alias Rail.Pipeline.Schemas.Run
@@ -21,8 +22,10 @@ defmodule RailWeb.IssueLiveTest do
   alias Rail.Roles
   alias Rail.Scope
   alias Rail.Storage.Clients.ObjectStorage
+  alias Rail.Support.Schemas.Item, as: SupportItem
   alias Rail.Tools
   alias Rail.Tools.Schemas.OsProcess
+  alias Rail.Triage.Schemas.Item
   alias Rail.Users
   alias Rail.Workflows.Schemas.Workflow
   alias Rail.Workflows.Schemas.WorkflowDefinition
@@ -67,7 +70,7 @@ defmodule RailWeb.IssueLiveTest do
 
   test "shows the issue's title, description and properties", %{conn: conn, user: user, project: project} do
     issue =
-      %Issue{}
+      %Issue{origin: :form}
       |> Issue.tracker_changeset(%{
         project_id: project.id,
         owner_user_id: user.id,
@@ -95,7 +98,152 @@ defmodule RailWeb.IssueLiveTest do
     assert has_element?(view, "#issue-cycle", "No cycle")
   end
 
-  test "an issue a workflow opened names it under the title, linked to Settings for someone who is not an admin", %{
+  test "a ticket filed on the New issue form names the form, who filed it and when, between Project and Links", %{
+    conn: conn,
+    user: user,
+    project: project
+  } do
+    stub(DateTime, :utc_now, fn -> ~U[2026-10-12 08:00:00.000000Z] end)
+
+    {:ok, issue} =
+      Issues.create_issue(Scope.for_user(user), project, %{origin: :form, title: "Filed on the form"})
+
+    assert {:ok, view, html} = live(conn, ~p"/issues/#{issue.identifier}")
+
+    assert has_element?(view, "#issue-origin[data-origin='form'] #issue-origin-source", "New issue form")
+    refute has_element?(view, "#issue-origin-link")
+    assert has_element?(view, "#issue-origin-by", "Issue Live")
+    assert has_element?(view, "#issue-origin-at", "Oct 12, 08:00 UTC")
+
+    [_before, after_project] = String.split(html, ~s(id="issue-project"))
+    [between, _after_origin] = String.split(after_project, ~s(id="issue-origin"))
+    refute between =~ "<h2"
+    assert after_project =~ ~r/id="issue-origin".*id="issue-branch"/s
+  end
+
+  test "a ticket filed through MCP and assigned to someone else names who filed it, not the assignee", %{
+    conn: conn,
+    user: user,
+    project: project
+  } do
+    {:ok, filer} =
+      Users.register_oauth_user(%{
+        github_id: "gh_issue_live_filer",
+        login: "filer",
+        name: "Marcus Webb",
+        email: "filer@example.com"
+      })
+
+    {:ok, issue} =
+      Issues.create_issue(Scope.for_user(filer), project, %{
+        origin: :mcp,
+        title: "Filed through MCP",
+        owner_user_id: user.id
+      })
+
+    assert {:ok, view, _html} = live(conn, ~p"/issues/#{issue.identifier}")
+
+    assert has_element?(view, "#issue-origin-source", "MCP")
+    assert has_element?(view, "#issue-origin-by", "Marcus Webb")
+    assert has_element?(view, "#issue-owner", "Issue Live")
+  end
+
+  test "a ticket from a Slack thread names its channel, linked to the thread for a dev and plain for a tester", %{
+    conn: conn,
+    user: user,
+    project: project
+  } do
+    %{workspace: workspace, channel: channel} = connect_slack_channel(project)
+    {:ok, %{id: thread_id}} = Rail.Triage.handle_slack_event(workspace, slack_message_event(channel, %{}))
+
+    {:ok, issue} = Issues.create_issue(Scope.for_user(user), project, %{origin: :triage, title: "From Slack"})
+
+    Repo.insert!(%Item{
+      thread_id: thread_id,
+      key: "slack",
+      position: 0,
+      kind: :bug,
+      verdict: :confirmed,
+      title: "Slack",
+      created_issue_id: issue.id
+    })
+
+    assert {:ok, view, _html} = live(conn, ~p"/issues/#{issue.identifier}")
+
+    assert has_element?(
+             view,
+             ~s(#issue-origin[data-origin="triage"] a#issue-origin-link[href="/triage/#{thread_id}"]),
+             "Slack thread in #rail-feedback"
+           )
+
+    assert has_element?(view, "#issue-origin-by", "Issue Live")
+
+    {:ok, tester} =
+      Users.register_oauth_user(%{github_id: "gh_issue_live_tester", login: "tester", email: "tester@example.com"})
+
+    {:ok, tester} = Users.update_user(system_scope(), tester, %{roles: [:tester], project_ids: [project.id]})
+
+    assert {:ok, view, _html} = live(log_in_user(conn, tester), ~p"/issues/#{issue.identifier}")
+
+    assert has_element?(view, "#issue-origin-label", "Slack thread in #rail-feedback")
+    refute has_element?(view, "#issue-origin-link")
+  end
+
+  test "a ticket from an Intercom conversation says so, and with its Triage item gone it says Triage", %{
+    conn: conn,
+    user: user,
+    project: project
+  } do
+    conversation = support_conversation(project)
+    item = %SupportItem{key: "pdf", kind: :bug, title: "PDF", verdict: :confirmed, issue_title: "Prints the method"}
+    {:ok, %{id: thread_id}} = Rail.Triage.create_forwarded_thread(Scope.for_user(user), conversation, [item])
+
+    {:ok, issue} = Issues.create_issue(Scope.for_user(user), project, %{origin: :triage, title: "From Intercom"})
+
+    {1, _set} = Repo.update_all(from(i in Item, where: i.thread_id == ^thread_id), set: [created_issue_id: issue.id])
+
+    assert {:ok, view, _html} = live(conn, ~p"/issues/#{issue.identifier}")
+    assert has_element?(view, ~s(a#issue-origin-link[href="/triage/#{thread_id}"]), "Intercom conversation")
+
+    Repo.delete_all(from(i in Item, where: i.thread_id == ^thread_id))
+
+    assert {:ok, view, _html} = live(conn, ~p"/issues/#{issue.identifier}")
+    assert has_element?(view, "#issue-origin-label", "Triage")
+    refute has_element?(view, "#issue-origin-link")
+    assert has_element?(view, "#issue-origin-by", "Issue Live")
+  end
+
+  test "a Review finding's ticket and a Testing follow-up link to the ticket they came from, and say what they were once it is gone",
+       %{conn: conn, project: project} do
+    {:ok, %{id: source_id, identifier: source}} =
+      Issues.create_issue(system_scope(), project, %{origin: :form, title: "Reviewed and tested"})
+
+    {:ok, review} =
+      Issues.create_issue(system_scope(), project, %{origin: :review, origin_issue_id: source_id, title: "A finding"})
+
+    {:ok, testing} =
+      Issues.create_issue(system_scope(), project, %{origin: :testing, origin_issue_id: source_id, title: "Follow-up"})
+
+    assert {:ok, view, _html} = live(conn, ~p"/issues/#{review.identifier}")
+    assert has_element?(view, "#issue-origin-source", "Review finding on #{source}")
+    assert has_element?(view, ~s(a#issue-origin-link[href="/issues/#{source}"]), source)
+    refute has_element?(view, "#issue-origin-by")
+
+    assert {:ok, view, _html} = live(conn, ~p"/issues/#{testing.identifier}")
+    assert has_element?(view, "#issue-origin-source", "Testing #{source}")
+    assert has_element?(view, ~s(a#issue-origin-link[href="/issues/#{source}"]), source)
+
+    Repo.delete!(Repo.get!(Issue, source_id))
+
+    assert {:ok, view, _html} = live(conn, ~p"/issues/#{review.identifier}")
+    assert has_element?(view, "#issue-origin-label", "Review finding")
+    refute has_element?(view, "#issue-origin-link")
+
+    assert {:ok, view, _html} = live(conn, ~p"/issues/#{testing.identifier}")
+    assert has_element?(view, "#issue-origin-label", "Testing")
+  end
+
+  test "a workflow's ticket names it in Origin, linked to Settings, with no person and no line under the title", %{
     conn: conn,
     project: project
   } do
@@ -113,27 +261,24 @@ defmodule RailWeb.IssueLiveTest do
 
     stub(DateTime, :utc_now, fn -> ~U[2026-10-12 08:00:00.000000Z] end)
 
-    issue =
-      %Issue{}
-      |> Issue.tracker_changeset(%{
-        project_id: project.id,
+    {:ok, issue} =
+      Issues.create_issue(system_scope(), project, %{
+        origin: :workflow,
         workflow_id: workflow.id,
-        identifier: "WFP-1",
-        title: "Flaky test sweep 2026-10-12",
-        state: :todo
+        title: "Flaky test sweep 2026-10-12"
       })
-      |> Repo.insert!()
 
     assert {:ok, view, _html} = live(conn, ~p"/issues/#{issue.identifier}")
 
-    assert has_element?(view, "#issue-workflow-byline", "Opened by the Flaky test sweep workflow on Oct 12, 08:00 UTC")
-
     assert has_element?(
              view,
-             ~s(#issue-workflow-byline a#issue-workflow-link[href="/settings/workflows"]),
-             "Flaky test sweep"
+             ~s(#issue-origin[data-origin="workflow"] a#issue-origin-link[href="/settings/workflows"]),
+             "Flaky test sweep workflow"
            )
 
+    assert has_element?(view, "#issue-origin-at", "Oct 12, 08:00 UTC")
+    refute has_element?(view, "#issue-origin-by")
+    refute has_element?(view, "#issue-workflow-byline")
     assert has_element?(view, "#issue-owner", "Unassigned")
 
     Phoenix.PubSub.broadcast(Rail.PubSub, "workflows", {:workflows_changed, "prj_elsewhere"})
@@ -144,50 +289,106 @@ defmodule RailWeb.IssueLiveTest do
     |> Repo.update!()
 
     Phoenix.PubSub.broadcast(Rail.PubSub, "workflows", {:workflows_changed, project.id})
-    assert has_element?(view, "#issue-workflow-byline", "Opened by the Flake sweep workflow")
+    assert has_element?(view, "#issue-origin-link", "Flake sweep workflow")
+
+    Repo.update_all(from(i in Issue, where: i.id == ^issue.id), set: [workflow_id: nil])
+
+    assert {:ok, view, _html} = live(conn, ~p"/issues/#{issue.identifier}")
+    assert has_element?(view, "#issue-origin-label", "Workflow")
   end
 
-  test "an admin follows the workflow's name to Settings, and a filed issue has no byline", %{
+  test "a curator's ticket links to the rule it promotes for a dev, plain for a tester, and names no one", %{
+    conn: conn,
+    user: user,
+    project: project
+  } do
+    rule = learning(project, %{rule: "Context functions take Rail.Scope first", kind: :convention})
+    {:ok, issue} = Issues.create_issue(Scope.for_user(user), project, %{origin: :curator, title: "Promote a rule"})
+
+    Repo.insert!(%LearningProposal{
+      project_id: project.id,
+      action: :promote,
+      learning_id: rule.id,
+      promote_to: :claude_md,
+      issue_id: issue.id
+    })
+
+    assert {:ok, view, _html} = live(conn, ~p"/issues/#{issue.identifier}")
+    assert has_element?(view, "#issue-origin-source", "Rail's curator, to promote a rule")
+    assert has_element?(view, ~s(a#issue-origin-link[href="/learnings/#{rule.id}"]), "a rule")
+    refute has_element?(view, "#issue-origin-by")
+
+    {:ok, tester} =
+      Users.register_oauth_user(%{github_id: "gh_issue_live_rules", login: "rules", email: "rules@example.com"})
+
+    {:ok, tester} = Users.update_user(system_scope(), tester, %{roles: [:tester], project_ids: [project.id]})
+
+    assert {:ok, view, _html} = live(log_in_user(conn, tester), ~p"/issues/#{issue.identifier}")
+    assert has_element?(view, "#issue-origin-label", "a rule")
+    refute has_element?(view, "#issue-origin-link")
+
+    Repo.delete_all(from(p in LearningProposal, where: p.issue_id == ^issue.id))
+
+    assert {:ok, view, _html} = live(conn, ~p"/issues/#{issue.identifier}")
+    assert has_element?(view, "#issue-origin-label", "Rail's curator")
+  end
+
+  test "a ticket from before origins were recorded reads Not recorded and nothing else", %{
     conn: conn,
     project: project
   } do
-    {:ok, admin} =
-      Users.register_oauth_user(%{
-        github_id: "gh_issue_live_admin",
-        login: "issue_admin",
-        email: "issue_admin@example.com"
+    issue =
+      %Issue{origin: :preexisting}
+      |> Issue.tracker_changeset(%{project_id: project.id, identifier: "OLD-1", title: "From before", state: :done})
+      |> Repo.insert!()
+
+    assert {:ok, view, _html} = live(conn, ~p"/issues/#{issue.identifier}")
+
+    assert has_element?(view, "#issue-origin[data-origin='preexisting'] #issue-origin-source", "Not recorded")
+    refute has_element?(view, "#issue-origin-by")
+    refute has_element?(view, "#issue-origin-at")
+  end
+
+  test "editing the title, the assignee and the status, and starting the task leave Origin as it was", %{
+    conn: conn,
+    user: %{id: user_id} = user,
+    project: project
+  } do
+    {:ok, %Issue{id: issue_id} = issue} =
+      Issues.create_issue(Scope.for_user(user), project, %{
+        origin: :form,
+        title: "Filed as it was",
+        owner_user_id: user_id
       })
 
-    {:ok, _admin} = Users.update_user(system_scope(), admin, %{admin: true})
+    stub(Issues, :get_statuses, fn _scope, _project ->
+      {:ok, [%{id: "st_review", name: "In Review", state: :in_review}]}
+    end)
 
-    workflow =
-      Repo.insert!(%Workflow{
-        project_id: project.id,
-        path: ".rail/workflows/sweep.yml",
-        definition: %WorkflowDefinition{name: "Sweep", schedule: "0 9 * * 1", instructions: "Sweep the flaky tests."},
-        next_run_at: ~U[2026-10-12 09:00:00Z]
-      })
+    expect(Git, :get_or_create_checkout, fn _project, task -> {:ok, task.checkout_path} end)
+    expect(Tools, :start_os_process, fn %Run{} = run, _argv -> {:ok, %OsProcess{task_id: run.task_id, run: run}} end)
 
-    [opened, filed] =
-      for {workflow_id, n} <- [{workflow.id, 1}, {nil, 2}] do
-        %Issue{}
-        |> Issue.tracker_changeset(%{
-          project_id: project.id,
-          workflow_id: workflow_id,
-          identifier: "WFA-#{n}",
-          title: "Admin #{n}",
-          state: :todo
-        })
-        |> Repo.insert!()
-      end
+    assert {:ok, view, _html} = live(conn, ~p"/issues/#{issue.identifier}")
+    allow(Git, self(), view.pid)
+    allow(Tools, self(), view.pid)
+    origin = view |> element("#issue-origin") |> render()
 
-    admin_conn = log_in_user(conn, Repo.reload!(admin))
+    view |> element("#issue-title-#{issue_id}") |> render_hook("edit_issue", %{"title" => "Renamed"})
+    view |> element("#issue-assign-none") |> render_click()
+    view |> element("#issue-status") |> render_click()
+    render_async(view)
+    view |> element("#issue-status-picker-#{issue_id}-status-st_review") |> render_click()
 
-    assert {:ok, view, _html} = live(admin_conn, ~p"/issues/#{opened.identifier}")
-    assert has_element?(view, ~s(#issue-workflow-link[href="/settings/workflows"]), "Sweep")
+    assert %Issue{title: "Renamed", owner_user_id: nil, state: :in_review} = Repo.get!(Issue, issue_id)
+    assert view |> element("#issue-origin") |> render() == origin
 
-    assert {:ok, view, _html} = live(admin_conn, ~p"/issues/#{filed.identifier}")
-    refute has_element?(view, "#issue-workflow-byline")
+    view |> element("#issue-start-plan") |> render_click()
+
+    assert %Task{} = Repo.get_by(Task, issue_id: issue_id)
+    assert view |> element("#issue-origin") |> render() == origin
+
+    assert %Issue{title: "Renamed", state: :in_review, origin: :form, created_by_user_id: ^user_id} =
+             Repo.get!(Issue, issue_id)
   end
 
   test "the assignee can be changed to anyone who can open the issue, or cleared", %{
@@ -221,7 +422,7 @@ defmodule RailWeb.IssueLiveTest do
     admin = person.("admin", %{admin: true})
 
     issue =
-      %Issue{}
+      %Issue{origin: :form}
       |> Issue.tracker_changeset(%{
         project_id: project.id,
         identifier: "IPG-9",
@@ -260,7 +461,7 @@ defmodule RailWeb.IssueLiveTest do
     project: project
   } do
     {:ok, %Issue{id: issue_id, branch_name: branch_name}} =
-      Issues.create_issue(system_scope(), project, %{title: "Kept here"})
+      Issues.create_issue(system_scope(), project, %{origin: :form, title: "Kept here"})
 
     assert {:ok, view, _html} = live(conn, ~p"/issues/#{issue_id}")
     assert {:ok, second, _html} = live(conn, ~p"/issues/#{issue_id}")
@@ -281,7 +482,7 @@ defmodule RailWeb.IssueLiveTest do
     project: project
   } do
     issue =
-      %Issue{}
+      %Issue{origin: :form}
       |> Issue.tracker_changeset(%{
         project_id: project.id,
         identifier: "IPG-12",
@@ -320,7 +521,7 @@ defmodule RailWeb.IssueLiveTest do
 
   test "the task link of a Review round waiting on a person reads Review", %{conn: conn, project: project} do
     issue =
-      %Issue{}
+      %Issue{origin: :form}
       |> Issue.tracker_changeset(%{
         project_id: project.id,
         identifier: "IPG-13",
@@ -352,7 +553,7 @@ defmodule RailWeb.IssueLiveTest do
 
   test "the task link of a plan sent to the tech leads reads Ready for tech lead", %{conn: conn, project: project} do
     issue =
-      %Issue{}
+      %Issue{origin: :form}
       |> Issue.tracker_changeset(%{
         project_id: project.id,
         identifier: "IPG-14",
@@ -387,7 +588,7 @@ defmodule RailWeb.IssueLiveTest do
     project: project
   } do
     issue =
-      %Issue{}
+      %Issue{origin: :form}
       |> Issue.tracker_changeset(%{
         project_id: project.id,
         identifier: "IPG-8",
@@ -422,7 +623,7 @@ defmodule RailWeb.IssueLiveTest do
 
   test "after Start, the issue page's Task section follows the run with no reload", %{conn: conn, project: project} do
     issue =
-      %Issue{}
+      %Issue{origin: :form}
       |> Issue.tracker_changeset(%{
         project_id: project.id,
         identifier: "IPG-31",
@@ -457,7 +658,7 @@ defmodule RailWeb.IssueLiveTest do
     project: project
   } do
     issue =
-      %Issue{}
+      %Issue{origin: :form}
       |> Issue.tracker_changeset(%{
         project_id: project.id,
         identifier: "IPG-32",
@@ -486,7 +687,7 @@ defmodule RailWeb.IssueLiveTest do
     project: project
   } do
     issue =
-      %Issue{}
+      %Issue{origin: :form}
       |> Issue.tracker_changeset(%{
         project_id: project.id,
         identifier: "IPG-41",
@@ -519,7 +720,7 @@ defmodule RailWeb.IssueLiveTest do
     project: project
   } do
     issue =
-      %Issue{}
+      %Issue{origin: :form}
       |> Issue.tracker_changeset(%{
         project_id: project.id,
         identifier: "IPG-20",
@@ -550,7 +751,7 @@ defmodule RailWeb.IssueLiveTest do
 
   test "a second page on an issue that starts at Engineer reads the run, not Queued", %{conn: conn, project: project} do
     issue =
-      %Issue{skipped_steps: [:product, :design, :architect]}
+      %Issue{origin: :form, skipped_steps: [:product, :design, :architect]}
       |> Issue.tracker_changeset(%{
         project_id: project.id,
         identifier: "IPG-21",
@@ -580,7 +781,7 @@ defmodule RailWeb.IssueLiveTest do
     project: project
   } do
     issue =
-      %Issue{}
+      %Issue{origin: :form}
       |> Issue.tracker_changeset(%{
         project_id: project.id,
         identifier: "IPG-40",
@@ -606,7 +807,7 @@ defmodule RailWeb.IssueLiveTest do
 
   test "an issue offers one Start at Plan button, where every task begins", %{conn: conn, project: project} do
     issue =
-      %Issue{}
+      %Issue{origin: :form}
       |> Issue.tracker_changeset(%{
         project_id: project.id,
         identifier: "IPG-17",
@@ -628,7 +829,7 @@ defmodule RailWeb.IssueLiveTest do
     project: project
   } do
     issue =
-      %Issue{}
+      %Issue{origin: :form}
       |> Issue.tracker_changeset(%{
         project_id: project.id,
         identifier: "IPG-40",
@@ -653,7 +854,7 @@ defmodule RailWeb.IssueLiveTest do
 
   test "a ticket not in Done shows no testing line, though it starts Waiting", %{conn: conn, project: project} do
     issue =
-      %Issue{}
+      %Issue{origin: :form}
       |> Issue.tracker_changeset(%{
         project_id: project.id,
         identifier: "IPG-42",
@@ -674,7 +875,7 @@ defmodule RailWeb.IssueLiveTest do
     project: project
   } do
     issue =
-      %Issue{}
+      %Issue{origin: :form}
       |> Issue.tracker_changeset(%{
         project_id: project.id,
         identifier: "IPG-30",
@@ -718,7 +919,7 @@ defmodule RailWeb.IssueLiveTest do
     project: project
   } do
     issue =
-      %Issue{}
+      %Issue{origin: :form}
       |> Issue.tracker_changeset(%{
         project_id: project.id,
         identifier: "IPG-33",
@@ -742,7 +943,7 @@ defmodule RailWeb.IssueLiveTest do
 
   test "an issue offers Plan when GitHub has no pull request for it or cannot say", %{conn: conn, project: project} do
     issue =
-      %Issue{}
+      %Issue{origin: :form}
       |> Issue.tracker_changeset(%{
         project_id: project.id,
         identifier: "IPG-32",
@@ -765,7 +966,7 @@ defmodule RailWeb.IssueLiveTest do
 
   test "a pull request that cannot be reviewed says why", %{conn: conn, project: project} do
     issue =
-      %Issue{}
+      %Issue{origin: :form}
       |> Issue.tracker_changeset(%{
         project_id: project.id,
         identifier: "IPG-31",
@@ -806,7 +1007,7 @@ defmodule RailWeb.IssueLiveTest do
 
   test "a Canceled issue reads as Canceled and offers no start", %{conn: conn, project: project} do
     issue =
-      %Issue{}
+      %Issue{origin: :form}
       |> Issue.tracker_changeset(%{
         project_id: project.id,
         identifier: "IPG-20",
@@ -826,7 +1027,7 @@ defmodule RailWeb.IssueLiveTest do
     project: project
   } do
     %Issue{id: issue_id} =
-      %Issue{}
+      %Issue{origin: :form}
       |> Issue.tracker_changeset(%{
         project_id: project.id,
         identifier: "IPG-30",
@@ -859,7 +1060,7 @@ defmodule RailWeb.IssueLiveTest do
   } do
     [open, other] =
       for identifier <- ["IPG-21", "IPG-22"] do
-        %Issue{}
+        %Issue{origin: :form}
         |> Issue.tracker_changeset(%{
           project_id: project.id,
           identifier: identifier,
@@ -885,7 +1086,7 @@ defmodule RailWeb.IssueLiveTest do
 
   test "an issue that cannot be started says why and keeps no task", %{conn: conn, project: project} do
     issue =
-      %Issue{}
+      %Issue{origin: :form}
       |> Issue.tracker_changeset(%{
         project_id: project.id,
         identifier: "IPG-11",
@@ -913,7 +1114,7 @@ defmodule RailWeb.IssueLiveTest do
     project: project
   } do
     issue =
-      %Issue{}
+      %Issue{origin: :form}
       |> Issue.tracker_changeset(%{
         project_id: project.id,
         identifier: "IPG-10",
@@ -957,7 +1158,7 @@ defmodule RailWeb.IssueLiveTest do
 
   test "posting a comment and a reply saves them and shows them", %{conn: conn, project: project} do
     issue =
-      %Issue{}
+      %Issue{origin: :form}
       |> Issue.tracker_changeset(%{
         project_id: project.id,
         identifier: "ICP-1",
@@ -990,7 +1191,7 @@ defmodule RailWeb.IssueLiveTest do
   } do
     %Issue{id: issue_id} =
       issue =
-      %Issue{}
+      %Issue{origin: :form}
       |> Issue.tracker_changeset(%{project_id: project.id, identifier: "IUP-1", title: "Show me", state: :todo})
       |> Repo.insert!()
 
@@ -1033,7 +1234,7 @@ defmodule RailWeb.IssueLiveTest do
   } do
     %Issue{id: issue_id} =
       issue =
-      %Issue{}
+      %Issue{origin: :form}
       |> Issue.tracker_changeset(%{project_id: project.id, identifier: "IUP-2", title: "Two boxes", state: :todo})
       |> Repo.insert!()
 
@@ -1077,7 +1278,7 @@ defmodule RailWeb.IssueLiveTest do
   } do
     %Issue{id: issue_id} =
       issue =
-      %Issue{}
+      %Issue{origin: :form}
       |> Issue.tracker_changeset(%{project_id: project.id, identifier: "IUP-3", title: "Pictured", state: :todo})
       |> Repo.insert!()
 
@@ -1098,7 +1299,7 @@ defmodule RailWeb.IssueLiveTest do
   test "each reason a start fails is said plainly", %{conn: conn, project: project} do
     [issue, dispatch_issue, other_issue] =
       for n <- [12, 13, 16] do
-        %Issue{}
+        %Issue{origin: :form}
         |> Issue.tracker_changeset(%{
           project_id: project.id,
           identifier: "IPG-#{n}",
@@ -1158,7 +1359,7 @@ defmodule RailWeb.IssueLiveTest do
     teammate |> Ecto.Changeset.change(project_ids: [project.id]) |> Repo.update!()
 
     issue =
-      %Issue{}
+      %Issue{origin: :form}
       |> Issue.tracker_changeset(%{
         project_id: project.id,
         identifier: "IPG-14",
@@ -1196,7 +1397,7 @@ defmodule RailWeb.IssueLiveTest do
     project: project
   } do
     issue =
-      %Issue{}
+      %Issue{origin: :form}
       |> Issue.tracker_changeset(%{
         project_id: project.id,
         identifier: "IPG-91",
@@ -1224,7 +1425,7 @@ defmodule RailWeb.IssueLiveTest do
     project: project
   } do
     issue =
-      %Issue{}
+      %Issue{origin: :form}
       |> Issue.tracker_changeset(%{
         project_id: project.id,
         identifier: "IPG-93",
@@ -1254,7 +1455,7 @@ defmodule RailWeb.IssueLiveTest do
     project: project
   } do
     issue =
-      %Issue{}
+      %Issue{origin: :form}
       |> Issue.tracker_changeset(%{
         project_id: project.id,
         identifier: "IPG-92",
@@ -1292,7 +1493,7 @@ defmodule RailWeb.IssueLiveTest do
 
   test "reloads when it or its own comments change", %{conn: conn, project: project} do
     issue =
-      %Issue{}
+      %Issue{origin: :form}
       |> Issue.tracker_changeset(%{
         project_id: project.id,
         identifier: "IPG-15",
@@ -1331,7 +1532,7 @@ defmodule RailWeb.IssueLiveTest do
       })
 
     issue =
-      %Issue{}
+      %Issue{origin: :form}
       |> Issue.tracker_changeset(%{
         project_id: other_project.id,
         identifier: "HID-1",
@@ -1352,7 +1553,7 @@ defmodule RailWeb.IssueLiveTest do
   describe "parents, sub-issues and blockers" do
     setup %{project: project} do
       insert = fn identifier, attrs ->
-        %Issue{}
+        %Issue{origin: :form}
         |> Issue.tracker_changeset(
           Map.merge(
             %{
@@ -1454,7 +1655,7 @@ defmodule RailWeb.IssueLiveTest do
       assert has_element?(view, "#issue-sub-issues", "2/2")
 
       assert {:ok, %Issue{identifier: identifier}} =
-               Issues.create_issue(system_scope(), project, %{title: "Another part", parent: parent})
+               Issues.create_issue(system_scope(), project, %{origin: :form, title: "Another part", parent: parent})
 
       assert has_element?(view, "#issue-sub-issues", "2/3")
       assert has_element?(view, "#issue-sub-issues a[href='/issues/#{identifier}']")
@@ -1501,7 +1702,10 @@ defmodule RailWeb.IssueLiveTest do
         })
 
       {:ok, _user} = Users.update_user(system_scope(), user, %{project_ids: [project.id, local.id]})
-      {:ok, issue} = Issues.create_issue(system_scope(), local, %{title: "Filed as it was", description: "Old"})
+
+      {:ok, issue} =
+        Issues.create_issue(system_scope(), local, %{origin: :form, title: "Filed as it was", description: "Old"})
+
       stub(Issues, :get_blockers, fn issues -> call_original(Issues, :get_blockers, [issues]) end)
 
       %{local: local, issue: issue}
@@ -1585,7 +1789,7 @@ defmodule RailWeb.IssueLiveTest do
       issue: %Issue{id: issue_id} = issue
     } do
       {:ok, %Issue{id: parent_id, identifier: parent_identifier}} =
-        Issues.create_issue(system_scope(), local, %{title: "Review sends one round"})
+        Issues.create_issue(system_scope(), local, %{origin: :form, title: "Review sends one round"})
 
       {:ok, view, _html} = live(conn, ~p"/issues/#{issue_id}")
       {:ok, parent_page, _html} = live(conn, ~p"/issues/#{parent_id}")
@@ -1613,10 +1817,11 @@ defmodule RailWeb.IssueLiveTest do
       local: local,
       issue: %Issue{id: issue_id} = issue
     } do
-      {:ok, %Issue{id: child_id} = child} = Issues.create_issue(system_scope(), local, %{title: "Child", parent: issue})
+      {:ok, %Issue{id: child_id} = child} =
+        Issues.create_issue(system_scope(), local, %{origin: :form, title: "Child", parent: issue})
 
       {:ok, %Issue{id: grandchild_id, identifier: grandchild_identifier}} =
-        Issues.create_issue(system_scope(), local, %{title: "Grandchild", parent: child})
+        Issues.create_issue(system_scope(), local, %{origin: :form, title: "Grandchild", parent: child})
 
       {:ok, view, _html} = live(conn, ~p"/issues/#{issue_id}")
       picker = "#issue-parent-picker-#{issue_id}"
@@ -1639,7 +1844,7 @@ defmodule RailWeb.IssueLiveTest do
       issue: %Issue{id: issue_id, identifier: identifier}
     } do
       {:ok, %Issue{id: blocker_id, identifier: blocker_identifier}} =
-        Issues.create_issue(system_scope(), local, %{title: "Goes first"})
+        Issues.create_issue(system_scope(), local, %{origin: :form, title: "Goes first"})
 
       {:ok, view, _html} = live(conn, ~p"/issues/#{issue_id}")
       {:ok, blocker_page, _html} = live(conn, ~p"/issues/#{blocker_id}")
@@ -1671,8 +1876,8 @@ defmodule RailWeb.IssueLiveTest do
       local: local,
       issue: %Issue{id: issue_id} = issue
     } do
-      {:ok, first} = Issues.create_issue(system_scope(), local, %{title: "First"})
-      {:ok, second} = Issues.create_issue(system_scope(), local, %{title: "Second"})
+      {:ok, first} = Issues.create_issue(system_scope(), local, %{origin: :form, title: "First"})
+      {:ok, second} = Issues.create_issue(system_scope(), local, %{origin: :form, title: "Second"})
       :ok = Issues.block_issue(system_scope(), first, second)
       :ok = Issues.block_issue(system_scope(), first, issue)
 
@@ -1721,7 +1926,7 @@ defmodule RailWeb.IssueLiveTest do
         })
 
       {:ok, user} = Users.update_user(system_scope(), user, %{project_ids: [project.id, local.id]})
-      {:ok, issue} = Issues.create_issue(system_scope(), local, %{title: "Planned from its page"})
+      {:ok, issue} = Issues.create_issue(system_scope(), local, %{origin: :form, title: "Planned from its page"})
       %{conn: log_in_user(conn, user), local: local, issue: issue}
     end
 
@@ -1820,8 +2025,8 @@ defmodule RailWeb.IssueLiveTest do
           expected_on: ~D[2026-12-12]
         })
 
-      {:ok, issue} = Issues.create_issue(system_scope(), local, %{title: "DIS-2364"})
-      {:ok, done} = Issues.create_issue(system_scope(), local, %{title: "DIS-2363"})
+      {:ok, issue} = Issues.create_issue(system_scope(), local, %{origin: :form, title: "DIS-2364"})
+      {:ok, done} = Issues.create_issue(system_scope(), local, %{origin: :form, title: "DIS-2363"})
       {:ok, done} = Issues.set_issue_initiative(system_scope(), done, credo.id)
       {:ok, _done} = Issues.set_issue_status(system_scope(), done, %{id: "done", name: "Done", state: :done})
       %{conn: log_in_user(conn, user), local: local, issue: issue, credo: credo}
@@ -1949,6 +2154,7 @@ defmodule RailWeb.IssueLiveTest do
 
       {:ok, issue} =
         Issues.create_issue(system_scope(), chat_project, %{
+          origin: :form,
           title: "Up next should show tasks waiting on other people too",
           description: "Up next only shows my own stuff.",
           estimate: 3

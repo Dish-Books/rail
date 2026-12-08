@@ -64,7 +64,7 @@ defmodule RailWeb.Mcp.Tools.UpdateInitiativeTest do
     initiative: initiative,
     scope: scope
   } do
-    {:ok, ours} = Issues.create_issue(system_scope(), local, %{title: "Ours"})
+    {:ok, ours} = Issues.create_issue(system_scope(), local, %{origin: :form, title: "Ours"})
     {:ok, %{id: ours_id}} = Issues.set_issue_initiative(system_scope(), ours, initiative.id)
 
     keys = Enum.sort([local.key, second.key])

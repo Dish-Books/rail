@@ -33,7 +33,7 @@ defmodule Rail.Workflows.Workers.StartWorkflowTaskTest do
       })
 
     issue =
-      %Issue{}
+      %Issue{origin: :form}
       |> Issue.tracker_changeset(%{
         project_id: project.id,
         workflow_id: workflow.id,

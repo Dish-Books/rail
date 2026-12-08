@@ -20,7 +20,7 @@ defmodule Rail.Pipeline.Schemas.TaskTest do
     {:ok, role} = Roles.get_role(project_id: project.id, stage: :plan)
 
     {:ok, %Issue{id: issue_id} = issue} =
-      Issues.create_issue(system_scope(), project, %{title: "Issue", description: "Task Schema Issue"})
+      Issues.create_issue(system_scope(), project, %{origin: :form, title: "Issue", description: "Task Schema Issue"})
 
     {:ok, %Task{id: task_id} = task} = Pipeline.create_task(issue, :plan)
 
@@ -75,7 +75,7 @@ defmodule Rail.Pipeline.Schemas.TaskTest do
 
   test "validates foreign key on project_id", %{project: project} do
     issue =
-      %Issue{}
+      %Issue{origin: :form}
       |> Issue.changeset(%{
         project_id: project.id,
         identifier: "TSK-2",

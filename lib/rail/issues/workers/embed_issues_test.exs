@@ -21,7 +21,11 @@ defmodule Rail.Issues.Workers.EmbedIssuesTest do
       })
 
     {:ok, issue} =
-      Issues.create_issue(system_scope(), local, %{title: "Rows show no wait time", description: "Up next lists none."})
+      Issues.create_issue(system_scope(), local, %{
+        origin: :form,
+        title: "Rows show no wait time",
+        description: "Up next lists none."
+      })
 
     %{local: local, issue: issue}
   end

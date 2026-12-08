@@ -56,6 +56,7 @@ defmodule RailWeb.CoreComponents do
   defdelegate input(assigns), to: Components.Input
   defdelegate issue_card(assigns), to: Components.IssueCard
   defdelegate issue_relation_list(assigns), to: Components.IssueRelationList
+  defdelegate issue_origin(assigns), to: Components.IssueOrigin
   defdelegate issue_view(assigns), to: Components.IssueView
   defdelegate learning_detail(assigns), to: Components.LearningDetail
   defdelegate learning_form_modal(assigns), to: Components.LearningFormModal

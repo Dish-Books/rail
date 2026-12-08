@@ -46,7 +46,7 @@ defmodule Rail.Pipeline.Utils.PlatformCiTest do
       })
 
     issue =
-      %Issue{}
+      %Issue{origin: :form}
       |> Issue.changeset(%{project_id: project.id, identifier: "PCI-1", title: "Both apps", state: :todo})
       |> Repo.insert!()
 

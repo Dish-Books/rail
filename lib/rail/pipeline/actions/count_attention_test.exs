@@ -25,7 +25,9 @@ defmodule Rail.Pipeline.Actions.CountAttentionTest do
     task_for = fn stage ->
       n = System.unique_integer([:positive])
 
-      {:ok, issue} = Issues.create_issue(system_scope(), project, %{title: "Issue", description: "Attention #{n}"})
+      {:ok, issue} =
+        Issues.create_issue(system_scope(), project, %{origin: :form, title: "Issue", description: "Attention #{n}"})
+
       {:ok, task} = Pipeline.create_task(issue, :plan)
       {:ok, task} = Pipeline.update_task(task, %{stage: stage})
       Repo.preload(task, :issue)
@@ -280,13 +282,13 @@ defmodule Rail.Pipeline.Actions.CountAttentionTest do
   } do
     now = DateTime.utc_now()
 
-    {:ok, parent_issue} = Issues.create_issue(system_scope(), project, %{title: "Work on ATT-SPL"})
+    {:ok, parent_issue} = Issues.create_issue(system_scope(), project, %{origin: :form, title: "Work on ATT-SPL"})
     {:ok, parent} = Pipeline.create_task(parent_issue, :split)
     parent = Repo.preload(parent, [:issue, :project])
 
     [blocked, failed, waiting] =
       for {{identifier, builds_on}, number} <- Enum.with_index([{"ATT-S1", []}, {"ATT-S2", []}, {"ATT-S3", [1]}], 1) do
-        attrs = %{title: "Child #{identifier}", parent: parent_issue}
+        attrs = %{origin: :form, title: "Child #{identifier}", parent: parent_issue}
         {:ok, issue} = Issues.create_issue(system_scope(), project, attrs)
 
         {:ok, child} =

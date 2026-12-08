@@ -16,7 +16,8 @@ defmodule Rail.Pipeline.Actions.ListTasksTest do
   alias Rail.Users
 
   setup %{project: project} do
-    {:ok, issue} = Issues.create_issue(system_scope(), project, %{title: "Issue", description: "List Tasks Issue"})
+    {:ok, issue} =
+      Issues.create_issue(system_scope(), project, %{origin: :form, title: "Issue", description: "List Tasks Issue"})
 
     {:ok, task} = Pipeline.create_task(issue, :plan)
 
@@ -36,7 +37,8 @@ defmodule Rail.Pipeline.Actions.ListTasksTest do
         stage: :plan
       })
 
-    {:ok, issue_7103} = Issues.create_issue(system_scope(), project, %{title: "Issue", description: "Task 7103"})
+    {:ok, issue_7103} =
+      Issues.create_issue(system_scope(), project, %{origin: :form, title: "Issue", description: "Task 7103"})
 
     {:ok, %Task{id: eng_q_id}} = Pipeline.create_task(issue_7103, :plan)
 
@@ -45,7 +47,8 @@ defmodule Rail.Pipeline.Actions.ListTasksTest do
         stage: :engineer
       })
 
-    {:ok, issue_7104} = Issues.create_issue(system_scope(), project, %{title: "Issue", description: "Task 7104"})
+    {:ok, issue_7104} =
+      Issues.create_issue(system_scope(), project, %{origin: :form, title: "Issue", description: "Task 7104"})
 
     {:ok, t_eng_other} = Pipeline.create_task(issue_7104, :plan)
 
@@ -63,7 +66,8 @@ defmodule Rail.Pipeline.Actions.ListTasksTest do
     {:ok, %Task{id: id1}} =
       Pipeline.update_task(task, %{})
 
-    {:ok, issue_7105} = Issues.create_issue(system_scope(), project, %{title: "Issue", description: "Beta"})
+    {:ok, issue_7105} =
+      Issues.create_issue(system_scope(), project, %{origin: :form, title: "Issue", description: "Beta"})
 
     {:ok, %Task{id: id2}} = Pipeline.create_task(issue_7105, :plan)
 
@@ -89,7 +93,7 @@ defmodule Rail.Pipeline.Actions.ListTasksTest do
     {:ok, %Task{id: id1}} =
       Pipeline.update_task(task, %{})
 
-    {:ok, issue_7106} = Issues.create_issue(system_scope(), p2, %{title: "Issue", description: "P2 Task"})
+    {:ok, issue_7106} = Issues.create_issue(system_scope(), p2, %{origin: :form, title: "Issue", description: "P2 Task"})
 
     {:ok, %Task{id: id2}} = Pipeline.create_task(issue_7106, :plan)
 
@@ -130,7 +134,9 @@ defmodule Rail.Pipeline.Actions.ListTasksTest do
 
     [%Task{id: mine_id}, %Task{id: theirs_id}] =
       for {owner_id, n} <- [{user_id, 7110}, {rival_id, 7111}] do
-        {:ok, issue} = Issues.create_issue(system_scope(), project, %{title: "Issue", description: "Task #{n}"})
+        {:ok, issue} =
+          Issues.create_issue(system_scope(), project, %{origin: :form, title: "Issue", description: "Task #{n}"})
+
         {:ok, issue} = Issues.update_issue(issue, %{owner_user_id: owner_id})
         {:ok, task} = Pipeline.create_task(issue, :plan)
         task
@@ -155,7 +161,7 @@ defmodule Rail.Pipeline.Actions.ListTasksTest do
 
     [%Task{id: first_id} = first, %Task{id: second_id}, _other_child] =
       for {owner, number} <- [{parent, 1}, {parent, 2}, {other, 1}] do
-        {:ok, issue} = Issues.create_issue(system_scope(), project, %{title: "Child", parent: owner.issue})
+        {:ok, issue} = Issues.create_issue(system_scope(), project, %{origin: :form, title: "Child", parent: owner.issue})
 
         {:ok, child} =
           issue.project
@@ -176,7 +182,7 @@ defmodule Rail.Pipeline.Actions.ListTasksTest do
     now = DateTime.utc_now()
 
     task = fn stage, attrs ->
-      {:ok, issue} = Issues.create_issue(system_scope(), project, %{title: "Issue", description: "Ready"})
+      {:ok, issue} = Issues.create_issue(system_scope(), project, %{origin: :form, title: "Issue", description: "Ready"})
       {:ok, task} = Pipeline.create_task(issue, stage)
       {:ok, task} = Pipeline.update_task(task, attrs)
       task
@@ -203,7 +209,7 @@ defmodule Rail.Pipeline.Actions.ListTasksTest do
     open_issue |> Issue.tracker_changeset(%{state: :in_review}) |> Repo.update!()
 
     for closed <- [%{state: :done, completed_at: now}, %{state: :canceled}, %{state: :canceled}] do
-      {:ok, issue} = Issues.create_issue(system_scope(), project, %{title: "Issue", description: "Closed"})
+      {:ok, issue} = Issues.create_issue(system_scope(), project, %{origin: :form, title: "Issue", description: "Closed"})
       issue |> Issue.tracker_changeset(closed) |> Repo.update!()
       {:ok, task} = Pipeline.create_task(issue, :finalize)
       {:ok, _marked} = Pipeline.update_task(task, %{marked_ready_at: now})
@@ -214,7 +220,7 @@ defmodule Rail.Pipeline.Actions.ListTasksTest do
   end
 
   test "ready: true breaks a tie in the time marked by id", %{project: project, task: first} do
-    {:ok, issue} = Issues.create_issue(system_scope(), project, %{title: "Issue", description: "Tie"})
+    {:ok, issue} = Issues.create_issue(system_scope(), project, %{origin: :form, title: "Issue", description: "Tie"})
     {:ok, second} = Pipeline.create_task(issue, :finalize)
     marked = DateTime.utc_now()
     [%Task{id: low_id}, %Task{id: high_id}] = Enum.sort_by([first, second], & &1.id)

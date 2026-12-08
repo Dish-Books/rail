@@ -19,8 +19,8 @@ defmodule Rail.Issues.Actions.BlockIssueTest do
         default_branch: "main"
       })
 
-    {:ok, blocker} = Issues.create_issue(system_scope(), local, %{title: "Goes first"})
-    {:ok, blocked} = Issues.create_issue(system_scope(), local, %{title: "Waits"})
+    {:ok, blocker} = Issues.create_issue(system_scope(), local, %{origin: :form, title: "Goes first"})
+    {:ok, blocked} = Issues.create_issue(system_scope(), local, %{origin: :form, title: "Waits"})
 
     %{local: local, blocker: blocker, blocked: blocked, scope: user_scope(project_ids: [local.id])}
   end
@@ -59,7 +59,7 @@ defmodule Rail.Issues.Actions.BlockIssueTest do
         default_branch: "main"
       })
 
-    {:ok, elsewhere} = Issues.create_issue(system_scope(), other, %{title: "Elsewhere"})
+    {:ok, elsewhere} = Issues.create_issue(system_scope(), other, %{origin: :form, title: "Elsewhere"})
 
     assert {:error, :not_found} = Issues.block_issue(system_scope(), elsewhere, blocked)
     assert {:error, :not_found} = Issues.block_issue(scope, blocked, %{elsewhere | project_id: blocked.project_id})

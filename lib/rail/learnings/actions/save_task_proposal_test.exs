@@ -107,9 +107,11 @@ defmodule Rail.Learnings.Actions.SaveTaskProposalTest do
       })
 
     {:ok, %{identifier: identifier} = open} =
-      Rail.Issues.create_issue(system_scope(), project, %{title: "A Credo check", description: ""})
+      Rail.Issues.create_issue(system_scope(), project, %{title: "A Credo check", description: "", origin: :curator})
 
-    {:ok, canceled} = Rail.Issues.create_issue(system_scope(), project, %{title: "A role prompt", description: ""})
+    {:ok, canceled} =
+      Rail.Issues.create_issue(system_scope(), project, %{title: "A role prompt", description: "", origin: :curator})
+
     canceled |> Ecto.Changeset.change(state: :canceled) |> Repo.update!()
 
     for {id, issue} <- [{filed_id, open}, {canceled_id, canceled}] do

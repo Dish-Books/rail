@@ -11,9 +11,11 @@ defmodule Rail.Issues.Schemas.Issue do
   alias Rail.Issues.Schemas.TestingImage
   alias Rail.Issues.Schemas.TestingScenario
   alias Rail.Issues.Workers.SyncIssue
+  alias Rail.Learnings.Schemas.LearningProposal
   alias Rail.Pipeline.Schemas.Task
   alias Rail.Projects.Schemas.Project
   alias Rail.Support.Schemas.Conversation
+  alias Rail.Triage.Schemas.Item
   alias Rail.Users.Schemas.User
   alias Rail.Workflows.Schemas.Workflow
 
@@ -30,6 +32,7 @@ defmodule Rail.Issues.Schemas.Issue do
   @writing_minutes 120
   @claim_minutes 60
   @estimates [1, 2, 3, 5, 8, 13]
+  @origins [:form, :mcp, :triage, :workflow, :review, :testing, :curator, :preexisting]
 
   @primary_key {:id, UXID, autogenerate: true, prefix: "iss"}
   schema "issues" do
@@ -67,6 +70,7 @@ defmodule Rail.Issues.Schemas.Issue do
     field :chat_started_at, :utc_datetime_usec
     field :chat_token_hash, :binary, redact: true
     field :chat_error, :string
+    field :origin, Ecto.Enum, values: @origins
 
     belongs_to :cycle, Cycle
     belongs_to :parent, __MODULE__
@@ -77,6 +81,11 @@ defmodule Rail.Issues.Schemas.Issue do
     belongs_to :owner_user, User
     belongs_to :workflow, Workflow
     belongs_to :support_conversation, Conversation
+    belongs_to :created_by_user, User
+    belongs_to :origin_issue, __MODULE__
+
+    has_one :triage_item, Item, foreign_key: :created_issue_id
+    has_one :learning_proposal, LearningProposal, foreign_key: :issue_id
 
     has_one :task, Task, where: [cleaned_up_at: nil]
     has_one :merged_task, Task, where: [stage: :merged]
@@ -242,6 +251,9 @@ defmodule Rail.Issues.Schemas.Issue do
   end
 
   def priorities, do: @priorities
+
+  @doc "The ways a ticket can have been opened, preexisting being a ticket opened before Rail recorded it."
+  def origins, do: @origins
 
   @doc "The points the issue page offers for an estimate."
   def estimates, do: @estimates

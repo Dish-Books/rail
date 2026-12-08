@@ -17,7 +17,10 @@ defmodule Rail.Support.Actions.SendSupportReplyTest do
     Req.Test.verify_on_exit!()
 
     %{project: project} = triage_project()
-    {:ok, tracked} = Issues.create_issue(system_scope(), project, %{title: "A recipe scales from an event's covers"})
+
+    {:ok, tracked} =
+      Issues.create_issue(system_scope(), project, %{origin: :form, title: "A recipe scales from an event's covers"})
+
     unique = System.unique_integer([:positive])
     app_id = "app#{unique}"
     external_id = "#{unique}"

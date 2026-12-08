@@ -37,7 +37,7 @@ defmodule Rail.Issues.Actions.GetCyclesTest do
 
   test "reads its cycles oldest first, the running one current, each day's figures in date order", %{local: local} do
     :ok = Issues.close_cycle_day(~D[2026-10-26])
-    {:ok, issue} = Issues.create_issue(system_scope(), local, %{title: "Counted", estimate: 2})
+    {:ok, issue} = Issues.create_issue(system_scope(), local, %{origin: :form, title: "Counted", estimate: 2})
     {:ok, %{cycles: [%{id: first_id} | _later]}} = Issues.get_cycles(local)
     {:ok, _issue} = Issues.set_issue_cycle(system_scope(), issue, first_id)
     :ok = Issues.close_cycle_day(~D[2026-10-28])

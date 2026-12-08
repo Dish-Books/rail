@@ -41,7 +41,9 @@ defmodule Rail.Issues.Actions.SendIssueToTriage do
          {:ok, created} <-
            Issues.create_issue(scope, locked.project, %{
              title: "Follow-up to #{locked.identifier}: #{locked.title}",
-             description: description(locked)
+             description: description(locked),
+             origin: :testing,
+             origin_issue_id: locked.id
            }) do
       locked |> Ecto.Changeset.change(testing_state: :sent_to_triage) |> Repo.update!()
       created

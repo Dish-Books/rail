@@ -31,7 +31,7 @@ defmodule Rail.Issues.Actions.SetIssueCycleTest do
 
     :ok = Issues.close_cycle_day(~D[2026-11-10])
     stub(Date, :utc_today, fn -> ~D[2026-11-12] end)
-    {:ok, issue} = Issues.create_issue(system_scope(), local, %{title: "Plan me"})
+    {:ok, issue} = Issues.create_issue(system_scope(), local, %{origin: :form, title: "Plan me"})
     Phoenix.PubSub.subscribe(Rail.PubSub, "issues")
 
     cycles = fn project -> Repo.all(from(c in Cycle, where: c.project_id == ^project.id, order_by: c.number)) end

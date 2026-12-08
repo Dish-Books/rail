@@ -25,9 +25,9 @@ defmodule RailWeb.Components.IssuePickerTest do
       Users.register_oauth_user(%{github_id: "gh_#{key}", login: "user_#{key}", email: "#{key}@example.com"})
 
     {:ok, user} = Users.update_user(system_scope(), user, %{project_ids: [local.id]})
-    {:ok, issue} = Issues.create_issue(system_scope(), local, %{title: "On the page"})
-    {:ok, round} = Issues.create_issue(system_scope(), local, %{title: "Rounds number themselves"})
-    {:ok, triage} = Issues.create_issue(system_scope(), local, %{title: "Triage finds duplicates"})
+    {:ok, issue} = Issues.create_issue(system_scope(), local, %{origin: :form, title: "On the page"})
+    {:ok, round} = Issues.create_issue(system_scope(), local, %{origin: :form, title: "Rounds number themselves"})
+    {:ok, triage} = Issues.create_issue(system_scope(), local, %{origin: :form, title: "Triage finds duplicates"})
     stub(Issues, :link_pull_request, fn _scope, _issue -> {:ok, nil} end)
     stub(Issues, :get_blockers, fn issues -> call_original(Issues, :get_blockers, [issues]) end)
 
@@ -69,7 +69,7 @@ defmodule RailWeb.Components.IssuePickerTest do
     issue: %Issue{id: issue_id},
     round: %Issue{id: round_id, identifier: round_identifier}
   } do
-    for n <- 4..28, do: {:ok, _issue} = Issues.create_issue(system_scope(), local, %{title: "Later #{n}"})
+    for n <- 4..28, do: {:ok, _issue} = Issues.create_issue(system_scope(), local, %{origin: :form, title: "Later #{n}"})
 
     {:ok, view, _html} = live(conn, ~p"/issues/#{issue_id}")
     picker = "#issue-blocked-by-picker-#{issue_id}"
@@ -118,7 +118,7 @@ defmodule RailWeb.Components.IssuePickerTest do
     local: local,
     issue: %Issue{id: issue_id}
   } do
-    {:ok, %Issue{id: hidden_id}} = Issues.create_issue(system_scope(), local, %{title: "Not listed"})
+    {:ok, %Issue{id: hidden_id}} = Issues.create_issue(system_scope(), local, %{origin: :form, title: "Not listed"})
     {:ok, view, _html} = live(conn, ~p"/issues/#{issue_id}")
     picker = "#issue-blocked-by-picker-#{issue_id}"
 

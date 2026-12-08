@@ -18,7 +18,10 @@ defmodule Rail.Pipeline.Workers.CleanupMergedTaskTest do
     stub(Git, :read_default_branch_file, fn _project, path -> {:error, "fatal: path '#{path}' does not exist"} end)
 
     {:ok, engineer} = Roles.get_role(project_id: project.id, stage: :engineer)
-    {:ok, issue} = Issues.create_issue(system_scope(), project, %{title: "Issue", description: "Cleanup Merged"})
+
+    {:ok, issue} =
+      Issues.create_issue(system_scope(), project, %{origin: :form, title: "Issue", description: "Cleanup Merged"})
+
     {:ok, task} = Pipeline.create_task(issue, :finalize)
     {:ok, task} = Pipeline.update_task(task, %{stage: :merged, merged_at: DateTime.utc_now()})
     File.mkdir_p!(task.scratch_path)
@@ -89,13 +92,14 @@ defmodule Rail.Pipeline.Workers.CleanupMergedTaskTest do
 
   describe "a split parent" do
     setup %{project: project} do
-      {:ok, parent_issue} = Issues.create_issue(system_scope(), project, %{title: "Split parent"})
+      {:ok, parent_issue} = Issues.create_issue(system_scope(), project, %{origin: :form, title: "Split parent"})
       {:ok, parent} = Pipeline.create_task(parent_issue, :split)
       parent = Repo.preload(parent, [:issue, :project])
 
       children =
         for number <- [1, 2] do
-          {:ok, issue} = Issues.create_issue(system_scope(), project, %{title: "Child #{number}", parent: parent_issue})
+          {:ok, issue} =
+            Issues.create_issue(system_scope(), project, %{origin: :form, title: "Child #{number}", parent: parent_issue})
 
           {:ok, child} =
             issue.project

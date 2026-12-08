@@ -124,7 +124,7 @@ defmodule Rail.Mcp.Utils.RunToolSaveLearningProposalTest do
       Repo.insert!(%LearningProposal{project_id: project.id, action: :promote, learning_id: pending_id})
 
     {:ok, %{identifier: identifier} = issue} =
-      Rail.Issues.create_issue(system_scope(), project, %{title: "A Credo check", description: ""})
+      Rail.Issues.create_issue(system_scope(), project, %{title: "A Credo check", description: "", origin: :curator})
 
     Repo.insert!(%LearningProposal{
       project_id: project.id,

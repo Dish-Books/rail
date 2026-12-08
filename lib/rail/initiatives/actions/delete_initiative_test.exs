@@ -11,7 +11,7 @@ defmodule Rail.Initiatives.Actions.DeleteInitiativeTest do
     {:ok, initiative} =
       Initiatives.create_initiative(system_scope(), [project], %{name: "Delete #{System.unique_integer([:positive])}"})
 
-    {:ok, issue} = Issues.create_issue(system_scope(), project, %{title: "Linked"})
+    {:ok, issue} = Issues.create_issue(system_scope(), project, %{origin: :form, title: "Linked"})
     {:ok, issue} = Issues.set_issue_initiative(system_scope(), issue, initiative.id)
     {:ok, _brief} = Initiatives.create_update_brief(system_scope(), initiative)
     %{initiative: initiative, issue: issue}

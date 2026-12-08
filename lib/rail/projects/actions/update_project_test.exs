@@ -43,7 +43,7 @@ defmodule Rail.Projects.Actions.UpdateProjectTest do
 
     assert {:ok, %Project{key: "trk"} = project} = Projects.update_project(admin_scope, project, %{key: "trk"})
 
-    %Issue{}
+    %Issue{origin: :form}
     |> Issue.changeset(%{
       project_id: project.id,
       identifier: "trk-1",

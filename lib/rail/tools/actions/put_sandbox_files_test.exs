@@ -7,7 +7,9 @@ defmodule Rail.Tools.Actions.PutSandboxFilesTest do
   alias Rail.Tools.RunnerRegistry
 
   setup %{project: project} do
-    {:ok, issue} = Issues.create_issue(system_scope(), project, %{title: "Put", description: "Sandbox files"})
+    {:ok, issue} =
+      Issues.create_issue(system_scope(), project, %{origin: :form, title: "Put", description: "Sandbox files"})
+
     {:ok, task} = Pipeline.create_task(issue, :engineer)
     %{task: task}
   end

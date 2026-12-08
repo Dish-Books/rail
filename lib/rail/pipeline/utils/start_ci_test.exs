@@ -49,7 +49,7 @@ defmodule Rail.Pipeline.Utils.StartCiTest do
       })
 
     issue =
-      %Issue{}
+      %Issue{origin: :form}
       |> Issue.changeset(%{project_id: project.id, identifier: "SCI-1", title: "Both", state: :todo})
       |> Repo.insert!()
 

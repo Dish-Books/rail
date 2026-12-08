@@ -36,7 +36,7 @@ defmodule RailTest.GithubHelpers do
   def github_issue(%Project{} = project, attrs \\ %{}) do
     number = attrs[:number] || System.unique_integer([:positive])
 
-    %Issue{}
+    %Issue{origin: :form}
     |> Issue.tracker_changeset(
       Map.merge(
         %{

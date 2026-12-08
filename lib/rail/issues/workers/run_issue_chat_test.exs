@@ -18,7 +18,7 @@ defmodule Rail.Issues.Workers.RunIssueChatTest do
   test "runs the agent once on the issue" do
     stub(Git, :read_default_branch_file, fn _project, path -> {:error, "fatal: path '#{path}' does not exist"} end)
     %{project: project} = triage_project()
-    {:ok, %{id: issue_id} = issue} = Issues.create_issue(system_scope(), project, %{title: "Up next"})
+    {:ok, %{id: issue_id} = issue} = Issues.create_issue(system_scope(), project, %{origin: :form, title: "Up next"})
     unique = System.unique_integer([:positive])
 
     {:ok, user} =

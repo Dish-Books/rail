@@ -25,7 +25,7 @@ defmodule Rail.Issues.Actions.ListIssuesTest do
 
   test "list_issues narrows to a cycle before the priority counts are taken", %{project: %Project{id: project_id}} do
     insert = fn identifier, cycle, priority ->
-      %Issue{}
+      %Issue{origin: :form}
       |> Issue.tracker_changeset(%{
         project_id: project_id,
         identifier: identifier,
@@ -59,7 +59,7 @@ defmodule Rail.Issues.Actions.ListIssuesTest do
     other_project: %Project{id: other_id}
   } do
     insert = fn identifier, project_id, cycle ->
-      %Issue{}
+      %Issue{origin: :form}
       |> Issue.tracker_changeset(%{
         project_id: project_id,
         identifier: identifier,
@@ -90,7 +90,7 @@ defmodule Rail.Issues.Actions.ListIssuesTest do
     other_project: other_project
   } do
     %Issue{id: triage_id} =
-      %Issue{}
+      %Issue{origin: :form}
       |> Issue.changeset(%{
         project_id: project_id,
         identifier: "LI1-1",
@@ -100,7 +100,7 @@ defmodule Rail.Issues.Actions.ListIssuesTest do
       |> Repo.insert!()
 
     %Issue{id: done_id} =
-      %Issue{}
+      %Issue{origin: :form}
       |> Issue.changeset(%{
         project_id: project_id,
         identifier: "LI1-2",
@@ -109,7 +109,7 @@ defmodule Rail.Issues.Actions.ListIssuesTest do
       })
       |> Repo.insert!()
 
-    %Issue{}
+    %Issue{origin: :form}
     |> Issue.changeset(%{
       project_id: other_project.id,
       identifier: "LI2-1",
@@ -119,7 +119,7 @@ defmodule Rail.Issues.Actions.ListIssuesTest do
     |> Repo.insert!()
 
     %Issue{id: duplicate_id} =
-      %Issue{}
+      %Issue{origin: :form}
       |> Issue.changeset(%{
         project_id: project_id,
         identifier: "LI1-3",
@@ -155,7 +155,7 @@ defmodule Rail.Issues.Actions.ListIssuesTest do
 
   test "list_issues searches titles and identifiers, taking the search literally", %{project: project} do
     %Issue{id: login_id} =
-      %Issue{}
+      %Issue{origin: :form}
       |> Issue.changeset(%{
         project_id: project.id,
         identifier: "LI1-10",
@@ -165,7 +165,7 @@ defmodule Rail.Issues.Actions.ListIssuesTest do
       |> Repo.insert!()
 
     %Issue{id: percent_id} =
-      %Issue{}
+      %Issue{origin: :form}
       |> Issue.changeset(%{
         project_id: project.id,
         identifier: "LI1-20",
@@ -174,7 +174,7 @@ defmodule Rail.Issues.Actions.ListIssuesTest do
       })
       |> Repo.insert!()
 
-    %Issue{}
+    %Issue{origin: :form}
     |> Issue.changeset(%{
       project_id: project.id,
       identifier: "LI1-30",
@@ -194,7 +194,7 @@ defmodule Rail.Issues.Actions.ListIssuesTest do
     project: project
   } do
     %Issue{id: exact_id} =
-      %Issue{}
+      %Issue{origin: :form}
       |> Issue.changeset(%{
         project_id: project.id,
         identifier: "LI1-2",
@@ -204,7 +204,7 @@ defmodule Rail.Issues.Actions.ListIssuesTest do
       |> Repo.insert!()
 
     for n <- 20..29 do
-      %Issue{}
+      %Issue{origin: :form}
       |> Issue.changeset(%{
         project_id: project.id,
         identifier: "LI1-#{n}",
@@ -221,7 +221,7 @@ defmodule Rail.Issues.Actions.ListIssuesTest do
   test "list_issues pages through issues, most recently updated first, and counts past the page", %{project: project} do
     issues =
       for {priority, n} <- Enum.with_index([:medium, :low, :high, :high, :urgent]) do
-        %Issue{}
+        %Issue{origin: :form}
         |> Issue.changeset(%{
           project_id: project.id,
           identifier: "LI1-#{100 + n}",
@@ -258,7 +258,7 @@ defmodule Rail.Issues.Actions.ListIssuesTest do
 
   test "list_issues preloads the issue's task", %{project: project} do
     issue =
-      %Issue{}
+      %Issue{origin: :form}
       |> Issue.changeset(%{
         project_id: project.id,
         identifier: "LI1-40",
@@ -275,7 +275,7 @@ defmodule Rail.Issues.Actions.ListIssuesTest do
 
   test "list_issues narrows to the issues completed since a moment", %{project: project} do
     completed = fn identifier, completed_at ->
-      %Issue{}
+      %Issue{origin: :form}
       |> Issue.changeset(%{
         project_id: project.id,
         identifier: "LI1-#{identifier}",
@@ -296,7 +296,7 @@ defmodule Rail.Issues.Actions.ListIssuesTest do
 
   test "list_issues leaves out an archived issue no task holds, unless asked for every one", %{project: project} do
     issue = fn identifier, archived_at ->
-      %Issue{}
+      %Issue{origin: :form}
       |> Issue.changeset(%{
         project_id: project.id,
         identifier: "LI1-#{identifier}",
@@ -324,7 +324,7 @@ defmodule Rail.Issues.Actions.ListIssuesTest do
       Rail.Users.register_oauth_user(%{github_id: "gh_list_owner", login: "list_owner", email: "list_owner@example.com"})
 
     %Issue{id: mine_id} =
-      %Issue{}
+      %Issue{origin: :form}
       |> Issue.changeset(%{
         project_id: project.id,
         identifier: "LI1-50",
@@ -334,7 +334,7 @@ defmodule Rail.Issues.Actions.ListIssuesTest do
       })
       |> Repo.insert!()
 
-    %Issue{}
+    %Issue{origin: :form}
     |> Issue.changeset(%{
       project_id: project.id,
       identifier: "LI1-51",
@@ -352,7 +352,7 @@ defmodule Rail.Issues.Actions.ListIssuesTest do
     other_project: %Project{id: other_id}
   } do
     done = fn identifier, project_id, completed_at ->
-      %Issue{}
+      %Issue{origin: :form}
       |> Issue.tracker_changeset(%{
         project_id: project_id,
         identifier: identifier,
@@ -420,8 +420,8 @@ defmodule Rail.Issues.Actions.ListIssuesTest do
       :ok = Issues.close_cycle_day(~D[2026-11-10])
       stub(Date, :utc_today, fn -> ~D[2026-11-12] end)
       {:ok, %{cycles: [first, second | _later]}} = Issues.get_cycles(local)
-      {:ok, rolled} = Issues.create_issue(system_scope(), local, %{title: "Rolls over", estimate: 3})
-      {:ok, kept} = Issues.create_issue(system_scope(), local, %{title: "Stays", estimate: 2})
+      {:ok, rolled} = Issues.create_issue(system_scope(), local, %{origin: :form, title: "Rolls over", estimate: 3})
+      {:ok, kept} = Issues.create_issue(system_scope(), local, %{origin: :form, title: "Stays", estimate: 2})
       {:ok, rolled} = Issues.set_issue_cycle(system_scope(), rolled, first.id)
       {:ok, kept} = Issues.set_issue_cycle(system_scope(), kept, first.id)
       in_progress = %{id: "in_progress", name: "In Progress", state: :in_progress}

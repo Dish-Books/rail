@@ -496,9 +496,11 @@ defmodule Rail.Learnings.Actions.CurateLearningsTest do
       for n <- 1..2, do: learning(project, %{rule: "Rule #{n}", kind: :convention})
 
     {:ok, %{identifier: identifier} = open} =
-      Rail.Issues.create_issue(system_scope(), project, %{title: "A Credo check", description: ""})
+      Rail.Issues.create_issue(system_scope(), project, %{title: "A Credo check", description: "", origin: :curator})
 
-    {:ok, closed} = Rail.Issues.create_issue(system_scope(), project, %{title: "A role prompt", description: ""})
+    {:ok, closed} =
+      Rail.Issues.create_issue(system_scope(), project, %{title: "A role prompt", description: "", origin: :curator})
+
     closed |> Ecto.Changeset.change(state: :canceled) |> Repo.update!()
 
     for {rule, issue} <- [{filed, open}, {canceled, closed}] do

@@ -60,7 +60,7 @@ defmodule RailWeb.InitiativesLiveTest do
     {:ok, %{id: none_id}} = Initiatives.create_initiative(system_scope(), [rail], %{name: "Payroll v2 #{rail.key}"})
 
     for status <- [@done, @in_progress, nil] do
-      {:ok, issue} = Issues.create_issue(system_scope(), dis, %{title: "Credo work"})
+      {:ok, issue} = Issues.create_issue(system_scope(), dis, %{origin: :form, title: "Credo work"})
       {:ok, issue} = Issues.set_issue_initiative(system_scope(), issue, credo.id)
       if status, do: {:ok, _issue} = Issues.set_issue_status(system_scope(), issue, status)
     end
@@ -93,7 +93,7 @@ defmodule RailWeb.InitiativesLiveTest do
   test "the headers sort by name and by progress, kept in the URL", %{conn: conn, dis: dis} do
     {:ok, %{id: zebra_id} = zebra} = Initiatives.create_initiative(system_scope(), [dis], %{name: "Zebra #{dis.key}"})
     {:ok, %{id: apple_id}} = Initiatives.create_initiative(system_scope(), [dis], %{name: "Apple #{dis.key}"})
-    {:ok, issue} = Issues.create_issue(system_scope(), dis, %{title: "Done work"})
+    {:ok, issue} = Issues.create_issue(system_scope(), dis, %{origin: :form, title: "Done work"})
     {:ok, issue} = Issues.set_issue_initiative(system_scope(), issue, zebra.id)
     {:ok, _issue} = Issues.set_issue_status(system_scope(), issue, @done)
 
@@ -128,7 +128,7 @@ defmodule RailWeb.InitiativesLiveTest do
 
     [first, second, third] =
       for title <- ["DIS-2363", "DIS-2364", "DIS-2365"] do
-        {:ok, issue} = Issues.create_issue(system_scope(), dis, %{title: title})
+        {:ok, issue} = Issues.create_issue(system_scope(), dis, %{origin: :form, title: title})
         {:ok, issue} = Issues.set_issue_initiative(system_scope(), issue, credo.id)
         issue
       end

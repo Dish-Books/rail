@@ -41,7 +41,7 @@ defmodule Rail.Git.Actions.CopyEnvFilesTest do
 
         issue =
           Repo.insert!(
-            Issue.changeset(%Issue{}, %{
+            Issue.changeset(%Issue{origin: :form}, %{
               project_id: project_id,
               identifier: branch,
               title: branch,
@@ -174,7 +174,7 @@ defmodule Rail.Git.Actions.CopyEnvFilesTest do
 
     issue =
       Repo.insert!(
-        Issue.changeset(%Issue{}, %{
+        Issue.changeset(%Issue{origin: :form}, %{
           project_id: project.id,
           identifier: branch,
           title: branch,

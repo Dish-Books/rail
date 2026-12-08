@@ -68,7 +68,11 @@ defmodule RailWeb.Live.PlanStageTest do
     {:ok, role} = Roles.get_role(project_id: project.id, stage: :plan)
 
     {:ok, issue} =
-      Issues.create_issue(Scope.for_system(), project, %{title: "Plan Stage Issue", description: "Plan Stage Issue"})
+      Issues.create_issue(Scope.for_system(), project, %{
+        origin: :form,
+        title: "Plan Stage Issue",
+        description: "Plan Stage Issue"
+      })
 
     {:ok, task} = Pipeline.create_task(issue, :plan)
     on_exit(fn -> File.rm_rf(task.scratch_path) end)
@@ -429,13 +433,13 @@ defmodule RailWeb.Live.PlanStageTest do
     conn: conn,
     project: project
   } do
-    {:ok, parent_issue} = Issues.create_issue(system_scope(), project, %{title: "Work on the parent"})
+    {:ok, parent_issue} = Issues.create_issue(system_scope(), project, %{origin: :form, title: "Work on the parent"})
     {:ok, parent} = Pipeline.create_task(parent_issue, :split)
     parent = Repo.preload(parent, [:issue, :project])
 
     [first, second, third] =
       for {builds_on, number} <- Enum.with_index([[], [], [1, 2]], 1) do
-        attrs = %{title: "Child #{number}", parent: parent_issue}
+        attrs = %{origin: :form, title: "Child #{number}", parent: parent_issue}
         {:ok, issue} = Issues.create_issue(system_scope(), project, attrs)
 
         {:ok, child} =

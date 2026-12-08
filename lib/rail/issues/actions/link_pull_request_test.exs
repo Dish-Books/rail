@@ -7,7 +7,7 @@ defmodule Rail.Issues.Actions.LinkPullRequestTest do
 
   setup %{project: project} do
     issue =
-      %Issue{}
+      %Issue{origin: :form}
       |> Issue.tracker_changeset(%{
         project_id: project.id,
         identifier: "FPR-12",

@@ -26,12 +26,14 @@ defmodule Rail.Issues.Actions.SetIssueInitiativeTest do
 
     {:ok, initiative} = Initiatives.create_initiative(system_scope(), [local], %{name: "Credo #{local.key}"})
     {:ok, foreign} = Initiatives.create_initiative(system_scope(), [other], %{name: "Credo #{other.key}"})
-    {:ok, parent} = Issues.create_issue(system_scope(), local, %{title: "Umbrella"})
+    {:ok, parent} = Issues.create_issue(system_scope(), local, %{origin: :form, title: "Umbrella"})
 
     %Cycle{id: cycle_id} =
       Repo.insert!(%Cycle{project_id: local.id, number: 1, starts_on: ~D[2026-11-24], ends_on: ~D[2026-12-07]})
 
-    {:ok, issue} = Issues.create_issue(system_scope(), local, %{title: "A part", parent: parent, cycle_id: cycle_id})
+    {:ok, issue} =
+      Issues.create_issue(system_scope(), local, %{origin: :form, title: "A part", parent: parent, cycle_id: cycle_id})
+
     Phoenix.PubSub.subscribe(Rail.PubSub, "issues")
     Phoenix.PubSub.subscribe(Rail.PubSub, "initiatives")
 
@@ -87,7 +89,7 @@ defmodule Rail.Issues.Actions.SetIssueInitiativeTest do
     {:ok, %{id: shared_id}} =
       Initiatives.create_initiative(system_scope(), [local, other], %{name: "Shared #{local.key}"})
 
-    {:ok, theirs} = Issues.create_issue(system_scope(), other, %{title: "Their part"})
+    {:ok, theirs} = Issues.create_issue(system_scope(), other, %{origin: :form, title: "Their part"})
 
     assert {:ok, %Issue{initiative_id: ^shared_id}} = Issues.set_issue_initiative(system_scope(), issue, shared_id)
     assert {:ok, %Issue{initiative_id: ^shared_id}} = Issues.set_issue_initiative(system_scope(), theirs, shared_id)

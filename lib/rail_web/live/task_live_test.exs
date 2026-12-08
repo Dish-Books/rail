@@ -96,7 +96,7 @@ defmodule RailWeb.TaskLiveTest do
     {:ok, role} = Roles.get_role(project_id: project.id, stage: :plan)
 
     issue =
-      %Issue{}
+      %Issue{origin: :form}
       |> Issue.changeset(%{
         project_id: project.id,
         identifier: "TLV-1",
@@ -608,7 +608,7 @@ defmodule RailWeb.TaskLiveTest do
     scope: scope
   } do
     issue =
-      %Issue{}
+      %Issue{origin: :form}
       |> Issue.tracker_changeset(%{
         project_id: project.id,
         identifier: "TLV-20",
@@ -1670,7 +1670,9 @@ defmodule RailWeb.TaskLiveTest do
         %IssueStage{stage: :review}
       ]
 
-      {:ok, issue} = Issues.create_issue(system_scope(), project, %{title: "Dependency updates", stages: stages})
+      {:ok, issue} =
+        Issues.create_issue(system_scope(), project, %{origin: :form, title: "Dependency updates", stages: stages})
+
       {:ok, %Task{id: task_id} = task} = Pipeline.create_task(issue, {:custom, "License check"})
       checkout = Path.join(task.scratch_path, "checkout")
       Enum.each([checkout, checkout <> ".git"], &File.mkdir_p!/1)
@@ -1944,10 +1946,11 @@ defmodule RailWeb.TaskLiveTest do
         default_branch: "main"
       })
 
-    {:ok, %Issue{id: issue_id} = issue} = Issues.create_issue(system_scope(), local, %{title: "Kept in Rail"})
+    {:ok, %Issue{id: issue_id} = issue} =
+      Issues.create_issue(system_scope(), local, %{origin: :form, title: "Kept in Rail"})
 
     {:ok, %Issue{identifier: blocker_identifier} = blocker} =
-      Issues.create_issue(system_scope(), local, %{title: "First"})
+      Issues.create_issue(system_scope(), local, %{origin: :form, title: "First"})
 
     {:ok, task} = Pipeline.create_task(issue, :plan)
     stub(Issues, :get_blockers, fn issues -> call_original(Issues, :get_blockers, [issues]) end)
@@ -1964,7 +1967,7 @@ defmodule RailWeb.TaskLiveTest do
     render_async(view)
     assert has_element?(view, "#issue-blocked-by-#{blocker_identifier}", "First")
 
-    {:ok, third} = Issues.create_issue(system_scope(), local, %{title: "Third"})
+    {:ok, third} = Issues.create_issue(system_scope(), local, %{origin: :form, title: "Third"})
     :ok = Issues.block_issue(system_scope(), blocker, third)
     render_async(view)
     assert has_element?(view, "#issue-blocked-by-#{blocker_identifier}")
@@ -2017,7 +2020,7 @@ defmodule RailWeb.TaskLiveTest do
     project: project
   } do
     sub_issue =
-      %Issue{}
+      %Issue{origin: :form}
       |> Issue.tracker_changeset(%{
         project_id: project.id,
         identifier: "TLV-2",
@@ -2116,7 +2119,7 @@ defmodule RailWeb.TaskLiveTest do
     %Question{id: own_id} = Repo.insert!(%Question{task_id: blocked.task_id, run_id: blocked.id, prompt: "Which cache?"})
 
     other_issue =
-      %Issue{}
+      %Issue{origin: :form}
       |> Issue.tracker_changeset(%{
         project_id: project.id,
         identifier: "TLV-2",
@@ -7275,7 +7278,7 @@ defmodule RailWeb.TaskLiveTest do
       roles = Map.new([:plan, :engineer, :review], &{&1, elem(Roles.get_role(project_id: project.id, stage: &1), 1)})
 
       insert = fn identifier, title, attrs ->
-        %Issue{}
+        %Issue{origin: :form}
         |> Issue.tracker_changeset(
           Map.merge(
             %{project_id: project.id, identifier: identifier, title: title},
@@ -7949,7 +7952,9 @@ defmodule RailWeb.TaskLiveTest do
         %IssueStage{stage: :review}
       ]
 
-      {:ok, issue} = Issues.create_issue(system_scope(), project, %{title: "Translation sync", stages: stages})
+      {:ok, issue} =
+        Issues.create_issue(system_scope(), project, %{origin: :form, title: "Translation sync", stages: stages})
+
       {:ok, task} = Pipeline.create_task(issue, {:custom, "Missing strings"})
       checkout = Path.join(task.scratch_path, "checkout")
       Enum.each([checkout, checkout <> ".git"], &File.mkdir_p!/1)

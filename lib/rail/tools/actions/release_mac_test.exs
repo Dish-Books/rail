@@ -10,7 +10,7 @@ defmodule Rail.Tools.Actions.ReleaseMacTest do
 
   setup %{project: project} do
     {:ok, role} = Roles.get_role(project_id: project.id, stage: :engineer)
-    {:ok, issue} = Issues.create_issue(system_scope(), project, %{title: "Release", description: "Mac"})
+    {:ok, issue} = Issues.create_issue(system_scope(), project, %{origin: :form, title: "Release", description: "Mac"})
     {:ok, task} = Pipeline.create_task(issue, :engineer)
 
     {:ok, run} =

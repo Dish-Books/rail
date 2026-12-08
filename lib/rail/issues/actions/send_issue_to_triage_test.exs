@@ -6,6 +6,7 @@ defmodule Rail.Issues.Actions.SendIssueToTriageTest do
   alias Rail.Issues.Schemas.TestingImage
   alias Rail.Issues.Schemas.TestingScenario
   alias Rail.Projects
+  alias Rail.Users
 
   setup do
     key = "Sit#{System.unique_integer([:positive])}"
@@ -19,7 +20,7 @@ defmodule Rail.Issues.Actions.SendIssueToTriageTest do
         default_branch: "main"
       })
 
-    {:ok, issue} = Issues.create_issue(system_scope(), project, %{title: "Merge moves the ticket"})
+    {:ok, issue} = Issues.create_issue(system_scope(), project, %{origin: :form, title: "Merge moves the ticket"})
     {:ok, waiting} = Issues.set_issue_status(system_scope(), issue, %{id: "done", name: "Done", state: :done})
 
     scenarios = [
@@ -39,13 +40,16 @@ defmodule Rail.Issues.Actions.SendIssueToTriageTest do
     {:ok, written} = waiting |> Issue.testing_scenarios_changeset(scenarios, :agent) |> Repo.update()
     Phoenix.PubSub.subscribe(Rail.PubSub, "issues")
 
-    %{local_project: project, issue: written, scope: user_scope(project_ids: [project.id])}
+    {:ok, tester} =
+      Users.register_oauth_user(%{github_id: "gh_#{key}", login: "tester_#{key}", email: "#{key}@example.com"})
+
+    %{local_project: project, issue: written, scope: user_scope(user: %{tester | project_ids: [project.id]})}
   end
 
   test "opens a ticket in Triage with every result, the failed scenarios' details, the place and a link", %{
     local_project: %{id: project_id},
     issue: %Issue{id: issue_id, identifier: identifier, url: url} = issue,
-    scope: scope
+    scope: %{user: %{id: tester_id}} = scope
   } do
     {:ok, _placed} =
       Issues.save_testing_place(scope, issue, %{
@@ -79,8 +83,17 @@ defmodule Rail.Issues.Actions.SendIssueToTriageTest do
          ![b.png](https://x/b.png)\
       """
 
-    assert {:ok, %Issue{id: created_id, project_id: ^project_id, state: :todo, title: ^title, description: ^description}} =
-             Issues.send_issue_to_triage(scope, issue)
+    assert {:ok,
+            %Issue{
+              id: created_id,
+              project_id: ^project_id,
+              state: :todo,
+              title: ^title,
+              description: ^description,
+              origin: :testing,
+              origin_issue_id: ^issue_id,
+              created_by_user_id: ^tester_id
+            }} = Issues.send_issue_to_triage(scope, issue)
 
     refute description =~ "Was broken, then fixed"
     assert %Issue{state: :done, testing_state: :sent_to_triage} = Repo.get!(Issue, issue_id)

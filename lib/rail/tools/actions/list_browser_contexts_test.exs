@@ -7,7 +7,9 @@ defmodule Rail.Tools.Actions.ListBrowserContextsTest do
   alias Rail.Tools.Schemas.Sandbox
 
   setup %{project: project} do
-    {:ok, issue} = Rail.Issues.create_issue(system_scope(), project, %{title: "Contexts", description: "x"})
+    {:ok, issue} =
+      Rail.Issues.create_issue(system_scope(), project, %{origin: :form, title: "Contexts", description: "x"})
+
     {:ok, task} = Rail.Pipeline.create_task(issue, :review)
 
     sandbox =

@@ -27,7 +27,9 @@ defmodule Rail.Pipeline.Actions.MergeTaskTest do
   setup %{project: project} do
     stub(Git, :read_default_branch_file, fn _project, path -> {:error, "fatal: path '#{path}' does not exist"} end)
 
-    {:ok, issue} = Issues.create_issue(system_scope(), project, %{title: "Issue", description: "Merge Task"})
+    {:ok, issue} =
+      Issues.create_issue(system_scope(), project, %{origin: :form, title: "Issue", description: "Merge Task"})
+
     {:ok, task} = Pipeline.create_task(issue, :finalize)
     {:ok, task} = Pipeline.update_task(task, %{pr_number: 151, marked_ready_at: DateTime.utc_now()})
 
@@ -192,9 +194,11 @@ defmodule Rail.Pipeline.Actions.MergeTaskTest do
   end
 
   test "a child's merge queues its parent's AdvanceSplit with the merge", %{project: project, scope: scope} do
-    {:ok, parent_issue} = Issues.create_issue(system_scope(), project, %{title: "Parent"})
+    {:ok, parent_issue} = Issues.create_issue(system_scope(), project, %{origin: :form, title: "Parent"})
     {:ok, parent} = Pipeline.create_task(parent_issue, :split)
-    {:ok, child_issue} = Issues.create_issue(system_scope(), project, %{title: "Child", parent: parent_issue})
+
+    {:ok, child_issue} =
+      Issues.create_issue(system_scope(), project, %{origin: :form, title: "Child", parent: parent_issue})
 
     {:ok, %Task{id: child_id} = child} =
       child_issue.project

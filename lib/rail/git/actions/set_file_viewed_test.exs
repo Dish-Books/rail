@@ -10,7 +10,7 @@ defmodule Rail.Git.Actions.SetFileViewedTest do
   setup %{project: project} do
     scope = system_scope()
 
-    {:ok, issue} = Issues.create_issue(scope, project, %{title: "Issue", description: "Viewed Files"})
+    {:ok, issue} = Issues.create_issue(scope, project, %{origin: :form, title: "Issue", description: "Viewed Files"})
     {:ok, task} = Pipeline.create_task(issue, :engineer)
     on_exit(fn -> File.rm_rf(task.scratch_path) end)
 

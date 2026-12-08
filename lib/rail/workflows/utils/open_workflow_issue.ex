@@ -47,7 +47,8 @@ defmodule Rail.Workflows.Utils.OpenWorkflowIssue do
                    owner_user_id: owner_user_id(workflow),
                    workflow_id: workflow.id,
                    skipped_steps: workflow.definition.skip,
-                   stages: workflow.definition.stages
+                   stages: workflow.definition.stages,
+                   origin: :workflow
                  }) do
             Oban.insert!(StartWorkflowTask.new(%{issue_id: issue.id}))
             {:ok, issue}

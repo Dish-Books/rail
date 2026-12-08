@@ -22,15 +22,16 @@ defmodule Rail.Issues.Actions.GetBlockersTest do
 
   test "an issue's blockers and what it blocks come from its relations, each in the project", %{local: local} do
     {:ok, %Issue{id: issue_id} = issue} =
-      Issues.create_issue(system_scope(), local, %{title: "In the middle"})
+      Issues.create_issue(system_scope(), local, %{origin: :form, title: "In the middle"})
 
-    {:ok, %Issue{id: first_id} = first} = Issues.create_issue(system_scope(), local, %{title: "Goes first"})
+    {:ok, %Issue{id: first_id} = first} =
+      Issues.create_issue(system_scope(), local, %{origin: :form, title: "Goes first"})
 
     {:ok, %Issue{id: later_id} = later} =
-      Issues.create_issue(system_scope(), local, %{title: "Waits"})
+      Issues.create_issue(system_scope(), local, %{origin: :form, title: "Waits"})
 
     {:ok, %Issue{id: unrelated_id} = unrelated} =
-      Issues.create_issue(system_scope(), local, %{title: "Unrelated"})
+      Issues.create_issue(system_scope(), local, %{origin: :form, title: "Unrelated"})
 
     :ok = Issues.block_issue(system_scope(), first, issue)
     :ok = Issues.block_issue(system_scope(), issue, later)
@@ -48,9 +49,12 @@ defmodule Rail.Issues.Actions.GetBlockersTest do
   end
 
   test "open blockers come before finished ones, and an issue asked for twice is read once", %{local: local} do
-    {:ok, %Issue{id: issue_id} = issue} = Issues.create_issue(system_scope(), local, %{title: "Held"})
-    {:ok, %Issue{id: finished_id} = finished} = Issues.create_issue(system_scope(), local, %{title: "Finished one"})
-    {:ok, %Issue{id: open_id} = open} = Issues.create_issue(system_scope(), local, %{title: "Open one"})
+    {:ok, %Issue{id: issue_id} = issue} = Issues.create_issue(system_scope(), local, %{origin: :form, title: "Held"})
+
+    {:ok, %Issue{id: finished_id} = finished} =
+      Issues.create_issue(system_scope(), local, %{origin: :form, title: "Finished one"})
+
+    {:ok, %Issue{id: open_id} = open} = Issues.create_issue(system_scope(), local, %{origin: :form, title: "Open one"})
     {:ok, _done} = Issues.set_issue_status(system_scope(), finished, %{id: "done", name: "Done", state: :done})
 
     :ok = Issues.block_issue(system_scope(), finished, issue)

@@ -31,7 +31,7 @@ defmodule RailWeb.Components.StatusPickerTest do
       })
 
     insert = fn identifier, attrs ->
-      %Issue{}
+      %Issue{origin: :form}
       |> Issue.tracker_changeset(
         Map.merge(
           %{

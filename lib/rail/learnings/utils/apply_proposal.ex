@@ -87,7 +87,8 @@ defmodule Rail.Learnings.Utils.ApplyProposal do
       #{proposal.summary || ""}
 
       Once this issue is done, Rail retires the rule.
-      """
+      """,
+      origin: :curator
     }
 
     with {:ok, issue} <- Issues.create_issue(scope, proposal.project, attrs) do

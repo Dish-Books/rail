@@ -38,10 +38,11 @@ defmodule RailWeb.Mcp.Tools.GetIssueTest do
     [%Cycle{id: cycle_id} | _later] = Repo.all(from(c in Cycle, where: c.project_id == ^local.id, order_by: c.number))
 
     {:ok, %Issue{identifier: parent_identifier} = parent} =
-      Issues.create_issue(system_scope(), local, %{title: "The parent"})
+      Issues.create_issue(system_scope(), local, %{origin: :form, title: "The parent"})
 
     {:ok, issue} =
       Issues.create_issue(system_scope(), local, %{
+        origin: :form,
         title: "Opened in full",
         description: "All of it",
         owner_user_id: user.id,
@@ -49,10 +50,10 @@ defmodule RailWeb.Mcp.Tools.GetIssueTest do
       })
 
     {:ok, %Issue{identifier: child_identifier}} =
-      Issues.create_issue(system_scope(), local, %{title: "Child", parent: issue})
+      Issues.create_issue(system_scope(), local, %{origin: :form, title: "Child", parent: issue})
 
     {:ok, %Issue{identifier: blocker_identifier} = blocker} =
-      Issues.create_issue(system_scope(), local, %{title: "Blocker"})
+      Issues.create_issue(system_scope(), local, %{origin: :form, title: "Blocker"})
 
     {:ok, _issue} = Issues.set_issue_cycle(system_scope(), issue, cycle_id)
     initiative_name = "Credo exclusions #{local.key}"
@@ -79,7 +80,7 @@ defmodule RailWeb.Mcp.Tools.GetIssueTest do
   end
 
   test "a comment Rail posted itself is signed with Rail's name", %{local: local, scope: scope} do
-    {:ok, issue} = Issues.create_issue(system_scope(), local, %{title: "Commented by Rail"})
+    {:ok, issue} = Issues.create_issue(system_scope(), local, %{origin: :form, title: "Commented by Rail"})
     {:ok, _comment} = Issues.comment(system_scope(), issue, %{body: "Demo recorded."})
 
     assert {:ok, %{"issue" => %{"comments" => [%{"author" => "Rail", "body" => "Demo recorded."}]}}} =
@@ -87,7 +88,7 @@ defmodule RailWeb.Mcp.Tools.GetIssueTest do
   end
 
   test "a ticket in a project the person cannot open answers as one that does not exist", %{local: local} do
-    {:ok, issue} = Issues.create_issue(system_scope(), local, %{title: "Hidden"})
+    {:ok, issue} = Issues.create_issue(system_scope(), local, %{origin: :form, title: "Hidden"})
 
     assert {:error, "No ticket " <> _rest} =
              call_mcp_tool(user_scope(project_ids: []), "get_issue", %{"identifier" => issue.identifier})

@@ -22,7 +22,9 @@ defmodule Rail.Triage.Actions.SendTriageReplyTest do
     %{workspace: workspace, channel: channel} = connect_slack_channel(project, external: context[:external] == true)
     {:ok, thread} = Triage.handle_slack_event(workspace, slack_message_event(channel, %{}))
     {:ok, user} = Users.update_user(system_scope(), slack_user(workspace.external_id), %{project_ids: [project.id]})
-    {:ok, %Issue{identifier: tracked} = existing} = Issues.create_issue(system_scope(), project, %{title: "Ruling jumps"})
+
+    {:ok, %Issue{identifier: tracked} = existing} =
+      Issues.create_issue(system_scope(), project, %{origin: :form, title: "Ruling jumps"})
 
     items = [
       triage_bug(%{"key" => "ruling-jumps", "existing_issue" => tracked, "followup" => "Seen again on RAIL-41."}),
@@ -63,10 +65,13 @@ defmodule Rail.Triage.Actions.SendTriageReplyTest do
 
     assert [
              %Item{key: "ruling-jumps", followup_posted_at: %DateTime{}, created_issue_id: nil, sent_at: %DateTime{}},
-             %Item{key: "slot-held", created_issue_id: "iss_" <> _slot, sent_at: %DateTime{}},
-             %Item{key: "bulk-ruling", created_issue_id: "iss_" <> _bulk, sent_at: %DateTime{}},
+             %Item{key: "slot-held", created_issue_id: "iss_" <> _slot = slot_id, sent_at: %DateTime{}},
+             %Item{key: "bulk-ruling", created_issue_id: "iss_" <> _bulk = bulk_id, sent_at: %DateTime{}},
              %Item{key: "fix-enabled", ignored: true, created_issue_id: nil, sent_at: %DateTime{}}
            ] = Repo.all(from i in Item, where: i.thread_id == ^thread_id, order_by: i.position)
+
+    assert [%Issue{origin: :triage, created_by_user_id: ^user_id}, %Issue{origin: :triage, created_by_user_id: ^user_id}] =
+             Repo.all(from i in Issue, where: i.id in [^slot_id, ^bulk_id])
 
     assert %Message{sent_by_user_id: ^user_id} = Repo.get_by!(Message, external_id: "1790000700.000100")
     assert_enqueued(worker: LinkTrackerUrl, args: %{issue_id: existing_id})
@@ -209,7 +214,7 @@ defmodule Rail.Triage.Actions.SendTriageReplyTest do
     thread: %{id: thread_id} = thread,
     scope: scope
   } do
-    {:ok, %Issue{id: other_id}} = Issues.create_issue(system_scope(), project, %{title: "Export gone"})
+    {:ok, %Issue{id: other_id}} = Issues.create_issue(system_scope(), project, %{origin: :form, title: "Export gone"})
 
     Repo.insert!(%Item{
       thread_id: thread_id,

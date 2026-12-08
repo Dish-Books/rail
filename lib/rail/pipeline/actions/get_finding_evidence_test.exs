@@ -8,7 +8,9 @@ defmodule Rail.Pipeline.Actions.GetFindingEvidenceTest do
   alias Rail.Pipeline.Schemas.Task
 
   setup %{project: project} do
-    {:ok, issue} = Issues.create_issue(system_scope(), project, %{title: "Issue", description: "Get Finding Evidence"})
+    {:ok, issue} =
+      Issues.create_issue(system_scope(), project, %{origin: :form, title: "Issue", description: "Get Finding Evidence"})
+
     {:ok, task} = Pipeline.create_task(issue, :review)
 
     bucket =

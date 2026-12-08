@@ -28,7 +28,10 @@ defmodule RailWeb.Components.DescriptionEditorTest do
       Users.register_oauth_user(%{github_id: "gh_#{key}", login: "user_#{key}", email: "#{key}@example.com"})
 
     {:ok, user} = Users.update_user(system_scope(), user, %{project_ids: [local.id]})
-    {:ok, issue} = Issues.create_issue(system_scope(), local, %{title: "Has a description", description: "Old *text*"})
+
+    {:ok, issue} =
+      Issues.create_issue(system_scope(), local, %{origin: :form, title: "Has a description", description: "Old *text*"})
+
     stub(Issues, :link_pull_request, fn _scope, _issue -> {:ok, nil} end)
 
     %{
@@ -57,7 +60,7 @@ defmodule RailWeb.Components.DescriptionEditorTest do
   end
 
   test "an issue with no description carries an empty saved text", %{conn: conn, local: local} do
-    {:ok, %Issue{id: issue_id}} = Issues.create_issue(system_scope(), local, %{title: "Nothing written"})
+    {:ok, %Issue{id: issue_id}} = Issues.create_issue(system_scope(), local, %{origin: :form, title: "Nothing written"})
     {:ok, view, _html} = live(conn, ~p"/issues/#{issue_id}")
 
     assert has_element?(view, "#issue-description-#{issue_id}[data-saved='']", "Add description...")

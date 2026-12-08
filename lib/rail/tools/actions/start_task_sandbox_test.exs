@@ -9,7 +9,7 @@ defmodule Rail.Tools.Actions.StartTaskSandboxTest do
   alias Rail.Tools.Schemas.OsProcess
 
   test "starts the task's pod as a command would, with nothing to run in it", %{project: %{id: project_id} = project} do
-    {:ok, issue} = Issues.create_issue(system_scope(), project, %{title: "Pod", description: "Its disk"})
+    {:ok, issue} = Issues.create_issue(system_scope(), project, %{origin: :form, title: "Pod", description: "Its disk"})
     {:ok, %Task{id: task_id} = task} = Pipeline.create_task(issue, :engineer)
     sandbox = running_sandbox(task_id)
 

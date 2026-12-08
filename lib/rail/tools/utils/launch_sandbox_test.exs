@@ -53,7 +53,7 @@ defmodule Rail.Tools.Utils.LaunchSandboxTest do
       })
 
     issue =
-      %Issue{}
+      %Issue{origin: :form}
       |> Issue.changeset(%{project_id: project.id, identifier: "#{key}-1", title: "Launch Issue", state: :todo})
       |> Repo.insert!()
 

@@ -240,7 +240,9 @@ func TestDeleteFails(t *testing.T) {
 	if _, err := env.h.delete(context.Background(), deleteParams{Sandbox: "sbx_1"}); err == nil {
 		t.Fatal("deleted a user that stayed")
 	}
+	env.sys.mu.Lock()
 	env.sys.outputs = map[string]string{}
+	env.sys.mu.Unlock()
 	s := env.h.st.Sandboxes["sbx_1"]
 	os.Chmod(filepath.Dir(s.Path), 0o500)
 	os.WriteFile(filepath.Join(s.Path, "x"), nil, 0o644)

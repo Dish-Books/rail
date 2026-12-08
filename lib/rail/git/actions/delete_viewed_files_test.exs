@@ -10,7 +10,7 @@ defmodule Rail.Git.Actions.DeleteViewedFilesTest do
     [task, other] =
       for identifier <- ["DVF-1", "DVF-2"] do
         {:ok, task} =
-          %Issue{}
+          %Issue{origin: :form}
           |> Issue.tracker_changeset(%{
             project_id: project.id,
             identifier: identifier,

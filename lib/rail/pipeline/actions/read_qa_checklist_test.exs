@@ -6,7 +6,9 @@ defmodule Rail.Pipeline.Actions.ReadQaChecklistTest do
   alias Rail.Pipeline.Schemas.QaChecklist
 
   setup %{project: project} do
-    {:ok, issue} = Issues.create_issue(system_scope(), project, %{title: "Issue", description: "Read Checklist"})
+    {:ok, issue} =
+      Issues.create_issue(system_scope(), project, %{origin: :form, title: "Issue", description: "Read Checklist"})
+
     {:ok, task} = Pipeline.create_task(issue, :review)
     on_exit(fn -> File.rm_rf(task.scratch_path) end)
 

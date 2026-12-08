@@ -40,7 +40,7 @@ defmodule Rail.Tools.Utils.AdmitSandboxesTest do
     runs =
       for n <- 1..3 do
         issue =
-          %Issue{}
+          %Issue{origin: :form}
           |> Issue.changeset(%{project_id: project.id, identifier: "#{key}-#{n}", title: "Admit #{n}", state: :todo})
           |> Repo.insert!()
 

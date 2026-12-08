@@ -39,15 +39,15 @@ defmodule Rail.Initiatives.Actions.ListInitiativesTest do
       Initiatives.create_initiative(system_scope(), [listed], %{name: "Payroll #{listed.key}"})
 
     for status <- [@done, nil, nil, @canceled] do
-      {:ok, issue} = Issues.create_issue(system_scope(), listed, %{title: "Credo work"})
+      {:ok, issue} = Issues.create_issue(system_scope(), listed, %{origin: :form, title: "Credo work"})
       {:ok, issue} = Issues.set_issue_initiative(system_scope(), issue, credo.id)
       if status, do: {:ok, _issue} = Issues.set_issue_status(system_scope(), issue, status)
     end
 
-    {:ok, payroll_issue} = Issues.create_issue(system_scope(), listed, %{title: "Payroll work"})
+    {:ok, payroll_issue} = Issues.create_issue(system_scope(), listed, %{origin: :form, title: "Payroll work"})
     {:ok, payroll_issue} = Issues.set_issue_initiative(system_scope(), payroll_issue, payroll.id)
     {:ok, _issue} = Issues.set_issue_status(system_scope(), payroll_issue, @done)
-    {:ok, _loose} = Issues.create_issue(system_scope(), listed, %{title: "In none"})
+    {:ok, _loose} = Issues.create_issue(system_scope(), listed, %{origin: :form, title: "In none"})
 
     assert [
              %Initiative{id: ^credo_id, done_count: 1, ticket_count: 3, projects: [%{id: ^listed_id}]},
@@ -83,7 +83,7 @@ defmodule Rail.Initiatives.Actions.ListInitiativesTest do
     {:ok, %{id: none_id} = none} = Initiatives.create_initiative(system_scope(), [listed], %{name: "Mango #{listed.key}"})
     {:ok, %{id: empty_id}} = Initiatives.create_initiative(system_scope(), [listed], %{name: "Banana #{listed.key}"})
 
-    {:ok, issue} = Issues.create_issue(system_scope(), listed, %{title: "Done work"})
+    {:ok, issue} = Issues.create_issue(system_scope(), listed, %{origin: :form, title: "Done work"})
     {:ok, issue} = Issues.set_issue_initiative(system_scope(), issue, none.id)
     {:ok, _issue} = Issues.set_issue_status(system_scope(), issue, @done)
 

@@ -16,7 +16,6 @@ defmodule RailWeb.Components.IssueView do
   alias Rail.Initiatives.Schemas.Initiative
   alias Rail.Issues.Schemas.Issue
   alias Rail.Pipeline.Schemas.Task
-  alias Rail.Workflows.Schemas.Workflow
   alias RailWeb.Components.DescriptionEditor
   alias RailWeb.Components.IssuePicker
   alias RailWeb.Components.IssueUpload
@@ -33,7 +32,9 @@ defmodule RailWeb.Components.IssueView do
   attr :show_task, :boolean, default: true
   attr :checking_pull_request, :boolean, default: false
   attr :owner_editable, :boolean, default: true
-  attr :workflow, :any, default: nil
+  attr :show_origin, :boolean, default: false
+  attr :triage_link, :boolean, default: false
+  attr :learnings_link, :boolean, default: false
   attr :blockers, :any, default: nil
   attr :cycles, :list, default: nil
   attr :initiatives, :list, default: nil
@@ -117,25 +118,6 @@ defmodule RailWeb.Components.IssueView do
               phx-no-format
               class="text-2xl font-semibold tracking-tight text-slate-900 dark:text-slate-100 break-words cursor-text focus:outline-none"
             >{@issue.title}</h1>
-            <p
-              :if={@workflow}
-              id="issue-workflow-byline"
-              class="flex items-center gap-2 text-sm text-slate-500 dark:text-slate-400"
-            >
-              <.icon name="pi-repeat" class="h-4 w-4" />
-              <span>
-                Opened by the <.link
-                  navigate={~p"/settings/workflows"}
-                  id="issue-workflow-link"
-                  title="Settings › Workflows"
-                  class="font-medium text-slate-700 dark:text-slate-200 underline decoration-slate-400 dark:decoration-slate-600 underline-offset-2 hover:decoration-slate-300 focus-visible:outline-2 focus-visible:outline-indigo-500 rounded"
-                  phx-no-format
-                >{Workflow.name(@workflow)}</.link> workflow on {Calendar.strftime(
-                  @issue.inserted_at,
-                  "%b %-d, %H:%M"
-                )} UTC
-              </span>
-            </p>
           </div>
 
           <.live_component
@@ -753,6 +735,13 @@ defmodule RailWeb.Components.IssueView do
             <h2 class="text-xs font-medium text-slate-500 dark:text-slate-400">Project</h2>
             <p id="issue-project">{@issue.project.name}</p>
           </section>
+
+          <.issue_origin
+            :if={@show_origin}
+            issue={@issue}
+            triage_link={@triage_link}
+            learnings_link={@learnings_link}
+          />
 
           <section :if={@links != [] or @issue.branch_name} class="space-y-3">
             <h2 class="text-xs font-medium text-slate-500 dark:text-slate-400">Links</h2>

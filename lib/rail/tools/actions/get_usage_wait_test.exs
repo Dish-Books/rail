@@ -24,7 +24,7 @@ defmodule Rail.Tools.Actions.GetUsageWaitTest do
     {:ok, role} = Roles.update_role(system_scope(), seeded, %{model: model})
 
     issue =
-      %Issue{}
+      %Issue{origin: :form}
       |> Issue.changeset(%{
         project_id: project.id,
         identifier: "WAIT#{unique}-1",

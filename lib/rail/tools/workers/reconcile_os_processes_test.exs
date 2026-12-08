@@ -10,7 +10,7 @@ defmodule Rail.Tools.Workers.ReconcileOsProcessesTest do
   alias Rail.Tools.Workers.ReconcileOsProcesses
 
   test "settles a process whose pod went with nobody following it", %{project: project} do
-    {:ok, issue} = Issues.create_issue(system_scope(), project, %{title: "Issue", description: "Orphaned"})
+    {:ok, issue} = Issues.create_issue(system_scope(), project, %{origin: :form, title: "Issue", description: "Orphaned"})
     {:ok, task} = Pipeline.create_task(issue, :review)
     {:ok, role} = Roles.get_role(project_id: project.id, stage: :triage)
     sandbox = Repo.insert!(%Sandbox{task_id: task.id, image: "app:1", volume: "rail-orphan", status: :stopped})

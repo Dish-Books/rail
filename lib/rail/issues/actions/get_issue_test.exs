@@ -18,7 +18,7 @@ defmodule Rail.Issues.Actions.GetIssueTest do
       })
 
     %Issue{id: issue_id} =
-      %Issue{}
+      %Issue{origin: :form}
       |> Issue.changeset(%{
         project_id: project_id,
         identifier: "GTI-1",

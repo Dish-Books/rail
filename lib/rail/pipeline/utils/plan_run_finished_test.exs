@@ -49,7 +49,9 @@ defmodule Rail.Pipeline.Utils.PlanRunFinishedTest do
 
     {:ok, role} = Roles.get_role(project_id: project.id, stage: :plan)
 
-    {:ok, issue} = Issues.create_issue(system_scope(), project, %{title: "Issue", description: "Plan Finished"})
+    {:ok, issue} =
+      Issues.create_issue(system_scope(), project, %{origin: :form, title: "Issue", description: "Plan Finished"})
+
     {:ok, task} = Pipeline.create_task(issue, :plan)
 
     {:ok, run} =

@@ -29,7 +29,7 @@ defmodule Rail.Tools.HostSocketTest do
     tasks =
       for n <- 1..3 do
         issue =
-          %Issue{}
+          %Issue{origin: :form}
           |> Issue.changeset(%{project_id: project.id, identifier: "#{key}-#{n}", title: "Host #{n}", state: :todo})
           |> Repo.insert!()
 

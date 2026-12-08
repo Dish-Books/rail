@@ -20,7 +20,7 @@ defmodule Rail.Pipeline.Workers.StartEngineerTest do
     stub(Git, :branch_fingerprint, fn _checkout_path -> nil end)
     stub(Git, :get_or_create_checkout, fn _project, task -> {:ok, task.checkout_path} end)
 
-    {:ok, issue} = Issues.create_issue(system_scope(), project, %{title: "Start Engineer"})
+    {:ok, issue} = Issues.create_issue(system_scope(), project, %{origin: :form, title: "Start Engineer"})
     {:ok, task} = Pipeline.create_task(issue, :engineer)
     {:ok, engineer} = Roles.get_role(project_id: project.id, stage: :engineer)
 

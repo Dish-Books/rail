@@ -19,7 +19,8 @@ defmodule Rail.Issues.Actions.AdvanceIssueStateTest do
         default_branch: "main"
       })
 
-    {:ok, issue} = Issues.create_issue(system_scope(), project, %{title: "Issue", description: "Advance Action Issue"})
+    {:ok, issue} =
+      Issues.create_issue(system_scope(), project, %{origin: :form, title: "Issue", description: "Advance Action Issue"})
 
     %{issue: issue}
   end

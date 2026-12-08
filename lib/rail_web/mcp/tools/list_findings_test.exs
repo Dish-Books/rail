@@ -25,7 +25,10 @@ defmodule RailWeb.Mcp.Tools.ListFindingsTest do
       Users.register_oauth_user(%{github_id: "mlf_#{key}", login: "mlf_#{key}", name: "Mlf", email: "#{key}@example.com"})
 
     {:ok, user} = Users.update_user(system_scope(), user, %{project_ids: [project.id]})
-    {:ok, issue} = Issues.create_issue(system_scope(), project, %{title: "Reviewed", owner_user_id: user.id})
+
+    {:ok, issue} =
+      Issues.create_issue(system_scope(), project, %{origin: :form, title: "Reviewed", owner_user_id: user.id})
+
     {:ok, task} = Pipeline.create_task(issue, :review)
     stub_bucket()
     stub(Tools, :get_sandbox_file, fn _task, _path -> {:ok, "png bytes"} end)
@@ -145,7 +148,8 @@ defmodule RailWeb.Mcp.Tools.ListFindingsTest do
     assert {:error, "No ticket " <> _rest} =
              call_mcp_tool(user_scope(project_ids: []), "list_findings", %{"identifier" => identifier})
 
-    {:ok, %{identifier: unstarted}} = Issues.create_issue(system_scope(), project, %{title: "Never started"})
+    {:ok, %{identifier: unstarted}} =
+      Issues.create_issue(system_scope(), project, %{origin: :form, title: "Never started"})
 
     said = "#{unstarted} has no task in Rail: it was never started, or its task was cleaned up after merging."
     assert {:error, ^said} = call_mcp_tool(scope, "list_findings", %{"identifier" => unstarted})

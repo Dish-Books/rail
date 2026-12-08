@@ -9,9 +9,11 @@ defmodule Rail.Pipeline.Actions.HandleIssueFinishedTest do
   alias Rail.Pipeline.Workers.AdvanceSplit
 
   setup %{project: project} do
-    {:ok, parent_issue} = Issues.create_issue(system_scope(), project, %{title: "HIF-1"})
+    {:ok, parent_issue} = Issues.create_issue(system_scope(), project, %{origin: :form, title: "HIF-1"})
     {:ok, parent} = Pipeline.create_task(parent_issue, :split)
-    {:ok, child_issue} = Issues.create_issue(system_scope(), project, %{title: "HIF-2", parent: parent_issue})
+
+    {:ok, child_issue} =
+      Issues.create_issue(system_scope(), project, %{origin: :form, title: "HIF-2", parent: parent_issue})
 
     {:ok, _child} =
       child_issue.project

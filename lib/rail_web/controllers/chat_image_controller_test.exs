@@ -15,7 +15,7 @@ defmodule RailWeb.ChatImageControllerTest do
     %{project: triage_project} = triage_project()
     %{workspace: slack, channel: channel} = connect_slack_channel(triage_project)
     {:ok, thread} = Triage.handle_slack_event(slack, slack_message_event(channel, %{}))
-    {:ok, issue} = Issues.create_issue(system_scope(), project, %{title: "A picture in the chat"})
+    {:ok, issue} = Issues.create_issue(system_scope(), project, %{origin: :form, title: "A picture in the chat"})
     unique = System.unique_integer([:positive])
 
     intercom =

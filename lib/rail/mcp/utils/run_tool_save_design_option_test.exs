@@ -9,7 +9,9 @@ defmodule Rail.Mcp.Utils.RunToolSaveDesignOptionTest do
   alias Rail.Tools.Schemas.BrowserSession
 
   setup %{project: project} do
-    {:ok, issue} = Issues.create_issue(system_scope(), project, %{title: "Issue", description: "Run Tool Design"})
+    {:ok, issue} =
+      Issues.create_issue(system_scope(), project, %{origin: :form, title: "Issue", description: "Run Tool Design"})
+
     {:ok, task} = Pipeline.create_task(issue, :plan)
     stub_bucket()
     stub(Tools, :get_sandbox_file, fn _task, path -> {:ok, "<html>#{Path.basename(path)}</html>"} end)

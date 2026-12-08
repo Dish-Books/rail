@@ -132,7 +132,7 @@ defmodule RailWeb.OverviewLiveTest do
 
     [{:ok, %{id: kept_id}}, {:ok, %{id: vanishing_id}}] =
       for identifier <- ["lin_overview_kept", "lin_overview_vanishing"] do
-        %Issue{}
+        %Issue{origin: :form}
         |> Issue.tracker_changeset(%{
           project_id: project.id,
           identifier: identifier,
@@ -338,7 +338,9 @@ defmodule RailWeb.OverviewLiveTest do
         {completed_at, attrs} = Map.pop(attrs, :completed_at)
         {owner_user_id, attrs} = Map.pop(attrs, :owner_user_id, user.id)
         {task_project, attrs} = Map.pop(attrs, :project, project)
-        {:ok, issue} = Issues.create_issue(system_scope(), task_project, %{title: title, description: title})
+
+        {:ok, issue} =
+          Issues.create_issue(system_scope(), task_project, %{origin: :form, title: title, description: title})
 
         issue =
           issue
@@ -607,14 +609,14 @@ defmodule RailWeb.OverviewLiveTest do
       project: project
     } do
       {:ok, parent_issue} =
-        Issues.create_issue(system_scope(), project, %{title: "Work on OVB-1", owner_user_id: user.id})
+        Issues.create_issue(system_scope(), project, %{origin: :form, title: "Work on OVB-1", owner_user_id: user.id})
 
       {:ok, parent} = Pipeline.create_task(parent_issue, :split)
       parent = Repo.preload(parent, [:issue, :project])
 
       [first, blocked] =
         for {{identifier, builds_on}, number} <- Enum.with_index([{"OVB-2", []}, {"OVB-3", [1]}], 1) do
-          attrs = %{title: "Child #{identifier}", parent: parent_issue, owner_user_id: user.id}
+          attrs = %{origin: :form, title: "Child #{identifier}", parent: parent_issue, owner_user_id: user.id}
           {:ok, issue} = Issues.create_issue(system_scope(), project, attrs)
 
           {:ok, child} =
@@ -648,14 +650,14 @@ defmodule RailWeb.OverviewLiveTest do
       roles: roles
     } do
       {:ok, parent_issue} =
-        Issues.create_issue(system_scope(), project, %{title: "Work on OVR-1", owner_user_id: rival.id})
+        Issues.create_issue(system_scope(), project, %{origin: :form, title: "Work on OVR-1", owner_user_id: rival.id})
 
       {:ok, parent} = Pipeline.create_task(parent_issue, :split)
       parent = Repo.preload(parent, [:issue, :project])
 
       children =
         for {{identifier, builds_on}, number} <- Enum.with_index([{"OVR-2", []}, {"OVR-3", []}], 1) do
-          attrs = %{title: "Child #{identifier}", parent: parent_issue, owner_user_id: rival.id}
+          attrs = %{origin: :form, title: "Child #{identifier}", parent: parent_issue, owner_user_id: rival.id}
           {:ok, issue} = Issues.create_issue(system_scope(), project, attrs)
 
           {:ok, child} =
@@ -694,14 +696,14 @@ defmodule RailWeb.OverviewLiveTest do
       project: project
     } do
       {:ok, parent_issue} =
-        Issues.create_issue(system_scope(), project, %{title: "Work on OVC-1", owner_user_id: user.id})
+        Issues.create_issue(system_scope(), project, %{origin: :form, title: "Work on OVC-1", owner_user_id: user.id})
 
       {:ok, parent} = Pipeline.create_task(parent_issue, :split)
       parent = Repo.preload(parent, [:issue, :project])
 
       [_first, _second] =
         for {{identifier, builds_on}, number} <- Enum.with_index([{"OVC-2", []}, {"OVC-3", [1]}], 1) do
-          attrs = %{title: "Child #{identifier}", parent: parent_issue, owner_user_id: user.id}
+          attrs = %{origin: :form, title: "Child #{identifier}", parent: parent_issue, owner_user_id: user.id}
           {:ok, issue} = Issues.create_issue(system_scope(), project, attrs)
 
           {:ok, child} =
@@ -730,14 +732,14 @@ defmodule RailWeb.OverviewLiveTest do
       now = DateTime.utc_now()
 
       {:ok, parent_issue} =
-        Issues.create_issue(system_scope(), project, %{title: "Work on OVS-1", owner_user_id: user.id})
+        Issues.create_issue(system_scope(), project, %{origin: :form, title: "Work on OVS-1", owner_user_id: user.id})
 
       {:ok, parent} = Pipeline.create_task(parent_issue, :split)
       parent = Repo.preload(parent, [:issue, :project])
 
       [first, second, third] =
         for {{identifier, builds_on}, number} <- Enum.with_index([{"OVS-2", []}, {"OVS-3", [1]}, {"OVS-4", []}], 1) do
-          attrs = %{title: "Child #{identifier}", parent: parent_issue, owner_user_id: user.id}
+          attrs = %{origin: :form, title: "Child #{identifier}", parent: parent_issue, owner_user_id: user.id}
           {:ok, issue} = Issues.create_issue(system_scope(), project, attrs)
 
           {:ok, child} =
@@ -1128,7 +1130,7 @@ defmodule RailWeb.OverviewLiveTest do
       task_for.("Shipped this month", %{completed_at: DateTime.shift(now, day: -5)})
       task_for.("Shipped last month", %{completed_at: DateTime.shift(now, day: -45)})
 
-      %Issue{}
+      %Issue{origin: :form}
       |> Issue.tracker_changeset(%{
         project_id: project.id,
         identifier: "OVR-900",
@@ -1870,7 +1872,9 @@ defmodule RailWeb.OverviewLiveTest do
         %IssueStage{stage: :review}
       ]
 
-      {:ok, issue} = Issues.create_issue(system_scope(), project, %{title: "Dependency updates", stages: stages})
+      {:ok, issue} =
+        Issues.create_issue(system_scope(), project, %{origin: :form, title: "Dependency updates", stages: stages})
+
       {:ok, _owned} = issue |> Issue.tracker_changeset(%{owner_user_id: user.id}) |> Repo.update()
       {:ok, task} = Pipeline.create_task(issue, {:custom, "License check"})
       on_exit(fn -> File.rm_rf(task.scratch_path) end)
@@ -2486,7 +2490,9 @@ defmodule RailWeb.OverviewLiveIssueEventsTest do
 
     {:ok, engineer} = Roles.get_role(project_id: project.id, stage: :engineer)
 
-    {:ok, issue} = Issues.create_issue(system_scope(), project, %{title: "Issue", description: "Queued work"})
+    {:ok, issue} =
+      Issues.create_issue(system_scope(), project, %{origin: :form, title: "Issue", description: "Queued work"})
+
     issue = issue |> Issue.tracker_changeset(%{owner_user_id: user.id}) |> Repo.update!()
     {:ok, task} = Pipeline.create_task(issue, :engineer)
 

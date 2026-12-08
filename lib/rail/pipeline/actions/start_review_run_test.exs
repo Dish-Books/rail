@@ -19,7 +19,11 @@ defmodule Rail.Pipeline.Actions.StartReviewRunTest do
     {:ok, role} = Roles.get_role(project_id: project.id, stage: :review_lead)
 
     {:ok, issue} =
-      Issues.create_issue(system_scope(), project, %{title: "Issue", description: "Filter invoices by vendor."})
+      Issues.create_issue(system_scope(), project, %{
+        origin: :form,
+        title: "Issue",
+        description: "Filter invoices by vendor."
+      })
 
     {:ok, task} = Pipeline.create_task(issue, :review)
     checkout_path = Path.join(task.scratch_path, "worktree")

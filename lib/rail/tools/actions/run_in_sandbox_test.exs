@@ -11,7 +11,7 @@ defmodule Rail.Tools.Actions.RunInSandboxTest do
   setup %{project: project} do
     stub(Rail.Git, :read_default_branch_file, fn _project, path -> {:error, "fatal: path '#{path}' does not exist"} end)
 
-    {:ok, issue} = Issues.create_issue(system_scope(), project, %{title: "Issue", description: "Seed"})
+    {:ok, issue} = Issues.create_issue(system_scope(), project, %{origin: :form, title: "Issue", description: "Seed"})
     {:ok, task} = Pipeline.create_task(issue, :review)
 
     {:ok, role} = Roles.get_role(project_id: project.id, stage: :review_lead)

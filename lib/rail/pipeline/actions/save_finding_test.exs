@@ -10,7 +10,9 @@ defmodule Rail.Pipeline.Actions.SaveFindingTest do
   alias Rail.Tools
 
   setup %{project: project} do
-    {:ok, issue} = Issues.create_issue(system_scope(), project, %{title: "Issue", description: "Save Finding"})
+    {:ok, issue} =
+      Issues.create_issue(system_scope(), project, %{origin: :form, title: "Issue", description: "Save Finding"})
+
     {:ok, task} = Pipeline.create_task(issue, :review)
     worktree = Path.join(task.scratch_path, "worktree")
     Enum.each([worktree, worktree <> ".git"], &File.mkdir_p!/1)

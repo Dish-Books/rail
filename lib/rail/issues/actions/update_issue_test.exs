@@ -21,7 +21,8 @@ defmodule Rail.Issues.Actions.UpdateIssueTest do
         default_branch: "main"
       })
 
-    {:ok, issue} = Issues.create_issue(system_scope(), project, %{title: "Issue", description: "Initial Title"})
+    {:ok, issue} =
+      Issues.create_issue(system_scope(), project, %{origin: :form, title: "Issue", description: "Initial Title"})
 
     %{project: project, issue: issue}
   end
