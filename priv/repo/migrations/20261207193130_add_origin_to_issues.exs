@@ -17,9 +17,17 @@ defmodule Rail.Repo.Migrations.AddOriginToIssues do
     FROM triage_items t WHERE t.created_issue_id = i.id
     """
 
+    # Send can link a finding to an existing ticket, so only the earliest finding raised
+    # before its ticket existed filed it; a ticket that predates its finding was reused.
     execute """
-    UPDATE issues i SET origin = 'review', origin_issue_id = tk.issue_id
-    FROM findings f JOIN tasks tk ON tk.id = f.task_id WHERE f.issue_id = i.id
+    UPDATE issues i SET origin = 'review', origin_issue_id = first.source_issue_id
+    FROM (
+      SELECT DISTINCT ON (f.issue_id) f.issue_id, f.inserted_at, tk.issue_id AS source_issue_id
+      FROM findings f JOIN tasks tk ON tk.id = f.task_id
+      WHERE f.issue_id IS NOT NULL
+      ORDER BY f.issue_id, f.inserted_at, f.id
+    ) first
+    WHERE first.issue_id = i.id AND i.origin IS NULL AND first.inserted_at <= i.inserted_at
     """
 
     execute """
