@@ -15,6 +15,7 @@ defmodule RailWeb.Live.TaskDetailTest do
   alias Rail.Pipeline.Schemas.Finding
   alias Rail.Pipeline.Schemas.Question
   alias Rail.Pipeline.Schemas.Round
+  alias Rail.Pipeline.Schemas.Run
   alias Rail.Pipeline.Schemas.Screen
   alias Rail.Pipeline.Schemas.Task
   alias Rail.Pipeline.Workers.StartEngineer
@@ -2950,6 +2951,48 @@ defmodule RailWeb.Live.TaskDetailTest do
       {:ok, view, _html} = live(conn, ~p"/tasks/#{task.id}?item=fix_plan")
       assert has_element?(view, "#fix-plan-revising", "The lead stopped before it saved the revised plan")
       assert has_element?(view, "#review-item-plan[title='Plan: Revision stopped']")
+    end
+
+    test "a revision on nothing ruled Fix that the lead ended without saving offers Finish review, which closes it", %{
+      conn: conn,
+      task: task,
+      run: run,
+      user: user,
+      plan: plan,
+      diff: diff,
+      view_only: view_only,
+      twice: twice
+    } do
+      {:ok, _no_pr} = Pipeline.update_task(task, %{pr_number: nil})
+      {:ok, _saved} = Pipeline.save_fix_plan(task, %{"plan" => plan})
+      {:ok, _done} = run |> Repo.reload!() |> Pipeline.update_run(%{status: :finished, stage_outcome: :done})
+      {:ok, _ruled} = Pipeline.decide_finding(system_scope(), view_only, :skip)
+      {:ok, _ruled} = Pipeline.decide_finding(system_scope(), twice, :skip)
+      {:ok, _comment} = Pipeline.create_diff_comment(user_scope(user: user), task, Map.put(diff, :body, "Custom?"))
+      expect(Tools, :start_os_process, fn spawned, _argv -> {:ok, %OsProcess{run: spawned}} end)
+      {:ok, _sent} = Pipeline.start_fix_round(user_scope(user: user), run)
+
+      {:ok, view, _html} = live(conn, ~p"/tasks/#{task.id}?item=fix_plan")
+      refute has_element?(view, "#finish-review")
+
+      {:ok, _failed} =
+        run
+        |> Repo.reload!()
+        |> Pipeline.update_run(%{
+          status: :finished,
+          stage_outcome: :in_progress,
+          error: "The review agent did not save the round's plan."
+        })
+
+      {:ok, view, _html} = live(conn, ~p"/tasks/#{task.id}?item=fix_plan")
+      refute has_element?(view, "#approve-fix-plan")
+      assert has_element?(view, "#review-send-tray-hint", "Finish review drops the fix plan and closes the review.")
+
+      view |> element("#finish-review:not([disabled])") |> render_click()
+
+      assert %Task{stage: :finalize} = Repo.reload!(task)
+      assert Pipeline.read_fix_plan(task) == nil
+      assert %Run{error: nil, stage_outcome: :done} = Repo.reload!(run)
     end
 
     test "a plan revised on a dropped finding and a new comment still lays out what it covers, not ticked as the round",

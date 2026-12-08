@@ -5,7 +5,8 @@ defmodule RailWeb.Components.ReviewCommentTray do
   screen comments, numbered, with the gate's reason under them. Empty while the review is open and idle it offers Finish review; empty once finished it draws
   nothing. While a fix plan waits on approval it lists only what changed since the last Send: each ruling changed,
   then new comments, and offers no Finish review, unless the rulings have left the plan nothing to fix and no comment
-  is going, when Finish review drops the plan. New issues show either way, and alone they leave Finish review offered.
+  is going, or nothing to fix and comments the lead ended its turn without planning for, when Finish review drops the
+  plan. New issues show either way, and alone they leave Finish review offered.
   """
   use RailWeb, :html
 

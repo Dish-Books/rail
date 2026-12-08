@@ -1293,9 +1293,7 @@ defmodule RailWeb.Live.TaskDetail do
       ci_failed: phase == :ci_failed,
       saved: passes != [],
       plan: plan,
-      emptied:
-        plan and stage == :review and match?(%FixPlan{comments: []}, socket.assigns.fix_plan) and
-          not Enum.any?(findings, &Finding.outstanding?/1),
+      emptied: plan and stage == :review and emptied?(socket.assigns, findings),
       undecided: if(stage == :review, do: Enum.count(findings, &Finding.undecided?/1), else: 0)
     }
 
@@ -1313,6 +1311,11 @@ defmodule RailWeb.Live.TaskDetail do
 
     send(self(), {:review_tray, tray})
     socket
+  end
+
+  defp emptied?(%{fix_plan: fix_plan, plan_state: plan_state}, findings) do
+    (match?(%FixPlan{comments: []}, fix_plan) or plan_state in [:writing, :revising]) and
+      not Enum.any?(findings, &Finding.outstanding?/1)
   end
 
   defp assign_screen_comments(%{assigns: %{current_scope: %{user: %{}} = scope, task: task}} = socket) do

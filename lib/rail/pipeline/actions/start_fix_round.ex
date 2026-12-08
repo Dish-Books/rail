@@ -11,7 +11,8 @@ defmodule Rail.Pipeline.Actions.StartFixRound do
 
   While the round's fix plan waits on approval, a Send carries only what changed since the last one: rulings and
   new comments, for a revised plan. A round that changes down to nothing ends as Finish review does, and so does a
-  Send on a plan left with nothing to fix and no comment.
+  Send on a plan left with nothing to fix and no comment, or with nothing to fix and comments the lead's turn ended
+  without planning for.
 
   Every Send, Finish review included, first files the findings ruled New issue, once its gates pass. While a fix plan
   waits, a Send of new issues alone files them and leaves the plan waiting.
@@ -71,24 +72,25 @@ defmodule Rail.Pipeline.Actions.StartFixRound do
     awaiting = if run.task.stage == :review, do: Enum.filter(findings, &Finding.awaiting_issue?/1), else: []
     waiting = waiting_plan(Pipeline.read_fix_plan(run.task))
     changes = if waiting, do: FixPlan.calculate_ruling_changes(waiting, run.task, findings).unsent, else: []
+    carried = carried(waiting, run.task, findings)
 
     with :ok <- startable(run.task, passes),
          claimed = claim(scope, run.task),
          comments = claimed.finding ++ claimed.diff ++ claimed.screen,
-         :ok <- changed(waiting, changes, comments, fix, awaiting),
-         :ok <- sendable(run.task, finished?, fix, if(waiting, do: waiting.comments ++ comments, else: comments)),
-         :ok <- ruled(finished?, fix, if(waiting, do: waiting.comments ++ comments, else: comments), findings),
+         :ok <- changed(waiting, carried, changes, comments, fix, awaiting),
+         :ok <- sendable(run.task, finished?, fix, carried ++ comments),
+         :ok <- ruled(finished?, fix, carried ++ comments, findings),
          {:ok, filed} <- filing(scope, run, awaiting, claimed) do
       sent = claimed |> Map.put(:fix, fix) |> Map.put(:filed, filed)
-      send_round(run, waiting, sent, changes, length(passes))
+      send_round(run, waiting, carried, sent, changes, length(passes))
     end
   end
 
-  defp send_round(%Run{} = run, waiting, %{fix: fix, filed: filed} = sent, changes, round) do
+  defp send_round(%Run{} = run, waiting, carried, %{fix: fix, filed: filed} = sent, changes, round) do
     comments = sent.finding ++ sent.diff ++ sent.screen
 
     cond do
-      waiting != nil and fix == [] and waiting.comments == [] and comments == [] -> finish(run, waiting, filed)
+      waiting != nil and fix == [] and carried == [] and comments == [] -> finish(run, waiting, filed)
       waiting != nil and changes == [] and comments == [] -> record_filed(run, waiting, filed)
       waiting != nil -> revise(run, waiting, sent, changes)
       fix == [] and comments == [] -> finish(run, nil, filed)
@@ -99,9 +101,15 @@ defmodule Rail.Pipeline.Actions.StartFixRound do
   defp waiting_plan(%FixPlan{approved_at: nil} = fix_plan), do: fix_plan
   defp waiting_plan(_none_or_approved), do: nil
 
-  defp changed(%FixPlan{comments: []}, [], [], [], _awaiting), do: :ok
-  defp changed(%FixPlan{}, [], [], _fix, []), do: {:error, :fix_plan_waiting}
-  defp changed(_waiting, _changes, _comments, _fix, _awaiting), do: :ok
+  defp carried(nil, %Task{}, _findings), do: []
+
+  defp carried(%FixPlan{} = waiting, %Task{} = task, findings) do
+    if FixPlan.state(waiting, task, findings) in [:writing, :revising], do: [], else: waiting.comments
+  end
+
+  defp changed(%FixPlan{}, [], [], [], [], _awaiting), do: :ok
+  defp changed(%FixPlan{}, _carried, [], [], _fix, []), do: {:error, :fix_plan_waiting}
+  defp changed(_waiting, _carried, _changes, _comments, _fix, _awaiting), do: :ok
 
   defp startable(%Task{cleaned_up_at: %DateTime{}}, _passes), do: {:error, :cleaned_up}
 

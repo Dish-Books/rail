@@ -1031,6 +1031,67 @@ defmodule Rail.Pipeline.Actions.StartFixRoundTest do
       assert Pipeline.read_fix_plan(task) == nil
     end
 
+    test "a plan left with nothing to fix and comments the lead ended its turn without planning for is finished by " <>
+           "a Send, but not while one finding is still ruled Fix",
+         %{task: task, run: run, crash: crash, nit: nit, ada: ada} do
+      {:ok, _no_pr} = Pipeline.update_task(task, %{pr_number: nil})
+      {:ok, _ruled} = Pipeline.decide_finding(system_scope(), crash, :fix)
+      {:ok, _ruled} = Pipeline.decide_finding(system_scope(), nit, :skip)
+      comment = %{number: 1, kind: :screen, place: "List", text: "Is this a custom button?"}
+
+      put_fix_plan(task, %{
+        round: 1,
+        version: 1,
+        plan: "### What changes\n\n#### `nil-crash`\n\nGuard it.",
+        covered_keys: ["nil-crash"],
+        findings: [%{key: "nil-crash", title: "Nil crashes the page"}],
+        comments: [comment]
+      })
+
+      reject(Tools, :start_os_process, 2)
+      assert {:error, :fix_plan_waiting} = Pipeline.start_fix_round(ada, run)
+
+      {:ok, _ruled} = Pipeline.decide_finding(system_scope(), crash, :skip)
+
+      put_fix_plan(task, %{
+        round: 1,
+        version: 1,
+        plan: "### What changes\n\n#### `nil-crash`\n\nGuard it.",
+        covered_keys: ["nil-crash"],
+        findings: [],
+        comments: [comment]
+      })
+
+      assert FixPlan.state(Pipeline.read_fix_plan(task), task, Pipeline.list_findings(task)) == :revising
+      assert {:ok, %Run{status: :finished, stage_outcome: :done, error: nil}} = Pipeline.start_fix_round(ada, run)
+      assert %Task{stage: :finalize} = Repo.reload!(task)
+      assert Pipeline.read_fix_plan(task) == nil
+    end
+
+    test "a waiting plan with nothing to fix and a comment it covers is not finished by an empty Send", %{
+      task: task,
+      run: run,
+      crash: crash,
+      nit: nit,
+      ada: ada
+    } do
+      {:ok, _ruled} = Pipeline.decide_finding(system_scope(), crash, :skip)
+      {:ok, _ruled} = Pipeline.decide_finding(system_scope(), nit, :skip)
+
+      put_fix_plan(task, %{
+        round: 1,
+        version: 1,
+        plan: "### What changes\n\n#### Comment 1\n\nRename it.",
+        covered_comments: 1,
+        findings: [],
+        comments: [%{number: 1, kind: :diff, place: "a.ex:3", text: "Name it."}]
+      })
+
+      reject(Tools, :start_os_process, 2)
+      assert {:error, :fix_plan_waiting} = Pipeline.start_fix_round(ada, run)
+      assert %Task{stage: :review} = Repo.reload!(task)
+    end
+
     test "Finish review on a round with no fix plan writes none", %{task: task, run: run, crash: crash, nit: nit} do
       {:ok, _no_pr} = Pipeline.update_task(task, %{pr_number: nil})
       {:ok, _ruled} = Pipeline.decide_finding(system_scope(), crash, :skip)
