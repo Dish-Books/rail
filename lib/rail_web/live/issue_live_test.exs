@@ -1600,6 +1600,7 @@ defmodule RailWeb.IssueLiveTest do
     } do
       {:ok, other_child} = Issues.create_issue(system_scope(), local, %{title: "Blocked only by done", parent: parent})
       {:ok, open_blocker} = Issues.create_issue(system_scope(), local, %{title: "Still open"})
+      {:ok, second_blocker} = Issues.create_issue(system_scope(), local, %{title: "Also open"})
       {:ok, done_blocker} = Issues.create_issue(system_scope(), local, %{title: "Finished"})
       {:ok, _done} = Issues.set_issue_status(system_scope(), done_blocker, %{id: "done", name: "Done", state: :done})
       assert :ok = Issues.block_issue(system_scope(), done_blocker, other_child)
@@ -1612,9 +1613,16 @@ defmodule RailWeb.IssueLiveTest do
       refute has_element?(view, "#issue-sub-issues-#{other_child.identifier}-blocked")
 
       assert :ok = Issues.block_issue(system_scope(), open_blocker, child)
+      assert :ok = Issues.block_issue(system_scope(), second_blocker, child)
       render(view)
       render_async(view)
-      assert has_element?(view, "#{row}-blocked", "Blocked by")
+
+      assert has_element?(
+               view,
+               "#{row}-blocked",
+               "Blocked by #{open_blocker.identifier}, #{second_blocker.identifier}"
+             )
+
       assert has_element?(view, "#{row}-blocker-#{open_blocker.identifier}[href='/issues/#{open_blocker.identifier}']")
       refute has_element?(view, "#issue-sub-issues-#{other_child.identifier}-blocked")
 
@@ -1625,6 +1633,7 @@ defmodule RailWeb.IssueLiveTest do
       assert has_element?(view, "#{row}-blocked")
 
       {:ok, _done} = Issues.set_issue_status(system_scope(), open_blocker, %{id: "done", name: "Done", state: :done})
+      {:ok, _done} = Issues.set_issue_status(system_scope(), second_blocker, %{id: "done", name: "Done", state: :done})
       render(view)
       render_async(view)
       refute has_element?(view, "#{row}-blocked")

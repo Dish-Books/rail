@@ -351,7 +351,7 @@ defmodule RailWeb.Components.SubIssues do
                 id={"#{@key}-blocker-#{blocker.identifier}"}
                 title={blocker.title}
                 class="relative z-10 font-mono hover:underline rounded focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-500"
-              >{blocker.identifier}</.link>{if index < length(@open_blockers) - 1, do: ","}</span>
+              >{blocker.identifier}</.link>{if index < length(@open_blockers) - 1, do: ", "}</span>
           </span>
         </span>
 
