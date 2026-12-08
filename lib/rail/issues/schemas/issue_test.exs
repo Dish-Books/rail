@@ -9,6 +9,10 @@ defmodule Rail.Issues.Schemas.IssueTest do
   alias Rail.Projects.Schemas.Project
   alias Rail.Repo
 
+  test "names every way a ticket is opened, and preexisting for one opened before Rail recorded it" do
+    assert [:form, :mcp, :triage, :workflow, :review, :testing, :curator, :preexisting] = Issue.origins()
+  end
+
   test "valid changeset with valid attributes" do
     attrs = %{
       identifier: "ENG-101",
