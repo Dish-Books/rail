@@ -31,6 +31,18 @@ defmodule Rail.Pipeline.Actions.UpdateRunTest do
     assert_received {:pipeline_changed, ^task_id}
   end
 
+  test "a changed status is said on the attention topic, for the nav rail's Overview badge", %{
+    run: %{task_id: task_id} = run
+  } do
+    Phoenix.PubSub.subscribe(Rail.PubSub, "attention")
+
+    {:ok, _blocked} = Pipeline.update_run(run, %{status: :blocked_on_input})
+    assert_received {:attention_changed, ^task_id}
+
+    {:ok, _same} = Pipeline.update_run(run, %{conversation_id: "sess_attention"})
+    refute_received {:attention_changed, ^task_id}
+  end
+
   test "a write that changes neither says nothing", %{run: %{task_id: task_id} = run} do
     Phoenix.PubSub.subscribe(Rail.PubSub, "pipeline")
 

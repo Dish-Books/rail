@@ -13,8 +13,8 @@ defmodule Rail.Issues.Utils.WriteIssueStatus do
 
   @doc """
   Writes the fields `calculate_attrs` returns for the locked row, tells Learnings and the pipeline when the write
-  finishes the issue, and broadcasts `{:issue_changed, issue_id}` on `"issues"`. An issue that starts joins
-  the cycle running today in the same write. Returns the row as it now reads.
+  finishes the issue, and broadcasts `{:issue_changed, issue_id}` on `"issues"` and `{:attention_changed, issue_id}` on
+  `"attention"`. An issue that starts joins the cycle running today in the same write. Returns the row as it now reads.
   """
   def write_issue_status(%Issue{id: id, project_id: project_id}, calculate_attrs) when is_function(calculate_attrs, 1) do
     written =
@@ -36,6 +36,7 @@ defmodule Rail.Issues.Utils.WriteIssueStatus do
       end
 
       Phoenix.PubSub.broadcast(Rail.PubSub, "issues", {:issue_changed, id})
+      Phoenix.PubSub.broadcast(Rail.PubSub, "attention", {:attention_changed, id})
       {:ok, issue}
     end
   end
