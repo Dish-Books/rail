@@ -98,6 +98,7 @@ defmodule Rail.Tools do
   defdelegate list_models(), to: Actions.ListModels
   defdelegate get_backend(name), to: Actions.GetBackend
   defdelegate refresh_usage(), to: Actions.RefreshUsage
+  defdelegate mark_backend_used_up(backend_id, limit), to: Actions.MarkBackendUsedUp
 
   @decorate can?(resource: :backends, action: :manage)
   defdelegate create_backend(scope, attrs), to: Actions.CreateBackend

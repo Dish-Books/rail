@@ -166,6 +166,22 @@ defmodule Rail.Tools.BootTest do
       assert {:ok, %Run{exit_code: -1, error: "claude reported error_max_turns"}} = Pipeline.get_run(run_id)
     end
 
+    test "an agent that hit its account's usage limit while Rail was away hands the limit on", %{
+      process: process,
+      sandbox: sandbox
+    } do
+      %OsProcess{id: id, run_id: run_id} = process.(sandbox.("limited", %{status: :ended}), :agent, :running)
+
+      Pipeline.append_run_events(run_id, id, [
+        ~s({"type":"result","subtype":"success","is_error":true,"api_error":"usage_limit_reached"})
+      ])
+
+      Phoenix.PubSub.subscribe(Rail.PubSub, "run:#{run_id}")
+
+      assert [{:adopted_dead, %OsProcess{id: ^id}}] = Boot.reconcile()
+      assert_receive {:os_process_finished, %OsProcess{id: ^id}, %{usage_limit: %{type: nil, resets_at: nil}}}
+    end
+
     test "an agent that ended with no result while Rail was away is a failure", %{process: process, sandbox: sandbox} do
       %OsProcess{id: id, run_id: run_id} = process.(sandbox.("cut", %{status: :stopped}), :agent, :running)
       Pipeline.append_run_events(run_id, id, [~s({"type":"system","session_id":"sess-cut"})])

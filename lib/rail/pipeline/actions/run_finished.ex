@@ -49,8 +49,14 @@ defmodule Rail.Pipeline.Actions.RunFinished do
   alias Rail.Tools
   alias Rail.Tools.Schemas.OsProcess
 
+  @continue "Your last turn stopped because the account it ran on hit its usage limit. This turn runs on another " <>
+              "account in a new sandbox, so open again any browser or device session you were using, then continue " <>
+              "from where you stopped."
+
   @doc """
-  Settles the run whose OS process just exited, against `outcome`.
+  Settles the run whose OS process just exited, against `outcome`. A turn that ended on its account's usage limit is
+  not settled: the account is marked used up and the run's conversation goes on in a turn of its own, which lands
+  on an account with usage left or waits for the earliest reset.
   """
   def run_finished(%OsProcess{} = os_process, outcome \\ %{}, opts \\ []) do
     case {exit_code(outcome, nil), Repo.get(Run, os_process.run_id)} do
@@ -85,6 +91,22 @@ defmodule Rail.Pipeline.Actions.RunFinished do
     |> broadcast_pipeline_changed()
   end
 
+  defp finish_settled(%OsProcess{run: %Run{} = run} = os_process, %{usage_limit: %{} = limit}, opts)
+       when is_binary(run.conversation_id) and run.conversation_id != "" do
+    os_process |> OsProcess.changeset(%{status: :finished}) |> Repo.update!()
+    _marked = Tools.mark_backend_used_up(os_process.backend_id, limit)
+    run = end_limited_turn(run)
+
+    Pipeline.append_run_events(run.id, os_process.id, ["[rail] #{limit_line(limit)}"])
+
+    queued = if run.pending_chat in [nil, ""], do: @continue, else: @continue <> "\n\n" <> run.pending_chat
+    {:ok, run} = run |> Run.changeset(%{pending_chat: queued}) |> Repo.update()
+
+    run = %{run | task: os_process.run.task, role: os_process.run.role}
+    _dispatched = dispatch_message(run, opts)
+    broadcast_pipeline_changed(run)
+  end
+
   defp finish_settled(%OsProcess{} = os_process, outcome, opts) do
     os_process
     |> settle_run(outcome)
@@ -94,6 +116,26 @@ defmodule Rail.Pipeline.Actions.RunFinished do
     |> drain_queued_message(os_process, opts)
     |> send_rail_answers(os_process)
     |> broadcast_pipeline_changed()
+  end
+
+  defp end_limited_turn(%Run{role: %Role{stage: stage}, task: %Task{} = task} = run)
+       when stage in [:plan, :qa, :demo, :engineer] do
+    :ok = Tools.stop_browser_session(task, to_string(stage))
+    run
+  end
+
+  defp end_limited_turn(%Run{} = run), do: run
+
+  defp limit_line(%{type: type}) do
+    window =
+      case type do
+        "five_hour" -> "5-hour limit"
+        "seven_day" -> "weekly limit"
+        _other -> "usage limit"
+      end
+
+    "The account this turn ran on hit its #{window}, so the turn goes on from where it stopped on an account with " <>
+      "usage left, or waits for the earliest reset when every account is used up."
   end
 
   defp settle_run(%OsProcess{run: %Run{} = run} = os_process, outcome) do

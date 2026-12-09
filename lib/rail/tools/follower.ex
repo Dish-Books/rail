@@ -450,7 +450,11 @@ defmodule Rail.Tools.Follower do
           |> Repo.update()
 
         updated_run = update_run(state.run_id, event_state)
-        outcome = build_outcome(exit_code, error, event_state, updated_os_process, updated_run)
+
+        outcome =
+          exit_code
+          |> build_outcome(error, event_state, updated_os_process, updated_run)
+          |> with_usage_limit(updated_os_process, event_state)
 
         Pipeline.run_finished(updated_os_process, outcome)
         :ok = Tools.release_mac(updated_os_process)
@@ -575,6 +579,11 @@ defmodule Rail.Tools.Follower do
       run: updated_run
     }
   end
+
+  defp with_usage_limit(outcome, %OsProcess{kind: :agent, ended_reason: :finished}, %{usage_limit: %{} = limit}),
+    do: Map.put(outcome, :usage_limit, limit)
+
+  defp with_usage_limit(outcome, %OsProcess{}, _event_state), do: outcome
 
   defp noreply(state), do: {:noreply, state}
 end

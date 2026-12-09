@@ -21,6 +21,8 @@ defmodule Rail.Tools.ClaudeEvents do
   defstruct [
     :conversation_id,
     :result_error,
+    :rate_limit,
+    :usage_limit,
     logs: [],
     final_text: "",
     assistant_text: "",
@@ -127,12 +129,17 @@ defmodule Rail.Tools.ClaudeEvents do
   def handle_event(%__MODULE__{} = state, %{"type" => "rate_limit_event"} = event) do
     info = event["rate_limit_info"]
 
-    if is_map(info) and info["status"] != "allowed" do
-      resets_at = info["resetsAt"] || info["resets_at"]
-      log_line = "[rate limit] #{info["status"]} until #{resets_at}"
-      append_log(state, log_line)
-    else
-      state
+    cond do
+      is_map(info) and info["status"] == "rejected" ->
+        resets_at = info["resetsAt"] || info["resets_at"]
+        append_log(%{state | rate_limit: limit(info)}, "[rate limit] #{info["status"]} until #{resets_at}")
+
+      is_map(info) and info["status"] != "allowed" ->
+        resets_at = info["resetsAt"] || info["resets_at"]
+        append_log(state, "[rate limit] #{info["status"]} until #{resets_at}")
+
+      true ->
+        state
     end
   end
 
@@ -166,6 +173,7 @@ defmodule Rail.Tools.ClaudeEvents do
       state
       | saw_result: true,
         authentication_failed: event["error"] == "authentication_failed",
+        usage_limit: usage_limit(event, state),
         final_text: final_text,
         usage: usage,
         thinking_tokens: thinking_tokens,
@@ -179,12 +187,37 @@ defmodule Rail.Tools.ClaudeEvents do
     state
   end
 
+  @doc """
+  The usage limit a turn ended on, as `%{type: window, resets_at: datetime}`, either of them nil when the CLI did not
+  say, or nil when the turn did not end on one.
+  """
+  def usage_limit(%__MODULE__{usage_limit: limit}), do: limit
+
   @doc "Returns true if the run failed due to an error reported in result."
   def reported_failure?(%__MODULE__{result_error: err}), do: is_binary(err)
 
   @doc "Returns true if the run completed cleanly with a success result."
   def success?(%__MODULE__{saw_result: true, result_error: nil}), do: true
   def success?(%__MODULE__{}), do: false
+
+  defp usage_limit(%{"api_error" => "usage_limit_reached"} = event, %__MODULE__{} = state) do
+    case get_in(event, ["api_error_params", "rate_limit_info"]) do
+      info when is_map(info) -> limit(info)
+      _unsaid -> state.rate_limit || %{type: nil, resets_at: nil}
+    end
+  end
+
+  defp usage_limit(_event, %__MODULE__{}), do: nil
+
+  defp limit(info) do
+    resets_at =
+      case info["resetsAt"] || info["resets_at"] do
+        seconds when is_integer(seconds) -> DateTime.from_unix!(seconds)
+        _unknown -> nil
+      end
+
+    %{type: info["rateLimitType"], resets_at: resets_at}
+  end
 
   defp process_assistant_block(%{"type" => "text", "text" => raw_text}, state, within) when is_binary(raw_text) do
     text = String.trim_trailing(raw_text)

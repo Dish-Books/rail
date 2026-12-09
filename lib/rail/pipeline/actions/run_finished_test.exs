@@ -19,6 +19,7 @@ defmodule Rail.Pipeline.Actions.RunFinishedTest do
   alias Rail.Projects.Schemas.Project
   alias Rail.Roles
   alias Rail.Tools
+  alias Rail.Tools.Schemas.Backend
   alias Rail.Tools.Schemas.BrowserSession
   alias Rail.Tools.Schemas.OsProcess
 
@@ -219,6 +220,99 @@ defmodule Rail.Pipeline.Actions.RunFinishedTest do
     assert %Run{pending_chat: nil} = Repo.reload!(run)
     assert_received {:dispatched, argv}
     assert Enum.any?(argv, &(&1 =~ "Please also add a test"))
+  end
+
+  describe "a turn that ends on its account's usage limit" do
+    setup %{task: task, worktree: worktree} do
+      {:ok, task} = Pipeline.update_task(task, %{stage: :review, checkout_path: worktree})
+      backend = Repo.insert!(%Backend{name: :claude, executable_path: "/usr/bin/true", status: :ready})
+      resets_at = DateTime.utc_now() |> DateTime.shift(hour: 1) |> DateTime.truncate(:second)
+
+      outcome = %{
+        exit_code: 1,
+        error: "claude reported success: You've hit your 5-hour limit",
+        usage_limit: %{type: "five_hour", resets_at: resets_at}
+      }
+
+      %{task: task, backend: backend, resets_at: resets_at, outcome: outcome}
+    end
+
+    test "goes on in its conversation on another account, with the account used up until it resets", %{
+      exited: exited,
+      backend: backend,
+      resets_at: resets_at,
+      outcome: outcome
+    } do
+      {%Run{id: run_id} = run, os_process} = exited.(:qa, %{platform: :android})
+      os_process = os_process |> OsProcess.changeset(%{backend_id: backend.id}) |> Repo.update!()
+      test_pid = self()
+
+      expect(Tools, :start_os_process, fn %Run{id: ^run_id} = spawned, argv ->
+        send(test_pid, {:continued, argv})
+        {:ok, %OsProcess{run: spawned}}
+      end)
+
+      assert {:ok, %Run{}} = Pipeline.run_finished(os_process, outcome, async: false)
+
+      assert_received {:continued, argv}
+      assert ["--resume", "sess_run_finished"] == Enum.drop(argv, Enum.find_index(argv, &(&1 == "--resume")))
+      assert Enum.any?(argv, &(&1 =~ "hit its usage limit" and &1 =~ "continue from where you stopped"))
+
+      assert %Run{status: :running, error: nil, pending_chat: nil, stage_outcome: :in_progress} = Repo.reload!(run)
+      assert %OsProcess{status: :finished} = Repo.reload!(os_process)
+
+      assert %{used_up: [%{kind: :five_hour}], resets_at: ^resets_at} =
+               Backend.calculate_standing(Repo.reload!(backend), "claude-opus-5-5")
+
+      assert Enum.any?(
+               Pipeline.list_run_events(run),
+               &(&1.line =~ "[rail] The account this turn ran on hit its 5-hour limit")
+             )
+
+      refute_enqueued(worker: NotifyOwner)
+    end
+
+    test "sends a message typed while it worked along with the note that it goes on", %{
+      exited: exited,
+      outcome: outcome
+    } do
+      {_run, os_process} = exited.(:qa, %{pending_chat: "Also check the empty state"})
+      test_pid = self()
+
+      expect(Tools, :start_os_process, fn spawned, argv ->
+        send(test_pid, {:continued, argv})
+        {:ok, %OsProcess{run: spawned}}
+      end)
+
+      assert {:ok, %Run{}} = Pipeline.run_finished(os_process, outcome, async: false)
+      assert_received {:continued, argv}
+      assert Enum.any?(argv, &(&1 =~ "continue from where you stopped" and &1 =~ "Also check the empty state"))
+    end
+
+    test "names a weekly limit, or one the CLI did not name, and closes no browser for a turn that has none", %{
+      exited: exited,
+      outcome: outcome
+    } do
+      expect(Tools, :start_os_process, 2, fn spawned, _argv -> {:ok, %OsProcess{run: spawned}} end)
+
+      for {stage, type, window} <- [{:review_lead, "seven_day", "weekly limit"}, {:plan, nil, "usage limit"}] do
+        {run, os_process} = exited.(stage, %{})
+        limited = put_in(outcome.usage_limit.type, type)
+
+        assert {:ok, %Run{}} = Pipeline.run_finished(os_process, limited, async: false)
+        assert Enum.any?(Pipeline.list_run_events(run), &(&1.line =~ "hit its #{window}"))
+      end
+    end
+
+    test "with no conversation to go on with fails as any other error does", %{exited: exited, outcome: outcome} do
+      {run, os_process} = exited.(:qa, %{conversation_id: nil})
+      reject(Tools, :start_os_process, 2)
+
+      assert {:ok, %Run{error: "claude reported success: You've hit your 5-hour limit"}} =
+               Pipeline.run_finished(os_process, outcome, async: false)
+
+      assert %Run{status: :finished} = Repo.reload!(run)
+    end
   end
 
   test "a turn that has its say with a message queued tells nobody, since the message goes straight back", %{

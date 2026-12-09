@@ -202,6 +202,45 @@ defmodule Rail.Tools.ClaudeEventsTest do
     assert state2.logs == state.logs
   end
 
+  test "a turn that ends on its account's usage limit says which window and when it resets" do
+    limit = %{"status" => "rejected", "resetsAt" => 1_796_857_800, "rateLimitType" => "five_hour"}
+
+    state =
+      ClaudeEvents.new()
+      |> ClaudeEvents.handle_event(%{"type" => "rate_limit_event", "rate_limit_info" => limit})
+      |> ClaudeEvents.handle_event(%{
+        "type" => "result",
+        "subtype" => "success",
+        "is_error" => true,
+        "api_error" => "usage_limit_reached",
+        "result" => "You've hit your 5-hour limit · resets 11:10pm (UTC)"
+      })
+
+    assert ClaudeEvents.usage_limit(state) == %{type: "five_hour", resets_at: ~U[2026-12-09 23:10:00Z]}
+  end
+
+  test "a usage limit the result alone reports takes the window from the result, or leaves it unsaid" do
+    result = %{"type" => "result", "subtype" => "success", "is_error" => true, "api_error" => "usage_limit_reached"}
+
+    from_result =
+      ClaudeEvents.handle_event(
+        ClaudeEvents.new(),
+        Map.put(result, "api_error_params", %{"rate_limit_info" => %{"rateLimitType" => "seven_day"}})
+      )
+
+    assert ClaudeEvents.usage_limit(from_result) == %{type: "seven_day", resets_at: nil}
+    assert ClaudeEvents.usage_limit(ClaudeEvents.handle_event(ClaudeEvents.new(), result)) == %{type: nil, resets_at: nil}
+  end
+
+  test "a rejected rate limit the CLI got past, or any other error, is no usage limit" do
+    state =
+      ClaudeEvents.new()
+      |> ClaudeEvents.handle_event(%{"type" => "rate_limit_event", "rate_limit_info" => %{"status" => "rejected"}})
+      |> ClaudeEvents.handle_event(%{"type" => "result", "subtype" => "error_during_execution", "is_error" => true})
+
+    assert ClaudeEvents.usage_limit(state) == nil
+  end
+
   test "result event maps cumulative usage, cost, turns, and logs result" do
     state = ClaudeEvents.new()
 

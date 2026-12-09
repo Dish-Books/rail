@@ -308,6 +308,24 @@ defmodule Rail.Tools.FollowerTest do
     assert %{status: :signed_out, session_lost_at: %DateTime{}} = Repo.get!(Backend, backend.id)
   end
 
+  test "a turn that ends on its account's usage limit hands the limit on with its outcome", %{
+    os_process: %OsProcess{id: id} = os_process,
+    run: run
+  } do
+    {:ok, follower} = FollowerSupervisor.start_follower(%{os_process | run: run}, tail_interval_ms: 20)
+    assert_receive {:follow, ^follower, ^id, 0, 0, _exec}
+
+    limited =
+      ~s({"type":"rate_limit_event","rate_limit_info":{"status":"rejected","resetsAt":1796857800,"rateLimitType":"five_hour"}}\n) <>
+        ~s({"type":"result","subtype":"success","is_error":true,"api_error":"usage_limit_reached","result":"You've hit your 5-hour limit"}\n)
+
+    send(follower, {:runner_data, id, 1, 0, limited})
+    send(follower, {:runner_exit, id, %{code: 0, oom: false}})
+
+    assert_receive {:os_process_finished, _finished, %{usage_limit: limit}}, 5_000
+    assert limit == %{type: "five_hour", resets_at: ~U[2026-12-09 23:10:00Z]}
+  end
+
   test "lenient UTF-8 handles invalid byte sequences gracefully", %{os_process: %OsProcess{id: id} = os_process, run: run} do
     {:ok, follower} = FollowerSupervisor.start_follower(%{os_process | run: run}, tail_interval_ms: 20)
     assert_receive {:follow, ^follower, ^id, 0, 0, _exec}

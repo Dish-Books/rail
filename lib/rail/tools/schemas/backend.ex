@@ -167,8 +167,36 @@ defmodule Rail.Tools.Schemas.Backend do
     |> cast_embed(:usage, with: &usage_group_changeset/2)
   end
 
+  @doc """
+  Builds a changeset that marks the window a turn hit, `type` as the CLI names it, used up until `resets_at`, so no
+  turn is placed on the account before then. The 5-hour window is the account's Session one, and any other its
+  Weekly. The next usage probe replaces it with what the account reports.
+  """
+  def used_up_changeset(%__MODULE__{usage: usage} = backend, type, resets_at) do
+    label = if type == "five_hour", do: "Session", else: "Weekly"
+    window = %{"label" => label, "remaining_percent" => 0.0, "resets_at" => resets_at && DateTime.to_iso8601(resets_at)}
+
+    groups = Enum.map(usage || [], &%{name: &1.name, count: &1.count, details: &1.details})
+
+    groups =
+      if Enum.any?(groups, &labeled?(&1, label)) do
+        Enum.map(groups, &if(labeled?(&1, label), do: mark(&1, label, window), else: &1))
+      else
+        Enum.reverse([%{name: label, count: 1, details: %{"windows" => [window]}} | Enum.reverse(groups)])
+      end
+
+    usage_changeset(backend, %{name: backend.name, status: backend.status, usage: groups})
+  end
+
   @doc "Builds a changeset for the account's login as the CLI last left it: its credentials and its account."
   def login_changeset(backend, attrs), do: cast(backend, attrs, [:credentials, :oauth_account])
+
+  defp labeled?(%{details: details}, label), do: Enum.any?(windows(details), &(&1["label"] == label))
+
+  defp mark(%{details: details} = group, label, window) do
+    marked = Enum.map(windows(details), &if(&1["label"] == label, do: Map.merge(&1, window), else: &1))
+    %{group | details: %{"windows" => marked}}
+  end
 
   defp windows(%{"windows" => windows}) when is_list(windows), do: windows
   defp windows(%{"remaining_percent" => percent} = window) when is_number(percent), do: [window]

@@ -216,6 +216,12 @@ defmodule Rail.Tools.Boot do
       run: updated_run
     }
 
+    outcome =
+      case {os_process.kind, Map.get(event_state, :usage_limit)} do
+        {:agent, %{} = limit} -> Map.put(outcome, :usage_limit, limit)
+        _no_limit -> outcome
+      end
+
     Pipeline.run_finished(updated_os_process, outcome)
     :ok = Tools.release_mac(updated_os_process)
     Phoenix.PubSub.broadcast(Rail.PubSub, "run:#{run.id}", {:os_process_finished, updated_os_process, outcome})

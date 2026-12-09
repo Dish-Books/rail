@@ -190,6 +190,36 @@ defmodule Rail.Tools.Schemas.BackendTest do
                Backend.calculate_standing(spent, "claude-opus-5-5", now)
     end
 
+    test "a window a turn hit stands used up until it resets, and the others keep what the probe read", %{
+      account: account,
+      now: now
+    } do
+      resets_at = DateTime.shift(now, hour: 1)
+      hit = account.([{"Session", 40.0, 1}, {"Weekly", 60.0, 100}])
+      marked = hit |> Map.merge(%{name: :claude, status: :ready}) |> Backend.used_up_changeset("five_hour", resets_at)
+
+      assert %{used_up: [%{kind: :five_hour, remaining_percent: +0.0}], resets_at: ^resets_at} =
+               Backend.calculate_standing(Ecto.Changeset.apply_changes(marked), "claude-opus-5-5", now)
+
+      assert %{used_up: []} =
+               Backend.calculate_standing(
+                 Ecto.Changeset.apply_changes(marked),
+                 "claude-opus-5-5",
+                 DateTime.shift(now, hour: 2)
+               )
+    end
+
+    test "a weekly limit an account's probe never measured is added as a window of its own", %{account: account, now: now} do
+      resets_at = DateTime.shift(now, hour: 30)
+      unmeasured = Map.merge(account.([]), %{name: :claude, status: :ready, usage: []})
+
+      assert %{used_up: [%{kind: :weekly}], resets_at: ^resets_at} =
+               unmeasured
+               |> Backend.used_up_changeset("seven_day", resets_at)
+               |> Ecto.Changeset.apply_changes()
+               |> Backend.calculate_standing("claude-opus-5-5", now)
+    end
+
     test "a window whose reset has passed counts as fresh without a refresh", %{account: account, now: now} do
       reset = account.([{"Session", 0.0, -1}])
 
