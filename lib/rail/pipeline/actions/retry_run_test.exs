@@ -61,6 +61,22 @@ defmodule Rail.Pipeline.Actions.RetryRunTest do
     assert {:ok, %Run{id: ^qa_id, stage_outcome: :in_progress}} = Pipeline.retry_run(system_scope(), qa)
   end
 
+  test "a failed check on one platform starts again on that platform, and the others are left alone", %{
+    task: task,
+    run: run
+  } do
+    {:ok, _task} = Pipeline.update_task(task, %{added_platforms: [:android]})
+    %Run{id: web_id} = run.(:qa, %{stage_outcome: :done})
+    %Run{id: android_id} = android = run.(:qa, %{platform: :android, error: "You've hit your 5-hour limit"})
+
+    expect(Tools, :start_os_process, fn %Run{id: ^android_id, platform: :android} = spawned, _argv ->
+      {:ok, %OsProcess{run: spawned}}
+    end)
+
+    assert {:ok, %Run{id: ^android_id}} = Pipeline.retry_run(system_scope(), android)
+    assert %Run{status: :finished, stage_outcome: :done} = Repo.get!(Run, web_id)
+  end
+
   test "starts a run given only its id", %{run: run} do
     %Run{id: qa_id} = run.(:qa, %{error: "Chrome went away"})
 

@@ -49,7 +49,7 @@ defmodule Rail.Pipeline.Actions.RetryRun do
       not Scope.can_access_project?(scope, task.project_id) -> {:error, :not_found}
       Task.running?(task) -> {:error, :stage_running}
       not retryable?(run, task) -> {:error, :not_retryable}
-      true -> start_role_run(task, role, fresh: role.stage in @checks or not Run.resumable?(run))
+      true -> start_role_run(task, role, fresh: role.stage in @checks or not Run.resumable?(run), platform: run.platform)
     end
   end
 
