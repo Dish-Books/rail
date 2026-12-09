@@ -1704,8 +1704,8 @@ defmodule RailWeb.IssueLiveTest do
 
   describe "a parent's sub-issue rows" do
     setup %{project: local} do
-      {:ok, parent} = Issues.create_issue(system_scope(), local, %{title: "The whole of it"})
-      {:ok, child} = Issues.create_issue(system_scope(), local, %{title: "A part of it", parent: parent})
+      {:ok, parent} = Issues.create_issue(system_scope(), local, %{origin: :form, title: "The whole of it"})
+      {:ok, child} = Issues.create_issue(system_scope(), local, %{origin: :form, title: "A part of it", parent: parent})
       stub(Issues, :get_blockers, fn issues -> call_original(Issues, :get_blockers, [issues]) end)
 
       %{local: local, parent: parent, child: child}
@@ -1799,10 +1799,12 @@ defmodule RailWeb.IssueLiveTest do
       parent: parent,
       child: child
     } do
-      {:ok, other_child} = Issues.create_issue(system_scope(), local, %{title: "Blocked only by done", parent: parent})
-      {:ok, open_blocker} = Issues.create_issue(system_scope(), local, %{title: "Still open"})
-      {:ok, second_blocker} = Issues.create_issue(system_scope(), local, %{title: "Also open"})
-      {:ok, done_blocker} = Issues.create_issue(system_scope(), local, %{title: "Finished"})
+      {:ok, other_child} =
+        Issues.create_issue(system_scope(), local, %{origin: :form, title: "Blocked only by done", parent: parent})
+
+      {:ok, open_blocker} = Issues.create_issue(system_scope(), local, %{origin: :form, title: "Still open"})
+      {:ok, second_blocker} = Issues.create_issue(system_scope(), local, %{origin: :form, title: "Also open"})
+      {:ok, done_blocker} = Issues.create_issue(system_scope(), local, %{origin: :form, title: "Finished"})
       {:ok, _done} = Issues.set_issue_status(system_scope(), done_blocker, %{id: "done", name: "Done", state: :done})
       assert :ok = Issues.block_issue(system_scope(), done_blocker, other_child)
 
@@ -1919,7 +1921,9 @@ defmodule RailWeb.IssueLiveTest do
       parent: parent,
       child: %Issue{id: child_id} = child
     } do
-      {:ok, finishing} = Issues.create_issue(system_scope(), local, %{title: "Closed meanwhile", parent: parent})
+      {:ok, finishing} =
+        Issues.create_issue(system_scope(), local, %{origin: :form, title: "Closed meanwhile", parent: parent})
+
       expect(Git, :get_or_create_checkout, fn _project, _task -> {:error, "no checkout"} end)
 
       {:ok, view, _html} = live(conn, ~p"/issues/#{parent.identifier}")
@@ -1990,9 +1994,9 @@ defmodule RailWeb.IssueLiveTest do
       parent: parent,
       child: child
     } do
-      {:ok, started} = Issues.create_issue(system_scope(), local, %{title: "Under way", parent: parent})
+      {:ok, started} = Issues.create_issue(system_scope(), local, %{origin: :form, title: "Under way", parent: parent})
       started |> Ecto.Changeset.change(state: :in_progress) |> Repo.update!()
-      {:ok, finished} = Issues.create_issue(system_scope(), local, %{title: "Shipped", parent: parent})
+      {:ok, finished} = Issues.create_issue(system_scope(), local, %{origin: :form, title: "Shipped", parent: parent})
       finished |> Ecto.Changeset.change(state: :done) |> Repo.update!()
       {:ok, %Task{id: task_id} = task} = child |> Repo.preload(:project) |> Pipeline.create_task(:plan)
 
@@ -2019,7 +2023,7 @@ defmodule RailWeb.IssueLiveTest do
       {:ok, parent_task} = parent |> Repo.preload(:project) |> Pipeline.create_task(:split)
       {:ok, child_task} = child |> Repo.preload(:project) |> Pipeline.create_task(:engineer)
       child_task |> Ecto.Changeset.change(parent_task_id: parent_task.id) |> Repo.update!()
-      {:ok, free} = Issues.create_issue(system_scope(), local, %{title: "Not split", parent: parent})
+      {:ok, free} = Issues.create_issue(system_scope(), local, %{origin: :form, title: "Not split", parent: parent})
 
       {:ok, view, _html} = live(conn, ~p"/issues/#{parent.identifier}")
       render_async(view)
@@ -2053,7 +2057,7 @@ defmodule RailWeb.IssueLiveTest do
       parent: %Issue{id: parent_id} = parent,
       child: %Issue{id: child_id}
     } do
-      {:ok, %{id: stranger_id}} = Issues.create_issue(system_scope(), local, %{title: "Not a sub-issue"})
+      {:ok, %{id: stranger_id}} = Issues.create_issue(system_scope(), local, %{origin: :form, title: "Not a sub-issue"})
 
       {:ok, view, _html} = live(conn, ~p"/issues/#{parent.identifier}")
       render_async(view)
@@ -2092,7 +2096,10 @@ defmodule RailWeb.IssueLiveTest do
         })
 
       teammate |> Ecto.Changeset.change(project_ids: [local.id]) |> Repo.update!()
-      {:ok, gone} = Issues.create_issue(system_scope(), local, %{title: "Removed meanwhile", parent: parent})
+
+      {:ok, gone} =
+        Issues.create_issue(system_scope(), local, %{origin: :form, title: "Removed meanwhile", parent: parent})
+
       {:ok, %Task{id: task_id}} = child |> Repo.preload(:project) |> Pipeline.create_task(:plan)
       stub(Issues, :get_blockers, fn _issues -> raise "The blockers are down" end)
 
@@ -2136,7 +2143,7 @@ defmodule RailWeb.IssueLiveTest do
       parent: parent,
       child: %Issue{id: child_id} = child
     } do
-      {:ok, blocker} = Issues.create_issue(system_scope(), local, %{title: "In the way"})
+      {:ok, blocker} = Issues.create_issue(system_scope(), local, %{origin: :form, title: "In the way"})
       assert :ok = Issues.block_issue(system_scope(), blocker, child)
       {:ok, _child} = Issues.assign_issue(system_scope(), child, user_id)
       {:ok, _user} = Users.unlink_github(Scope.for_user(user))
