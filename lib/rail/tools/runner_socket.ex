@@ -5,8 +5,8 @@ defmodule Rail.Tools.RunnerSocket do
 
   It checks the task out first on every connection, and only then hands each process's output to its Follower, starts
   what is waiting, and answers calls. A `git` channel is bridged to `git upload-pack` or `git receive-pack` on the
-  task's repo, whose pushes it reads before receive-pack does. Files cross on channels of their own, `put` and `get`,
-  in frames of at most 64 KiB, never inline in a control message.
+  task's repo, made again first when Rail's disk has lost it, whose pushes it reads before receive-pack does. Files
+  cross on channels of their own, `put` and `get`, in frames of at most 64 KiB, never inline in a control message.
   """
   @behaviour WebSock
 
@@ -285,6 +285,13 @@ defmodule Rail.Tools.RunnerSocket do
     end
   end
 
+  def handle_info({:git_repo, ch, result}, state) do
+    case state.chans do
+      %{^ch => %{restoring: _service} = chan} -> git_restored(ch, result, chan, state)
+      _gone -> {:ok, state}
+    end
+  end
+
   def handle_info({port, {:exit_status, code}}, state) when is_port(port) do
     case Enum.find(state.chans, fn {_ch, chan} -> match?(%{port: ^port}, chan) end) do
       {ch, chan} -> drain(%{chan | exit: code}, ch, state)
@@ -508,9 +515,14 @@ defmodule Rail.Tools.RunnerSocket do
 
   defp message(%{"t" => "open", "ch" => ch, "kind" => "git", "service" => service}, state) when service in @services do
     %Task{} = task = Repo.get!(Task, state.task_id)
-    {executable, args, env} = Git.git_service(task, service)
-    chan = git_chan(executable, args, env, Task.repo_path(task), task, service)
-    {:ok, %{state | chans: Map.put(state.chans, ch, chan)}}
+
+    if File.dir?(Task.repo_path(task)) do
+      {:ok, put_chan(state, ch, open_git(task, service))}
+    else
+      conn = self()
+      Elixir.Task.start(fn -> send(conn, {:git_repo, ch, restore_repo(task)}) end)
+      {:ok, put_chan(state, ch, %{restoring: service, task: task, held: []})}
+    end
   end
 
   defp message(%{"t" => "open", "ch" => ch, "kind" => "mac"}, %__MODULE__{pass: %{}} = state) do
@@ -638,6 +650,9 @@ defmodule Rail.Tools.RunnerSocket do
         close_port(port)
         {:ok, %{state | chans: chans}}
 
+      {%{restoring: _service}, chans} ->
+        {:ok, %{state | chans: chans}}
+
       {%{devtools: handler}, chans} ->
         send(handler, {:devtools_closed, ch})
         {:ok, %{state | chans: chans}}
@@ -677,6 +692,10 @@ defmodule Rail.Tools.RunnerSocket do
             {:push, [json(%{t: "close", ch: ch, error: error})], %{state | chans: Map.delete(state.chans, ch)}}
         end
     end
+  end
+
+  defp data(%{restoring: _service, held: held} = chan, ch, 0, offset, payload, state) do
+    {:ok, put_chan(state, ch, %{chan | held: [{offset, payload} | held]})}
   end
 
   defp data(%{port: port}, ch, 0, offset, payload, state) do
@@ -728,6 +747,45 @@ defmodule Rail.Tools.RunnerSocket do
     %Task{} = task = Repo.preload(Repo.get!(Task, task_id), :project)
     Git.checkout_params(task.project, task)
   end
+
+  defp restore_repo(%Task{} = task) do
+    %Task{project: project} = task = Repo.preload(task, :project)
+    Git.get_or_create_checkout(project, task)
+  rescue
+    error -> {:error, Exception.message(error)}
+  end
+
+  defp open_git(%Task{} = task, service) do
+    {executable, args, env} = Git.git_service(task, service)
+    git_chan(executable, args, env, Task.repo_path(task), task, service)
+  end
+
+  defp git_restored(ch, {:ok, _checkout}, %{restoring: service, task: task, held: held}, state) do
+    state = put_chan(state, ch, open_git(task, service))
+
+    held
+    |> Enum.reverse()
+    |> Enum.reduce({:push, [], state}, fn
+      {offset, payload}, {:push, frames, state} ->
+        case data(Map.get(state.chans, ch), ch, 0, offset, payload, state) do
+          {:push, more, state} -> {:push, frames ++ more, state}
+          {:ok, state} -> {:push, frames, state}
+        end
+    end)
+  end
+
+  defp git_restored(ch, {:error, reason}, %{restoring: _service}, state) do
+    Logger.warning(
+      "Sandbox #{state.sandbox_id} asked for its task's repository, which Rail could not make again: #{inspect(reason)}"
+    )
+
+    error = "Rail lost the task's repository and could not make it again: #{describe(reason)}"
+    frames = Enum.concat(chunks(ch, 0, err_pkt(error)), [json(%{t: "close", ch: ch, error: error})])
+    {:push, frames, %{state | chans: Map.delete(state.chans, ch)}}
+  end
+
+  defp describe(reason) when is_binary(reason), do: reason
+  defp describe(reason), do: inspect(reason)
 
   defp git_chan(executable, args, env, cd, task, service) do
     unset = for {key, _value} <- System.get_env(), not Map.has_key?(env, key), do: {String.to_charlist(key), false}
@@ -882,11 +940,22 @@ defmodule Rail.Tools.RunnerSocket do
 
       chan.exit != nil and rest == "" ->
         close = json(if(chan.exit == :ok, do: %{t: "close", ch: ch}, else: %{t: "close", ch: ch, code: chan.exit}))
+        frames = unanswered(chan, ch) ++ frames
         {:push, Enum.reverse([close | Enum.reverse(frames)]), %{state | chans: Map.delete(state.chans, ch)}}
 
       true ->
         {:push, frames, put_chan(state, ch, chan)}
     end
+  end
+
+  defp unanswered(%{port: _port, service: service, sent: 0, exit: code}, ch) when is_integer(code) and code != 0,
+    do: chunks(ch, 0, err_pkt("Rail's #{service} on the task's repository exited with #{code} before answering."))
+
+  defp unanswered(_chan, _ch), do: []
+
+  defp err_pkt(text) do
+    line = "ERR " <> String.slice(text, 0, 1_000) <> "\n"
+    Base.encode16(<<byte_size(line) + 4::16>>, case: :lower) <> line
   end
 
   defp chunks(_ch, _offset, ""), do: []

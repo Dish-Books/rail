@@ -494,6 +494,107 @@ defmodule Rail.Tools.RunnerSocketTest do
     end
   end
 
+  test "a git channel whose repository Rail's disk lost makes it again first, holding what the runner sends", %{
+    state: state,
+    task: %Task{id: task_id} = task
+  } do
+    File.rm_rf!(Task.repo_path(task))
+    test_pid = self()
+
+    stub(Rail.Git, :get_or_create_checkout, fn _project, %Task{id: ^task_id} = task ->
+      File.mkdir_p!(Task.repo_path(task))
+      send(test_pid, :made)
+      {:ok, task.checkout_path}
+    end)
+
+    stub(Rail.Git, :git_service, fn %Task{}, _service -> {System.find_executable("cat"), [], %{}} end)
+
+    assert {:ok, %RunnerSocket{chans: %{2 => %{restoring: "git-upload-pack"}}} = state} =
+             runner_message(state, %{"t" => "open", "ch" => 2, "kind" => "git", "service" => "git-upload-pack"})
+
+    assert {:ok, state} = RunnerSocket.handle_in({<<2::32, 0::8, 0::64, "0009want\n">>, opcode: :binary}, state)
+    assert {:ok, state} = RunnerSocket.handle_in({<<2::32, 0::8, 9::64, "0000">>, opcode: :binary}, state)
+
+    assert_receive :made
+    assert_receive {:git_repo, 2, {:ok, _checkout}} = made
+    assert {:push, frames, %RunnerSocket{chans: %{2 => %{port: port}}}} = RunnerSocket.handle_info(made, state)
+    assert [%{"t" => "ack", "offset" => 9}, %{"t" => "ack", "offset" => 13}] = runner_frames(frames)
+
+    assert_receive {^port, {:data, first}}
+    rest = if first == "0009want\n0000", do: "", else: receive(do: ({^port, {:data, more}} -> more))
+    assert first <> rest == "0009want\n0000"
+
+    File.rm_rf!(Task.repo_path(task))
+    stub(Rail.Git, :check_push_refs, fn %Task{}, [{_old, _new, ref}] -> {:error, ref} end)
+    {:ok, state} = runner_message(state, %{"t" => "open", "ch" => 4, "kind" => "git", "service" => "git-receive-pack"})
+    refused = pkt_line("#{String.duplicate("0", 40)} #{String.duplicate("a", 40)} refs/heads/main\n") <> "0000"
+    {:ok, state} = RunnerSocket.handle_in({<<4::32, 0::8, 0::64, refused::binary>>, opcode: :binary}, state)
+    offset = byte_size(refused)
+    {:ok, state} = RunnerSocket.handle_in({<<4::32, 0::8, offset::64, "PACK">>, opcode: :binary}, state)
+
+    assert_receive {:git_repo, 4, {:ok, _checkout}} = made
+    assert {:push, frames, %RunnerSocket{chans: chans}} = RunnerSocket.handle_info(made, state)
+    assert [%{"t" => "close", "ch" => 4, "error" => "Rail takes pushes" <> _rest}] = runner_frames(frames)
+    refute Map.has_key?(chans, 4)
+  end
+
+  test "a lost repository Rail cannot make again closes the git channel with git's remote error", %{
+    state: state,
+    task: task
+  } do
+    File.rm_rf!(Task.repo_path(task))
+
+    stub(Rail.Git, :get_or_create_checkout, fn _project, %Task{} ->
+      raise File.Error, reason: :enospc, action: "make directory", path: "/srv/rail/tasks"
+    end)
+
+    {:ok, state} = runner_message(state, %{"t" => "open", "ch" => 4, "kind" => "git", "service" => "git-upload-pack"})
+    assert_receive {:git_repo, 4, {:error, "could not make directory" <> _rest}} = raised
+    assert {:push, [{:binary, _err}, {:text, close}], state} = RunnerSocket.handle_info(raised, state)
+    assert %{"t" => "close", "ch" => 4, "error" => "Rail lost the task's repository" <> _rest} = Jason.decode!(close)
+
+    stub(Rail.Git, :get_or_create_checkout, fn _project, %Task{} -> {:error, :timeout} end)
+    {:ok, state} = runner_message(state, %{"t" => "open", "ch" => 6, "kind" => "git", "service" => "git-upload-pack"})
+    assert_receive {:git_repo, 6, {:error, :timeout}} = timed_out
+    assert {:push, [{:binary, _err}, {:text, close}], state} = RunnerSocket.handle_info(timed_out, state)
+    assert %{"error" => "Rail lost the task's repository and could not make it again: :timeout"} = Jason.decode!(close)
+
+    stub(Rail.Git, :get_or_create_checkout, fn _project, %Task{} -> {:error, "origin is unreachable"} end)
+
+    {:ok, state} = runner_message(state, %{"t" => "open", "ch" => 2, "kind" => "git", "service" => "git-receive-pack"})
+    assert_receive {:git_repo, 2, {:error, "origin is unreachable"}} = failed
+
+    assert {:push, [{:binary, <<2::32, 0::8, 0::64, err::binary>>}, {:text, close}], %RunnerSocket{chans: chans}} =
+             RunnerSocket.handle_info(failed, state)
+
+    error = "Rail lost the task's repository and could not make it again: origin is unreachable"
+    assert runner_git_error(err) == error
+    assert %{"t" => "close", "ch" => 2, "error" => ^error} = Jason.decode!(close)
+    assert Enum.empty?(chans)
+  end
+
+  test "a git service that exits before answering tells git why, and a lost repository's channel closed early is let go",
+       %{state: state, task: task} do
+    stub(Rail.Git, :git_service, fn %Task{}, _service -> {System.find_executable("false"), [], %{}} end)
+    {:ok, state} = runner_message(state, %{"t" => "open", "ch" => 2, "kind" => "git", "service" => "git-upload-pack"})
+    %{port: port} = state.chans[2]
+    assert_receive {^port, {:exit_status, 1}} = exited
+
+    assert {:push, [{:binary, <<2::32, 0::8, 0::64, err::binary>>}, {:text, close}], state} =
+             RunnerSocket.handle_info(exited, state)
+
+    assert runner_git_error(err) == "Rail's git-upload-pack on the task's repository exited with 1 before answering."
+    assert %{"t" => "close", "ch" => 2, "code" => 1} = Jason.decode!(close)
+
+    File.rm_rf!(Task.repo_path(task))
+    stub(Rail.Git, :get_or_create_checkout, fn _project, %Task{} = task -> {:ok, task.checkout_path} end)
+    {:ok, state} = runner_message(state, %{"t" => "open", "ch" => 4, "kind" => "git", "service" => "git-upload-pack"})
+    assert {:ok, %RunnerSocket{chans: chans} = state} = runner_message(state, %{"t" => "close", "ch" => 4})
+    assert Enum.empty?(chans)
+    assert_receive {:git_repo, 4, {:ok, _checkout}} = late
+    assert {:ok, ^state} = RunnerSocket.handle_info(late, state)
+  end
+
   test "a channel the runner closes, or one of a kind Rail has not yet, is let go", %{state: state} do
     stub(Rail.Git, :git_service, fn %Task{}, _service -> {System.find_executable("cat"), [], %{}} end)
     {:ok, state} = runner_message(state, %{"t" => "open", "ch" => 2, "kind" => "git", "service" => "git-upload-pack"})

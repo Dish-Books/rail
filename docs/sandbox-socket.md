@@ -172,7 +172,7 @@ The runner pings every `ping_ms` (20 s), and reconnects with jittered backoff, 0
 ### Signing and git
 
 - The checkout's config has `gpg.format=ssh`, `gpg.ssh.program=rail-sign` and the ticket owner's identity. Rail signs only a commit or tag whose committer is the task's identity, with the owner's key, which never leaves Rail.
-- For a `git` channel, Rail runs `git upload-pack` or `git receive-pack` on the task's repo, and refuses any pushed ref but `refs/heads/<branch>`, `refs/rail/wip` and `refs/ci-receipts/*`.
+- For a `git` channel, Rail runs `git upload-pack` or `git receive-pack` on the task's repo, and refuses any pushed ref but `refs/heads/<branch>`, `refs/rail/wip` and `refs/ci-receipts/*`. A channel opened while Rail's disk has lost the repo waits for `Rail.Git.get_or_create_checkout/2` to make it again, holding what the runner sends unacked until git runs. When that fails, or git exits non-zero before writing anything, Rail sends an `ERR` pkt-line before closing, which git prints as `fatal: remote error: ...`.
 
 ## Rail's side
 

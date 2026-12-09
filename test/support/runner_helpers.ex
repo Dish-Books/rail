@@ -33,6 +33,12 @@ defmodule RailTest.RunnerHelpers do
   @doc "A git pkt-line holding `line`."
   def pkt_line(line), do: String.pad_leading(Integer.to_string(byte_size(line) + 4, 16), 4, "0") <> line
 
+  @doc "The message of git's `ERR` pkt-line `pkt`, its length checked."
+  def runner_git_error(<<size::binary-size(4), "ERR ", message::binary>> = pkt) do
+    if String.to_integer(size, 16) != byte_size(pkt), do: raise(ArgumentError, "pkt-line length #{size} is wrong")
+    String.trim_trailing(message, "\n")
+  end
+
   @doc "What `Rail.Tools.SandboxProxy` sent for channel `ch`, up to and including its end."
   def proxy_answer(ch, acc \\ []) do
     receive do
