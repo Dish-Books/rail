@@ -32,9 +32,11 @@ defmodule Rail.Issues.Workers.SyncIssueTest do
     {:ok, %Issue{owner_user_id: ^user_id}} = Issues.update_issue(issue, %{owner_user_id: user_id})
     [%Oban.Job{args: args}] = all_enqueued(worker: SyncIssue, args: %{issue_id: issue_id})
     Phoenix.PubSub.subscribe(Rail.PubSub, "issues")
+    Phoenix.PubSub.subscribe(Rail.PubSub, "attention")
 
     assert :ok = perform_job(SyncIssue, args)
     assert_receive {:issue_changed, ^issue_id}
+    assert_receive {:attention_changed, ^issue_id}
   end
 
   test "an issue that is gone needs no sync", %{issue: issue} do

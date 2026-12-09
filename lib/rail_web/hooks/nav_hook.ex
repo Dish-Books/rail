@@ -11,6 +11,7 @@ defmodule RailWeb.Hooks.NavHook do
   alias Rail.Users
 
   @support_recount_after 1_000
+  @attention_recount_after 1_000
 
   def on_mount(:default, _params, session, socket) do
     scope = socket.assigns.current_scope
@@ -20,18 +21,16 @@ defmodule RailWeb.Hooks.NavHook do
     if connected?(socket) and support_listener?(socket) and Users.can?(scope, :support, :view),
       do: Phoenix.PubSub.subscribe(Rail.PubSub, "support")
 
+    if connected?(socket) and attention_listener?(socket) and Users.can?(scope, :overview, :view),
+      do: Phoenix.PubSub.subscribe(Rail.PubSub, "attention")
+
     socket =
       socket
       |> assign(:theme, "dark")
       |> assign(:show_project_switcher, false)
       |> assign(:projects, projects)
-      |> assign(
-        :attention_count,
-        if(Users.can?(scope, :overview, :view),
-          do: Pipeline.count_attention(project_id: Scope.project_ids(scope), owner_user_id: scope.user.id),
-          else: 0
-        )
-      )
+      |> assign(:attention_count, count_attention(scope))
+      |> assign(:attention_recount_scheduled, false)
       |> assign(
         :triage_count,
         if(Users.can?(scope, :triage, :view),
@@ -48,6 +47,7 @@ defmodule RailWeb.Hooks.NavHook do
       |> attach_hook(:nav_handle_params, :handle_params, &handle_nav_params/3)
       |> attach_hook(:nav_handle_events, :handle_event, &handle_nav_events/3)
       |> attach_support_hook()
+      |> attach_attention_hook(scope)
 
     {:cont, socket}
   end
@@ -121,4 +121,37 @@ defmodule RailWeb.Hooks.NavHook do
   end
 
   defp handle_support_info(_message, socket), do: {:cont, socket}
+
+  defp count_attention(scope) do
+    if Users.can?(scope, :overview, :view),
+      do: Pipeline.count_attention(project_id: Scope.project_ids(scope), owner_user_id: scope.user.id),
+      else: 0
+  end
+
+  defp attention_listener?(socket), do: socket.view != RailWeb.OverviewLive
+
+  defp attach_attention_hook(socket, scope) do
+    if attention_listener?(socket) and Users.can?(scope, :overview, :view),
+      do: attach_hook(socket, :nav_attention, :handle_info, &handle_attention_info/2),
+      else: socket
+  end
+
+  defp handle_attention_info({:attention_changed, _id}, %{assigns: %{attention_recount_scheduled: true}} = socket),
+    do: {:halt, socket}
+
+  defp handle_attention_info({:attention_changed, _id}, socket) do
+    Process.send_after(self(), :nav_attention_recount, @attention_recount_after)
+    {:halt, assign(socket, :attention_recount_scheduled, true)}
+  end
+
+  defp handle_attention_info(:nav_attention_recount, socket) do
+    socket =
+      socket
+      |> assign(:attention_recount_scheduled, false)
+      |> assign(:attention_count, count_attention(socket.assigns.current_scope))
+
+    {:halt, socket}
+  end
+
+  defp handle_attention_info(_message, socket), do: {:cont, socket}
 end

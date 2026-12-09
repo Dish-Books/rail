@@ -37,6 +37,7 @@ defmodule Rail.Issues.Actions.SetIssueStatusTest do
     {:ok, parent} = Issues.create_issue(system_scope(), project, %{origin: :form, title: "Split me"})
     {:ok, child} = Issues.create_issue(system_scope(), project, %{origin: :form, title: "A part", parent: parent})
     Phoenix.PubSub.subscribe(Rail.PubSub, "issues")
+    Phoenix.PubSub.subscribe(Rail.PubSub, "attention")
 
     %{local_project: project, key: key, parent: parent, child: child}
   end
@@ -46,6 +47,7 @@ defmodule Rail.Issues.Actions.SetIssueStatusTest do
              Issues.set_issue_status(system_scope(), child, %{id: "todo", name: "Todo", state: :todo})
 
     refute_received {:issue_changed, ^child_id}
+    refute_received {:attention_changed, ^child_id}
   end
 
   test "two picks with the page's copy one behind both land", %{child: %{id: child_id} = child} do
@@ -121,6 +123,7 @@ defmodule Rail.Issues.Actions.SetIssueStatusTest do
 
     assert %Issue{state: :done, completed_at: %DateTime{}} = Repo.get!(Issue, child_id)
     assert_receive {:issue_changed, ^child_id}
+    assert_receive {:attention_changed, ^child_id}
     assert_enqueued(worker: AdvanceSplit, args: %{parent_task_id: parent_task_id})
     assert [_once] = all_enqueued(worker: IssueFinished, args: %{issue_id: child_id})
     refute_enqueued(worker: SyncIssue)

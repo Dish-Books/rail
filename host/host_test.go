@@ -44,8 +44,8 @@ func TestCreateStopDelete(t *testing.T) {
 		t.Fatal(env.owns)
 	}
 
-	if principals(t, "rail700") != "rail700\n" || !env.sys.group["rail700"] {
-		t.Fatal(principals(t, "rail700"), env.sys.group)
+	if principals(t, "rail700") != "rail700\n" || !env.sys.inGroup("rail700") {
+		t.Fatal(principals(t, "rail700"), env.sys.inGroup("rail700"))
 	}
 	if st, _ := os.Stat(filepath.Join(principalsDir, "rail700")); st.Mode().Perm() != 0o644 ||
 		!slices.Contains(env.owns, filepath.Join(principalsDir, "rail700.new")+" 0:0") {
@@ -95,7 +95,7 @@ func TestCreateStopDelete(t *testing.T) {
 	if len(env.h.st.Sandboxes) != 0 || len(env.sys.ran("dscl . -delete /Users/rail700")) != 1 {
 		t.Fatal(env.h.st.Sandboxes)
 	}
-	if _, err := os.Stat(filepath.Join(principalsDir, "rail700")); !os.IsNotExist(err) || env.sys.group["rail700"] {
+	if _, err := os.Stat(filepath.Join(principalsDir, "rail700")); !os.IsNotExist(err) || env.sys.inGroup("rail700") {
 		t.Fatal("principals or group membership kept", err)
 	}
 
