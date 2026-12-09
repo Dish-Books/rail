@@ -121,4 +121,5 @@ defmodule RailWeb.CoreComponents do
   defdelegate triage_ticket(assigns), to: Components.TriageTicket
   defdelegate triage_verdict(assigns), to: Components.TriageVerdict
   defdelegate up_next(assigns), to: Components.UpNext
+  defdelegate working_run(assigns), to: Components.WorkingRun
 end

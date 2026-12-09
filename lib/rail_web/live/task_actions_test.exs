@@ -137,11 +137,71 @@ defmodule RailWeb.Live.TaskActionsTest do
     {:ok, running} = Pipeline.update_run(lead_run, %{status: :running, stage_outcome: :in_progress})
     assert {:ok, view, _html} = live(log_in_user(conn, dan), ~p"/tasks/#{task.id}")
     refute has_element?(view, "#task-ready-for-review")
+    assert has_element?(view, "#task-actions #task-ready-waiting", "review_lead role running")
 
     {:ok, _done} = Pipeline.update_run(running, %{status: :finished, stage_outcome: :done})
     put_fix_plan(task, %{"version" => 1, "round" => 1, "plan" => "### What changes\n\nRename the heading."})
     assert {:ok, view, _html} = live(log_in_user(conn, dan), ~p"/tasks/#{task.id}")
     refute has_element?(view, "#task-ready-for-review")
+  end
+
+  test "a Demo Presenter still recording takes Ready for review's place, which comes back once it stops", %{
+    conn: conn,
+    project: project,
+    task: task,
+    dan: dan
+  } do
+    {:ok, demo} = Roles.get_role(project_id: project.id, stage: :demo)
+    {:ok, curator} = Roles.get_role(project_id: project.id, stage: :curator)
+    running = %{task_id: task.id, status: :running, started_at: DateTime.utc_now()}
+    {:ok, _reading} = Pipeline.create_run(Map.put(running, :role_id, curator.id))
+    {:ok, recording} = Pipeline.create_run(Map.put(running, :role_id, demo.id))
+
+    assert {:ok, view, _html} = live(log_in_user(conn, dan), ~p"/tasks/#{task.id}")
+    refute has_element?(view, "#task-ready-for-review")
+    assert has_element?(view, "#task-actions #task-ready-waiting[data-qa='working-run']", "demo role running")
+
+    {:ok, _done} = Pipeline.update_run(recording, %{status: :finished, stage_outcome: :done})
+
+    eventually(fn ->
+      assert has_element?(view, "#task-ready-for-review", "Ready for review")
+      refute has_element?(view, "#task-ready-waiting")
+    end)
+  end
+
+  test "a task at Finalize with no pull request offers no Ready for review and says why", %{
+    conn: conn,
+    task: task,
+    dan: dan
+  } do
+    {:ok, _no_pr} = Pipeline.update_task(task, %{pr_number: nil, pr_url: nil})
+
+    assert {:ok, view, _html} = live(log_in_user(conn, dan), ~p"/tasks/#{task.id}")
+    refute has_element?(view, "#task-ready-for-review")
+    refute has_element?(view, "#task-ready-waiting")
+    assert has_element?(view, "#task-actions #task-no-pull-request", "No pull request yet")
+  end
+
+  test "Ready for review from someone who disconnected GitHub says to connect it, with a link, and marks nothing", %{
+    conn: conn,
+    task: task,
+    dan: dan
+  } do
+    assert {:ok, view, _html} = live(log_in_user(conn, dan), ~p"/tasks/#{task.id}")
+    {:ok, unlinked} = dan |> Ecto.Changeset.change(github_id: nil) |> Repo.update()
+
+    view |> element("#task-ready-for-review") |> render_click()
+
+    assert has_element?(view, "#task-actions-error[role='alert']", "Connect GitHub to mark a task ready.")
+    assert has_element?(view, "#task-actions-error a[href='/settings/connected-accounts']", "Connected accounts")
+    assert has_element?(view, "#task-ready-for-review")
+    assert %Task{marked_ready_at: nil} = Repo.reload!(task)
+
+    {:ok, _linked} = unlinked |> Ecto.Changeset.change(github_id: "tat-relinked") |> Repo.update()
+    view |> element("#task-ready-for-review") |> render_click()
+
+    refute has_element?(view, "#task-actions-error")
+    refute has_element?(view, "#task-actions a[href='/settings/connected-accounts']")
   end
 
   test "Ready for review on a page that has not heard of the fix plan or the agent at work marks nothing", %{

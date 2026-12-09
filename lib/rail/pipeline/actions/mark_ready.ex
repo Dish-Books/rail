@@ -9,7 +9,6 @@ defmodule Rail.Pipeline.Actions.MarkReady do
   import Rail.Pipeline.Utils.BroadcastPipelineChanged
 
   alias Rail.Pipeline
-  alias Rail.Pipeline.Schemas.FixPlan
   alias Rail.Pipeline.Schemas.Task
   alias Rail.Pipeline.Workers.StartCurator
   alias Rail.Repo
@@ -26,8 +25,7 @@ defmodule Rail.Pipeline.Actions.MarkReady do
          true <- Scope.can_access_project?(scope, task.project_id) || {:error, :not_found},
          task = Repo.preload(task, [:issue, runs: :role]),
          :ok <- github_linked(scope),
-         :ok <- markable(task),
-         :ok <- settled(task) do
+         :ok <- Pipeline.check_mark_ready(task) do
       {:ok, _marked} =
         Repo.transaction(fn ->
           {marked, _rows} =
@@ -57,16 +55,4 @@ defmodule Rail.Pipeline.Actions.MarkReady do
   end
 
   defp github_linked(%Scope{system: true}), do: :ok
-
-  defp markable(%Task{stage: stage}) when stage != :finalize, do: {:error, {:invalid_stage, stage}}
-  defp markable(%Task{pr_number: nil}), do: {:error, :no_pull_request}
-  defp markable(%Task{}), do: :ok
-
-  defp settled(%Task{} = task) do
-    cond do
-      Task.running?(task) -> {:error, :stage_running}
-      match?(%FixPlan{approved_at: nil}, Pipeline.read_fix_plan(task)) -> {:error, :fix_plan_waiting}
-      true -> :ok
-    end
-  end
 end

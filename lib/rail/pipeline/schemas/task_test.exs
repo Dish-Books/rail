@@ -140,6 +140,28 @@ defmodule Rail.Pipeline.Schemas.TaskTest do
     assert Task.running?(%{task | runs: [reading]})
   end
 
+  test "running_run/1 skips the curator and names the earliest started of the runs in flight", %{task: task} do
+    {:ok, curator} = Roles.get_role(project_id: task.project_id, stage: :curator)
+    {:ok, demo} = Roles.get_role(project_id: task.project_id, stage: :demo)
+    {:ok, qa} = Roles.get_role(project_id: task.project_id, stage: :qa)
+    start = fn role, status, at -> %{task_id: task.id, role_id: role.id, status: status, started_at: at} end
+
+    {:ok, reading} = Pipeline.create_run(start.(curator, :running, ~U[2026-01-01 09:00:00Z]))
+    {:ok, %Run{id: recording_id}} = Pipeline.create_run(start.(demo, :running, ~U[2026-01-01 10:00:00Z]))
+    {:ok, _queued} = Pipeline.create_run(start.(qa, :waiting_for_resources, ~U[2026-01-01 11:00:00Z]))
+    {:ok, _finished} = Pipeline.create_run(start.(qa, :finished, ~U[2026-01-01 08:00:00Z]))
+
+    assert %Run{id: ^recording_id, role: %Role{stage: :demo}} = task |> Repo.preload(runs: :role) |> Task.running_run()
+
+    {:ok, %Run{id: tied_id}} = Pipeline.create_run(start.(qa, :running, ~U[2026-01-01 10:00:00Z]))
+    first_id = Enum.min([recording_id, tied_id])
+
+    assert %Run{id: ^first_id} = task |> Repo.preload(runs: :role) |> Task.running_run()
+
+    assert nil == Task.running_run(%{task | runs: [%{reading | role: curator}]})
+    assert nil == Task.running_run(task)
+  end
+
   test "plan_sent?/1 is true only at Plan with the first round sent and not approved, and false without rounds" do
     now = DateTime.utc_now()
     sent = %Round{number: 1, ready_at: now}

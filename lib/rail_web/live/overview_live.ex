@@ -243,9 +243,10 @@ defmodule RailWeb.OverviewLive do
 
   defp latest_stage_runs(runs) do
     for {task_id, [%Run{task: task} | _rest] = task_runs} <- Enum.group_by(runs, & &1.task_id),
-        %Run{} = run <- [Task.stage_run(%{task | runs: task_runs})],
+        task = %{task | runs: task_runs},
+        %Run{} = run <- [Task.stage_run(task)],
         into: %{},
-        do: {task_id, run}
+        do: {task_id, %{run | task: task}}
   end
 
   defp overview_path(assigns, changes) do
