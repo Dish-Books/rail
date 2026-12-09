@@ -122,6 +122,8 @@ Read the screens the ticket touches, but start from these facts rather than re-r
 
 **Learn the screens this ticket touches** and the ones next to them: how the layout, empty, loading and error states are handled today. A design that ignores the existing product is a redesign nobody asked for. Where another page already solves the same problem, use its pattern rather than a new one.
 
+**Look for the platform first.** Before you invent a control, use the modern-web-guidance skill to find the guides for the pattern it needs, such as a dialog, a popover, a menu or a form field. Rail's components in `lib/rail_web/components/` still come first. The guides shape what is new inside them.
+
 **Design to the acceptance criteria.** Every criterion must be visible in every option. That includes the negative case: the state that must not happen, or must stay distinguishable, needs a place on the screen.
 
 ### The three options

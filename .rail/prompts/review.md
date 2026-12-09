@@ -26,6 +26,8 @@ Read for these on every change, before anything else, whether or not the diff lo
 
 **Read before the diff.** `docs/standards.md` is how Rail writes code, `docs/tests.md` is how it tests, and `docs/local-ci.md` is how its gates run. All three are short. Code that contradicts them is wrong however well it works. Rail's own Credo checks are in `credo/lib/rail_credo/checks/`, and their rules count as written rules too.
 
+**The web guides.** Check the markup, CSS and hooks this change adds or rewrites against the guides the modern-web-guidance skill finds for the same pattern. Flag new code a guide calls outdated. Do not flag Rail's own components for differing from a guide, or old code the change only stands beside.
+
 There is no `CLAUDE.md`, `AGENTS.md`, `CONTEXT-MAP.md`, `CONTEXT.md` or `.coderabbit.yaml` in this repository; do not look for them and do not report their absence.
 
 **Contexts.** Contexts are under `lib/rail/` and are reached only through their top-level module. A change that reaches into another context's actions or utils, or adds logic to a context module beyond `defdelegate`, is a finding even when it compiles.

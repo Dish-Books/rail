@@ -2084,9 +2084,9 @@ defmodule RailWeb.TaskLiveTest do
     project: project
   } do
     {:ok, %Issue{id: sub_issue_id} = sub_issue} =
-      Issues.create_issue(system_scope(), project, %{title: "A piece of it", parent: issue})
+      Issues.create_issue(system_scope(), project, %{origin: :form, title: "A piece of it", parent: issue})
 
-    {:ok, blocker} = Issues.create_issue(system_scope(), project, %{title: "In its way"})
+    {:ok, blocker} = Issues.create_issue(system_scope(), project, %{origin: :form, title: "In its way"})
     assert :ok = Issues.block_issue(system_scope(), blocker, sub_issue)
     stub(Issues, :get_blockers, fn issues -> call_original(Issues, :get_blockers, [issues]) end)
     :ok = Issues.close_cycle_day(~D[2026-11-10])
