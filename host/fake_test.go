@@ -65,6 +65,12 @@ func (f *fakeSys) setHook(hook func(c Cmd, inner []string, dir string) ([]byte, 
 	f.hook = hook
 }
 
+func (f *fakeSys) inGroup(name string) bool {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.group[name]
+}
+
 func (f *fakeSys) ran(substr string) [][]string {
 	f.mu.Lock()
 	defer f.mu.Unlock()

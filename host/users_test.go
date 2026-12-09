@@ -26,7 +26,7 @@ func TestAddUser(t *testing.T) {
 		t.Fatal(env.sys.calls)
 	}
 	if len(env.sys.ran("IsHidden 1")) != 1 || len(env.sys.ran("dseditgroup -o checkmember -m rail702 admin")) != 1 ||
-		!env.sys.group["rail702"] {
+		!env.sys.inGroup("rail702") {
 		t.Fatal(env.sys.calls)
 	}
 	if st, _ := os.Stat(u.Home); st.Mode().Perm() != 0o700 {
