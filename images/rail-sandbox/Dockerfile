@@ -44,7 +44,6 @@ RUN groupadd -g 1000 rail && \
 
 ENV DISABLE_AUTOUPDATER=1
 
-# Google's modern-web-guidance Claude plugin, for Rail runs only; .rail/prompts name its skill.
 ARG MODERN_WEB_GUIDANCE_REF=583b65a74d801452949eee62242c1e432b804b1e
 RUN git init -q /opt/modern-web-guidance \
   && git -C /opt/modern-web-guidance fetch -q --depth 1 https://github.com/GoogleChrome/modern-web-guidance "${MODERN_WEB_GUIDANCE_REF}" \
