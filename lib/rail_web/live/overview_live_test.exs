@@ -474,6 +474,33 @@ defmodule RailWeb.OverviewLiveTest do
       refute has_element?(view, "#up-next-error")
     end
 
+    test "a task whose Demo Presenter still records offers no Finalize, names the agent, and offers it once it stops", %{
+      conn: conn,
+      roles: roles,
+      task_for: task_for
+    } do
+      %Task{id: task_id} = task = task_for.("Comments go as one round", %{stage: :finalize, pr_number: 151})
+      now = DateTime.utc_now()
+      done = %{role_id: roles[:review_lead].id, status: :finished, stage_outcome: :done, started_at: now}
+      {:ok, %Run{id: run_id}} = Pipeline.create_run(Map.put(done, :task_id, task_id))
+      recording = %{role_id: roles[:demo].id, task_id: task_id, status: :running, started_at: now}
+      {:ok, recording} = Pipeline.create_run(recording)
+
+      assert {:ok, view, _html} = live(conn, ~p"/")
+
+      refute has_element?(view, "#up-next-finalize-#{run_id}")
+      assert has_element?(view, "a#up-next-row-#{run_id}[href='/tasks/#{task_id}']", "review finished")
+      assert has_element?(view, "#up-next-row-#{run_id} #up-next-working-#{run_id}", "demo role running")
+
+      {:ok, _done} = Pipeline.update_run(recording, %{status: :finished, stage_outcome: :done})
+
+      assert has_element?(view, "#up-next-finalize-#{run_id}", "Finalize")
+      refute has_element?(view, "#up-next-working-#{run_id}")
+
+      view |> element("#up-next-finalize-#{run_id}") |> render_click()
+      assert %Task{marked_ready_at: %DateTime{}} = Repo.reload!(task)
+    end
+
     test "a Finalize on a task whose fix plan now waits marks nothing, and its row opens the plan", %{
       conn: conn,
       roles: roles,

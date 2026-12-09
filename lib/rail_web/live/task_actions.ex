@@ -8,8 +8,9 @@ defmodule RailWeb.Live.TaskActions do
   - a branch the default branch has moved past: Update, which merges it in as a round of its own;
   - a round QA skipped as changing nothing a person sees: Run QA anyway;
   - a pull request at Review or Finalize: a CodeRabbit review from the reader's GitHub account, with how many it has had;
-  - a review with nothing left to fix: Ready for review, then a tech lead's Approve and Merge, none of them while
-    the review agent works or its fix plan waits, and Approve and Merge not until the task's learnings are decided.
+  - a review with nothing left to fix: Ready for review when marking would take it, with the agent still at work in
+    its place, then a tech lead's Approve and Merge, not while the review agent works or its fix plan waits, nor
+    until the task's learnings are decided.
 
   A later round's plan is approved where it is read, beside it, so it is not here.
   """
@@ -36,6 +37,7 @@ defmodule RailWeb.Live.TaskActions do
       |> forget_other_task(assigns)
       |> assign(assigns)
       |> assign_new(:error, fn -> nil end)
+      |> assign_new(:show_connect_github, fn -> false end)
       |> assign_new(:merging, fn -> false end)
       |> assign_new(:approving, fn -> false end)
       |> assign_new(:approvals, fn -> [] end)
@@ -62,6 +64,13 @@ defmodule RailWeb.Live.TaskActions do
         class="text-xs text-red-600 dark:text-red-500"
       >
         {@error}
+        <.link
+          :if={@show_connect_github}
+          navigate={~p"/settings/connected-accounts"}
+          class="font-semibold underline underline-offset-2"
+        >
+          Connected accounts
+        </.link>
       </span>
 
       <.button
@@ -187,7 +196,7 @@ defmodule RailWeb.Live.TaskActions do
       </.button>
 
       <.button
-        :if={@state == :not_ready}
+        :if={@show_mark_ready}
         id="task-ready-for-review"
         variant="primary"
         phx-click="mark_ready"
@@ -196,6 +205,16 @@ defmodule RailWeb.Live.TaskActions do
       >
         <.icon name="pi-flag" class="size-4" />Ready for review
       </.button>
+
+      <.working_run :if={@working} id="task-ready-waiting" run={@working} />
+
+      <span
+        :if={@show_no_pull_request}
+        id="task-no-pull-request"
+        class="inline-flex items-center gap-1.5 whitespace-nowrap text-sm font-semibold text-slate-500 dark:text-slate-400"
+      >
+        <.icon name="pi-git-pull-request" class="size-4" />No pull request yet
+      </span>
 
       <span
         :if={@state in [:ready, :merging, :refused] and not @tech_lead}
@@ -321,6 +340,7 @@ defmodule RailWeb.Live.TaskActions do
       socket
       |> assign(:merging, true)
       |> assign(:error, nil)
+      |> assign(:show_connect_github, false)
       |> start_async(:merge, fn ->
         Rail.TaskSupervisor
         |> Elixir.Task.Supervisor.async_nolink(fn -> Pipeline.merge_task(scope, task) end)
@@ -339,6 +359,7 @@ defmodule RailWeb.Live.TaskActions do
       socket
       |> assign(:approving, true)
       |> assign(:error, nil)
+      |> assign(:show_connect_github, false)
       |> start_async(:approve, fn ->
         approval = Elixir.Task.Supervisor.async_nolink(Rail.TaskSupervisor, fn -> Pipeline.approve_task(scope, task) end)
         {task.id, Elixir.Task.yield(approval, :infinity)}
@@ -410,6 +431,7 @@ defmodule RailWeb.Live.TaskActions do
     socket
     |> assign(:approving, false)
     |> assign(:error, nil)
+    |> assign(:show_connect_github, false)
     |> assign(:approvals_task_id, nil)
     |> assign(:approvals, [])
     |> assign(:own_approval, nil)
@@ -421,10 +443,14 @@ defmodule RailWeb.Live.TaskActions do
     %{task: task, current_scope: scope} = socket.assigns
     tech_lead = Scope.tech_lead?(scope)
     state = if task.stage == :merged or (task.stage == :finalize and not revising?(task)), do: Task.finalize_state(task)
+    mark = if task.stage == :finalize and Task.finalize_state(task) == :not_ready, do: Pipeline.check_mark_ready(task)
 
     socket
     |> assign(:tech_lead, tech_lead)
     |> assign(:state, state)
+    |> assign(:show_mark_ready, mark == :ok)
+    |> assign(:working, if(mark == {:error, :stage_running}, do: Task.running_run(task)))
+    |> assign(:show_no_pull_request, mark == {:error, :no_pull_request})
     |> assign(:plan_run, plan_run(task))
     |> assign(:failed, failed_run(task))
     |> assign(:skipped, skipped_run(task))
@@ -562,12 +588,14 @@ defmodule RailWeb.Live.TaskActions do
 
   defp respond({:ok, _result}, socket) do
     send(self(), :task_changed)
-    {:noreply, assign(socket, :error, nil)}
+    socket = socket |> assign(:error, nil) |> assign(:show_connect_github, false)
+    {:noreply, socket}
   end
 
   defp respond({:error, reason}, socket) do
     send(self(), :task_changed)
-    {:noreply, assign(socket, :error, message(reason))}
+    socket = socket |> assign(:error, message(reason)) |> assign(:show_connect_github, reason == :github_not_linked)
+    {:noreply, socket}
   end
 
   defp gate(:ok), do: nil
@@ -601,6 +629,7 @@ defmodule RailWeb.Live.TaskActions do
   defp name(_nobody), do: "someone"
 
   defp message(:stage_running), do: "Something is still running on this task."
+  defp message(:github_not_linked), do: "Connect GitHub to mark a task ready."
   defp message(:not_authorized), do: "Only a tech lead can approve a plan."
   defp message(:not_found), do: "This task is not in a project you can open."
   defp message(:already_approved), do: "The plan is already approved."

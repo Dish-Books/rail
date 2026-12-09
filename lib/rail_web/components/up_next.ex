@@ -6,22 +6,22 @@ defmodule RailWeb.Components.UpNext do
   reading a ticket or answering a question, needs the task in front of them, so
   every entry is a way there. The one exception is a task whose review finished and
   that nobody has marked ready: marking it is one decision with nothing to read, so
-  its row carries a Finalize button that marks it. A fix plan not yet approved takes
-  the button away, as it takes Ready for review off the task page: a plan waiting on
-  approval is what the row opens, and one still being written leaves the row a way
-  to the task.
+  its row carries a Finalize button that marks it, shown only when marking would take
+  it. While another agent works on the task the row names that agent where the button
+  was, and with no pull request it says so. A fix plan not yet approved takes the
+  button away too: a plan waiting on approval is what the row opens, and one still
+  being written leaves the row a way to the task.
   """
   use RailWeb, :html
 
   import RailWeb.Utils.StageLabel
 
   alias Rail.Pipeline
-  alias Rail.Pipeline.Schemas.FixPlan
   alias Rail.Pipeline.Schemas.Question
   alias Rail.Pipeline.Schemas.Run
   alias Rail.Pipeline.Schemas.Task
 
-  attr :runs, :list, required: true
+  attr :runs, :list, required: true, doc: "waiting runs, each with its task's runs and their roles loaded"
   attr :blocked, :list, default: []
   attr :refusal, :map, default: nil
 
@@ -40,11 +40,16 @@ defmodule RailWeb.Components.UpNext do
           into: MapSet.new(),
           do: run.id
 
-    markable =
+    checks =
       for run <- assigns.runs,
-          finalizing?(run) and not match?(%FixPlan{approved_at: nil}, Pipeline.read_fix_plan(run.task)),
-          into: MapSet.new(),
-          do: run.id
+          finalizing?(run) and not MapSet.member?(fix_plans, run.id),
+          into: %{},
+          do: {run.id, Pipeline.check_mark_ready(run.task)}
+
+    markable = for {id, :ok} <- checks, into: MapSet.new(), do: id
+
+    held =
+      for {id, {:error, reason}} <- checks, reason in [:stage_running, :no_pull_request], into: %{}, do: {id, reason}
 
     featured = Enum.find(assigns.runs, &(not finalizing?(&1) or MapSet.member?(fix_plans, &1.id)))
 
@@ -56,6 +61,7 @@ defmodule RailWeb.Components.UpNext do
       |> assign(:fix_plans, fix_plans)
       |> assign(:approving, approving)
       |> assign(:markable, markable)
+      |> assign(:held, held)
       |> assign(:featured_icon, featured_icon(featured, fix_plans))
       |> assign(:refusal_line, assigns.refusal && refusal_line(assigns.refusal))
       |> assign(:show_connect_github, match?(%{reason: :github_not_linked}, assigns.refusal))
@@ -152,6 +158,8 @@ defmodule RailWeb.Components.UpNext do
         detail={detail(run, @picking, @fix_plans, @approving)}
         verb={verb(run, @picking, @fix_plans, @approving)}
         finalize={MapSet.member?(@markable, run.id)}
+        working={@held[run.id] == :stage_running && Task.running_run(run.task)}
+        no_pull_request={@held[run.id] == :no_pull_request}
       />
 
       <.link
@@ -205,6 +213,39 @@ defmodule RailWeb.Components.UpNext do
         <.icon name="pi-flag" class="size-3.5" />Finalize
       </.button>
     </div>
+    """
+  end
+
+  defp row(%{working: %Run{}} = assigns) do
+    ~H"""
+    <.link
+      navigate={@path}
+      id={"up-next-row-#{@run.id}"}
+      data-qa="up-next-row"
+      class="group flex items-center gap-4 rounded-xl border border-slate-200 dark:border-slate-700/70 bg-white dark:bg-slate-800/40 px-5 py-3.5 transition-colors hover:bg-slate-50 dark:hover:bg-slate-800/70 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-500"
+    >
+      <.row_text run={@run} detail={@detail} />
+      <.working_run id={"up-next-working-#{@run.id}"} run={@working} class="text-xs" />
+    </.link>
+    """
+  end
+
+  defp row(%{no_pull_request: true} = assigns) do
+    ~H"""
+    <.link
+      navigate={@path}
+      id={"up-next-row-#{@run.id}"}
+      data-qa="up-next-row"
+      class="group flex items-center gap-4 rounded-xl border border-slate-200 dark:border-slate-700/70 bg-white dark:bg-slate-800/40 px-5 py-3.5 transition-colors hover:bg-slate-50 dark:hover:bg-slate-800/70 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-500"
+    >
+      <.row_text run={@run} detail={@detail} />
+      <span
+        id={"up-next-no-pr-#{@run.id}"}
+        class="shrink-0 inline-flex items-center gap-1.5 whitespace-nowrap text-xs font-semibold text-slate-500 dark:text-slate-400"
+      >
+        <.icon name="pi-git-pull-request" class="size-4" />No pull request yet
+      </span>
+    </.link>
     """
   end
 

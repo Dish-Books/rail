@@ -176,13 +176,19 @@ defmodule Rail.Pipeline.Schemas.Task do
   def checkout_present?(%__MODULE__{}), do: false
 
   @doc """
-  True when any run on this task is executing, the curator's aside when roles are loaded: it changes nothing, so it
-  holds nothing back. Requires `runs` preloaded; without their `role` the curator's counts too.
+  The run in flight on `task` that holds it, the curator's aside, the first started when there are several, or nil.
+  Requires `runs` preloaded; without their `role` the curator's counts too.
   """
-  def running?(%__MODULE__{runs: runs}) when is_list(runs),
-    do: Enum.any?(runs, &(Run.running?(&1) and not match?(%Run{role: %Role{stage: :curator}}, &1)))
+  def running_run(%__MODULE__{runs: runs}) when is_list(runs) do
+    runs
+    |> Enum.filter(&(Run.running?(&1) and not match?(%Run{role: %Role{stage: :curator}}, &1)))
+    |> Enum.min_by(&{DateTime.to_unix(&1.started_at || &1.inserted_at, :microsecond), &1.id}, fn -> nil end)
+  end
 
-  def running?(%__MODULE__{}), do: false
+  def running_run(%__MODULE__{}), do: nil
+
+  @doc "True when any run but the curator's is in flight on `task`, as `running_run/1` finds it. Requires `runs`."
+  def running?(%__MODULE__{} = task), do: running_run(task) != nil
 
   @doc """
   True when `task` is at Plan with its first round sent to the tech leads and not approved, so the plan waits on

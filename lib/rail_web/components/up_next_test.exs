@@ -108,6 +108,7 @@ defmodule RailWeb.Components.UpNextTest do
 
   test "a task at Finalize nobody marked ready is a row whose Finalize button marks it", %{waiting: waiting} do
     finalize = %{waiting.(:finalize) | id: "run_finalize", task_id: "tsk_finalize"}
+    finalize = %{finalize | task: %{finalize.task | pr_number: 151, runs: []}}
     plan = waiting.(:plan)
 
     html = render_component(&UpNext.up_next/1, runs: [finalize, plan])
@@ -129,6 +130,39 @@ defmodule RailWeb.Components.UpNextTest do
     html = render_component(&UpNext.up_next/1, runs: [finalize])
     refute html =~ "up-next-featured"
     assert html =~ "up-next-finalize-row-run_finalize"
+  end
+
+  test "a task at Finalize an agent still works on names that agent where Finalize was, and the row opens the task", %{
+    waiting: waiting
+  } do
+    started = ~U[2026-01-01 11:00:00Z]
+    demo = %Run{id: "run_demo", status: :running, started_at: started, role: %Role{name: "Demo Presenter", stage: :demo}}
+    qa = %Run{id: "run_qa", status: :waiting_for_resources, started_at: ~U[2026-01-01 11:05:00Z], role: %Role{name: "QA"}}
+    finalize = %{waiting.(:finalize) | id: "run_finalize", task_id: "tsk_finalize"}
+    finalize = %{finalize | task: %{finalize.task | pr_number: 151, runs: [qa, demo]}}
+
+    html = (&UpNext.up_next/1) |> render_component(runs: [waiting.(:plan), finalize]) |> Floki.parse_fragment!()
+
+    assert [] = Floki.find(html, "button")
+    assert ["/tasks/tsk_finalize"] = html |> Floki.find("a#up-next-row-run_finalize") |> Floki.attribute("href")
+
+    assert html |> Floki.find("a#up-next-row-run_finalize #up-next-working-run_finalize") |> Floki.text() =~
+             "Demo Presenter running"
+
+    waiting_qa = %{finalize | task: %{finalize.task | runs: [%{qa | started_at: ~U[2026-01-01 10:55:00Z]}, demo]}}
+    html = (&UpNext.up_next/1) |> render_component(runs: [waiting.(:plan), waiting_qa]) |> Floki.parse_fragment!()
+
+    assert html |> Floki.find("#up-next-working-run_finalize") |> Floki.text() =~ "QA waiting for resources"
+  end
+
+  test "a task at Finalize with no pull request says so and offers no Finalize", %{waiting: waiting} do
+    finalize = %{waiting.(:finalize) | id: "run_finalize", task_id: "tsk_finalize"}
+
+    html = (&UpNext.up_next/1) |> render_component(runs: [waiting.(:plan), finalize]) |> Floki.parse_fragment!()
+
+    assert [] = Floki.find(html, "button")
+    assert ["/tasks/tsk_finalize"] = html |> Floki.find("a#up-next-row-run_finalize") |> Floki.attribute("href")
+    assert html |> Floki.find("#up-next-no-pr-run_finalize") |> Floki.text() =~ "No pull request yet"
   end
 
   test "the featured card names the task's step, Implement for an engineer run", %{waiting: waiting} do
@@ -546,7 +580,7 @@ defmodule RailWeb.Components.UpNextTest do
     assert [] = Floki.find(html, "button")
     assert 4 = html |> Floki.find("a[data-qa=up-next-row]") |> length()
 
-    saved = learnings_task(project, "UPN-1", :finalize)
+    saved = %{learnings_task(project, "UPN-1", :finalize) | pr_number: 151}
     on_exit(fn -> File.rm_rf(saved.scratch_path) end)
     lead = %{waiting.(:finalize) | role_id: "rol_lead", task: saved}
     put_fix_plan(saved, %{round: 1, findings: [], comments: [], plan: "p", covered_comments: 0})
