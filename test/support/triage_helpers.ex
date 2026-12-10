@@ -231,4 +231,49 @@ defmodule RailTest.TriageHelpers do
 
     user
   end
+
+  @spreadsheetml ~s(xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main")
+  @relationships ~s(xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships")
+
+  @doc """
+  Zips `parts`, `[{path, xml}]`, into the bytes of an .xlsx file.
+  """
+  def xlsx_zip(parts) do
+    files = Enum.map(parts, fn {name, xml} -> {String.to_charlist(name), xml} end)
+    {:ok, {_name, body}} = :zip.create(~c"book.xlsx", files, [:memory])
+    body
+  end
+
+  @doc """
+  The bytes of an .xlsx workbook of `sheets`, `[{name, worksheet_xml}]`, in order. Takes `:shared` and `:styles`
+  for those parts, `:workbook_pr` for markup inside the workbook, and `:absolute` to name sheets from the root.
+  """
+  def xlsx_workbook(sheets, opts \\ []) do
+    numbered = Enum.with_index(sheets, 1)
+
+    listed =
+      Enum.map_join(numbered, fn {{name, _xml}, n} -> ~s(<sheet name="#{name}" sheetId="#{n}" r:id="rId#{n}"/>) end)
+
+    targets =
+      Enum.map_join(numbered, fn {_sheet, n} ->
+        target = if opts[:absolute], do: "/xl/worksheets/sheet#{n}.xml", else: "worksheets/sheet#{n}.xml"
+        ~s(<Relationship Id="rId#{n}" Type="worksheet" Target="#{target}"/>)
+      end)
+
+    xlsx_zip(
+      [
+        {"xl/workbook.xml",
+         ~s(<?xml version="1.0" encoding="UTF-8" standalone="yes"?><workbook #{@spreadsheetml} #{@relationships}>) <>
+           ~s(#{opts[:workbook_pr]}<sheets>#{listed}</sheets></workbook>)},
+        {"xl/_rels/workbook.xml.rels", ~s(<Relationships>#{targets}</Relationships>)}
+      ] ++
+        Enum.map(numbered, fn {{_name, xml}, n} -> {"xl/worksheets/sheet#{n}.xml", xml} end) ++
+        for({part, xml} <- [sharedStrings: opts[:shared], styles: opts[:styles]], xml, do: {"xl/#{part}.xml", xml})
+    )
+  end
+
+  @doc """
+  A worksheet's XML around `rows`, the markup inside its `sheetData`.
+  """
+  def xlsx_sheet(rows), do: ~s(<worksheet #{@spreadsheetml}><sheetData>#{rows}</sheetData></worksheet>)
 end

@@ -10,7 +10,7 @@ defmodule Rail.Triage.Actions.GetTriageImage do
   alias Rail.Triage.Schemas.Thread
 
   @doc """
-  An image or video a message came with, by its Slack file id, downloaded from Slack once and
+  An image, video or spreadsheet a message came with, by its Slack file id, downloaded from Slack once and
   then kept in the thread's scratch. Returns `{:ok, mimetype, body}`. A message in a
   project the scope cannot see is not found.
   """

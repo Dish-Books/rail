@@ -74,7 +74,7 @@ defmodule Rail.Triage.Actions.HandleSlackEventTest do
            ] = Repo.all(from m in Message, where: m.thread_id == ^thread_id)
   end
 
-  test "of the files posted with a message only the images and videos are kept, and a withheld file is kept unread", %{
+  test "the images, videos and spreadsheets posted with a message are kept to read, and any other file by its name", %{
     workspace: workspace,
     channel: channel
   } do
@@ -103,7 +103,20 @@ defmodule Rail.Triage.Actions.HandleSlackEventTest do
                      "mimetype" => "application/pdf",
                      "url_private" => "https://files.slack.com/files-pri/T1-F_PDF/spec.pdf"
                    },
+                   %{
+                     "id" => "F_LIST",
+                     "name" => "Can't Compare Cost.xlsx",
+                     "mimetype" => "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                     "url_private" => "https://files.slack.com/files-pri/T1-F_LIST/list.xlsx"
+                   },
+                   %{
+                     "id" => "F_CSV",
+                     "name" => "items.csv",
+                     "mimetype" => "text/csv",
+                     "url_private" => "https://files.slack.com/files-pri/T1-F_CSV/items.csv"
+                   },
                    %{"id" => "F_HIDDEN", "file_access" => "check_file_info"},
+                   %{"id" => "F_GONE", "mode" => "tombstone"},
                    "not a file"
                  ]
                })
@@ -119,6 +132,18 @@ defmodule Rail.Triage.Actions.HandleSlackEventTest do
                    name: "approve.mov",
                    mimetype: "video/quicktime",
                    url: "https://files.slack.com/files-pri/T1-F_CLIP/approve.mov"
+                 },
+                 %Message.Image{external_id: "F_PDF", name: "spec.pdf", mimetype: "application/pdf", url: nil},
+                 %Message.Image{
+                   external_id: "F_LIST",
+                   name: "Can't Compare Cost.xlsx",
+                   mimetype: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                   url: "https://files.slack.com/files-pri/T1-F_LIST/list.xlsx"
+                 },
+                 %Message.Image{
+                   external_id: "F_CSV",
+                   mimetype: "text/csv",
+                   url: "https://files.slack.com/files-pri/T1-F_CSV/items.csv"
                  },
                  %Message.Image{external_id: "F_HIDDEN", name: nil, mimetype: nil, url: nil}
                ]

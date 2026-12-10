@@ -1,12 +1,15 @@
 defmodule RailWeb.Components.TriageImage do
   @moduledoc """
-  One image a Slack message came with, as a tile under its text that opens the
-  enlarged view. The browser says whether it loaded, through the ImageFallback hook.
-  A video plays in place instead.
+  One file a Slack message came with, as a tile under its text. An image opens the
+  enlarged view, and the browser says whether it loaded through the ImageFallback hook.
+  A video plays in place, and a spreadsheet downloads.
   """
   use RailWeb, :html
 
+  alias Rail.Triage.Schemas.Message
   alias Rail.Triage.Schemas.Message.Image
+
+  @spreadsheets Message.spreadsheet_mimetypes()
 
   attr :message_id, :string, required: true
   attr :image, Image, required: true
@@ -30,6 +33,27 @@ defmodule RailWeb.Components.TriageImage do
         {@image.name}
       </span>
     </div>
+    """
+  end
+
+  def triage_image(%{image: %Image{url: url, mimetype: mimetype}} = assigns)
+      when is_binary(url) and mimetype in @spreadsheets do
+    ~H"""
+    <a
+      id={"triage-image-#{@message_id}-#{@image.external_id}"}
+      data-qa="triage-image-spreadsheet"
+      href={~p"/triage/messages/#{@message_id}/images/#{@image.external_id}"}
+      download={@image.name}
+      title={"Download #{@image.name}"}
+      class="flex w-[118px] h-[86px] flex-col overflow-hidden rounded-lg border bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-700 hover:border-blue-400 dark:hover:border-blue-500 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-500"
+    >
+      <span class="flex flex-1 items-center justify-center bg-slate-100 dark:bg-slate-800">
+        <.icon name="pi-file-xls" class="size-6 text-emerald-700 dark:text-emerald-400" />
+      </span>
+      <span class="block truncate px-2 py-1 font-mono text-[10.5px] text-slate-500 dark:text-slate-400">
+        {@image.name}
+      </span>
+    </a>
     """
   end
 
@@ -86,6 +110,25 @@ defmodule RailWeb.Components.TriageImage do
           {@image.name}
         </span>
       </div>
+    </div>
+    """
+  end
+
+  def triage_image(%{image: %Image{name: name}} = assigns) when is_binary(name) do
+    ~H"""
+    <div
+      id={"triage-image-#{@message_id}-#{@image.external_id}"}
+      data-qa="triage-image-unreadable"
+      title={"Rail cannot read #{@image.name}."}
+      class="flex w-[118px] h-[86px] flex-col overflow-hidden rounded-lg border border-dashed border-slate-300 dark:border-slate-600"
+    >
+      <span class="flex flex-1 flex-col items-center justify-center gap-0.5 px-2 text-center">
+        <.icon name="pi-file" class="size-4.5 text-slate-500 dark:text-slate-400" />
+        <span class="text-[11px] leading-snug text-slate-600 dark:text-slate-300">Rail cannot read this file.</span>
+      </span>
+      <span class="block truncate px-2 py-1 font-mono text-[10.5px] text-slate-500 dark:text-slate-400">
+        {@image.name}
+      </span>
     </div>
     """
   end

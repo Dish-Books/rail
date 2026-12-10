@@ -157,6 +157,9 @@ defmodule Rail.Slack.Client do
     case Req.Response.get_header(response, "content-type") do
       ["image/" <> _subtype | _rest] -> {:ok, response.body}
       ["video/" <> _subtype | _rest] -> {:ok, response.body}
+      ["application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" <> _params | _rest] -> {:ok, response.body}
+      ["text/csv" <> _params | _rest] -> {:ok, response.body}
+      ["text/tab-separated-values" <> _params | _rest] -> {:ok, response.body}
       _not_media -> {:error, {:slack_error, :not_media}}
     end
   end

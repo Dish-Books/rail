@@ -14,6 +14,9 @@ defmodule RailTest.Helpers do
   defdelegate triage_bug(overrides \\ %{}), to: RailTest.TriageHelpers
   defdelegate triage_result(items, overrides \\ %{}), to: RailTest.TriageHelpers
   defdelegate slack_user(team_id, name \\ "Michael"), to: RailTest.TriageHelpers
+  defdelegate xlsx_zip(parts), to: RailTest.TriageHelpers
+  defdelegate xlsx_workbook(sheets, opts \\ []), to: RailTest.TriageHelpers
+  defdelegate xlsx_sheet(rows), to: RailTest.TriageHelpers
 
   defdelegate github_issue_json(overrides \\ %{}), to: RailTest.GithubHelpers
   defdelegate github_issue(project, attrs \\ %{}), to: RailTest.GithubHelpers

@@ -2,12 +2,20 @@ defmodule Rail.Triage.Schemas.Message do
   @moduledoc """
   One Slack message in a triaged thread, with what the last pass that read it
   said about it: which passages raised or changed which item, or why it needed
-  no response. It keeps the images and videos that came with the message, under `images`.
+  no response. It keeps the files that came with the message under `images`: the
+  images, videos and spreadsheets Rail can read, with where to fetch them, and the
+  name of any other file.
   """
   use Rail.Schema
 
   alias Rail.Triage.Schemas.Thread
   alias Rail.Users.Schemas.User
+
+  @spreadsheets [
+    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    "text/csv",
+    "text/tab-separated-values"
+  ]
 
   @primary_key {:id, UXID, autogenerate: true, prefix: "tms", monotonic: true}
   schema "triage_messages" do
@@ -60,6 +68,13 @@ defmodule Rail.Triage.Schemas.Message do
 
   def video?(%__MODULE__.Image{mimetype: "video/" <> _subtype}), do: true
   def video?(%__MODULE__.Image{}), do: false
+
+  def picture?(%__MODULE__.Image{url: url, mimetype: "image/" <> _subtype}) when is_binary(url), do: true
+  def picture?(%__MODULE__.Image{}), do: false
+
+  def spreadsheet?(%__MODULE__.Image{mimetype: mimetype}), do: mimetype in @spreadsheets
+
+  def spreadsheet_mimetypes, do: @spreadsheets
 
   @doc """
   Splits the text into `{text, item_position | nil}` runs, marking each passage

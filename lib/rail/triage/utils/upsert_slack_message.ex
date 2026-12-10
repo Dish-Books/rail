@@ -7,6 +7,7 @@ defmodule Rail.Triage.Utils.UpsertSlackMessage do
   alias Rail.Triage.Schemas.Message
   alias Rail.Triage.Schemas.Thread
 
+  @spreadsheets Message.spreadsheet_mimetypes()
   @restated [:author_external_id, :author_name, :from_bot, :text, :posted_at, :images, :updated_at]
 
   @doc """
@@ -41,10 +42,17 @@ defmodule Rail.Triage.Utils.UpsertSlackMessage do
                 %{"id" => id, "mimetype" => "video/" <> _subtype = mimetype} = file ->
                   [%{external_id: id, name: file["name"], mimetype: mimetype, url: file["url_private"]}]
 
+                %{"id" => id, "mimetype" => mimetype, "url_private" => url} = file
+                when mimetype in @spreadsheets ->
+                  [%{external_id: id, name: file["name"], mimetype: mimetype, url: url}]
+
                 %{"id" => id, "file_access" => "check_file_info"} ->
                   [%{external_id: id}]
 
-                _not_media ->
+                %{"id" => id, "name" => name} = file when is_binary(name) ->
+                  [%{external_id: id, name: name, mimetype: file["mimetype"]}]
+
+                _no_file ->
                   []
               end)
           })

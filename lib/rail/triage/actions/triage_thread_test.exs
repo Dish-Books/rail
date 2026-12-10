@@ -840,7 +840,12 @@ defmodule Rail.Triage.Actions.TriageThreadTest do
                  ~r/### 1790000100\.000200 · Priya · [^\n]+\n\nImage attached: #{Regex.escape(path)} \(button\.png\)\n/
 
         assert Enum.any?(argv, &(&1 =~ "never mark it as needing no response for having no text"))
-        assert Enum.any?(argv, &(&1 =~ "asks and reports nothing, in its text, its images or its videos"))
+
+        assert Enum.any?(
+                 argv,
+                 &(&1 =~ "asks and reports nothing, in its text, its images, its videos or its spreadsheets")
+               )
+
         File.write!(result_path, Jason.encode!(%{"items" => []}))
         {:ok, ""}
       end)
@@ -1057,6 +1062,81 @@ defmodule Rail.Triage.Actions.TriageThreadTest do
       assert :ok = Triage.triage_thread(thread)
       assert %Thread{error: nil, status: :waiting} = Repo.get!(Thread, thread_id)
       assert [%Item{key: "stuck-at-design"}] = Repo.all(from i in Item, where: i.thread_id == ^thread_id)
+    end
+
+    test "a spreadsheet reaches the pass as a CSV of each sheet, a CSV as itself, and a file Rail cannot read by its name",
+         %{workspace: workspace, channel: channel, thread: thread, result_path: result_path} do
+      xlsx =
+        xlsx_workbook([
+          {"Products",
+           xlsx_sheet(
+             ~s(<row r="1"><c r="A1" t="inlineStr"><is><t>Chicken Breast</t></is></c><c r="B1"><v>4.25</v></c></row>)
+           )}
+        ])
+
+      xlsx_type = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+
+      stub_slack(
+        users: %{"U_JUAN" => "Juan"},
+        files: %{
+          "/files-pri/T1-F_LIST/costs.xlsx" => {xlsx_type, xlsx},
+          "/files-pri/T1-F_BAD/broken.xlsx" => {xlsx_type, "not a workbook"},
+          "/files-pri/T1-F_CSV/items.csv" => {"text/csv", "item,cost\nLid,0.30\n"}
+        }
+      )
+
+      file = fn id, name, mimetype ->
+        %{
+          "id" => id,
+          "name" => name,
+          "mimetype" => mimetype,
+          "url_private" => "https://files.slack.com/files-pri/T1-#{id}/#{name}"
+        }
+      end
+
+      {:ok, thread} =
+        Triage.handle_slack_event(
+          workspace,
+          slack_message_event(channel, %{
+            "subtype" => "file_share",
+            "ts" => "1790000100.000200",
+            "thread_ts" => thread.external_id,
+            "user" => "U_JUAN",
+            "text" => "Here is the list of the products that are still showing CAN'T COMPARE COST",
+            "files" => [
+              file.("F_LIST", "costs.xlsx", xlsx_type),
+              file.("F_CSV", "items.csv", "text/csv"),
+              file.("F_BAD", "broken.xlsx", xlsx_type),
+              file.("F_GONE", "gone.xlsx", xlsx_type),
+              file.("F_PDF", "spec.pdf", "application/pdf")
+            ]
+          })
+        )
+
+      images = Path.join(Thread.scratch_path(thread), "images")
+      sheet = Path.join([images, "1790000100.000200-1-sheets", "1.csv"])
+
+      expect(Tools, :run_agent, fn _role, argv, _opts ->
+        read = thread |> Thread.scratch_path() |> Path.join("thread.md") |> File.read!()
+
+        assert read =~
+                 "CAN'T COMPARE COST\n\n" <>
+                   "Spreadsheet attached: #{Path.join(images, "1790000100.000200-1.xlsx")} (costs.xlsx). " <>
+                   "Each of its sheets, as CSV:\n- Products: #{sheet}\n" <>
+                   "Spreadsheet attached: #{Path.join(images, "1790000100.000200-2.csv")} (items.csv)\n" <>
+                   "Spreadsheet attached: #{Path.join(images, "1790000100.000200-3.xlsx")} (broken.xlsx), " <>
+                   "but Rail could not read its sheets.\n" <>
+                   "Spreadsheet attached, but Rail could not read it: gone.xlsx\n" <>
+                   "A file was attached that Rail cannot read: spec.pdf\n"
+
+        assert File.read!(sheet) == "Chicken Breast,4.25\n"
+        assert File.read!(Path.join(images, "1790000100.000200-2.csv")) == "item,cost\nLid,0.30\n"
+        assert Enum.any?(argv, &(&1 =~ "A spreadsheet is listed with a CSV of each of its sheets"))
+        File.write!(result_path, Jason.encode!(%{"items" => []}))
+        {:ok, ""}
+      end)
+
+      assert :ok = Triage.triage_thread(thread)
     end
 
     test "a file Slack withholds is named as an unread attachment", %{

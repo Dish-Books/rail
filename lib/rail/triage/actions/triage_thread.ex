@@ -15,6 +15,7 @@ defmodule Rail.Triage.Actions.TriageThread do
   import Ecto.Query
   import Rail.Triage.Utils.EnqueueTriage
   import Rail.Triage.Utils.ExtractVideoFrames
+  import Rail.Triage.Utils.ReadXlsxSheets
   import Rail.Triage.Utils.SettleThread
   import Rail.Triage.Utils.UpsertSlackMessage
 
@@ -35,6 +36,7 @@ defmodule Rail.Triage.Actions.TriageThread do
   alias Rail.Triage.Schemas.Thread
   alias Rail.Users.Schemas.User
 
+  @xlsx "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
   @stale_after_minutes 45
   @timeout to_timeout(minute: 30)
 
@@ -192,7 +194,11 @@ defmodule Rail.Triage.Actions.TriageThread do
         path = Path.join(dir, "#{name}.#{List.first(MIME.extensions(image.mimetype), "img")}")
         File.write!(path, body)
 
-        if Message.video?(image), do: video_file(path, image, Path.join(dir, "#{name}-frames")), else: {:ok, path, image}
+        cond do
+          Message.video?(image) -> video_file(path, image, Path.join(dir, "#{name}-frames"))
+          image.mimetype == @xlsx -> sheets_file(path, body, image, Path.join(dir, "#{name}-sheets"))
+          true -> {:ok, path, image}
+        end
 
       {:error, _unreadable} ->
         {:unreadable, image}
@@ -200,6 +206,27 @@ defmodule Rail.Triage.Actions.TriageThread do
   end
 
   defp image_file({%Message.Image{} = image, _n}, _message, _thread, _dir), do: {:unreadable, image}
+
+  defp sheets_file(path, body, %Message.Image{} = image, sheets_dir) do
+    case read_xlsx_sheets(body) do
+      {:ok, sheets} ->
+        File.mkdir_p!(sheets_dir)
+
+        written =
+          sheets
+          |> Enum.with_index(1)
+          |> Enum.map(fn {{sheet_name, csv}, n} ->
+            sheet_path = Path.join(sheets_dir, "#{n}.csv")
+            File.write!(sheet_path, csv)
+            {sheet_name, sheet_path}
+          end)
+
+        {:ok, path, image, {:sheets, written}}
+
+      {:error, :unreadable} ->
+        {:no_sheets, path, image}
+    end
+  end
 
   defp video_file(path, %Message.Image{} = image, frames_dir) do
     case extract_video_frames(path, frames_dir) do
@@ -299,7 +326,14 @@ defmodule Rail.Triage.Actions.TriageThread do
         attached =
           Enum.map(Map.fetch!(images, message.id), fn
             {:ok, path, image} ->
-              "Image attached: #{path} (#{image.name})"
+              "#{kind(image)} attached: #{path} (#{image.name})"
+
+            {:ok, path, image, {:sheets, sheets}} ->
+              listed = Enum.map_join(sheets, "\n", fn {sheet_name, sheet_path} -> "- #{sheet_name}: #{sheet_path}" end)
+              "Spreadsheet attached: #{path} (#{image.name}). Each of its sheets, as CSV:\n#{listed}"
+
+            {:no_sheets, path, image} ->
+              "Spreadsheet attached: #{path} (#{image.name}), but Rail could not read its sheets."
 
             {:ok, path, image, frames} ->
               listed = Enum.map_join(frames, "\n", fn {frame, at_ms} -> "- #{clock(at_ms)} #{frame}" end)
@@ -308,11 +342,11 @@ defmodule Rail.Triage.Actions.TriageThread do
             {:no_frames, path, image} ->
               "Video attached: #{path} (#{image.name}), but Rail could not take frames from it."
 
-            {:unreadable, %{mimetype: "video/" <> _subtype, name: name}} ->
-              "Video attached, but Rail could not read it: #{name}"
+            {:unreadable, %{url: url, name: name} = image} when is_binary(url) ->
+              "#{kind(image)} attached, but Rail could not read it: #{name}"
 
-            {:unreadable, %{mimetype: mimetype, name: name}} when is_binary(mimetype) ->
-              "Image attached, but Rail could not read it: #{name}"
+            {:unreadable, %{name: name}} when is_binary(name) ->
+              "A file was attached that Rail cannot read: #{name}"
 
             {:unreadable, _withheld} ->
               "A file was attached, but Rail could not read it."
@@ -324,6 +358,14 @@ defmodule Rail.Triage.Actions.TriageThread do
       end)
 
     "# #{Thread.link_label(thread)} in #{Thread.source_label(thread)}\n\n" <> Enum.join(lines, "\n")
+  end
+
+  defp kind(%Message.Image{} = image) do
+    cond do
+      Message.video?(image) -> "Video"
+      Message.spreadsheet?(image) -> "Spreadsheet"
+      true -> "Image"
+    end
   end
 
   defp clock(at_ms) do
@@ -389,7 +431,7 @@ defmodule Rail.Triage.Actions.TriageThread do
     dir = Thread.scratch_path(thread)
 
     String.trim("""
-    Triage the #{Thread.link_label(thread)} in #{Path.join(dir, "thread.md")}. Images attached to a message are listed under it in thread.md with their paths: open every one before you judge the message, because a screenshot is often the report itself. A video is listed with the frames Rail took from it: open every frame, in order, before you judge the message, because a screen recording is often the report itself, and read them as what the person did and saw; the frames carry no sound. Where thread.md says an attachment could not be read, the message still carried one, so never mark it as needing no response for having no text. Your working directory is a checkout of #{thread.project.name}'s default branch, and every path you read is under it.
+    Triage the #{Thread.link_label(thread)} in #{Path.join(dir, "thread.md")}. Images attached to a message are listed under it in thread.md with their paths: open every one before you judge the message, because a screenshot is often the report itself. A video is listed with the frames Rail took from it: open every frame, in order, before you judge the message, because a screen recording is often the report itself, and read them as what the person did and saw; the frames carry no sound. A spreadsheet is listed with a CSV of each of its sheets, or is a CSV itself: read every one before you judge the message, because a list sent as a file is often the report itself, and check each row it names. Where thread.md says an attachment could not be read, the message still carried one, so never mark it as needing no response for having no text. Your working directory is a checkout of #{thread.project.name}'s default branch, and every path you read is under it.
 
     Read #{Path.join(dir, "draft.json")}, the draft as it stands, with any edits a teammate made to the reply and the tickets, and #{Path.join(dir, "chat.md")}, your chat with the team so far, with the path of every picture a teammate attached under their message: open every one. When the chat ends with a teammate's message, do what it asks and answer it: change only what it asks, and keep every other item, verdict and field exactly as draft.json has it, evidence and assumptions included. When no message is waiting, read the thread and draft the reply and the tickets.
     #{forwarded(thread)}
@@ -436,7 +478,7 @@ defmodule Rail.Triage.Actions.TriageThread do
       ]
     }
 
-    - List every message from thread.md under `messages`. `needs_response` is false for a message that asks and reports nothing, in its text, its images or its videos, with the one-line `reason`.
+    - List every message from thread.md under `messages`. `needs_response` is false for a message that asks and reports nothing, in its text, its images, its videos or its spreadsheets, with the one-line `reason`.
     - `items` is the whole list. Restate every item draft.json marks open or ignored under its key, and leave out an open item only to drop it or to merge it into another. Never restate a closed item: anything new about one is a new item with a new key. Raise none for a thread that needs no response: `"items": []` is the right answer then.
     - `key` is your name for the item, lowercase with hyphens, and it stays the same across passes. That is what lets a later message widen or narrow an item rather than raise it twice.
     - `change` is `raised` for the message that first brought an item up, `widened` or `narrowed` when a later message changes its scope, and `added` for a new item raised later in the thread. `passage` is quoted verbatim from the message.

@@ -171,6 +171,20 @@ defmodule Rail.Slack.ClientTest do
       assert {:ok, "mov-bytes"} = Slack.download_file(workspace, url)
     end
 
+    test "hands back a spreadsheet's bytes, as an .xlsx, a CSV or a TSV", %{workspace: workspace, url: url} do
+      for content_type <- [
+            "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            "text/csv; charset=utf-8",
+            "text/tab-separated-values"
+          ] do
+        Req.Test.expect(Slack, fn conn ->
+          conn |> Plug.Conn.put_resp_content_type(content_type, nil) |> Plug.Conn.send_resp(200, "sheet-bytes")
+        end)
+
+        assert {:ok, "sheet-bytes"} = Slack.download_file(workspace, url)
+      end
+    end
+
     test "a page that is neither an image nor a video is an error, as Slack answers an app without files:read", %{
       workspace: workspace,
       url: url

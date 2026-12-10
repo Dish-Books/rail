@@ -51,6 +51,17 @@ defmodule Rail.Triage.Schemas.MessageTest do
     assert [{"abc d", 1}, {"ef", nil}] = Message.segments(message, items)
   end
 
+  test "a spreadsheet is an .xlsx, a CSV or a TSV, and a picture is an image Rail can fetch" do
+    for mimetype <- Message.spreadsheet_mimetypes() do
+      assert Message.spreadsheet?(%Message.Image{mimetype: mimetype})
+    end
+
+    refute Message.spreadsheet?(%Message.Image{mimetype: "application/vnd.ms-excel"})
+    assert Message.picture?(%Message.Image{mimetype: "image/png", url: "https://files.slack.com/f.png"})
+    refute Message.picture?(%Message.Image{mimetype: "image/png"})
+    refute Message.picture?(%Message.Image{mimetype: "text/csv", url: "https://files.slack.com/f.csv"})
+  end
+
   test "says whether a teammate posted it through Rail" do
     assert Message.via_rail?(%Message{sent_by_user_id: "usr_1"})
     refute Message.via_rail?(%Message{sent_by_user_id: nil})

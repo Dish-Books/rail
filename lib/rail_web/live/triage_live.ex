@@ -368,7 +368,7 @@ defmodule RailWeb.TriageLive do
       messages
       |> Enum.find(%Message{}, &(&1.id == message_id))
       |> Map.fetch!(:images)
-      |> Enum.filter(&(is_binary(&1.url) and not Message.video?(&1)))
+      |> Enum.filter(&Message.picture?/1)
 
     index = Enum.find_index(images, &(&1.external_id == file_id))
     index = if index && (index + step) in 0..(length(images) - 1)//1, do: index + step, else: index

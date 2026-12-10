@@ -766,6 +766,12 @@ defmodule RailWeb.TriageLiveTest do
               },
               %{"id" => "F_DOC", "name" => "notes.pdf", "mimetype" => "application/pdf"},
               %{
+                "id" => "F_SHEET",
+                "name" => "costs.xlsx",
+                "mimetype" => "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                "url_private" => "https://files.slack.com/files-pri/T1-F_SHEET/costs.xlsx"
+              },
+              %{
                 "id" => "F_CLIP",
                 "name" => "approve.mov",
                 "mimetype" => "video/quicktime",
@@ -822,12 +828,13 @@ defmodule RailWeb.TriageLiveTest do
                "triage-image-#{shots.id}-F_HIDDEN",
                "triage-image-#{shots.id}-F_TWO",
                "triage-image-#{shots.id}-F_THREE",
+               "triage-image-#{shots.id}-F_DOC",
+               "triage-image-#{shots.id}-F_SHEET",
                "triage-image-#{shots.id}-F_CLIP"
              ]
 
       assert has_element?(view, "#triage-image-#{shots.id}-F_ONE", "one.png")
       assert has_element?(view, "#triage-image-#{shots.id}-F_THREE", "three.png")
-      refute has_element?(view, "#triage-thread", "notes.pdf")
       assert has_element?(view, "#triage-message-#{single.id} #triage-image-#{single.id}-F_FOUR")
       refute has_element?(view, "#triage-images-#{first.id}")
       refute has_element?(view, "#triage-message-#{first.id} [data-qa='triage-image']")
@@ -887,6 +894,42 @@ defmodule RailWeb.TriageLiveTest do
       assert has_element?(view, "#triage-image-name", "three.png")
       render_hook(view, "step_image", %{"direction" => "next"})
       assert has_element?(view, "#triage-image-name", "three.png")
+    end
+
+    test "a spreadsheet is a named tile that downloads it from Rail and opens no enlarged view", %{
+      conn: conn,
+      thread: thread,
+      shots: shots
+    } do
+      {:ok, view, _html} = live(conn, ~p"/triage/#{thread.id}")
+      view |> element("#triage-panel-thread") |> render_click()
+      tile = "#triage-image-#{shots.id}-F_SHEET[data-qa='triage-image-spreadsheet']"
+
+      assert has_element?(
+               view,
+               ~s(a#{tile}[href="/triage/messages/#{shots.id}/images/F_SHEET"][download="costs.xlsx"][title="Download costs.xlsx"]),
+               "costs.xlsx"
+             )
+
+      refute has_element?(view, "#{tile} img")
+
+      render_hook(view, "open_image", %{"message_id" => shots.id, "file_id" => "F_SHEET"})
+      refute has_element?(view, "#triage-image-view")
+
+      view |> element("#triage-image-open-#{shots.id}-F_THREE") |> render_click()
+      render_hook(view, "step_image", %{"direction" => "next"})
+      assert has_element?(view, "#triage-image-name", "three.png")
+    end
+
+    test "a file Rail cannot read is named, says so, and opens nothing", %{conn: conn, thread: thread, shots: shots} do
+      {:ok, view, _html} = live(conn, ~p"/triage/#{thread.id}")
+      view |> element("#triage-panel-thread") |> render_click()
+      tile = "#triage-image-#{shots.id}-F_DOC[data-qa='triage-image-unreadable'][title='Rail cannot read notes.pdf.']"
+
+      assert has_element?(view, tile, "Rail cannot read this file.")
+      assert has_element?(view, tile, "notes.pdf")
+      refute has_element?(view, "#{tile} a")
+      refute has_element?(view, "#{tile} button")
     end
 
     test "a file Slack withheld is an unnamed placeholder that opens nothing", %{
