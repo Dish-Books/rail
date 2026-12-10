@@ -57,6 +57,11 @@ defmodule RailWeb.Utils.McpErrorResponse do
   defp message({:no_task, identifier}),
     do: "#{identifier} has no task in Rail: it was never started, or its task was cleaned up after merging."
 
+  defp message({:not_started, identifier}), do: "#{identifier} has no task in Rail: it was never started."
+
+  defp message({:task_not_found, id}),
+    do: "No task #{id} in a project you can open. Use its ticket's identifier, such as RAIL-12, or the task's link."
+
   defp message({:finding_not_found, identifier, key}),
     do: "#{identifier} has no finding #{key}. list_findings gives each finding's key."
 
