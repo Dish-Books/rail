@@ -1,0 +1,29 @@
+{
+  "spec": 5,
+  "tree": "958586f53819f59558a04903280f1a31ea46cebc",
+  "commit": "0b69c6c6f9940c601d3b87e906f8999931f75b1d",
+  "ran_at": "2026-12-10T23:30:23Z",
+  "ran_by": "paulo@dishbooks.com",
+  "tools": {
+    "elixir": "1.20.5",
+    "otp": "29",
+    "node": "26.14.0",
+    "pnpm": "12.26.0"
+  },
+  "gates": [
+    "compile",
+    "format",
+    "credo",
+    "deps.audit",
+    "sobelow",
+    "assets",
+    "tests",
+    "biome",
+    "credo_subproject",
+    "runner",
+    "host",
+    "chart"
+  ],
+  "base": null,
+  "unchanged": []
+}
