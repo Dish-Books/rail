@@ -51,6 +51,7 @@ defmodule RailWeb.Components.SupportMessage do
         <div class="flex-1 min-w-0 rounded-lg border border-slate-500 dark:border-slate-400 bg-white dark:bg-slate-900 focus-within:ring-1 focus-within:ring-blue-600 dark:focus-within:ring-blue-500 has-[textarea:disabled]:opacity-50">
           <textarea
             id="support-message-text"
+            data-external
             name={@form[:text].name}
             rows="2"
             disabled={!@linked}

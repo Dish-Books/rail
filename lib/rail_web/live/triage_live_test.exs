@@ -129,7 +129,7 @@ defmodule RailWeb.TriageLiveTest do
 
     assert has_element?(view, "#triage-source", "#rail-feedback · Priya Natarajan")
     assert has_element?(view, "#triage-thread-title", "Tasks stuck at Design, wait times in Up next")
-    assert has_element?(view, "#triage-reply", "Thanks Priya, we reproduced the first and filed both.")
+    assert has_element?(view, "#triage-reply[data-external]", "Thanks Priya, we reproduced the first and filed both.")
     assert has_element?(view, "#triage-reply-form", "Reply in Slack as Michael")
     assert has_element?(view, "#triage-reply-form", "Draft, not sent")
     assert has_element?(view, "#triage-tickets-line", "Tickets · 2 to create · 1 follow-up")

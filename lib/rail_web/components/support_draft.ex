@@ -183,6 +183,7 @@ defmodule RailWeb.Components.SupportDraft do
         </div>
         <textarea
           id="support-reply"
+          data-external
           name="conversation[reply_text]"
           rows="6"
           phx-debounce="400"

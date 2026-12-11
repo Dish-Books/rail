@@ -913,6 +913,8 @@ defmodule RailWeb.SupportLiveTest do
     assert has_element?(view, "#support-drafting")
     assert has_element?(view, ~s(#support-message-text[placeholder="Message Marta Kowalczyk in Intercom as Dana W."]))
     refute has_element?(view, "#support-message-text[disabled]")
+    assert has_element?(view, "#support-message-text[data-external]")
+    assert has_element?(view, "#support-reply[data-external]")
     refute has_element?(view, "#support-message-send[phx-disable-with]")
     assert has_element?(view, "#support-message-send .pi-paper-plane-tilt-bold")
 

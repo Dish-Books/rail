@@ -8,9 +8,39 @@ export const pageSaveButton = (target, doc) => {
   return page?.contains(target) ? doc.getElementById("save-project-button") : null;
 };
 
+export const submitsOnEnter = (event) =>
+  event.key === "Enter" &&
+  !(event.shiftKey || event.metaKey || event.ctrlKey || event.altKey) &&
+  !(event.isComposing || event.keyCode === 229) &&
+  !event.defaultPrevented &&
+  event.target?.tagName === "TEXTAREA" &&
+  !event.target.hasAttribute("data-external") &&
+  !event.target.readOnly &&
+  !event.target.disabled;
+
+export const enterSubmitTarget = (textarea, doc) => {
+  const pageSave = pageSaveButton(textarea, doc);
+  if (pageSave) return pageSave;
+
+  const button = formSubmitButton(textarea);
+  if (button) return button;
+
+  return textarea.form?.hasAttribute("phx-submit") ? textarea.form : null;
+};
+
 export const Shortcuts = {
   mounted() {
     this.handleKeyDown = (e) => {
+      if (submitsOnEnter(e)) {
+        const target = enterSubmitTarget(e.target, document);
+        if (!target) return;
+
+        e.preventDefault();
+        if (target.tagName === "FORM") target.requestSubmit();
+        else target.click();
+        return;
+      }
+
       const isInput = e.target.matches("input, textarea, select, [contenteditable='true']");
 
       if ((e.metaKey || e.ctrlKey) && (e.key === "n" || e.key === "N")) {

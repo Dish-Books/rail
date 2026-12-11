@@ -120,6 +120,7 @@ defmodule RailWeb.Components.TriageReply do
         </div>
         <textarea
           id="triage-reply"
+          data-external
           name="thread[reply_text]"
           rows="4"
           phx-debounce="400"
