@@ -172,21 +172,24 @@ defmodule Rail.Tools.Schemas.BackendTest do
                Backend.calculate_standing(later, "claude-opus-5-5", now).standing
     end
 
-    test "a nearly spent 5-hour window holds an account below one with room in both", %{account: account, now: now} do
-      tight = account.([{"Session", 10.0, 4}, {"Weekly", 95.0, 100}])
-      roomy = account.([{"5-Hour", 70.0, 3}, {"Weekly", 50.0, 72}])
+    test "the 5-hour window the probe reads is left out, even spent, since not every account has one", %{
+      account: account,
+      now: now
+    } do
+      session_spent = account.([{"Session", 0.0, 4}, {"5-Hour", 2.0, 4}, {"Weekly", 95.0, 100}])
+      roomy = account.([{"Session", 100.0, 3}, {"Weekly", 50.0, 72}])
 
-      assert %{standing: tight_standing, tightest: %{kind: :five_hour, label: "5-hour"}} =
-               Backend.calculate_standing(tight, "claude-opus-5-5", now)
+      assert %{used_up: [], tightest: %{kind: :weekly}} =
+               spent_standing = Backend.calculate_standing(session_spent, "claude-opus-5-5", now)
 
-      assert Backend.calculate_standing(roomy, "claude-opus-5-5", now).standing > tight_standing
+      assert spent_standing.standing > Backend.calculate_standing(roomy, "claude-opus-5-5", now).standing
     end
 
     test "a window at 0% leaves the account used up until its last spent window resets", %{account: account, now: now} do
-      spent = account.([{"Session", 0.0, 2}, {"Weekly", 0.0, 30}])
+      spent = account.([{"Weekly · Opus 5.5", 0.0, 2}, {"Weekly", 0.0, 30}])
       weekly_reset = DateTime.shift(now, hour: 30)
 
-      assert %{standing: +0.0, used_up: [%{kind: :five_hour}, %{kind: :weekly}], resets_at: ^weekly_reset} =
+      assert %{standing: +0.0, used_up: [%{kind: :model_weekly}, %{kind: :weekly}], resets_at: ^weekly_reset} =
                Backend.calculate_standing(spent, "claude-opus-5-5", now)
     end
 
@@ -221,7 +224,7 @@ defmodule Rail.Tools.Schemas.BackendTest do
     end
 
     test "a window whose reset has passed counts as fresh without a refresh", %{account: account, now: now} do
-      reset = account.([{"Session", 0.0, -1}])
+      reset = account.([{"Weekly", 0.0, -1}])
 
       assert %{used_up: [], standing: 100.0, tightest: %{remaining_percent: 100.0}} =
                Backend.calculate_standing(reset, "claude-opus-5-5", now)
@@ -244,7 +247,7 @@ defmodule Rail.Tools.Schemas.BackendTest do
       assert %{standing: 100.0, tightest: nil, used_up: [], resets_at: nil} =
                Backend.calculate_standing(%Backend{usage: []}, "claude-opus-5-5", now)
 
-      odd = account.([{"Session", nil, 2}, {"Extra usage", 0.0, 2}, {"Weekly", 50.0, nil}])
+      odd = account.([{"Weekly", nil, 2}, {"Extra usage", 0.0, 2}, {"Weekly", 50.0, nil}])
       assert %{standing: 50.0, used_up: []} = Backend.calculate_standing(odd, "claude-opus-5-5", now)
     end
 

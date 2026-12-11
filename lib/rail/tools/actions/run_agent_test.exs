@@ -263,7 +263,7 @@ defmodule Rail.Tools.Actions.RunAgentTest do
     later = DateTime.utc_now() |> DateTime.shift(day: 3) |> DateTime.truncate(:second)
     Repo.delete!(backend)
     _first = account.(role.model, [{"Weekly", 0.0, later}], %{})
-    _second = account.(role.model, [{"Session", 0.0, soon}], %{})
+    _second = role.model |> account.([], %{}) |> Backend.used_up_changeset("five_hour", soon) |> Repo.update!()
 
     assert {:error, {:waiting_for_usage, ^soon}} = Tools.run_agent(role, [], cd: dir, timeout: 5_000)
   end

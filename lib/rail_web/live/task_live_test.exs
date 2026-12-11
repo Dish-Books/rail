@@ -407,7 +407,12 @@ defmodule RailWeb.TaskLiveTest do
         models: [%{id: model}]
       })
 
-    session = %{"label" => "Session", "remaining_percent" => 0.0, "resets_at" => DateTime.to_iso8601(reset)}
+    session = %{
+      "label" => "Session",
+      "remaining_percent" => 0.0,
+      "resets_at" => DateTime.to_iso8601(reset),
+      "hit" => true
+    }
 
     account =
       account
@@ -453,7 +458,12 @@ defmodule RailWeb.TaskLiveTest do
     {:ok, account} =
       Tools.create_backend(system_scope(), %{name: :claude, executable_path: "/usr/bin/true", models: [%{id: model}]})
 
-    session = %{"label" => "Session", "remaining_percent" => 0.0, "resets_at" => DateTime.to_iso8601(reset)}
+    session = %{
+      "label" => "Session",
+      "remaining_percent" => 0.0,
+      "resets_at" => DateTime.to_iso8601(reset),
+      "hit" => true
+    }
 
     account
     |> Backend.usage_changeset(%{

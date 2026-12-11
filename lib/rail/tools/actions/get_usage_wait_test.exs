@@ -87,7 +87,13 @@ defmodule Rail.Tools.Actions.GetUsageWaitTest do
     run: run
   } do
     %{id: weekly_id} = ready_backend.([{"Weekly", 0.0, 30}], %{label: "work"})
-    %{id: session_id} = ready_backend.([{"Session", 0.0, 2}, {"Weekly", 40.0, 50}], %{label: "max-2"})
+
+    %{id: session_id} =
+      [{"Weekly", 40.0, 50}]
+      |> ready_backend.(%{label: "max-2"})
+      |> Backend.used_up_changeset("five_hour", at.(2))
+      |> Repo.update!()
+
     %{id: ops_id} = ready_backend.([], %{label: "ops", status: :signed_out})
     soonest = at.(2)
 

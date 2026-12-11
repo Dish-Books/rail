@@ -1072,7 +1072,7 @@ defmodule RailWeb.Live.RunConversationTest do
       soon: soon,
       later: later
     } do
-      max = signed_in.(model, [{"Session", 0.0, soon}], %{label: "max-2"})
+      max = model |> signed_in.([], %{label: "max-2"}) |> Backend.used_up_changeset("five_hour", soon) |> Repo.update!()
       work = signed_in.(model, [{"Weekly", 0.0, later}], %{label: "work"})
       ops = signed_in.(model, [], %{label: "ops", status: :signed_out})
       _roomy = signed_in.(model, [{"Weekly", 15.0, later}], %{label: "roomy"})

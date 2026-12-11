@@ -42,7 +42,12 @@ defmodule Rail.Tools.Actions.StartAfterUsageResetTest do
             name: "Session",
             details: %{
               "windows" => [
-                %{"label" => "Session", "remaining_percent" => 0.0, "resets_at" => DateTime.to_iso8601(reset)}
+                %{
+                  "label" => "Session",
+                  "remaining_percent" => 0.0,
+                  "resets_at" => DateTime.to_iso8601(reset),
+                  "hit" => true
+                }
               ]
             }
           }

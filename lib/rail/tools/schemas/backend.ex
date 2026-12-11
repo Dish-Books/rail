@@ -10,6 +10,7 @@ defmodule Rail.Tools.Schemas.Backend do
 
   @names [:claude]
   @statuses [:not_configured, :signed_out, :unavailable, :ready]
+  @session_labels ["Session", "5-Hour"]
 
   @primary_key {:id, UXID, autogenerate: true, prefix: "bkd"}
   schema "backends" do
@@ -112,10 +113,12 @@ defmodule Rail.Tools.Schemas.Backend do
   How much room `backend` has for a new conversation on `model`, read from the
   usage its last probe stored.
 
-  Each of the 5-hour, weekly and model's weekly windows is measured as its
-  percent left over the fraction of its length still to run, so a window about
-  to reset stands higher than one that must last for days. The account stands
-  at its tightest window, and at 0 while any window is used up. Returns its
+  Each of the weekly and model's weekly windows is measured as its percent left
+  over the fraction of its length still to run, so a window about to reset
+  stands higher than one that must last for days. The 5-hour window the probe
+  reads is left out, since not every account has one, and it counts only once a
+  turn has hit it, as used up until it resets. The account stands at its
+  tightest window, and at 0 while any window is used up. Returns its
   `standing`, its `tightest` window, the windows `used_up` and when the last of
   those `resets_at`. A window whose reset has passed counts as fresh.
   """
@@ -123,6 +126,7 @@ defmodule Rail.Tools.Schemas.Backend do
     windows =
       for %{details: details} <- usage || [],
           window <- windows(details),
+          counted?(window),
           measured = measure_window(window, model, now),
           is_map(measured),
           do: measured
@@ -174,7 +178,13 @@ defmodule Rail.Tools.Schemas.Backend do
   """
   def used_up_changeset(%__MODULE__{usage: usage} = backend, type, resets_at) do
     label = if type == "five_hour", do: "Session", else: "Weekly"
-    window = %{"label" => label, "remaining_percent" => 0.0, "resets_at" => resets_at && DateTime.to_iso8601(resets_at)}
+
+    window = %{
+      "label" => label,
+      "remaining_percent" => 0.0,
+      "resets_at" => resets_at && DateTime.to_iso8601(resets_at),
+      "hit" => true
+    }
 
     groups = Enum.map(usage || [], &%{name: &1.name, count: &1.count, details: &1.details})
 
@@ -202,6 +212,9 @@ defmodule Rail.Tools.Schemas.Backend do
   defp windows(%{"remaining_percent" => percent} = window) when is_number(percent), do: [window]
   defp windows(_unmeasured), do: []
 
+  defp counted?(%{"label" => label} = window) when label in @session_labels, do: window["hit"] == true
+  defp counted?(_window), do: true
+
   defp measure_window(%{"label" => label, "remaining_percent" => percent} = window, model, now)
        when is_binary(label) and is_number(percent) do
     with {kind, display, hours} <- window_kind(label, model) do
@@ -219,7 +232,7 @@ defmodule Rail.Tools.Schemas.Backend do
 
   defp measure_window(_window, _model, _now), do: nil
 
-  defp window_kind(label, _model) when label in ["Session", "5-Hour"], do: {:five_hour, "5-hour", 5}
+  defp window_kind(label, _model) when label in @session_labels, do: {:five_hour, "5-hour", 5}
   defp window_kind("Weekly", _model), do: {:weekly, "Weekly", 168}
 
   defp window_kind("Weekly · " <> model_name = label, model) when is_binary(model) do

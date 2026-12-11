@@ -329,16 +329,16 @@ defmodule Rail.Tools.Actions.StartOsProcessTest do
       refute later.id == soon_id
     end
 
-    test "an account nearly out of its 5-hour window gets no new turn while another has room in both", %{
+    test "the 5-hour window the probe reads plays no part in which account a turn goes to", %{
       ready_backend: ready_backend,
       at: at,
       model: model,
       run: run
     } do
-      _tight = ready_backend.(model, [{"Session", 10.0, at.(4)}, {"Weekly", 95.0, at.(100)}], %{})
-      %{id: roomy_id} = ready_backend.(model, [{"Session", 70.0, at.(3)}, {"Weekly", 50.0, at.(72)}], %{})
+      %{id: unlimited_id} = ready_backend.(model, [{"Session", 2.0, at.(4)}, {"Weekly", 95.0, at.(100)}], %{})
+      _session_roomy = ready_backend.(model, [{"Session", 100.0, at.(3)}, {"Weekly", 50.0, at.(72)}], %{})
 
-      assert {:ok, %OsProcess{backend_id: ^roomy_id}} = Tools.start_os_process(run, ["2"])
+      assert {:ok, %OsProcess{backend_id: ^unlimited_id}} = Tools.start_os_process(run, ["2"])
     end
 
     test "four turns started together on two identical accounts split two and two", %{
@@ -433,7 +433,7 @@ defmodule Rail.Tools.Actions.StartOsProcessTest do
     } do
       soonest = at.(2)
       _weekly = ready_backend.(model, [{"Weekly", 0.0, at.(30)}], %{})
-      _session = ready_backend.(model, [{"Session", 0.0, soonest}], %{})
+      _session = model |> ready_backend.([], %{}) |> Backend.used_up_changeset("five_hour", soonest) |> Repo.update!()
       _signed_out = ready_backend.(model, [], %{status: :signed_out})
 
       assert {:ok,
