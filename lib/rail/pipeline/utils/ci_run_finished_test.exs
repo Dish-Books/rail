@@ -224,4 +224,21 @@ defmodule Rail.Pipeline.Utils.CiRunFinishedTest do
 
     assert %Run{stage_outcome: :done, error: nil} = ci_run_finished(settled.(0), ios)
   end
+
+  test "a pass while a message waits pushes, and leaves review to the turn that answers it", %{
+    task: task,
+    ci: ci,
+    settled: settled
+  } do
+    ci.(:web, %{exit_code: 0})
+    ios = ci.(:ios, %{exit_code: 0})
+    {:ok, _task} = Pipeline.update_task(task, %{pr_number: 7})
+    expect(Git, :push_branch, fn _scope, _task, _os_process -> :ok end)
+    reject(&Pipeline.send_to_next_stage/1)
+
+    waiting = %{settled.(0) | review_on_ci_pass: true, pending_chat: "Fix a couple of files too."}
+
+    assert %Run{stage_outcome: :in_progress, review_on_ci_pass: true, error: nil} = ci_run_finished(waiting, ios)
+    assert Enum.any?(Pipeline.list_run_events(waiting), &(&1.line =~ "goes to Review once the engineer"))
+  end
 end

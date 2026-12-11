@@ -107,6 +107,18 @@ defmodule Rail.Pipeline.Utils.EngineerRunFinishedTest do
     assert %Run{id: ^run_id, stage_outcome: :done} = engineer_run_finished(run, [])
   end
 
+  test "a first-round turn after work that passed CI while a message waited goes to review as it stands", %{
+    task: task,
+    run: %Run{id: run_id} = run
+  } do
+    {:ok, _first} = Pipeline.create_round(task)
+    stub(Git, :branch_unpushed?, fn _path -> false end)
+    stub(Git, :checkout_dirty?, fn _path -> false end)
+    expect(Pipeline, :send_to_next_stage, fn %Run{id: ^run_id} = run -> {:ok, %{run | stage_outcome: :done}} end)
+
+    assert %Run{id: ^run_id, stage_outcome: :done} = engineer_run_finished(%{run | review_on_ci_pass: true}, [])
+  end
+
   test "a later round with a message queued leaves the stage open", %{task: task, run: run} do
     {:ok, _first} = Pipeline.create_round(task)
     {:ok, _second} = Pipeline.create_round(task)

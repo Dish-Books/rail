@@ -1333,12 +1333,12 @@ defmodule Rail.Pipeline.Actions.RunFinishedTest do
                Pipeline.list_run_events(run)
     end
 
-    test "a human asked for, with a message queued meanwhile, sends the engineer that instead", %{
+    test "a human asked for, with a message queued meanwhile, sends the engineer that, then review once answered", %{
       task: task,
       exited: exited,
       ci: ci
     } do
-      {_run, os_process} = exited.(:engineer, %{review_on_ci_pass: true, pending_chat: "Rename the filter too"})
+      {run, os_process} = exited.(:engineer, %{review_on_ci_pass: true, pending_chat: "Rename the filter too"})
       os_process = os_process |> OsProcess.changeset(ci) |> Repo.update!()
       test_pid = self()
 
@@ -1347,12 +1347,33 @@ defmodule Rail.Pipeline.Actions.RunFinishedTest do
         {:ok, %OsProcess{run: spawned}}
       end)
 
-      assert {:ok, %Run{review_on_ci_pass: false}} =
+      assert {:ok, %Run{stage_outcome: :in_progress, review_on_ci_pass: true}} =
                Pipeline.run_finished(os_process, %{exit_code: 0}, async: false)
 
       assert %Task{stage: :engineer} = Repo.reload!(task)
       assert_received {:dispatched, prompt}
       assert prompt =~ "Rename the filter too"
+
+      {:ok, answered} =
+        %OsProcess{}
+        |> OsProcess.changeset(%{
+          run_id: run.id,
+          task_id: run.task_id,
+          stream_path: "/tmp/run_finished/#{run.id}-answer.ndjson",
+          status: :running,
+          started_at: DateTime.utc_now()
+        })
+        |> Repo.insert()
+
+      expect(Tools, :start_os_process, 2, fn spawned, _argv ->
+        send(test_pid, {:spawned, Repo.preload(spawned, :role, force: true).role.stage})
+        {:ok, %OsProcess{run: spawned}}
+      end)
+
+      assert {:ok, %Run{stage_outcome: :done}} = Pipeline.run_finished(answered, %{exit_code: 0})
+      assert %Task{stage: :review} = Repo.reload!(task)
+      assert_received {:spawned, :qa}
+      assert_received {:spawned, :review}
     end
   end
 

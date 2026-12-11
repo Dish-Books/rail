@@ -4,7 +4,8 @@ defmodule Rail.Pipeline.Utils.CiRunFinished do
 
   Each platform's CI runs at once, so the run waits until the last of them exits, and only a pass on every platform
   counts. A pass is what lets the branch be pushed, and a commit that asked for review
-  then gets it: the engineer's work goes on to the next stage. A failure goes back to the
+  then gets it: the engineer's work goes on to the next stage. A message sent while CI ran comes first: the stage
+  stays open with review still asked for, and the turn that answers it sends the work on. A failure goes back to the
   engineer with the output that says why, until it has failed three times in a
   row with nobody stepping in; then it waits for a person. A platform whose CI lost its sandbox before it finished,
   with nobody stopping it, runs again on the same commit, once in a row.
@@ -108,10 +109,18 @@ defmodule Rail.Pipeline.Utils.CiRunFinished do
 
   defp settle(%Run{exit_code: 0, task: %Task{} = task} = run, %OsProcess{} = os_process, []) do
     case Git.push_branch(Scope.for_system(), task, os_process) do
+      :ok when run.review_on_ci_pass and is_binary(run.pending_chat) ->
+        Pipeline.append_run_events(run.id, nil, [
+          "[rail] CI passed and the branch is pushed. It goes to Review once the engineer has answered the message " <>
+            "sent while CI ran."
+        ])
+
+        %{update(run, %{ci_failure_streak: 0, error: nil}) | task: open_pull_request(task, run)}
+
       :ok ->
         attrs = %{ci_failure_streak: 0, error: nil, review_on_ci_pass: false, stage_outcome: :done}
         pushed = %{update(run, attrs) | task: open_pull_request(task, run)}
-        if review?(run), do: review(pushed), else: pushed
+        if run.review_on_ci_pass, do: review(pushed), else: pushed
 
       {:error, reason} ->
         update(run, %{
@@ -164,8 +173,6 @@ defmodule Rail.Pipeline.Utils.CiRunFinished do
         update(briefed, %{status: :finished, error: "Dispatch is off, so the engineer was not resumed."})
     end
   end
-
-  defp review?(%Run{review_on_ci_pass: review?, pending_chat: queued}), do: review? and is_nil(queued)
 
   defp review(%Run{} = pushed) do
     case Pipeline.send_to_next_stage(pushed) do

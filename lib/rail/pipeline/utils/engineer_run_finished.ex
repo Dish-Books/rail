@@ -6,7 +6,8 @@ defmodule Rail.Pipeline.Utils.EngineerRunFinished do
   handed over: Rail sends it through CI where the project has it, pushes it, and sends it on to the next stage. A later
   round whose plan changes no code, such as one that only retakes the screens, has nothing to commit, so a turn
   that leaves it clean and pushed sends it to Review as a CI pass does, running CI first where HEAD has not
-  passed it. In the first round a turn that committed nothing, such as one answering a message, leaves the stage
+  passed it. So does a turn in any round answering a message sent while CI passed the work, which left review asked
+  for. In the first round a turn that committed nothing, such as one answering a message, leaves the stage
   open for the turn that does, as does work left uncommitted. A branch Rail will not push, rewritten or pushed
   to outside Rail, goes back to the engineer to merge.
   """
@@ -28,6 +29,7 @@ defmodule Rail.Pipeline.Utils.EngineerRunFinished do
       not Task.checkout_present?(task) -> {:open, run}
       Git.branch_unpushed?(task) -> hand_over(run)
       is_binary(run.pending_chat) or Git.checkout_dirty?(task) -> {:open, run}
+      run.review_on_ci_pass -> send_as_it_stands(run)
       match?(%Round{number: number} when number > 1, Pipeline.read_plan(task)) -> send_as_it_stands(run)
       true -> {:open, run}
     end
