@@ -17,7 +17,8 @@ defmodule RailWeb.Mcp.Server do
         "start_task starts a ticket's task as its Plan button does: its first stage, or Review on its linked pull " <>
         "request. " <>
         "A ticket's task is reviewed in Rail: list_tasks finds tasks, such as yours at review or, with waiting, " <>
-        "those waiting on you now; list_findings reads what Review found on one, and decide_finding rules on a finding."
+        "those waiting on you now; get_plan reads a task's plan round by round, from its ticket's identifier or the " <>
+        "task's link; list_findings reads what Review found on one, and decide_finding rules on a finding."
 
   component(RailWeb.Mcp.Tools.ListProjects)
   component(RailWeb.Mcp.Tools.ListCycles)
@@ -35,6 +36,7 @@ defmodule RailWeb.Mcp.Server do
   component(RailWeb.Mcp.Tools.CreateComment)
   component(RailWeb.Mcp.Tools.StartTask)
   component(RailWeb.Mcp.Tools.ListTasks)
+  component(RailWeb.Mcp.Tools.GetPlan)
   component(RailWeb.Mcp.Tools.ListFindings)
   component(RailWeb.Mcp.Tools.DecideFinding)
 

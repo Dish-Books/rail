@@ -108,6 +108,7 @@ defmodule RailWeb.OAuthAuthorizationControllerTest do
              "delete_initiative",
              "get_initiative",
              "get_issue",
+             "get_plan",
              "list_cycles",
              "list_findings",
              "list_initiatives",
