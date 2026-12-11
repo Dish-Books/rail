@@ -1158,6 +1158,8 @@ defmodule Rail.Pipeline.Actions.RunFinishedTest do
     assert prompt =~ "line 60"
     refute prompt =~ "line 50\n"
     refute prompt =~ "the engineer's turn"
+    refute prompt =~ "failing tests"
+    assert prompt =~ "`#{os_process.stream_path}`"
     assert prompt =~ "Fix what it reports and commit the fix."
     assert prompt =~ "A failure your change did not cause is still yours to clear"
     assert prompt =~ "merge it in when it has the fix, and otherwise fix the failing test or code here"
