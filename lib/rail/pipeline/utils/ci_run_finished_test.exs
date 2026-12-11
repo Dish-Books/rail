@@ -183,7 +183,7 @@ defmodule Rail.Pipeline.Utils.CiRunFinishedTest do
     settled: settled
   } do
     web = ci.(:web, %{exit_code: 1})
-    ci.(:ios, %{exit_code: 2})
+    ios = ci.(:ios, %{exit_code: 2})
     test_pid = self()
 
     expect(Pipeline, :start_engineer_run, fn %Run{pending_answer: note} = briefed ->
@@ -197,6 +197,97 @@ defmodule Rail.Pipeline.Utils.CiRunFinishedTest do
     assert note =~ "CI failed on the last commit: iOS's CI exited with code 2."
     assert note =~ "web said why"
     assert note =~ "ios said why"
+    assert note =~ "`#{web.stream_path}`"
+    assert note =~ "`#{ios.stream_path}`"
+  end
+
+  test "a failing test's block printed far above the end goes back whole, above the end of the output", %{
+    ci: ci,
+    settled: settled
+  } do
+    web = ci.(:web, %{exit_code: 1})
+
+    block = [
+      "  1) test lists entry types in order (Shop.ListTypesTest)",
+      "     test/shop/list_types_test.exs:17",
+      "     Assertion with == failed",
+      "",
+      "     left:  [:b, :a]",
+      "     stacktrace:",
+      "       test/shop/list_types_test.exs:24: (test)"
+    ]
+
+    filler = Enum.map(1..2_300, &"node warning #{&1}")
+    _logged = Pipeline.append_run_events(web.run_id, web.id, Enum.concat([block, [""], filler, ["web lane done"]]))
+    test_pid = self()
+
+    expect(Pipeline, :start_engineer_run, fn %Run{pending_answer: note} = briefed ->
+      send(test_pid, {:note, note})
+      {:ok, %OsProcess{run: briefed}}
+    end)
+
+    assert %Run{ci_failure_streak: 1} = ci_run_finished(settled.(1), web)
+    assert_received {:note, note}
+    assert {block_at, _length} = :binary.match(note, Enum.join(block, "\n") <> "\n```")
+    assert {tail_at, _length} = :binary.match(note, "node warning 2152\n")
+    assert block_at < tail_at
+    assert note =~ "node warning 2300\nweb lane done"
+    refute note =~ "node warning 2151\n"
+  end
+
+  test "failing tests above the end go back once each in printed order, and one inside the end only there", %{
+    ci: ci,
+    settled: settled
+  } do
+    web = ci.(:web, %{exit_code: 1})
+    first = ["  1) test first (M)", "     test/m_test.exs:1" | Enum.map(1..70, &"     detail #{&1}")]
+    second = ["  2) doctest M.f/1 (1) (MTest)", "     test/m_test.exs:2"]
+    third = ["  3) MTest: failure on setup_all callback, all tests have been invalidated", "     boom"]
+    filler = Enum.map(1..200, &"progress #{&1}")
+
+    _logged =
+      Pipeline.append_run_events(
+        web.run_id,
+        web.id,
+        Enum.concat([first, second, filler, third, ["Finished in 1.0 seconds"]])
+      )
+
+    test_pid = self()
+
+    expect(Pipeline, :start_engineer_run, fn %Run{pending_answer: note} = briefed ->
+      send(test_pid, {:note, note})
+      {:ok, %OsProcess{run: briefed}}
+    end)
+
+    assert %Run{ci_failure_streak: 1} = ci_run_finished(settled.(1), web)
+    assert_received {:note, note}
+    assert note =~ "     detail 58\n\n  2) doctest M.f/1 (1) (MTest)\n     test/m_test.exs:2\n```"
+    refute note =~ "detail 59"
+    assert [_before, _after] = String.split(note, "1) test first")
+    assert [_before, _after] = String.split(note, "3) MTest: failure on setup_all callback")
+    refute note =~ "progress 1\n"
+  end
+
+  test "failing tests past the cap are counted, not shown", %{ci: ci, settled: settled} do
+    web = ci.(:web, %{exit_code: 1})
+
+    blocks =
+      for n <- 1..7, do: ["  #{n}) test number #{n} (M)" | Enum.map(1..49, &"     at #{n}.#{&1}")]
+
+    filler = Enum.map(1..150, &"progress #{&1}")
+    _logged = Pipeline.append_run_events(web.run_id, web.id, Enum.concat(blocks) ++ filler)
+    test_pid = self()
+
+    expect(Pipeline, :start_engineer_run, fn %Run{pending_answer: note} = briefed ->
+      send(test_pid, {:note, note})
+      {:ok, %OsProcess{run: briefed}}
+    end)
+
+    assert %Run{ci_failure_streak: 1} = ci_run_finished(settled.(1), web)
+    assert_received {:note, note}
+    assert note =~ "     at 6.49\n```"
+    refute note =~ "7) test number 7"
+    assert note =~ "1 more"
   end
 
   test "a platform the task gained while CI ran has its CI started", %{ci: ci, settled: settled} do

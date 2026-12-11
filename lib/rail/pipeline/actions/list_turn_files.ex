@@ -2,6 +2,7 @@ defmodule Rail.Pipeline.Actions.ListTurnFiles do
   @moduledoc false
 
   import Rail.Pipeline.Utils.AttachmentFiles
+  import Rail.Pipeline.Utils.CiOutputFiles
   import Rail.Pipeline.Utils.CuratorFiles
   import Rail.Pipeline.Utils.DesignFiles
   import Rail.Pipeline.Utils.EvidenceFiles
@@ -23,7 +24,8 @@ defmodule Rail.Pipeline.Actions.ListTurnFiles do
       design_files(task),
       attachment_files(task),
       ticket_files(task),
-      evidence_files(task)
+      evidence_files(task),
+      ci_output_files(task)
     ])
   end
 end

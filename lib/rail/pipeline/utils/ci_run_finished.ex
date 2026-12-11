@@ -10,6 +10,7 @@ defmodule Rail.Pipeline.Utils.CiRunFinished do
   with nobody stopping it, runs again on the same commit, once in a row.
   """
 
+  import Rail.Pipeline.Utils.CiOutput
   import Rail.Pipeline.Utils.OpenPullRequest
   import Rail.Pipeline.Utils.PlatformCi
   import Rail.Pipeline.Utils.PlatformName
@@ -29,6 +30,9 @@ defmodule Rail.Pipeline.Utils.CiRunFinished do
   @failure_limit 3
   @lost_limit 2
   @tail_lines 150
+  @failure_lines 300
+  @block_lines 60
+  @failure_heading ~r/^( *)\d+\) (?:test |doctest |property |\S+: failure on setup_all callback)/
 
   @doc "Finishes `run` after `os_process`, one platform's CI, exited."
   def ci_run_finished(%Run{task: %Task{} = task} = run, %OsProcess{head_sha: commit} = os_process) do
@@ -184,26 +188,59 @@ defmodule Rail.Pipeline.Utils.CiRunFinished do
   defp note(%Run{} = run, %OsProcess{exit_code: exit_code} = os_process, named?) do
     how = if exit_code == 124, do: "timed out and was stopped", else: "exited with code #{exit_code}"
     command = if named?, do: "#{platform_name(os_process.platform)}'s CI", else: "`#{os_process.command}`"
+    lines = os_process |> ci_output() |> String.split("\n")
+    tail_start = max(length(lines) - @tail_lines, 0)
+    blocks = failure_blocks(lines, tail_start)
 
-    tail =
-      os_process.run_id
-      |> then(&Pipeline.list_run_events(%Run{id: &1}, os_process_id: os_process.id))
-      |> Enum.map_join("\n", & &1.line)
-      |> Tools.plain_text()
-      |> String.split("\n")
-      |> Enum.take(-@tail_lines)
-      |> Enum.join("\n")
+    {shown, _used} =
+      Enum.reduce_while(blocks, {[], 0}, fn block, {shown, used} ->
+        size = length(block)
+        if used + size <= @failure_lines, do: {:cont, {[block | shown], used + size}}, else: {:halt, {shown, used}}
+      end)
 
     """
     CI failed on the last commit: #{command} #{how}.
-
+    #{failing_tests(Enum.reverse(shown), length(blocks) - length(shown))}
     The end of its output:
 
     ```
-    #{String.trim(tail)}
+    #{lines |> Enum.drop(tail_start) |> Enum.join("\n") |> String.trim()}
     ```
 
+    Its whole output is in `#{os_process.stream_path}`, in your sandbox. Search it for any failure the above leaves out.
+
     #{next_step(run)}
+    """
+  end
+
+  defp failure_blocks(lines, tail_start) do
+    for {line, at} <- Enum.with_index(lines),
+        at < tail_start,
+        [_heading, indent] <- [Regex.run(@failure_heading, line)] do
+      lines
+      |> Enum.drop(at + 1)
+      |> Enum.take_while(&(String.trim(&1) == "" or String.starts_with?(&1, indent <> " ")))
+      |> then(&[line | &1])
+      |> Enum.take(@block_lines)
+      |> Enum.reverse()
+      |> Enum.drop_while(&(String.trim(&1) == ""))
+      |> Enum.reverse()
+    end
+  end
+
+  defp failing_tests([], _more), do: ""
+
+  defp failing_tests(blocks, more) do
+    rest = if more > 0, do: "\nIts whole output holds #{more} more of them.\n", else: ""
+
+    """
+
+    Its failing tests, as CI printed them:
+
+    ```
+    #{Enum.map_join(blocks, "\n\n", &Enum.join(&1, "\n"))}
+    ```
+    #{rest}\
     """
   end
 

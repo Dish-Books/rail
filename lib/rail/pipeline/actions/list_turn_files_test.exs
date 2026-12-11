@@ -6,7 +6,9 @@ defmodule Rail.Pipeline.Actions.ListTurnFilesTest do
   alias Rail.Pipeline.Schemas.DesignOption
   alias Rail.Pipeline.Schemas.FindingEvidence
   alias Rail.Pipeline.Schemas.TaskAttachment
+  alias Rail.Roles
   alias Rail.Tools
+  alias Rail.Tools.Schemas.OsProcess
 
   setup %{project: project} do
     {:ok, issue} =
@@ -127,6 +129,32 @@ defmodule Rail.Pipeline.Actions.ListTurnFilesTest do
           do: {path, data}
 
     assert files == [{Path.join(qa, copied), "log line"}]
+  end
+
+  test "a task whose CI failed gets its whole output at the CI run's stream path", %{task: task} do
+    {:ok, role} = Roles.get_role(project_id: task.project_id, stage: :engineer)
+
+    {:ok, run} =
+      Pipeline.create_run(%{task_id: task.id, role_id: role.id, status: :finished, started_at: DateTime.utc_now()})
+
+    %OsProcess{id: ci_id, stream_path: stream_path} =
+      %OsProcess{}
+      |> OsProcess.changeset(%{
+        run_id: run.id,
+        task_id: task.id,
+        kind: :ci,
+        command: "mise run ci",
+        exit_code: 1,
+        stream_path: Path.join([task.scratch_path, "streams", "ci.log"]),
+        status: :finished,
+        started_at: DateTime.utc_now()
+      })
+      |> Repo.insert!()
+
+    _logged = Pipeline.append_run_events(run.id, ci_id, ["1 test, 1 failure"])
+
+    assert %{data: "1 test, 1 failure", mode: 0o644} =
+             Enum.find(Pipeline.list_turn_files(task), &(&1.path == stream_path))
   end
 
   test "a file on Rail's own disk never reaches a turn", %{task: task} do
