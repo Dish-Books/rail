@@ -240,7 +240,11 @@ defmodule Rail.Pipeline.Utils.CiRunFinishedTest do
     settled: settled
   } do
     web = ci.(:web, %{exit_code: 1})
-    first = ["  1) test first (M)", "     test/m_test.exs:1" | Enum.map(1..70, &"     detail #{&1}")]
+
+    first =
+      ["  1) test first (M)", "     test/m_test.exs:1" | Enum.map(1..70, &"     detail #{&1}")] ++
+        ["     stacktrace:", "       test/m_test.exs:9: (test)"]
+
     second = ["  2) doctest M.f/1 (1) (MTest)", "     test/m_test.exs:2"]
     third = ["  3) MTest: failure on setup_all callback, all tests have been invalidated", "     boom"]
     filler = Enum.map(1..200, &"progress #{&1}")
@@ -261,8 +265,11 @@ defmodule Rail.Pipeline.Utils.CiRunFinishedTest do
 
     assert %Run{ci_failure_streak: 1} = ci_run_finished(settled.(1), web)
     assert_received {:note, note}
-    assert note =~ "     detail 58\n\n  2) doctest M.f/1 (1) (MTest)\n     test/m_test.exs:2\n```"
-    refute note =~ "detail 59"
+
+    assert note =~
+             ~r/     detail 54\n     [^\n]*\b16\b[^\n]*\n     stacktrace:\n       test\/m_test\.exs:9: \(test\)\n\n  2\) doctest M\.f\/1 \(1\) \(MTest\)\n     test\/m_test\.exs:2\n```/
+
+    refute note =~ "detail 55"
     assert [_before, _after] = String.split(note, "1) test first")
     assert [_before, _after] = String.split(note, "3) MTest: failure on setup_all callback")
     refute note =~ "progress 1\n"
@@ -288,6 +295,64 @@ defmodule Rail.Pipeline.Utils.CiRunFinishedTest do
     assert note =~ "     at 6.49\n```"
     refute note =~ "7) test number 7"
     assert note =~ "1 more"
+  end
+
+  test "a long failing test's block with no stacktrace keeps its first lines and counts the rest", %{
+    ci: ci,
+    settled: settled
+  } do
+    web = ci.(:web, %{exit_code: 1})
+    block = ["  1) test long (M)", "     test/m_test.exs:1" | Enum.map(1..78, &"     detail #{&1}")]
+    filler = Enum.map(1..150, &"progress #{&1}")
+    _logged = Pipeline.append_run_events(web.run_id, web.id, block ++ filler)
+    test_pid = self()
+
+    expect(Pipeline, :start_engineer_run, fn %Run{pending_answer: note} = briefed ->
+      send(test_pid, {:note, note})
+      {:ok, %OsProcess{run: briefed}}
+    end)
+
+    assert %Run{ci_failure_streak: 1} = ci_run_finished(settled.(1), web)
+    assert_received {:note, note}
+    assert note =~ ~r/     detail 56\n     [^\n]*\b22\b[^\n]*\n```/
+    refute note =~ "detail 57"
+  end
+
+  test "a failing test's block with long captured logs keeps its stacktrace once and counts the logs left out", %{
+    ci: ci,
+    settled: settled
+  } do
+    web = ci.(:web, %{exit_code: 1})
+
+    block =
+      [
+        "  1) test logs (M)",
+        "     test/m_test.exs:1",
+        "     Assertion failed",
+        "     stacktrace:",
+        "       test/m_test.exs:9: (test)",
+        "     The following output was logged:"
+        | Enum.map(1..80, &"     log #{&1}")
+      ]
+
+    filler = Enum.map(1..150, &"progress #{&1}")
+    _logged = Pipeline.append_run_events(web.run_id, web.id, block ++ filler)
+    test_pid = self()
+
+    expect(Pipeline, :start_engineer_run, fn %Run{pending_answer: note} = briefed ->
+      send(test_pid, {:note, note})
+      {:ok, %OsProcess{run: briefed}}
+    end)
+
+    assert %Run{ci_failure_streak: 1} = ci_run_finished(settled.(1), web)
+    assert_received {:note, note}
+
+    assert note =~
+             "     Assertion failed\n     stacktrace:\n       test/m_test.exs:9: (test)\n     The following output was logged:\n     log 1\n"
+
+    assert [_before, _after] = String.split(note, "stacktrace:")
+    assert note =~ ~r/     log 52\n     [^\n]*\b28\b[^\n]*\n```/
+    refute note =~ "log 53"
   end
 
   test "a platform the task gained while CI ran has its CI started", %{ci: ci, settled: settled} do
