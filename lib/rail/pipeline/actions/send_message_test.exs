@@ -268,6 +268,28 @@ defmodule Rail.Pipeline.Actions.SendMessageTest do
     assert_receive {:pipeline_changed, ^task_id}
   end
 
+  test "a person's message to any other agent takes a teammate's ready mark off too", %{project: project, task: task} do
+    {:ok, %Task{id: task_id} = task} =
+      Pipeline.update_task(task, %{stage: :finalize, marked_ready_at: DateTime.utc_now()})
+
+    {:ok, role} = Roles.get_role(project_id: project.id, stage: :qa)
+
+    {:ok, run} =
+      Pipeline.create_run(%{
+        task_id: task_id,
+        role_id: role.id,
+        status: :running,
+        conversation_id: "sess_send_qa_ready",
+        started_at: DateTime.utc_now()
+      })
+
+    Phoenix.PubSub.subscribe(Rail.PubSub, "pipeline")
+
+    assert {:ok, :queued, %Run{}} = Pipeline.send_message(user_scope(), run, "Open the History tab too.")
+    assert %Task{marked_ready_at: nil, marked_ready_by_id: nil} = Repo.reload!(task)
+    assert_receive {:pipeline_changed, ^task_id}
+  end
+
   test "Rail answering the Review lead out of past answers leaves the ready mark on", %{project: project, task: task} do
     {:ok, task} = Pipeline.update_task(task, %{stage: :finalize, marked_ready_at: DateTime.utc_now()})
     {:ok, role} = Roles.get_role(project_id: project.id, stage: :review_lead)

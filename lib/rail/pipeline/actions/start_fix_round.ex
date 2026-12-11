@@ -31,6 +31,7 @@ defmodule Rail.Pipeline.Actions.StartFixRound do
   import Rail.Pipeline.Utils.PassingCi
   import Rail.Pipeline.Utils.ReopenReviewRun
   import Rail.Pipeline.Utils.SendBack
+  import Rail.Pipeline.Utils.UnmarkReady
   import Rail.Pipeline.Utils.WriteFixPlan
 
   alias Rail.Git
@@ -272,11 +273,11 @@ defmodule Rail.Pipeline.Actions.StartFixRound do
     with {1, [reopened]} <- reopen_review_run(run, note),
          :ok <- write_fix_plan(run.task, fix_plan),
          send_back(run.task, :review_lead, note),
+         :ok <- unmark_ready(run.task),
          {:ok, os_process} <- Pipeline.start_review_run(%{reopened | task: run.task, role: role}) do
       {overrides, corrections} = Enum.split_with(learned, &is_binary(&1.suppressed_by_id))
       {:ok, _flagged} = Learnings.record_overrides(run.task, overrides)
       {:ok, _learned} = Learnings.record_corrections(run.task, corrections ++ sent.finding ++ sent.diff ++ sent.screen)
-      {:ok, _unmarked} = run.task |> Task.changeset(%{marked_ready_at: nil, marked_ready_by_id: nil}) |> Repo.update()
       sent(run.task, sent, os_process.run)
     else
       {0, []} ->
@@ -285,12 +286,25 @@ defmodule Rail.Pipeline.Actions.StartFixRound do
 
       {:error, {:spawn_failed, _reason, %Run{} = failed}} ->
         :ok = write_fix_plan(run.task, before)
+        :ok = remark_ready(run.task)
         spawn_failed(run.task, sent, failed)
 
       {:error, :dispatch_disabled} ->
         :ok = write_fix_plan(run.task, before)
+        :ok = remark_ready(run.task)
         unstarted(run, sent, :dispatch_disabled)
     end
+  end
+
+  defp remark_ready(%Task{marked_ready_at: nil}), do: :ok
+
+  defp remark_ready(%Task{id: id, marked_ready_at: marked_at, marked_ready_by_id: marked_by_id}) do
+    {_count, _rows} =
+      Repo.update_all(from(t in Task, where: t.id == ^id and is_nil(t.marked_ready_at)),
+        set: [marked_ready_at: marked_at, marked_ready_by_id: marked_by_id, updated_at: DateTime.utc_now()]
+      )
+
+    :ok
   end
 
   defp sent(%Task{} = task, %{finding: finding, diff: diff, screen: screen}, %Run{} = run) do

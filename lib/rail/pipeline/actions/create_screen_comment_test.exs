@@ -52,6 +52,24 @@ defmodule Rail.Pipeline.Actions.CreateScreenCommentTest do
              })
   end
 
+  test "takes a teammate's ready mark off the task, and leaves an unmarked one alone", %{task: task, ada: ada} do
+    {:ok, %Task{id: task_id} = task} =
+      Pipeline.update_task(task, %{stage: :finalize, marked_ready_at: DateTime.utc_now()})
+
+    Phoenix.PubSub.subscribe(Rail.PubSub, "pipeline")
+
+    assert {:ok, %ScreenComment{}} =
+             Pipeline.create_screen_comment(ada, task, %{"key" => "file-list", "body" => "Fold it."})
+
+    assert %Task{marked_ready_at: nil, marked_ready_by_id: nil} = Repo.reload!(task)
+    assert_receive {:pipeline_changed, ^task_id}
+
+    assert {:ok, %ScreenComment{}} =
+             Pipeline.create_screen_comment(ada, task, %{"key" => "file-list", "body" => "And this."})
+
+    refute_receive {:pipeline_changed, ^task_id}
+  end
+
   test "takes a comment after the review is finished, at Finalize and after the merge", %{
     project: project,
     task: task,

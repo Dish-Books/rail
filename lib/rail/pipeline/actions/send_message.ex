@@ -14,13 +14,13 @@ defmodule Rail.Pipeline.Actions.SendMessage do
   fixes are the Review lead's to hand its engineer, so a message there would
   change the branch behind Review's back. A custom stage's closes once it is approved, so its file stays as approved.
 
-  A person's message to the Review lead of a task a teammate marked ready takes the mark off, as a Send in the Review
-  tray does, since changes are coming: the task leaves the review queue until someone marks it again.
+  A person's message to any agent of a task a teammate marked ready takes the mark off, as a Send in the Review tray
+  does, since changes are coming: the task leaves the review queue until someone marks it again.
   """
 
-  import Rail.Pipeline.Utils.BroadcastPipelineChanged
   import Rail.Pipeline.Utils.DispatchMessage
   import Rail.Pipeline.Utils.TaskAttachments
+  import Rail.Pipeline.Utils.UnmarkReady
 
   alias Rail.Pipeline
   alias Rail.Pipeline.Schemas.Run
@@ -106,12 +106,7 @@ defmodule Rail.Pipeline.Actions.SendMessage do
     Pipeline.append_run_events(run.id, nil, text_lines ++ Enum.map(images, &"#{image_tag} #{&1.file}"))
   end
 
-  defp unmark_ready(%Run{role: %Role{stage: :review_lead}, task: %Task{marked_ready_at: %DateTime{}} = task}, from)
-       when from != :past_answers do
-    {:ok, task} = task |> Task.changeset(%{marked_ready_at: nil, marked_ready_by_id: nil}) |> Repo.update()
-    broadcast_pipeline_changed(task)
-  end
-
+  defp unmark_ready(%Run{task: %Task{} = task}, from) when from != :past_answers, do: unmark_ready(task)
   defp unmark_ready(%Run{}, _from), do: :ok
 
   defp append(nil, text), do: text

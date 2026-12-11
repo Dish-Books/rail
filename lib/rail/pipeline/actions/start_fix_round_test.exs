@@ -706,6 +706,7 @@ defmodule Rail.Pipeline.Actions.StartFixRoundTest do
 
       expect(Tools, :start_os_process, fn %Run{} = spawned, ["-p", prompt | _rest] ->
         assert prompt =~ "Start fix round 1 on the human's 1 comment."
+        assert %Task{marked_ready_at: nil, marked_ready_by_id: nil} = Repo.reload!(task)
         {:ok, %OsProcess{run: spawned}}
       end)
 
@@ -720,6 +721,31 @@ defmodule Rail.Pipeline.Actions.StartFixRoundTest do
       assert {:ok, %Run{status: :running, completed_at: nil}} = Pipeline.start_fix_round(ada, run)
       assert [%{finished_at: %DateTime{}}] = Pipeline.read_review(task)
       assert %Task{stage: :finalize, marked_ready_at: nil, marked_ready_by_id: nil} = Repo.reload!(task)
+    end
+
+    test "at Finalize a Send whose agent fails to start puts the teammate's ready mark back", %{
+      task: task,
+      run: run,
+      crash: crash,
+      nit: nit,
+      ada: ada,
+      grace: grace,
+      diff: diff
+    } do
+      {:ok, _ruled} = Pipeline.decide_finding(system_scope(), crash, :skip)
+      {:ok, _ruled} = Pipeline.decide_finding(system_scope(), nit, :skip)
+      {:ok, _finished} = Pipeline.update_task(task, %{pr_number: nil})
+      {:ok, %Run{status: :finished}} = Pipeline.start_fix_round(ada, run)
+      {:ok, _comment} = Pipeline.create_diff_comment(ada, task, Map.put(diff, :body, "Name it."))
+      marked_at = DateTime.utc_now()
+
+      {:ok, %Task{marked_ready_by_id: grace_id}} =
+        Pipeline.update_task(task, %{marked_ready_at: marked_at, marked_ready_by_id: grace.user.id})
+
+      expect(Tools, :start_os_process, fn %Run{}, _argv -> {:error, :dispatch_disabled} end)
+
+      assert {:error, :dispatch_disabled} = Pipeline.start_fix_round(ada, run)
+      assert %Task{marked_ready_at: ^marked_at, marked_ready_by_id: ^grace_id} = Repo.reload!(task)
     end
 
     test "after the merge a Send of comments resumes the lead and the task stays merged, and an empty one is refused",

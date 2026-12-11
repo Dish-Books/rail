@@ -1,11 +1,14 @@
 defmodule Rail.Pipeline.Actions.CreateScreenComment do
   @moduledoc """
   Saves a comment on one screen state Review shot, unsent, for the person writing it, against the state's shot as it
-  is now. It can be written from Review on, at Finalize and after the merge too, until the task is cleaned up.
+  is now. It can be written from Review on, at Finalize and after the merge too, until the task is cleaned up. A
+  comment on a task a teammate marked ready takes the mark off, since its writer wants changes: the task leaves the
+  review queue until someone marks it again.
   """
 
   import Rail.Pipeline.Utils.BroadcastScreenComments
   import Rail.Pipeline.Utils.CommentImages
+  import Rail.Pipeline.Utils.UnmarkReady
 
   alias Rail.Pipeline
   alias Rail.Pipeline.Schemas.ScreenComment
@@ -32,6 +35,7 @@ defmodule Rail.Pipeline.Actions.CreateScreenComment do
          %{label: label, commit: commit} <- Enum.find(Pipeline.list_screens(task), &(&1.key == key)),
          {:ok, changeset} <- put_comment_images(changeset, task, images),
          {:ok, comment} <- changeset |> Ecto.Changeset.change(label: label, commit: commit) |> Repo.insert() do
+      :ok = unmark_ready(task)
       broadcast_screen_comments(task_id, user_id)
       {:ok, comment}
     else
