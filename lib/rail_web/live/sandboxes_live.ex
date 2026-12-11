@@ -386,6 +386,9 @@ defmodule RailWeb.SandboxesLive do
   defp ending(%OsProcess{ended_reason: :out_of_memory}),
     do: %{label: "Killed · its node ran out of memory", icon: "pi-x-circle", class: @failed}
 
+  defp ending(%OsProcess{ended_reason: :sandbox_lost}),
+    do: %{label: "Lost its sandbox", icon: "pi-warning", class: @failed}
+
   defp ending(%OsProcess{ended_reason: :killed}), do: %{label: "Killed", icon: "pi-x-circle", class: @failed}
   defp ending(%OsProcess{ended_reason: :timed_out}), do: %{label: "Timed out", icon: "pi-clock", class: @failed}
 

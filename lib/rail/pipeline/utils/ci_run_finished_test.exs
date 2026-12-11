@@ -129,7 +129,7 @@ defmodule Rail.Pipeline.Utils.CiRunFinishedTest do
       })
 
     ci.(:web, %{exit_code: 0})
-    ios = ci.(:ios, %{exit_code: -1, ended_reason: :finished, sandbox_id: sandbox.id})
+    ios = ci.(:ios, %{exit_code: -1, ended_reason: :sandbox_lost, sandbox_id: sandbox.id})
     stub(Git, :ci_env, fn _project, _task -> {:ok, %{}} end)
     reject(Pipeline, :start_engineer_run, 1)
     test_pid = self()
@@ -151,7 +151,7 @@ defmodule Rail.Pipeline.Utils.CiRunFinishedTest do
   test "a platform that lost its sandbox twice in a row is not run a third time", %{ci: ci, settled: settled} do
     ci.(:web, %{exit_code: 0})
     ci.(:ios, %{exit_code: -1, ended_reason: :finished})
-    ios = ci.(:ios, %{exit_code: -1, ended_reason: :finished})
+    ios = ci.(:ios, %{exit_code: -1, ended_reason: :sandbox_lost})
     reject(Tools, :start_command_process, 4)
     reject(Pipeline, :start_engineer_run, 1)
 

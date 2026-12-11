@@ -752,20 +752,24 @@ defmodule Rail.Tools.FollowerTest do
     FollowerSupervisor.stop_follower(follower)
   end
 
-  test "a process the runner does not have, or a task it could not check out, settles as failed", %{
+  test "a process the runner does not have settles as one that lost its sandbox, and a failed checkout as failed", %{
     os_process: %OsProcess{id: id} = os_process,
     run: run
   } do
     {:ok, follower} = FollowerSupervisor.start_follower(%{os_process | run: run}, tail_interval_ms: 20)
     assert_receive {:follow, ^follower, ^id, 0, 0, _exec}
     send(follower, {:runner_lost, id})
-    assert_receive {:os_process_finished, %OsProcess{exit_code: -1}, %{error: "The sandbox no longer had this command."}}
+
+    assert_receive {:os_process_finished, %OsProcess{exit_code: -1, ended_reason: :sandbox_lost},
+                    %{error: "The sandbox no longer had this command."}}
 
     Repo.update!(OsProcess.changeset(Repo.reload!(os_process), %{status: :running}))
     {:ok, follower} = FollowerSupervisor.start_follower(%{os_process | run: run}, tail_interval_ms: 20)
     assert_receive {:follow, ^follower, ^id, 0, 0, _exec}
     send(follower, {:runner_failed, id, "Could not check the task out in its sandbox: gone"})
-    assert_receive {:os_process_finished, %OsProcess{exit_code: -1}, %{error: "Could not check the task out" <> _rest}}
+
+    assert_receive {:os_process_finished, %OsProcess{exit_code: -1, ended_reason: :finished},
+                    %{error: "Could not check the task out" <> _rest}}
   end
 
   describe "with no runner connected" do
@@ -788,7 +792,7 @@ defmodule Rail.Tools.FollowerTest do
 
       Repo.update!(Sandbox.changeset(sandbox, %{status: :stopped, note: "The node it was on went away."}))
 
-      assert_receive {:os_process_finished, %OsProcess{exit_code: -1, ended_reason: :finished},
+      assert_receive {:os_process_finished, %OsProcess{exit_code: -1, ended_reason: :sandbox_lost},
                       %{error: "The node it was on went away."}},
                      3_000
     end
@@ -800,14 +804,19 @@ defmodule Rail.Tools.FollowerTest do
     } do
       Repo.update!(Sandbox.changeset(sandbox, %{status: :stopped}))
       {:ok, _follower} = FollowerSupervisor.start_follower(%{os_process | run: run}, tail_interval_ms: 20)
-      assert_receive {:os_process_finished, %OsProcess{exit_code: -1}, %{error: "Its sandbox's pod stopped."}}, 2_000
+
+      assert_receive {:os_process_finished, %OsProcess{exit_code: -1, ended_reason: :sandbox_lost},
+                      %{error: "Its sandbox's pod stopped."}},
+                     2_000
     end
 
     test "a process whose sandbox is gone settles as gone", %{os_process: os_process, run: run} do
       {:ok, _follower} =
         FollowerSupervisor.start_follower(%{os_process | run: run, sandbox_id: "sbx_gone"}, tail_interval_ms: 20)
 
-      assert_receive {:os_process_finished, %OsProcess{exit_code: -1}, %{error: "Its sandbox is gone."}}, 2_000
+      assert_receive {:os_process_finished, %OsProcess{exit_code: -1, ended_reason: :sandbox_lost},
+                      %{error: "Its sandbox is gone."}},
+                     2_000
     end
   end
 

@@ -315,6 +315,85 @@ defmodule Rail.Pipeline.Actions.RunFinishedTest do
     end
   end
 
+  describe "a turn that loses its sandbox" do
+    setup %{task: task, worktree: worktree} do
+      {:ok, task} = Pipeline.update_task(task, %{stage: :review, checkout_path: worktree})
+      %{task: task, outcome: %{exit_code: -1, error: "Its pod was gone."}}
+    end
+
+    test "goes on in its conversation in a new sandbox, telling nobody", %{exited: exited, outcome: outcome} do
+      {%Run{id: run_id} = run, os_process} = exited.(:qa, %{pending_chat: "Also check the empty state"})
+      os_process = os_process |> Ecto.Changeset.change(ended_reason: :sandbox_lost) |> Repo.update!()
+      test_pid = self()
+
+      expect(Tools, :start_os_process, fn %Run{id: ^run_id} = spawned, argv ->
+        send(test_pid, {:continued, argv})
+        {:ok, %OsProcess{run: spawned}}
+      end)
+
+      assert {:ok, %Run{}} = Pipeline.run_finished(os_process, outcome, async: false)
+
+      assert_received {:continued, argv}
+      assert ["--resume", "sess_run_finished"] == Enum.drop(argv, Enum.find_index(argv, &(&1 == "--resume")))
+
+      assert Enum.any?(
+               argv,
+               &(&1 =~ "its sandbox was lost" and &1 =~ "continue from where you stopped" and
+                   &1 =~ "Also check the empty state")
+             )
+
+      assert %Run{status: :running, error: nil, pending_chat: nil, stage_outcome: :in_progress} = Repo.reload!(run)
+      assert %OsProcess{status: :finished} = Repo.reload!(os_process)
+
+      assert Enum.any?(
+               Pipeline.list_run_events(run),
+               &(&1.line =~ "[rail] This turn lost its sandbox before it finished, so it goes on" and
+                   &1.line =~ "Its pod was gone.")
+             )
+
+      refute_enqueued(worker: NotifyOwner)
+    end
+
+    test "lost again straight after it went on settles with why, for a person to pick up", %{
+      exited: exited,
+      outcome: outcome
+    } do
+      {run, earlier} = exited.(:qa, %{})
+      earlier |> Ecto.Changeset.change(status: :finished, ended_reason: :sandbox_lost) |> Repo.update!()
+
+      {:ok, os_process} =
+        %OsProcess{}
+        |> OsProcess.changeset(%{
+          run_id: run.id,
+          task_id: run.task_id,
+          stream_path: "/tmp/run_finished/#{run.id}-2.ndjson",
+          status: :running,
+          ended_reason: :sandbox_lost,
+          started_at: DateTime.utc_now()
+        })
+        |> Repo.insert()
+
+      reject(Tools, :start_os_process, 2)
+
+      assert {:ok, %Run{status: :finished, error: "This turn lost its sandbox twice in a row" <> rest}} =
+               Pipeline.run_finished(os_process, outcome, async: false)
+
+      assert rest =~ "Its pod was gone. Message it to go on when ready."
+      assert_enqueued(worker: NotifyOwner, args: %{run_id: run.id})
+    end
+
+    test "with no conversation to go on with fails as any other error does", %{exited: exited, outcome: outcome} do
+      {run, os_process} = exited.(:qa, %{conversation_id: nil})
+      os_process = os_process |> Ecto.Changeset.change(ended_reason: :sandbox_lost) |> Repo.update!()
+      reject(Tools, :start_os_process, 2)
+
+      assert {:ok, %Run{status: :finished, error: "Its pod was gone."}} =
+               Pipeline.run_finished(os_process, outcome, async: false)
+
+      assert %Run{status: :finished} = Repo.reload!(run)
+    end
+  end
+
   test "a turn that has its say with a message queued tells nobody, since the message goes straight back", %{
     task: task,
     exited: exited

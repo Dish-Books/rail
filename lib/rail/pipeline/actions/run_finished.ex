@@ -23,6 +23,7 @@ defmodule Rail.Pipeline.Actions.RunFinished do
   its review saved earns it again.
   """
 
+  import Ecto.Query
   import Rail.Pipeline.Utils.BroadcastPipelineChanged
   import Rail.Pipeline.Utils.CheckRunFinished
   import Rail.Pipeline.Utils.CiRunFinished
@@ -53,10 +54,15 @@ defmodule Rail.Pipeline.Actions.RunFinished do
               "account in a new sandbox, so open again any browser or device session you were using, then continue " <>
               "from where you stopped."
 
+  @lost "Your last turn stopped because its sandbox was lost. This turn runs in a new sandbox on the same " <>
+          "checkout, so anything that was running in the old one, such as a server, a build, or a browser or device " <>
+          "session, is gone. Start again what you need, then continue from where you stopped."
+
   @doc """
   Settles the run whose OS process just exited, against `outcome`. A turn that ended on its account's usage limit is
   not settled: the account is marked used up and the run's conversation goes on in a turn of its own, which lands
-  on an account with usage left or waits for the earliest reset.
+  on an account with usage left or waits for the earliest reset. A turn that lost its sandbox goes on the same way in
+  a new one, once in a row; lost again straight after, it settles with why, for a person to pick up.
   """
   def run_finished(%OsProcess{} = os_process, outcome \\ %{}, opts \\ []) do
     case {exit_code(outcome, nil), Repo.get(Run, os_process.run_id)} do
@@ -93,13 +99,38 @@ defmodule Rail.Pipeline.Actions.RunFinished do
 
   defp finish_settled(%OsProcess{run: %Run{} = run} = os_process, %{usage_limit: %{} = limit}, opts)
        when is_binary(run.conversation_id) and run.conversation_id != "" do
-    os_process |> OsProcess.changeset(%{status: :finished}) |> Repo.update!()
     _marked = Tools.mark_backend_used_up(os_process.backend_id, limit)
-    run = end_limited_turn(run)
+    go_on(os_process, limit_line(limit), @continue, opts)
+  end
 
-    Pipeline.append_run_events(run.id, os_process.id, ["[rail] #{limit_line(limit)}"])
+  defp finish_settled(
+         %OsProcess{kind: :agent, ended_reason: :sandbox_lost, run: %Run{} = run} = os_process,
+         outcome,
+         opts
+       )
+       when is_binary(run.conversation_id) and run.conversation_id != "" do
+    why = error(outcome, run)
 
-    queued = if run.pending_chat in [nil, ""], do: @continue, else: @continue <> "\n\n" <> run.pending_chat
+    if lost_just_before?(os_process) do
+      error =
+        "This turn lost its sandbox twice in a row, so it was not resumed again. #{why} Message it to go on when ready."
+
+      finish_turn(os_process, Map.put(outcome, :error, error), opts)
+    else
+      line = "This turn lost its sandbox before it finished, so it goes on from where it stopped in a new one. #{why}"
+      go_on(os_process, line, @lost, opts)
+    end
+  end
+
+  defp finish_settled(%OsProcess{} = os_process, outcome, opts), do: finish_turn(os_process, outcome, opts)
+
+  defp go_on(%OsProcess{run: %Run{} = run} = os_process, line, continue, opts) do
+    os_process |> OsProcess.changeset(%{status: :finished}) |> Repo.update!()
+    run = end_interrupted_turn(run)
+
+    Pipeline.append_run_events(run.id, os_process.id, ["[rail] #{line}"])
+
+    queued = if run.pending_chat in [nil, ""], do: continue, else: continue <> "\n\n" <> run.pending_chat
     {:ok, run} = run |> Run.changeset(%{pending_chat: queued}) |> Repo.update()
 
     run = %{run | task: os_process.run.task, role: os_process.run.role}
@@ -107,7 +138,18 @@ defmodule Rail.Pipeline.Actions.RunFinished do
     broadcast_pipeline_changed(run)
   end
 
-  defp finish_settled(%OsProcess{} = os_process, outcome, opts) do
+  defp lost_just_before?(%OsProcess{id: id, run_id: run_id}) do
+    from(p in OsProcess,
+      where: p.run_id == ^run_id and p.kind == :agent and p.id != ^id,
+      order_by: [desc: p.inserted_at, desc: p.id],
+      limit: 1,
+      select: p.ended_reason
+    )
+    |> Repo.one()
+    |> Kernel.==(:sandbox_lost)
+  end
+
+  defp finish_turn(%OsProcess{} = os_process, outcome, opts) do
     os_process
     |> settle_run(outcome)
     |> end_turn(os_process)
@@ -118,13 +160,13 @@ defmodule Rail.Pipeline.Actions.RunFinished do
     |> broadcast_pipeline_changed()
   end
 
-  defp end_limited_turn(%Run{role: %Role{stage: stage}, task: %Task{} = task} = run)
+  defp end_interrupted_turn(%Run{role: %Role{stage: stage}, task: %Task{} = task} = run)
        when stage in [:plan, :qa, :demo, :engineer] do
     :ok = Tools.stop_browser_session(task, to_string(stage))
     run
   end
 
-  defp end_limited_turn(%Run{} = run), do: run
+  defp end_interrupted_turn(%Run{} = run), do: run
 
   defp limit_line(%{type: type}) do
     window =

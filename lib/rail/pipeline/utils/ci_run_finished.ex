@@ -63,7 +63,7 @@ defmodule Rail.Pipeline.Utils.CiRunFinished do
     end
   end
 
-  defp lost?(%OsProcess{exit_code: -1, ended_reason: :finished}), do: true
+  defp lost?(%OsProcess{exit_code: -1, ended_reason: reason}) when reason in [:sandbox_lost, :finished], do: true
   defp lost?(%OsProcess{}), do: false
 
   defp stopped?(%OsProcess{exit_code: -1} = os_process), do: not lost?(os_process)

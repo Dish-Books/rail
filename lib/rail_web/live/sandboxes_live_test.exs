@@ -125,6 +125,7 @@ defmodule RailWeb.SandboxesLiveTest do
     timed_out = ended.(%{kind: :ci, ended_reason: :timed_out})
     killed_otherwise = ended.(%{ended_reason: :killed})
     never_started = ended.(%{ended_reason: :failed_to_start})
+    lost = ended.(%{ended_reason: :sandbox_lost})
     _long_ago = ended.(%{ended_reason: :finished, ended_at: DateTime.shift(now, hour: -2)})
 
     %{
@@ -146,7 +147,8 @@ defmodule RailWeb.SandboxesLiveTest do
       handed_over: handed_over,
       timed_out: timed_out,
       killed_otherwise: killed_otherwise,
-      never_started: never_started
+      never_started: never_started,
+      lost: lost
     }
   end
 
@@ -320,7 +322,8 @@ defmodule RailWeb.SandboxesLiveTest do
     handed_over: handed_over,
     timed_out: timed_out,
     killed_otherwise: killed_otherwise,
-    never_started: never_started
+    never_started: never_started,
+    lost: lost
   } do
     {:ok, view, _html} = live(conn, ~p"/sandboxes")
 
@@ -333,7 +336,8 @@ defmodule RailWeb.SandboxesLiveTest do
     assert has_element?(view, "#ended-#{timed_out.id} [data-qa='ended-how']", "Timed out")
     assert has_element?(view, "#ended-#{killed_otherwise.id} [data-qa='ended-how']", "Killed")
     assert has_element?(view, "#ended-#{never_started.id} [data-qa='ended-how']", "Could not start")
-    assert view |> element("#ended-sandboxes tbody") |> render() |> String.split("<tr") |> length() == 8
+    assert has_element?(view, "#ended-#{lost.id} [data-qa='ended-how']", "Lost its sandbox")
+    assert view |> element("#ended-sandboxes tbody") |> render() |> String.split("<tr") |> length() == 9
   end
 
   test "stopping a run from the line takes it out, and records who stopped it", %{

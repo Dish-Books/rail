@@ -83,6 +83,7 @@ defmodule Rail.Tools.Follower do
     stop_reason: :stopped,
     timed_out?: false,
     oom_killed?: false,
+    sandbox_lost?: false,
     ended_after_result?: false,
     partial_line: "",
     pending_events: []
@@ -216,7 +217,9 @@ defmodule Rail.Tools.Follower do
   end
 
   def handle_info({:runner_lost, _id}, state) do
-    {_os_process, final_state} = do_child_exit(%{state | exit_code: -1, err: "The sandbox no longer had this command."})
+    {_os_process, final_state} =
+      do_child_exit(%{state | exit_code: -1, sandbox_lost?: true, err: "The sandbox no longer had this command."})
+
     {:stop, :normal, final_state}
   end
 
@@ -408,10 +411,10 @@ defmodule Rail.Tools.Follower do
       %Sandbox{} = sandbox ->
         if Sandbox.live?(sandbox),
           do: {true, state},
-          else: {false, %{state | exit_code: -1, err: sandbox.note || "Its sandbox's pod stopped."}}
+          else: {false, %{state | exit_code: -1, sandbox_lost?: true, err: sandbox.note || "Its sandbox's pod stopped."}}
 
       nil ->
-        {false, %{state | exit_code: -1, err: "Its sandbox is gone."}}
+        {false, %{state | exit_code: -1, sandbox_lost?: true, err: "Its sandbox is gone."}}
     end
   end
 
@@ -508,6 +511,7 @@ defmodule Rail.Tools.Follower do
   defp ended_reason(%__MODULE__{stopped?: true, stop_reason: reason}, _exit_code), do: reason
   defp ended_reason(%__MODULE__{timed_out?: true}, _exit_code), do: :timed_out
   defp ended_reason(%__MODULE__{oom_killed?: true}, _exit_code), do: :out_of_memory
+  defp ended_reason(%__MODULE__{sandbox_lost?: true}, _exit_code), do: :sandbox_lost
   defp ended_reason(%__MODULE__{}, 137), do: :killed
   defp ended_reason(%__MODULE__{}, _exit_code), do: :finished
 
