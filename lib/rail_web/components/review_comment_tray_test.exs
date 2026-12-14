@@ -149,7 +149,21 @@ defmodule RailWeb.Components.ReviewCommentTrayTest do
     assert [_finish] = Floki.find(doc, "#finish-review[disabled]")
 
     assert doc |> Floki.find("#review-send-tray-hint") |> Floki.text() =~
-             "Rule every finding before the review can finish: 2 still need a ruling."
+             "Rule every finding before you send: 2 still need a ruling."
+
+    doc =
+      (&ReviewCommentTray.review_comment_tray/1)
+      |> render_component(%{
+        attrs
+        | fix: [%Finding{key: "nil-crash", kind: :screen, title: "Crash", screen: "Plan tab"}],
+          gate: %{gate | undecided: 1}
+      })
+      |> Floki.parse_fragment!()
+
+    assert [_send] = Floki.find(doc, "#send-review-tray[disabled]")
+
+    assert doc |> Floki.find("#review-send-tray-hint") |> Floki.text() =~
+             "Rule every finding before you send: 1 still needs a ruling."
   end
 
   test "empty while the lead works it offers neither Send nor Finish review", %{gate: gate} do
@@ -305,6 +319,14 @@ defmodule RailWeb.Components.ReviewCommentTrayTest do
 
       assert [_finish] = Floki.find(doc, "#finish-review[disabled]")
       assert doc |> Floki.find("#review-send-tray-hint") |> Floki.text() =~ "1 still needs a ruling."
+
+      doc =
+        (&ReviewCommentTray.review_comment_tray/1)
+        |> render_component(%{attrs | rulings: [], gate: %{emptied | ci_failed: true}})
+        |> Floki.parse_fragment!()
+
+      assert [_finish] = Floki.find(doc, "#finish-review[disabled]")
+      assert doc |> Floki.find("#review-send-tray-hint") |> Floki.text() =~ "CI failed on the fix commit"
 
       doc =
         (&ReviewCommentTray.review_comment_tray/1)

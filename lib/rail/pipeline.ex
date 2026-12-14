@@ -89,6 +89,7 @@ defmodule Rail.Pipeline do
 
   defdelegate mark_ready(scope, task), to: Actions.MarkReady
   defdelegate check_mark_ready(task), to: Actions.CheckMarkReady
+  defdelegate check_fix_plan_start(scope, task, findings), to: Actions.CheckFixPlanStart
   defdelegate start_curator(task), to: Actions.StartCurator
   defdelegate start_curator_run(run, opts \\ []), to: Actions.StartCuratorRun
   defdelegate check_learnings(task), to: Actions.CheckLearnings

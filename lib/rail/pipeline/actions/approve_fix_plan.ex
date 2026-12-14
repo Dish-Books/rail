@@ -3,9 +3,9 @@ defmodule Rail.Pipeline.Actions.ApproveFixPlan do
   Approves the plan the review agent saved for the next round, the only thing that starts its changes: the plan
   becomes the task's next round, approved, and the task goes back to Engineer, where a `StartEngineer` job
   committed with the move starts the engineer on it with a clean conversation. Only the version the person read,
-  still waiting, is approved, and the comments left unsent on it go. Anyone who can open the project approves a
-  later round's plan. A plan that changes
-  the ticket, as a person asked, puts the new ticket on its round and on the issue. The branch is checked against the
+  still waiting, is approved, once `check_fix_plan_start/3` finds nothing left behind, and the other readers' comments
+  left unsent on it go. Anyone who can open the project approves a later round's plan. A plan that changes the
+  ticket, as a person asked, puts the new ticket on its round and on the issue. The branch is checked against the
   default branch once more as it is approved, and a branch that would conflict with it has the round merge it first,
   whatever the plan says.
   """
@@ -13,7 +13,6 @@ defmodule Rail.Pipeline.Actions.ApproveFixPlan do
   import Ecto.Query
   import Rail.Pipeline.Utils.BroadcastPipelineChanged
   import Rail.Pipeline.Utils.BroadcastPlanComments
-  import Rail.Pipeline.Utils.CheckAnswered
   import Rail.Pipeline.Utils.MergeBaseSection
   import Rail.Pipeline.Utils.PublishDesign
   import Rail.Pipeline.Utils.WriteFixPlan
@@ -35,20 +34,21 @@ defmodule Rail.Pipeline.Actions.ApproveFixPlan do
   Approves version `version` of the fix plan on `run`, the task's review run, as the scope's user, and queues the
   engineer's start. Returns `{:ok, run}`, or `{:error, reason}`: `{:fix_plan_replaced, saved_at}` when a later
   version was saved, `{:fix_plan_not_waiting, state}` when it is not waiting on approval, `:stage_running` while
-  anything works on the task, `{:unanswered_questions, count}` while questions wait on an answer.
+  anything works on the task, or what `check_fix_plan_start/3` refuses.
   """
   def approve_fix_plan(%Scope{} = scope, %Run{} = run, version) when is_integer(version) do
     result =
       Repo.transaction(fn ->
         task = Repo.one!(from t in Task, where: t.id == ^run.task_id, lock: "FOR UPDATE")
         task = Repo.preload(task, [:issue, :project, runs: :role])
+        findings = Pipeline.list_findings(task)
 
         with true <- Scope.can_access_project?(scope, task.project_id) || {:error, :not_found},
              false <- Task.running?(task) && {:error, :stage_running},
-             :ok <- check_answered(task),
              %FixPlan{} = fix_plan <- Pipeline.read_fix_plan(task) || {:error, :no_fix_plan},
              :ok <- latest(fix_plan, version),
-             :waiting <- waiting(FixPlan.state(fix_plan, task, Pipeline.list_findings(task))) do
+             :waiting <- waiting(FixPlan.state(fix_plan, task, findings)),
+             :ok <- Pipeline.check_fix_plan_start(scope, task, findings) do
           {approve(scope, task, fix_plan), drop_unsent_comments(task)}
         else
           {:error, reason} -> Repo.rollback(reason)

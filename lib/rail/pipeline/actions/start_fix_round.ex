@@ -1,18 +1,19 @@
 defmodule Rail.Pipeline.Actions.StartFixRound do
   @moduledoc """
-  What a person's Send in the Review tray does: the review agent's run is reopened and resumed on the findings to
-  fix, those ruled Fix and those nobody has ruled that it recommends fixing, a carried one included, with their
-  rules and places, then the sender's unsent finding, diff and screen comments, as one message that asks only for
-  a fix plan, and the task stays at Review. The round's
-  fix plan records the branch's HEAD, so only commits past it count as the planning turn's. With nothing
-  to send it reads Finish review, which finishes the review and takes the pull request out of draft. After that, at
-  Finalize and after the merge until cleanup, a Send of comments resumes the review agent on them alone, and a task
-  a teammate marked ready is not ready any more, since changes are coming.
+  What a person's Send in the Review tray does: the review agent's run is reopened and resumed on the findings ruled
+  Fix, a carried one included, with their rules and places, then the sender's unsent finding, diff and screen
+  comments, as one message that asks only for a fix plan, and the task stays at Review. The round's fix plan records
+  the branch's HEAD, so only commits past it count as the planning turn's. With nothing to send it reads Finish
+  review, which finishes the review and takes the pull request out of draft. After that, at Finalize and after the
+  merge until cleanup, a Send of comments resumes the review agent on them alone, and a task a teammate marked ready
+  is not ready any more, since changes are coming.
 
   While the round's fix plan waits on approval, a Send carries only what changed since the last one: rulings and
   new comments, for a revised plan. A round that changes down to nothing ends as Finish review does, and so does a
   Send on a plan left with nothing to fix and no comment, or with nothing to fix and comments the lead's turn ended
   without planning for.
+
+  Nothing is sent while a finding at an open review waits on a ruling, so a round never goes out on a guess.
 
   Every Send, Finish review included, first files the findings ruled New issue, once its gates pass. While a fix plan
   waits, a Send of new issues alone files them and leaves the plan waiting.
@@ -59,9 +60,9 @@ defmodule Rail.Pipeline.Actions.StartFixRound do
 
   @doc """
   Sends the Review tray of the scope user on `run`, the task's Review run. Returns `{:ok, run}` as it now stands, or
-  `{:error, reason}` while the run works, there is nothing left to start, nothing changed
-  while a fix plan waits, a review with nothing to fix would finish on a commit CI has not passed or with findings
-  nobody has ruled, the tracker refused a new issue, or the task is cleaned up or not yet at Review.
+  `{:error, reason}` while the run works, a finding of the open review waits on a ruling, there is
+  nothing left to start, nothing changed while a fix plan waits, a review with nothing to fix would finish on a commit
+  CI has not passed, the tracker refused a new issue, or the task is cleaned up or not yet at Review.
   """
   def start_fix_round(%Scope{} = scope, %Run{} = run) do
     run = Run |> Repo.get!(run.id) |> Repo.preload([task: [:issue, :project, runs: :role]], force: true)
@@ -76,11 +77,11 @@ defmodule Rail.Pipeline.Actions.StartFixRound do
     carried = carried(waiting, run.task, findings)
 
     with :ok <- startable(run.task, passes),
+         :ok <- ruled(finished?, findings),
          claimed = claim(scope, run.task),
          comments = claimed.finding ++ claimed.diff ++ claimed.screen,
          :ok <- changed(waiting, carried, changes, comments, fix, awaiting),
          :ok <- sendable(run.task, finished?, fix, carried ++ comments),
-         :ok <- ruled(finished?, fix, carried ++ comments, findings),
          {:ok, filed} <- filing(scope, run, awaiting, claimed) do
       sent = claimed |> Map.put(:fix, fix) |> Map.put(:filed, filed)
       send_round(run, waiting, carried, sent, changes, length(passes))
@@ -138,14 +139,14 @@ defmodule Rail.Pipeline.Actions.StartFixRound do
 
   defp sendable(%Task{}, false, _fix, _comments), do: :ok
 
-  defp ruled(false, [], [], findings) do
+  defp ruled(true, _findings), do: :ok
+
+  defp ruled(false, findings) do
     case Enum.count(findings, &Finding.undecided?/1) do
       0 -> :ok
       count -> {:error, {:undecided_findings, count}}
     end
   end
-
-  defp ruled(_finished, _fix, _comments, _findings), do: :ok
 
   defp claim(%Scope{user: %{id: user_id}}, %Task{id: task_id}) do
     now = DateTime.utc_now()

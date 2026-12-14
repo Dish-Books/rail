@@ -132,7 +132,8 @@ defmodule Rail.Pipeline.Actions.ListCommentsTest do
   end
 
   test "a Review Send is listed as its comments to everyone, never as a message",
-       %{task: task, lead_run: lead_run, ada: %{user: %{id: ada_id}} = ada, grace: grace} do
+       %{task: task, lead_run: lead_run, finding: finding, ada: %{user: %{id: ada_id}} = ada, grace: grace} do
+    {:ok, _ruled} = Pipeline.decide_finding(system_scope(), finding, :skip)
     {:ok, %{id: screen_id}} = Pipeline.create_screen_comment(ada, task, %{"key" => "tray", "body" => "Fold it."})
     {:ok, _resumed} = Pipeline.start_fix_round(ada, lead_run)
 

@@ -155,6 +155,8 @@ defmodule RailWeb.Live.TaskDetail do
             phx-value-version={@fix_plan.version}
             phx-target={@myself}
             data-no-repeat
+            disabled={@approve_blocked != nil}
+            title={@approve_blocked && blocked(@approve_blocked)}
             class="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg text-sm font-semibold bg-blue-600 dark:bg-blue-500 text-white hover:opacity-90 cursor-pointer shadow-xs disabled:opacity-60 disabled:cursor-not-allowed focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-500"
           >
             <.icon name="pi-play" class="size-4" /> Start fix round
@@ -1219,6 +1221,7 @@ defmodule RailWeb.Live.TaskDetail do
     |> assign(:ruling_changes, ruling_changes)
     |> assign(:revising, revising(fix_plan, plan_state, run, ruling_changes))
     |> assign(:show_approve, approve?(task, plan_state, scope))
+    |> assign(:approve_blocked, if(approve?(task, plan_state, scope), do: approve_blocked(task, scope, findings)))
   end
 
   defp assign_fix_plan_comments(socket) do
@@ -1740,6 +1743,13 @@ defmodule RailWeb.Live.TaskDetail do
 
   defp approve?(%Task{}, _plan_state, _scope), do: false
 
+  defp approve_blocked(%Task{} = task, scope, findings) do
+    case Pipeline.check_fix_plan_start(scope, task, findings) do
+      :ok -> nil
+      {:error, reason} -> reason
+    end
+  end
+
   defp phase(runs, %Task{} = task, passes, ci, plan_state) do
     checking? = Enum.any?(agent_runs(task.runs, [:qa, :review, :review_lead]), &Run.running?(&1.run))
 
@@ -2104,16 +2114,24 @@ defmodule RailWeb.Live.TaskDetail do
   defp message_for(:suppressed), do: "A rule already leaves that finding alone, so the only ruling it takes is Fix."
   defp message_for(:cleaned_up), do: "This task is cleaned up, so it takes no more comments."
   defp message_for(:not_found), do: "That screen is gone: a retake or a cleanup removed it."
-  defp message_for({:unanswered_questions, 1}), do: "Answer or dismiss the open question first. Nothing started."
 
-  defp message_for({:unanswered_questions, count}),
-    do: "Answer or dismiss the #{count} open questions first. Nothing started."
+  defp message_for({waiting, _count} = reason)
+       when waiting in [:unanswered_questions, :undecided_findings, :unfiled_issues],
+       do: blocked(reason) <> " Nothing started."
 
   defp message_for({:unsent_comments, count}), do: unsent(count)
   defp message_for(:no_fix_plan), do: "There is no fix plan waiting on approval."
   defp message_for({:fix_plan_not_waiting, :outdated}), do: "A ruling changed since that plan was saved. Nothing started."
   defp message_for({:fix_plan_not_waiting, :approved}), do: "That fix plan is already approved."
   defp message_for({:fix_plan_not_waiting, _writing}), do: "The lead is revising that fix plan. Nothing started."
+
+  defp blocked({:unanswered_questions, 1}), do: "Answer or dismiss the open question first."
+  defp blocked({:unanswered_questions, count}), do: "Answer or dismiss the #{count} open questions first."
+  defp blocked({:undecided_findings, 1}), do: "Rule the finding that still needs a ruling first."
+  defp blocked({:undecided_findings, count}), do: "Rule the #{count} findings that still need a ruling first."
+  defp blocked({:unfiled_issues, 1}), do: "Send from the tray first to file the new issue you ruled."
+  defp blocked({:unfiled_issues, count}), do: "Send from the tray first to file the #{count} new issues you ruled."
+  defp blocked({:unsent_comments, count}), do: unsent(count)
 
   defp unsent(1), do: "Send or remove your unsent comment first."
   defp unsent(count), do: "Send or remove your #{count} unsent comments first."

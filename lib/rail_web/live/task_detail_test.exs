@@ -232,7 +232,7 @@ defmodule RailWeb.Live.TaskDetailTest do
     assert has_element?(view, "#finding-view-only-send [data-qa=review_finding_state]", "Needs your call")
   end
 
-  test "Send carries the findings to fix, unruled ones on their recommendation; ruling moves on to the next", %{
+  test "Send waits until every finding is ruled, then carries those ruled Fix; ruling moves on to the next", %{
     conn: conn,
     task: task,
     run: run,
@@ -249,11 +249,13 @@ defmodule RailWeb.Live.TaskDetailTest do
 
     assert has_element?(view, "#review-finding-footer", "2 to rule")
     refute has_element?(view, "#review-finding-footer button")
-    refute has_element?(view, "#send-review-tray[disabled]")
+    assert has_element?(view, "#send-review-tray[disabled]")
+    assert has_element?(view, "#review-send-tray-hint", "Rule every finding before you send: 2 still need a ruling.")
 
     view |> element("#decide-fix-view-only-send") |> render_click()
     assert has_element?(view, "#finding-send-twice[aria-current=true]")
     assert %Finding{decision: :fix} = Repo.get_by!(Finding, task_id: task.id, key: "view-only-send")
+    assert has_element?(view, "#send-review-tray[disabled]")
 
     stub(@clock, :monotonic_ms, fn -> 1_000 end)
     view |> element("#decide-skip-send-twice") |> render_click()
@@ -261,6 +263,7 @@ defmodule RailWeb.Live.TaskDetailTest do
     view |> element("#review-send-tray-fold") |> render_click()
     assert has_element?(view, "#review-tray-finding-view-only-send", "A view-only member can send diff comments")
     refute has_element?(view, "#review-tray-finding-send-twice")
+    refute has_element?(view, "#send-review-tray[disabled]")
 
     expect(Tools, :start_os_process, fn spawned, _argv -> {:ok, %OsProcess{run: %{spawned | status: :running}}} end)
     view |> element("#send-review-tray", "Send 1") |> render_click()
@@ -1547,8 +1550,8 @@ defmodule RailWeb.Live.TaskDetailTest do
             dispatch_disabled: "Dispatch is off, so the Review lead was not resumed.",
             stage_running: "The Review lead is working. Send waits until it stops.",
             invalid_stage: "This task is at Merged, not Review.",
-            undecided_findings: "1 finding needs a ruling before the review can finish.",
-            undecided_findings: "2 findings need a ruling before the review can finish."
+            undecided_findings: "1 finding needs a ruling. Nothing was sent.",
+            undecided_findings: "2 findings need a ruling. Nothing was sent."
           ) do
       error =
         case {reason, index} do
@@ -2695,12 +2698,40 @@ defmodule RailWeb.Live.TaskDetailTest do
             {:no_fix_plan, "There is no fix plan waiting on approval."},
             {{:unanswered_questions, 1}, "Answer or dismiss the open question first. Nothing started."},
             {{:unanswered_questions, 2}, "Answer or dismiss the 2 open questions first. Nothing started."},
+            {{:undecided_findings, 1}, "Rule the finding that still needs a ruling first. Nothing started."},
+            {{:undecided_findings, 2}, "Rule the 2 findings that still need a ruling first. Nothing started."},
+            {{:unfiled_issues, 1}, "Send from the tray first to file the new issue you ruled. Nothing started."},
+            {{:unfiled_issues, 2}, "Send from the tray first to file the 2 new issues you ruled. Nothing started."},
+            {{:unsent_comments, 1}, "Send or remove your unsent comment first."},
             {:stage_running, "Something is still running on this task."}
           ] do
         expect(Pipeline, :approve_fix_plan, fn _scope, _run, 1 -> {:error, reason} end)
         view |> element("#approve-fix-plan") |> render_click()
         assert has_element?(view, "#review-error", said)
       end
+    end
+
+    test "Start fix round stays disabled, saying why, while the reader has a comment unsent or a finding unruled",
+         %{conn: conn, task: task, run: run, plan: plan, user: user, diff: diff, code: code} do
+      {:ok, _saved} = Pipeline.save_fix_plan(task, %{"plan" => plan})
+      {:ok, _done} = run |> Repo.reload!() |> Pipeline.update_run(%{status: :finished, stage_outcome: :done})
+      {:ok, comment} = Pipeline.create_diff_comment(user_scope(user: user), task, Map.put(diff, :body, "Also this."))
+      {:ok, view, _html} = live(conn, ~p"/tasks/#{task.id}")
+
+      assert has_element?(view, "#approve-fix-plan[disabled][title='Send or remove your unsent comment first.']")
+
+      {:ok, _removed} = Pipeline.delete_diff_comment(user_scope(user: user), comment)
+      render(view)
+      assert has_element?(view, "#approve-fix-plan:not([disabled])")
+
+      raised = Map.merge(code, %{key: "raised-late", recommendation: :skip})
+      Repo.insert!(Finding.raise_changeset(%Finding{task_id: task.id, round: 1}, raised))
+      {:ok, view, _html} = live(conn, ~p"/tasks/#{task.id}")
+
+      assert has_element?(
+               view,
+               "#approve-fix-plan[disabled][title='Rule the finding that still needs a ruling first.']"
+             )
     end
 
     test "a card for a file the task already changed opens it in the Diff item",

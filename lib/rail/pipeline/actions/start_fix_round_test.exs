@@ -180,11 +180,16 @@ defmodule Rail.Pipeline.Actions.StartFixRoundTest do
     assert [%{finished_at: nil}] = Pipeline.read_review(task)
   end
 
-  test "a Send takes a finding recommended Fix to the round and leaves one recommended New issue out", %{
+  test "a Send waits until every finding is ruled, even one recommended Fix, then takes those ruled Fix", %{
     run: run,
+    crash: crash,
     nit: nit
   } do
-    nit |> Ecto.Changeset.change(recommendation: :new_issue) |> Repo.update!()
+    assert {:error, {:undecided_findings, 2}} = Pipeline.start_fix_round(system_scope(), run)
+    {:ok, _ruled} = Pipeline.decide_finding(system_scope(), crash, :fix)
+    assert {:error, {:undecided_findings, 1}} = Pipeline.start_fix_round(system_scope(), run)
+    assert %Run{status: :finished} = Repo.reload!(run)
+    {:ok, _ruled} = Pipeline.decide_finding(system_scope(), nit, :skip)
 
     expect(Tools, :start_os_process, fn %Run{} = spawned, ["-p", prompt | _rest] ->
       assert prompt =~ ~s(<finding key="nil-crash")
@@ -193,7 +198,6 @@ defmodule Rail.Pipeline.Actions.StartFixRoundTest do
     end)
 
     assert {:ok, %Run{status: :running}} = Pipeline.start_fix_round(system_scope(), run)
-    assert %Finding{decision: nil, issue_id: nil} = Repo.reload!(nit)
   end
 
   test "Finish review after a stopped or failed chat turn saves the run done, with no error", %{
@@ -345,6 +349,31 @@ defmodule Rail.Pipeline.Actions.StartFixRoundTest do
       }
     end
 
+    test "wait while a finding waits on a ruling, unsent, and go once it is ruled", %{
+      task: %{id: task_id} = task,
+      run: run,
+      crash: crash,
+      nit: nit,
+      ada: ada,
+      diff: diff
+    } do
+      {:ok, _ruled} = Pipeline.decide_finding(system_scope(), crash, :fix)
+      {:ok, %{id: comment_id}} = Pipeline.create_diff_comment(ada, task, Map.put(diff, :body, "Rename it."))
+
+      assert {:error, {:undecided_findings, 1}} = Pipeline.start_fix_round(ada, run)
+
+      assert [%DiffComment{id: ^comment_id, status: :unsent}] =
+               Repo.all(from c in DiffComment, where: c.task_id == ^task_id)
+
+      assert %Run{status: :finished} = Repo.reload!(run)
+
+      {:ok, _ruled} = Pipeline.decide_finding(system_scope(), nit, :skip)
+      expect(Tools, :start_os_process, fn %Run{} = spawned, _argv -> {:ok, %OsProcess{run: spawned}} end)
+
+      assert {:ok, %Run{status: :running}} = Pipeline.start_fix_round(ada, run)
+      assert [%DiffComment{status: :sent}] = Repo.all(from c in DiffComment, where: c.task_id == ^task_id)
+    end
+
     test "go with the Fix findings as one note, the diff's then the screens', numbered, and are learned from", %{
       task: %{id: task_id} = task,
       run: %{id: run_id} = run,
@@ -404,9 +433,10 @@ defmodule Rail.Pipeline.Actions.StartFixRoundTest do
     end
 
     test "a comment's pictures go under it by their paths, the lead is told to open them, and the plan and the card keep them",
-         %{task: task, run: run, crash: crash, ada: ada, diff: diff} do
+         %{task: task, run: run, crash: crash, nit: nit, ada: ada, diff: diff} do
       stub_bucket()
       {:ok, _ruled} = Pipeline.decide_finding(system_scope(), crash, :fix)
+      {:ok, _ruled} = Pipeline.decide_finding(system_scope(), nit, :skip)
 
       {:ok, %{images: [first, second]}} =
         Pipeline.create_diff_comment(ada, task, Map.put(diff, :body, ""), [

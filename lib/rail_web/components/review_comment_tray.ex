@@ -2,11 +2,12 @@ defmodule RailWeb.Components.ReviewCommentTray do
   @moduledoc """
   What the Review tray's Send will send, above the Review lead's composer in send order: the findings ruled Fix, then
   those ruled New issue that Send files, which every reader sees, then the reader's own unsent finding, diff and
-  screen comments, numbered, with the gate's reason under them. Empty while the review is open and idle it offers Finish review; empty once finished it draws
-  nothing. While a fix plan waits on approval it lists only what changed since the last Send: each ruling changed,
-  then new comments, and offers no Finish review, unless the rulings have left the plan nothing to fix and no comment
-  is going, or nothing to fix and comments the lead ended its turn without planning for, when Finish review drops the
-  plan. New issues show either way, and alone they leave Finish review offered.
+  screen comments, numbered, with the gate's reason under them. Nothing sends while a finding waits on a ruling. Empty
+  while the review is open and idle it offers Finish review; empty once finished it draws nothing. While a fix plan
+  waits on approval it lists only what changed since the last Send: each ruling changed, then new comments, and offers
+  no Finish review, unless the rulings have left the plan nothing to fix and no comment is going, or nothing to fix
+  and comments the lead ended its turn without planning for, when Finish review drops the plan. New issues show either
+  way, and alone they leave Finish review offered.
   """
   use RailWeb, :html
 
@@ -49,8 +50,7 @@ defmodule RailWeb.Components.ReviewCommentTray do
       |> assign(:show_rows, assigns.open and count > 0)
       |> assign(
         :can_send,
-        not gate.working and gate.saved and
-          ((count > 0 and not finish) or (not gate.ci_failed and gate.undecided == 0))
+        not gate.working and gate.saved and gate.undecided == 0 and ((count > 0 and not finish) or not gate.ci_failed)
       )
       |> assign(:comments, Enum.with_index(comments, 1))
       |> assign(:hint, hint)
@@ -346,6 +346,9 @@ defmodule RailWeb.Components.ReviewCommentTray do
       not gate.saved ->
         {"Send waits for the first round to finish.", false}
 
+      gate.undecided > 0 ->
+        {undecided_hint(gate.undecided), false}
+
       gate.plan ->
         {plan_hint(gate, fix, new_issues, comments), false}
 
@@ -372,22 +375,21 @@ defmodule RailWeb.Components.ReviewCommentTray do
   defp plan_hint(%{}, _fix, new_issues, _comments),
     do: "The fix plan is out of date. Send asks the lead to revise it" <> and_files(new_issues)
 
-  defp emptied_hint(%{ci_failed: false, undecided: 0}, []),
+  defp emptied_hint(%{ci_failed: false}, []),
     do: "Nothing is ruled Fix now. Finish review drops the fix plan and closes the review."
 
-  defp emptied_hint(%{ci_failed: false, undecided: 0}, new_issues),
+  defp emptied_hint(%{ci_failed: false}, new_issues),
     do: "Nothing is ruled Fix now. Finish review drops the fix plan, files #{issues(new_issues)} and closes the review."
 
   defp emptied_hint(gate, new_issues), do: empty_hint(gate, new_issues)
 
   defp empty_hint(%{ci_failed: true}, _new_issues), do: "CI failed on the fix commit"
 
-  defp empty_hint(%{undecided: count}, _new_issues) when count > 0,
-    do:
-      "Rule every finding before the review can finish: #{count} still #{if count == 1, do: "needs", else: "need"} a ruling."
-
   defp empty_hint(_gate, []), do: "Nothing to fix. Finish review closes the review."
   defp empty_hint(_gate, new_issues), do: "Finish review files #{issues(new_issues)} and closes the review."
+
+  defp undecided_hint(1), do: "Rule every finding before you send: 1 still needs a ruling."
+  defp undecided_hint(count), do: "Rule every finding before you send: #{count} still need a ruling."
 
   defp and_files([]), do: "."
   defp and_files(new_issues), do: ", and files #{issues(new_issues)}."

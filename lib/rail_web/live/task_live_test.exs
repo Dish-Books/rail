@@ -6803,7 +6803,11 @@ defmodule RailWeb.TaskLiveTest do
       assert has_element?(view, "#review-error", "This task is at Merged, not Review.")
     end
 
-    test "a finding raised underneath the page goes with the tray's Send", %{conn: conn, task: task, code: code} do
+    test "a finding raised underneath the page holds the tray's Send until it is ruled", %{
+      conn: conn,
+      task: task,
+      code: code
+    } do
       {:ok, finding} = Pipeline.save_finding(task, code)
       {:ok, _pass} = Pipeline.save_review(task)
       {:ok, _ruled} = Pipeline.decide_finding(system_scope(), finding, :fix)
@@ -6811,15 +6815,12 @@ defmodule RailWeb.TaskLiveTest do
       assert {:ok, view, _html} = live(conn, ~p"/tasks/#{task.id}")
       refute has_element?(view, "#send-review-tray[disabled]")
 
-      Repo.insert!(Finding.raise_changeset(%Finding{task_id: task.id, round: 1}, %{code | key: "raised-late"}))
-
-      expect(Tools, :start_os_process, fn spawned, ["-p", prompt | _rest] ->
-        assert prompt =~ "Sent 2 findings."
-        assert prompt =~ "raised-late"
-        {:ok, %OsProcess{run: spawned}}
-      end)
-
+      late = Repo.insert!(Finding.raise_changeset(%Finding{task_id: task.id, round: 1}, %{code | key: "raised-late"}))
+      reject(Tools, :start_os_process, 2)
       view |> element("#send-review-tray") |> render_click()
+
+      assert has_element?(view, "#review-send-tray-hint", "1 finding needs a ruling. Nothing was sent.")
+      assert %Finding{decision: nil} = Repo.reload!(late)
     end
 
     test "ruling on a finding keeps the list in place and reads the next one needing a call", %{
