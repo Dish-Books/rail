@@ -552,4 +552,19 @@ defmodule Rail.Pipeline.Schemas.PlanCommentTest do
       assert PlanComment.parse_message(text) == nil
     end
   end
+
+  test "a picture named as a dot segment is left out, so its link cannot raise" do
+    with_words =
+      "1 comment on the plan\n\nOn the plan:\n\n1. Step 2\n| Keep answers editable until Send.\n> Stay open.\n" <>
+        "With the pictures .., a.png, ., attached below."
+
+    assert %{sections: [%{target: :plan, comments: [%{number: 1, body: "Stay open.", images: ["a.png"]}]}]} =
+             PlanComment.parse_message(with_words)
+
+    alone =
+      "1 comment on the design\n\nOn Waiting lanes (waiting-lanes):\n\n1. `#lane > h2` \"Needs you\"\n" <>
+        "The comment is in the picture .., attached below."
+
+    assert PlanComment.parse_message(alone) == nil
+  end
 end
