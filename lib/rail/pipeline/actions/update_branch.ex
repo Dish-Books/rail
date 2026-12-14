@@ -4,6 +4,7 @@ defmodule Rail.Pipeline.Actions.UpdateBranch do
   default branch in and resolve what conflicts. Bringing a branch up to date is no change to what the ticket asks,
   so the person who clicked approves it, and the engineer starts at once on a clean conversation. Its push goes
   through the round's checks like any other, and a task marked ready is not ready any more, since its branch moves.
+  GitHub's last refusal goes too, since it was of the branch before the update.
   """
 
   import Ecto.Query
@@ -61,7 +62,11 @@ defmodule Rail.Pipeline.Actions.UpdateBranch do
       )
       |> Repo.update()
 
-    {:ok, task} = task |> Task.changeset(%{marked_ready_at: nil, marked_ready_by_id: nil}) |> Repo.update()
+    {:ok, task} =
+      task
+      |> Task.changeset(%{marked_ready_at: nil, marked_ready_by_id: nil, merge_error: nil, merge_error_at: nil})
+      |> Repo.update()
+
     {:ok, task} = Pipeline.enter_stage(task, :engineer, start: false)
     {:ok, _job} = Oban.insert(StartEngineer.new(%{task_id: task.id}))
     {task, round}

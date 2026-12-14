@@ -54,6 +54,18 @@ defmodule Rail.Pipeline.Actions.UpdateBranchTest do
     assert_received {:pipeline_changed, ^task_id}
   end
 
+  test "drops GitHub's last refusal, which was of the branch before the update", %{task: task, ada: ada} do
+    {:ok, refused} =
+      Pipeline.update_task(task, %{
+        stage: :finalize,
+        merge_error: "Base branch was modified.",
+        merge_error_at: DateTime.utc_now()
+      })
+
+    assert {:ok, %Round{number: 2}} = Pipeline.update_branch(ada, refused)
+    assert %Task{merge_error: nil, merge_error_at: nil} = Repo.reload!(task)
+  end
+
   test "a curator mid-turn does not hold Update back", %{project: project, task: task, ada: ada} do
     {:ok, curator} = Roles.get_role(project_id: project.id, stage: :curator)
 
