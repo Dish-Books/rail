@@ -51,7 +51,7 @@ RUN git init -q /opt/modern-web-guidance \
   && rm -rf /opt/modern-web-guidance/.git
 ENV CLAUDE_CODE_PLUGIN_DIRS=/opt/modern-web-guidance
 
-ARG MISE_VERSION=v2026.12.5
+ARG MISE_VERSION=v2026.12.8
 RUN curl -fsSL https://mise.run | MISE_VERSION="${MISE_VERSION}" MISE_INSTALL_PATH=/usr/local/bin/mise sh \
   && mkdir -p /opt/mise /etc/mise /workspace \
   && chown rail:rail /opt/mise /workspace \

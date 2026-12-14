@@ -1,6 +1,6 @@
 # syntax=docker/dockerfile:1
 
-ARG ELIXIR_IMAGE="hexpm/elixir:1.20.5-erlang-29.1.3-debian-trixie-20261123-slim"
+ARG ELIXIR_IMAGE="hexpm/elixir:1.20.5-erlang-29.2-debian-trixie-20261123-slim"
 ARG DEBIAN_IMAGE="debian:trixie-20261123-slim"
 ARG RUNNER_IMAGE="ghcr.io/dish-books/rail-runner:main"
 
@@ -8,7 +8,7 @@ FROM ${RUNNER_IMAGE} AS rail-runner
 
 FROM ${ELIXIR_IMAGE} AS build
 
-ARG PNPM_VERSION=12.26.0
+ARG PNPM_VERSION=12.29.0
 
 RUN apt-get update -y && apt-get install -y --no-install-recommends \
     build-essential \

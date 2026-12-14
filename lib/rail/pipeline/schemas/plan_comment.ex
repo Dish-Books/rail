@@ -278,7 +278,7 @@ defmodule Rail.Pipeline.Schemas.PlanComment do
 
   defp parse_pictures([line | rest] = lines) do
     case Regex.run(~r/\A(?:With|The comment is in) the pictures? (.+), attached below\.\z/, line) do
-      [_all, files] -> {String.split(files, ", "), rest}
+      [_all, files] -> {files |> String.split(", ") |> Enum.reject(&(&1 in [".", ".."])), rest}
       nil -> {[], lines}
     end
   end

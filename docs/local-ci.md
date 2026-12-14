@@ -16,7 +16,7 @@ mise run ci
 | host (no mix) | `rail-host`'s Go module: `gofmt`, `go vet`, `go test -race` with coverage held at 100% (all but `main`) |
 | chart (no mix) | the Helm chart in `charts/rail`: `helm lint --strict`, then its helm-unittest suites in `charts/rail/tests` |
 
-The lanes run in parallel after a serial prelude that waits for Postgres at `DB_HOST`/`DB_PORT`, runs `deps.get` and installs the assets' packages. A failing gate doesn't stop the others, so one pass shows everything that is broken.
+The lanes run in parallel after a serial prelude that installs any tool in `mise.toml` the machine lacks, waits for Postgres at `DB_HOST`/`DB_PORT`, runs `deps.get` and installs the assets' packages. A failing gate doesn't stop the others, so one pass shows everything that is broken.
 
 `--fast` skips the clean rebuild and writes no receipt. `--no-push` keeps the receipt local. `--serial` runs the lanes one at a time.
 
