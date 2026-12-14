@@ -408,7 +408,10 @@ defmodule Rail.Pipeline.Schemas.FixPlan do
   defp listed, do: Enum.map_join(@sections, ", ", &"`### #{&1}`")
 
   defp attached_images(attached) do
-    for [path] <- Regex.scan(~r/^Image attached: (.+)$/m, attached, capture: :all_but_first), do: Path.basename(path)
+    for [path] <- Regex.scan(~r/^Image attached: (.+)$/m, attached, capture: :all_but_first),
+        file = Path.basename(path),
+        file not in [".", ".."],
+        do: file
   end
 
   defp comment_text(block) do

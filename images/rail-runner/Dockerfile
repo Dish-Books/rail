@@ -1,6 +1,6 @@
 # syntax=docker/dockerfile:1
 
-ARG GO_IMAGE="golang:1.27.4-trixie"
+ARG GO_IMAGE="golang:1.27.5-trixie"
 ARG DEBIAN_IMAGE="debian:trixie-20261123-slim"
 
 FROM ${GO_IMAGE} AS runner-build
@@ -18,7 +18,7 @@ RUN apt-get update -y && apt-get install -y --no-install-recommends \
     curl \
   && rm -rf /var/lib/apt/lists/*
 
-ARG CLAUDE_CODE_VERSION=2.1.337
+ARG CLAUDE_CODE_VERSION=2.1.346
 RUN curl -fsSL https://claude.ai/install.sh | bash -s -- "${CLAUDE_CODE_VERSION}" \
   && install -D -m 755 "$(readlink -f /root/.local/bin/claude)" /out/claude \
   && /out/claude --version | grep -F "${CLAUDE_CODE_VERSION}"

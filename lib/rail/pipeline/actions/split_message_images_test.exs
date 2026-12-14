@@ -15,4 +15,13 @@ defmodule Rail.Pipeline.Actions.SplitMessageImagesTest do
     assert {"Just words", []} = Pipeline.split_message_images("Just words")
     assert {"", ["a.png"]} = Pipeline.split_message_images("[Attached image, open it with Read: /x/a.png]")
   end
+
+  test "a picture named as a dot segment is left out, so its link cannot raise" do
+    queued =
+      "[Attached image, open it with Read: /scratch/attachments/..]\n" <>
+        "[Attached image, open it with Read: /scratch/attachments/a.png]\n" <>
+        "[Attached image, open it with Read: .]"
+
+    assert {"", ["a.png"]} = Pipeline.split_message_images(queued)
+  end
 end

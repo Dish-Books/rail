@@ -529,6 +529,22 @@ defmodule Rail.Pipeline.Schemas.FixPlanTest do
       assert %{comments: [%{number: 1, text: "Move this to the brief."}]} = FixPlan.parse_note(note)
     end
 
+    test "a comment's attached picture named as a dot segment is left out, so its link cannot raise" do
+      note = """
+      Sent 1 comment.
+
+      1. On the diff:
+      <diff_comment>
+      lib/a.ex, line 3
+      </diff_comment>
+      Image attached: /scratch/attachments/..
+      Image attached: /scratch/attachments/a.png
+      Image attached: /scratch/attachments/.
+      """
+
+      assert %{comments: [%{number: 1, images: ["a.png"]}]} = FixPlan.parse_note(note)
+    end
+
     test "any other message is no Send" do
       assert FixPlan.parse_note("Sent the email. Can you check?") == nil
       assert FixPlan.parse_note(nil) == nil
