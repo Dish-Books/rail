@@ -5,6 +5,8 @@ cd "$(dirname "${BASH_SOURCE[0]}")/.."
 source scripts/ci-receipt.sh
 source scripts/ci-postgres.sh
 
+mise install
+
 if ! command -v elixir >/dev/null 2>&1; then
   exec mise exec -- bash "${BASH_SOURCE[0]}" "$@"
 fi
