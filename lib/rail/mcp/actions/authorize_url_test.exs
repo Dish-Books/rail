@@ -29,6 +29,21 @@ defmodule Rail.Mcp.Actions.AuthorizeUrlTest do
              "resource" => "https://mcp.example.com/",
              "scope" => "read write"
            } = URI.decode_query(query)
+
+    refute Map.has_key?(URI.decode_query(query), "access_type")
+  end
+
+  test "asks Google for offline access on a fresh consent, so it issues a refresh token" do
+    server = %McpServer{
+      url: "https://securitycenter.googleapis.com/mcp/investigate",
+      authorization_endpoint: "https://accounts.google.com/o/oauth2/v2/auth",
+      client_id: "client_1",
+      scopes: ["https://www.googleapis.com/auth/securitycenter"]
+    }
+
+    assert {:ok, url, _verifier} = Mcp.authorize_url(server, "state_1")
+    assert %URI{query: query} = URI.parse(url)
+    assert %{"access_type" => "offline", "prompt" => "consent"} = URI.decode_query(query)
   end
 
   test "keeps an endpoint's own query and leaves out scope and resource defaults" do
