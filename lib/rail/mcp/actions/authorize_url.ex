@@ -23,7 +23,7 @@ defmodule Rail.Mcp.Actions.AuthorizeUrl do
         {"code_challenge_method", "S256"},
         {"state", state},
         {"resource", server.resource || server.url}
-      ] ++ scope_param(server.scopes)
+      ] ++ scope_param(server.scopes) ++ offline_params(endpoint)
 
     separator = if String.contains?(endpoint, "?"), do: "&", else: "?"
 
@@ -34,4 +34,8 @@ defmodule Rail.Mcp.Actions.AuthorizeUrl do
 
   defp scope_param([_first | _rest] = scopes), do: [{"scope", Enum.join(scopes, " ")}]
   defp scope_param(_none), do: []
+
+  # Google issues a refresh token only for offline access, and again only on a fresh consent.
+  defp offline_params("https://accounts.google.com/" <> _path), do: [{"access_type", "offline"}, {"prompt", "consent"}]
+  defp offline_params(_endpoint), do: []
 end

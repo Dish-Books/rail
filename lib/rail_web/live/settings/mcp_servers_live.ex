@@ -4,7 +4,7 @@ defmodule RailWeb.Settings.McpServersLive do
 
   alias Rail.Mcp
 
-  @empty_form %{"name" => "", "url" => ""}
+  @empty_form %{"name" => "", "url" => "", "client_id" => "", "client_secret" => ""}
 
   def mount(_params, _session, socket) do
     socket =
@@ -223,6 +223,32 @@ defmodule RailWeb.Settings.McpServersLive do
                 errors={List.wrap(@form_errors[:url])}
               />
 
+              <div class="space-y-4">
+                <.input
+                  label="Client ID"
+                  name="server[client_id]"
+                  id="mcp-server-client-id"
+                  value={@form["client_id"]}
+                  class="font-mono"
+                  errors={List.wrap(@form_errors[:client_id])}
+                />
+                <.input
+                  type="password"
+                  label="Client secret"
+                  name="server[client_secret]"
+                  id="mcp-server-client-secret"
+                  value={@form["client_secret"]}
+                  class="font-mono"
+                  errors={List.wrap(@form_errors[:client_secret])}
+                />
+                <p class="text-xs text-slate-500 dark:text-slate-400">
+                  Only for a server that can't register Rail itself, such as Google's. Give its OAuth client the redirect URI <span
+                    id="mcp-server-redirect-uri"
+                    class="font-mono"
+                  >{url(~p"/auth/mcp/callback")}</span>.
+                </p>
+              </div>
+
               <div class="flex items-center justify-end space-x-3 pt-4 border-t border-slate-200 dark:border-slate-700">
                 <.button type="button" phx-click="close_modal" id="cancel-server-button">
                   Cancel
@@ -347,7 +373,9 @@ defmodule RailWeb.Settings.McpServersLive do
     "inline-flex items-center rounded-md bg-green-50 px-2 py-1 text-xs font-medium text-green-700 ring-1 ring-inset ring-green-600/20"
   end
 
-  defp describe(:no_registration_endpoint), do: "the server does not support dynamic client registration."
+  defp describe(:no_registration_endpoint),
+    do: "the server does not support dynamic client registration; add it again with its OAuth client ID and secret."
+
   defp describe(:authorization_server_not_found), do: "no OAuth authorization server metadata found."
   defp describe(:not_connected), do: "connect your own account first (Connected Accounts)."
   defp describe(%Req.TransportError{reason: reason}), do: "could not reach the server (#{inspect(reason)})."

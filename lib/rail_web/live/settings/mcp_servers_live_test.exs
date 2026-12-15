@@ -63,6 +63,30 @@ defmodule RailWeb.Settings.McpServersLiveTest do
     refute has_element?(view, "#mcp-server-modal")
   end
 
+  test "adds a server with its own OAuth client, for one without dynamic registration", %{admin_conn: conn} do
+    assert {:ok, view, _html} = live(conn, ~p"/settings/mcp-servers")
+    view |> element("#new-server-button") |> render_click()
+    assert has_element?(view, "#mcp-server-redirect-uri", "/auth/mcp/callback")
+
+    expect(Mcp, :discover_server, fn _scope, %McpServer{} = server -> {:ok, server} end)
+
+    view
+    |> element("#mcp-server-form")
+    |> render_submit(%{
+      "server" => %{
+        "name" => "msl_google",
+        "url" => "https://securitycenter.googleapis.com/mcp/investigate",
+        "client_id" => " google_client ",
+        "client_secret" => "google_secret"
+      }
+    })
+
+    assert {:ok, %McpServer{client_id: "google_client", client_secret: "google_secret"}} =
+             Mcp.get_server(name: "msl_google")
+
+    assert has_element?(view, "#mcp-server-status-msl_google", "OAuth ready")
+  end
+
   test "reports discovery failures", %{admin_conn: conn} do
     {:ok, %McpServer{id: server_id}} =
       Mcp.create_server(system_scope(), %{name: "msl_linear", url: "https://mcp.example.com/mcp"})
