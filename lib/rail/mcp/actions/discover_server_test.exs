@@ -11,8 +11,8 @@ defmodule Rail.Mcp.Actions.DiscoverServerTest do
     %{server: server}
   end
 
-  test "marks a server that answers without a token as needing no auth", %{server: server} do
-    Req.Test.expect(Mcp, &Req.Test.json(&1, %{"jsonrpc" => "2.0", "id" => 0, "result" => %{}}))
+  test "marks a server whose tools answer without a token as needing no auth", %{server: server} do
+    Req.Test.expect(Mcp, 2, &Req.Test.json(&1, %{"jsonrpc" => "2.0", "id" => 0, "result" => %{}}))
 
     assert {:ok, %McpServer{auth: :none}} = Mcp.discover_server(system_scope(), server)
   end

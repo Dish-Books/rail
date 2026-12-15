@@ -47,7 +47,7 @@ defmodule RailWeb.Settings.McpServersLiveTest do
     assert has_element?(view, "#mcp-server-name-error")
     assert has_element?(view, "#mcp-server-url-error")
 
-    Req.Test.expect(Mcp, &Req.Test.json(&1, %{"jsonrpc" => "2.0", "id" => 0, "result" => %{}}))
+    Req.Test.expect(Mcp, 2, &Req.Test.json(&1, %{"jsonrpc" => "2.0", "id" => 0, "result" => %{}}))
 
     html =
       view
