@@ -1,6 +1,7 @@
 defmodule Rail.Tools.Actions.RunAgentTest do
   use Rail.DataCase, async: false
 
+  alias Rail.Mcp.RunContext
   alias Rail.Repo
   alias Rail.Tools
   alias Rail.Tools.Clients.Kube
@@ -49,7 +50,30 @@ defmodule Rail.Tools.Actions.RunAgentTest do
       Repo.update!(Backend.usage_changeset(backend, %{name: :claude, status: attrs[:status] || :ready, usage: reported}))
     end
 
-    %{account: account, backend: account.(model, [], %{}), dir: dir, project: project, role: role, script: script}
+    resets_at = DateTime.utc_now() |> DateTime.shift(hour: 3) |> DateTime.truncate(:second)
+    info = %{"status" => "rejected", "rateLimitType" => "five_hour", "resetsAt" => DateTime.to_unix(resets_at)}
+
+    result = %{
+      "type" => "result",
+      "subtype" => "success",
+      "is_error" => true,
+      "api_error" => "usage_limit_reached",
+      "result" => "You've hit your 5-hour limit"
+    }
+
+    limited =
+      Enum.map_join([%{"type" => "rate_limit_event", "rate_limit_info" => info}, result], &(Jason.encode!(&1) <> "\n"))
+
+    %{
+      account: account,
+      backend: account.(model, [], %{}),
+      dir: dir,
+      limited: limited,
+      project: project,
+      resets_at: resets_at,
+      role: role,
+      script: script
+    }
   end
 
   test "runs in a pod of its own on its project's image, holding no login, the pass's folder sent in as files", %{
@@ -204,7 +228,7 @@ defmodule Rail.Tools.Actions.RunAgentTest do
     assert_received {:pass_sandbox, %Sandbox{mcp_token_hash: hash}}
     assert hash == :crypto.hash(:sha256, token)
 
-    assert {:ok, %Rail.Mcp.RunContext{result_path: ^result_path, os_process: nil}} =
+    assert {:ok, %RunContext{result_path: ^result_path, os_process: nil}} =
              Rail.Mcp.authenticate_run_token(token)
   end
 
@@ -222,6 +246,87 @@ defmodule Rail.Tools.Actions.RunAgentTest do
 
     assert {:ok, ""} = Tools.run_agent(role, [], cd: dir, timeout: 5_000)
     assert_received {:pass_sandbox, %Sandbox{backend_id: ^roomy_id}}
+  end
+
+  test "a pass that hits its account's usage limit runs again on an account with usage left, on the same token", %{
+    account: account,
+    backend: backend,
+    dir: dir,
+    limited: limited,
+    resets_at: resets_at,
+    role: role
+  } do
+    Repo.delete!(backend)
+    %Backend{id: roomy_id} = account.(role.model, [{"Weekly", 90.0, nil}], %{label: "roomy"})
+    %Backend{id: spare_id} = account.(role.model, [{"Weekly", 40.0, nil}], %{label: "spare"})
+
+    stub_pass_pod(fn follower, id ->
+      case Repo.get!(Sandbox, id) do
+        %Sandbox{backend_id: ^spare_id} ->
+          send(follower, {:runner_data, id, 1, 0, "done"})
+          send(follower, {:runner_exit, id, %{code: 0, oom: false, out: 4, err: 0}})
+
+        %Sandbox{} ->
+          send(follower, {:runner_data, id, 1, 0, limited})
+          send(follower, {:runner_exit, id, %{code: 1, oom: false, out: byte_size(limited), err: 0}})
+      end
+    end)
+
+    result_path = Path.join(dir, "result.json")
+    assert {:ok, "done"} = Tools.run_agent(role, [], cd: dir, result_path: result_path, timeout: 5_000)
+
+    assert_received {:exec, %{"env" => %{"RAIL_MCP_TOKEN" => token}}}
+    assert_received {:exec, %{"env" => %{"RAIL_MCP_TOKEN" => ^token}}}
+    assert {:ok, %RunContext{result_path: ^result_path}} = Rail.Mcp.authenticate_run_token(token)
+
+    assert [%Sandbox{backend_id: ^roomy_id}, %Sandbox{backend_id: ^spare_id}] =
+             Repo.all(from s in Sandbox, where: s.kind == :pass, order_by: [asc: s.started_at, asc: s.id])
+
+    assert %{used_up: [_session], resets_at: ^resets_at} =
+             Backend.calculate_standing(Repo.get!(Backend, roomy_id), role.model, DateTime.utc_now())
+  end
+
+  test "a pass that hits the usage limit of every account waits for the earliest reset", %{
+    dir: dir,
+    limited: limited,
+    resets_at: resets_at,
+    role: role
+  } do
+    stub_pass_pod(fn follower, id ->
+      send(follower, {:runner_data, id, 1, 0, limited})
+      send(follower, {:runner_exit, id, %{code: 1, oom: false, out: byte_size(limited), err: 0}})
+    end)
+
+    assert {:error, {:waiting_for_usage, ^resets_at}} = Tools.run_agent(role, [], cd: dir, timeout: 5_000)
+    assert_received {:exec, _once}
+    refute_received {:exec, _again}
+  end
+
+  test "a pass whose limit already reset by the CLI's word is not run on that account again, but waits a while", %{
+    dir: dir,
+    role: role
+  } do
+    passed = DateTime.utc_now() |> DateTime.shift(minute: -1) |> DateTime.to_unix()
+    info = %{"status" => "rejected", "rateLimitType" => "five_hour", "resetsAt" => passed}
+
+    limited =
+      Enum.map_join(
+        [
+          %{"type" => "rate_limit_event", "rate_limit_info" => info},
+          %{"type" => "result", "subtype" => "success", "is_error" => true, "api_error" => "usage_limit_reached"}
+        ],
+        &(Jason.encode!(&1) <> "\n")
+      )
+
+    stub_pass_pod(fn follower, id ->
+      send(follower, {:runner_data, id, 1, 0, limited})
+      send(follower, {:runner_exit, id, %{code: 1, oom: false, out: byte_size(limited), err: 0}})
+    end)
+
+    assert {:error, {:waiting_for_usage, at}} = Tools.run_agent(role, [], cd: dir, timeout: 5_000)
+    assert_in_delta DateTime.diff(at, DateTime.utc_now()), 5 * 60, 5
+    assert_received {:exec, _once}
+    refute_received {:exec, _again}
   end
 
   test "a folder that is not there fails before any pod is made", %{dir: dir, role: role} do
