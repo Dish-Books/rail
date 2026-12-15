@@ -3,6 +3,10 @@ defmodule Rail.Tools.Actions.RunTest do
 
   alias Rail.Tools
 
+  require Record
+
+  Record.defrecordp(:span, Record.extract(:span, from_lib: "opentelemetry/include/otel_span.hrl"))
+
   test "executes command with resolved path and merged env" do
     assert {output, 0} = Tools.run("echo", ["hello tools"])
     assert String.trim(output) == "hello tools"
@@ -175,6 +179,37 @@ defmodule Rail.Tools.Actions.RunTest do
              Tools.run("sh", ["-c", "echo err_msg >&2"], stderr_to_stdout: true)
 
     assert String.contains?(output_err, "err_msg")
+  end
+
+  test "each run is a span named for its tool, and git's for its subcommand, with the exit code" do
+    :otel_tracer_provider.force_flush()
+    :otel_batch_processor.set_exporter(:otel_exporter_pid, self())
+    dir = File.cwd!()
+
+    assert {_output, 128} =
+             Tools.run("git", ["-C", dir, "--no-pager", "rev-parse", "--verify", "nope"], stderr_to_stdout: true)
+
+    assert {_version, 0} = Tools.run("git", ["--version"])
+    assert {"hi\n", 0} = Tools.run("echo", ["hi"], cd: dir)
+
+    :otel_tracer_provider.force_flush()
+
+    assert_receive {:span, span(name: "git rev-parse", attributes: rev_parse)}
+    assert %{"process.exit.code" => 128} = :otel_attributes.map(rev_parse)
+    assert_receive {:span, span(name: "git")}
+    assert_receive {:span, span(name: "echo", attributes: echo)}
+    assert %{"process.exit.code" => 0, "process.working_directory" => ^dir} = :otel_attributes.map(echo)
+  end
+
+  test "a run that cannot finish marks its span as an error" do
+    :otel_tracer_provider.force_flush()
+    :otel_batch_processor.set_exporter(:otel_exporter_pid, self())
+
+    assert {:error, :timeout} = Tools.run("sleep", ["5"], timeout: 50)
+
+    :otel_tracer_provider.force_flush()
+
+    assert_receive {:span, span(name: "sleep", status: {:status, :error, ":timeout"})}
   end
 
   test "a cd that is not a directory fails the run rather than reaching the port" do
