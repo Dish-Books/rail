@@ -29,10 +29,37 @@ defmodule Rail.Mcp.ClientTest do
       assert {:ok, {:auth_required, nil}} = Client.probe(@url)
     end
 
-    test "reports an open server" do
-      Req.Test.expect(Rail.Mcp, &Req.Test.json(&1, %{"jsonrpc" => "2.0", "id" => 0, "result" => %{}}))
+    test "reports an open server once its tools answer too" do
+      Req.Test.expect(Rail.Mcp, 2, fn conn ->
+        case conn |> Req.Test.raw_body() |> Jason.decode!() do
+          %{"method" => "initialize"} ->
+            Req.Test.json(conn, %{"jsonrpc" => "2.0", "id" => 0, "result" => %{}})
+
+          %{"method" => "tools/list"} ->
+            Req.Test.json(conn, %{"jsonrpc" => "2.0", "id" => 1, "result" => %{"tools" => []}})
+        end
+      end)
 
       assert {:ok, :open} = Client.probe(@url)
+    end
+
+    test "reports a server that initializes without a token but wants one for its tools" do
+      Req.Test.expect(Rail.Mcp, fn conn ->
+        conn
+        |> Plug.Conn.put_resp_header("mcp-session-id", "session_1")
+        |> Req.Test.json(%{"jsonrpc" => "2.0", "id" => 0, "result" => %{}})
+      end)
+
+      Req.Test.expect(Rail.Mcp, fn conn ->
+        assert ["session_1"] = Plug.Conn.get_req_header(conn, "mcp-session-id")
+        assert %{"method" => "tools/list"} = conn |> Req.Test.raw_body() |> Jason.decode!()
+
+        conn
+        |> Plug.Conn.put_resp_header("www-authenticate", ~s(Bearer resource_metadata="https://mcp.example.com/meta"))
+        |> Plug.Conn.send_resp(401, "")
+      end)
+
+      assert {:ok, {:auth_required, "https://mcp.example.com/meta"}} = Client.probe(@url)
     end
 
     test "returns other statuses and transport errors" do

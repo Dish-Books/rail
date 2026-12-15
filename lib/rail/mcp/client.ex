@@ -25,9 +25,9 @@ defmodule Rail.Mcp.Client do
   URL is the `resource_metadata` its `WWW-Authenticate` header named, or nil.
   """
   def probe(url, opts \\ []) do
-    case Req.post(build_req(opts), url: url, headers: [{"accept", @accept}], json: initialize_message()) do
+    case knock(url, initialize_message(), [], opts) do
       {:ok, %{status: 401} = response} -> {:ok, {:auth_required, resource_metadata(response)}}
-      {:ok, %{status: status}} when status in 200..299 -> {:ok, :open}
+      {:ok, %{status: status} = response} when status in 200..299 -> probe_tools(url, response, opts)
       {:ok, %{status: status, body: body}} -> {:error, {:mcp_http_error, status, body}}
       {:error, reason} -> {:error, reason}
     end
@@ -98,6 +98,19 @@ defmodule Rail.Mcp.Client do
       rpc(session, "tools/call", %{"name" => name, "arguments" => arguments}, opts)
     end
   end
+
+  # Some servers, such as Google's, answer `initialize` without a token and want one only for their tools.
+  defp probe_tools(url, initialized, opts) do
+    session = for id <- List.wrap(header(initialized, "mcp-session-id")), do: {"mcp-session-id", id}
+
+    case knock(url, %{"jsonrpc" => "2.0", "id" => 1, "method" => "tools/list"}, session, opts) do
+      {:ok, %{status: 401} = response} -> {:ok, {:auth_required, resource_metadata(response)}}
+      _answered -> {:ok, :open}
+    end
+  end
+
+  defp knock(url, message, headers, opts),
+    do: Req.post(build_req(opts), url: url, headers: [{"accept", @accept} | headers], json: message)
 
   defp list_tool_pages(session, cursor, acc, opts) do
     params = if cursor, do: %{"cursor" => cursor}, else: %{}
