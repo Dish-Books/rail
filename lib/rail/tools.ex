@@ -7,8 +7,21 @@ defmodule Rail.Tools do
 
   use Rail.PermissionsDecorator
   use Supervisor
+  use Rail.TracingDecorator
 
   alias Rail.Tools.Actions
+
+  @decorate_all span(
+                  except: [
+                    :start_link,
+                    :init,
+                    :run,
+                    :build_command,
+                    :parse_stream,
+                    :plain_text,
+                    :get_browser_frame
+                  ]
+                )
 
   @doc """
   Starts the processes this context owns: the registries followers and browser

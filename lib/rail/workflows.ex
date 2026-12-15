@@ -5,7 +5,11 @@ defmodule Rail.Workflows do
   and runs them now; they are written in the repository.
   """
 
+  use Rail.TracingDecorator
+
   alias Rail.Workflows.Actions
+
+  @decorate_all span()
 
   defdelegate list_workflows(scope, opts), to: Actions.ListWorkflows
   defdelegate set_workflow_paused(scope, workflow, paused), to: Actions.SetWorkflowPaused

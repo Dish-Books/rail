@@ -5,8 +5,11 @@ defmodule Rail.Support do
   """
 
   use Rail.PermissionsDecorator
+  use Rail.TracingDecorator
 
   alias Rail.Support.Actions
+
+  @decorate_all span()
 
   defdelegate list_intercom_workspaces(opts \\ []), to: Actions.ListIntercomWorkspaces
   defdelegate get_intercom_workspace(by), to: Actions.GetIntercomWorkspace

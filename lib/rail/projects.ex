@@ -2,8 +2,11 @@ defmodule Rail.Projects do
   @moduledoc false
 
   use Rail.PermissionsDecorator
+  use Rail.TracingDecorator
 
   alias Rail.Projects.Actions
+
+  @decorate_all span()
 
   @decorate can?(resource: :projects, action: :create)
   defdelegate create_project(scope, attrs), to: Actions.CreateProject

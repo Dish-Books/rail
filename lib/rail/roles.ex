@@ -2,8 +2,11 @@ defmodule Rail.Roles do
   @moduledoc false
 
   use Rail.PermissionsDecorator
+  use Rail.TracingDecorator
 
   alias Rail.Roles.Actions
+
+  @decorate_all span()
 
   defdelegate list_roles(project_id), to: Actions.ListRoles
 

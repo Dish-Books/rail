@@ -4,7 +4,11 @@ defmodule Rail.Learnings do
   Agents never write rules; corrections are sightings for the curator, and only a person's approval or the curator's three-task check makes a rule.
   """
 
+  use Rail.TracingDecorator
+
   alias Rail.Learnings.Actions
+
+  @decorate_all span()
 
   defdelegate list_learnings(opts \\ []), to: Actions.ListLearnings
   defdelegate count_learnings(opts \\ []), to: Actions.CountLearnings

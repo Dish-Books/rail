@@ -4,6 +4,13 @@ defmodule Rail.Application do
 
   @impl true
   def start(_type, _args) do
+    OpentelemetryLoggerMetadata.setup()
+    OpentelemetryBandit.setup()
+    OpentelemetryPhoenix.setup(adapter: :bandit)
+    OpentelemetryEcto.setup([:rail, :repo], db_statement: :enabled)
+    OpentelemetryOban.setup()
+    Rail.Telemetry.FinchSpans.attach()
+
     children =
       Enum.reject(
         [

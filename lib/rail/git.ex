@@ -14,7 +14,11 @@ defmodule Rail.Git do
   remembering who has read which file of it live here too.
   """
 
+  use Rail.TracingDecorator
+
   alias Rail.Git.Actions
+
+  @decorate_all span()
 
   defdelegate ensure_clone(project), to: Actions.EnsureClone
   defdelegate get_or_create_checkout(project, task), to: Actions.GetOrCreateCheckout

@@ -1,7 +1,11 @@
 defmodule Rail.Slack do
   @moduledoc false
 
+  use Rail.TracingDecorator
+
   alias Rail.Slack.Client
+
+  @decorate_all span()
 
   defdelegate auth_test(workspace), to: Client
   defdelegate list_channels(workspace), to: Client

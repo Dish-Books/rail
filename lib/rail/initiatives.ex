@@ -4,7 +4,11 @@ defmodule Rail.Initiatives do
   `{:initiatives_changed, project_id}` on `"initiatives"` for each project they touch.
   """
 
+  use Rail.TracingDecorator
+
   alias Rail.Initiatives.Actions
+
+  @decorate_all span()
 
   defdelegate list_initiatives(scope, opts \\ []), to: Actions.ListInitiatives
   defdelegate get_initiative(scope, id, opts \\ []), to: Actions.GetInitiative

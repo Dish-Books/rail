@@ -8,8 +8,11 @@ defmodule Rail.Mcp do
   """
 
   use Rail.PermissionsDecorator
+  use Rail.TracingDecorator
 
   alias Rail.Mcp.Actions
+
+  @decorate_all span()
 
   defdelegate list_servers(), to: Actions.ListServers
   defdelegate get_server(by), to: Actions.GetServer

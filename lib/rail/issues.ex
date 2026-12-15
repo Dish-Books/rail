@@ -5,8 +5,11 @@ defmodule Rail.Issues do
   """
 
   use Rail.PermissionsDecorator
+  use Rail.TracingDecorator
 
   alias Rail.Issues.Actions
+
+  @decorate_all span()
 
   defdelegate list_issues(opts \\ []), to: Actions.ListIssues
   defdelegate search_issues(project_id, query), to: Actions.SearchIssues

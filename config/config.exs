@@ -27,6 +27,11 @@ config :logger, :default_formatter,
   format: "$time $metadata[$level] $message\n",
   metadata: [:request_id]
 
+config :opentelemetry,
+  resource: %{service: %{name: "rail"}},
+  traces_exporter: :none,
+  text_map_propagators: [:trace_context, :baggage]
+
 config :phoenix, :json_library, Jason
 
 config :posthog,

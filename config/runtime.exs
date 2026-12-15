@@ -54,6 +54,13 @@ if config_env() == :prod do
   config :logger, :default_handler, formatter: LoggerJSON.Formatters.Basic.new(metadata: :all)
 
   if posthog_api_key = System.get_env("POSTHOG_API_KEY") do
+    config :opentelemetry, traces_exporter: :otlp
+
+    config :opentelemetry_exporter,
+      otlp_protocol: :http_protobuf,
+      otlp_endpoint: "https://us.i.posthog.com/i",
+      otlp_headers: [{"authorization", "Bearer #{posthog_api_key}"}]
+
     config :posthog,
       enable: true,
       api_key: posthog_api_key,

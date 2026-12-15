@@ -2,8 +2,11 @@ defmodule Rail.Users do
   @moduledoc false
 
   use Rail.PermissionsDecorator
+  use Rail.TracingDecorator
 
   alias Rail.Users.Actions
+
+  @decorate_all span(except: [:can?])
 
   defdelegate register_oauth_user(attrs), to: Actions.RegisterOAuthUser
   defdelegate sign_in_oauth_user(auth), to: Actions.SignInOAuthUser

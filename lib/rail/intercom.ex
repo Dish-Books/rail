@@ -1,7 +1,11 @@
 defmodule Rail.Intercom do
   @moduledoc false
 
+  use Rail.TracingDecorator
+
   alias Rail.Intercom.Client
+
+  @decorate_all span()
 
   defdelegate me(token), to: Client
   defdelegate list_conversations(workspace, starting_after), to: Client

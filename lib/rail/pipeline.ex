@@ -31,8 +31,11 @@ defmodule Rail.Pipeline do
   """
 
   use Rail.PermissionsDecorator
+  use Rail.TracingDecorator
 
   alias Rail.Pipeline.Actions
+
+  @decorate_all span(except: [:append_run_events, :parse_transcript, :build_prompt, :split_message_images])
 
   defdelegate run_finished(os_process, outcome \\ %{}, opts \\ []), to: Actions.RunFinished
 

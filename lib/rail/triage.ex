@@ -8,8 +8,11 @@ defmodule Rail.Triage do
   """
 
   use Supervisor
+  use Rail.TracingDecorator
 
   alias Rail.Triage.Actions
+
+  @decorate_all span(except: [:start_link, :init])
 
   @doc """
   Starts the registry and supervisor the Slack sockets run under, the manager
