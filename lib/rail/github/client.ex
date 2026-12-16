@@ -12,6 +12,8 @@ defmodule Rail.GitHub.Client do
   own OAuth token.
   """
 
+  use Nebulex.Caching, cache: Rail.Cache
+
   @api_url "https://api.github.com"
   @api_version "2022-11-28"
   @accept "application/vnd.github+json"
@@ -42,10 +44,38 @@ defmodule Rail.GitHub.Client do
   end
 
   @doc """
+  Calls `fun` with a token for `installation_id` and returns what it returns. When GitHub refuses that token with a
+  401 or a 403, as it does once the token is revoked or the installation's access has changed since it was minted,
+  the kept token is forgotten and `fun` is called once more with a new one.
+  """
+  def with_installation_token(installation_id, fun, opts \\ []) do
+    with {:ok, token} <- installation_token(installation_id, opts) do
+      case fun.(token) do
+        {:error, {:github_api_error, status, _body}} when status in [401, 403] ->
+          forget_installation_token(installation_id)
+          with {:ok, token} <- installation_token(installation_id, opts), do: fun.(token)
+
+        result ->
+          result
+      end
+    end
+  end
+
+  @doc "Forgets the token kept for `installation_id`, so the next caller gets a new one."
+  @decorate cache_evict(key: {:installation_token, installation_id})
+  def forget_installation_token(installation_id) when is_integer(installation_id), do: :ok
+
+  @doc """
   Trades the App's JWT for a token scoped to one installation.
 
-  The token lasts an hour, so it is fetched per use rather than stored.
+  The token lasts an hour, so each one is kept for 50 minutes and handed to every caller in that time, leaving
+  the last of its hour for whatever is still using it. A refusal is never kept.
   """
+  @decorate cacheable(
+              key: {:installation_token, installation_id},
+              match: &minted?/1,
+              opts: [ttl: to_timeout(minute: 50)]
+            )
   def installation_token(installation_id, opts \\ []) do
     with {:ok, jwt} <- generate_jwt(opts) do
       opts
@@ -347,4 +377,7 @@ defmodule Rail.GitHub.Client do
     |> Req.merge(Keyword.get(config(), :req_options, []))
     |> Req.merge(Keyword.get(opts, :req_options, []))
   end
+
+  defp minted?({:ok, _token}), do: true
+  defp minted?(_refused), do: false
 end

@@ -79,6 +79,7 @@ defmodule Rail.Pipeline.Actions.SaveFixPlan do
           join: role in Role,
           on: role.id == r.role_id,
           where: r.task_id == ^task_id and role.stage == :review_lead and e.inserted_at > ^since,
+          where: like(e.line, "[human%"),
           where: like(e.line, "[human:%") or like(e.line, "[human-image:%")
       )
   end

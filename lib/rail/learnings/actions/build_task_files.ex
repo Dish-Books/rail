@@ -114,9 +114,8 @@ defmodule Rail.Learnings.Actions.BuildTaskFiles do
       |> List.last()
 
     with %Run{stage_fingerprint_head_sha: base_sha} <- base,
-         {:ok, token} <- GitHub.installation_token(project.github_installation_id),
-         {:ok, %{"head" => %{"sha" => head_sha}}} <- GitHub.get_pull_request(token, project.github_repo, number),
-         {:ok, %{"files" => files}} <- GitHub.compare_commits(token, project.github_repo, base_sha, head_sha) do
+         {:ok, %{"files" => files}} <-
+           GitHub.with_installation_token(project.github_installation_id, &compare_to_head(&1, project, number, base_sha)) do
       patches = Enum.map(files, &"--- #{&1["filename"]}\n#{&1["patch"]}\n")
       [{"compare.diff", Enum.join(patches, "\n")}]
     else
@@ -125,4 +124,9 @@ defmodule Rail.Learnings.Actions.BuildTaskFiles do
   end
 
   defp compare(%Task{}, _runs), do: []
+
+  defp compare_to_head(token, %Project{} = project, number, base_sha) do
+    with {:ok, %{"head" => %{"sha" => head_sha}}} <- GitHub.get_pull_request(token, project.github_repo, number),
+         do: GitHub.compare_commits(token, project.github_repo, base_sha, head_sha)
+  end
 end

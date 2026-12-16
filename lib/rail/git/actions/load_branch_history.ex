@@ -6,6 +6,8 @@ defmodule Rail.Git.Actions.LoadBranchHistory do
   what main brought in, and a merge the conflicts git met in it.
   """
 
+  use Nebulex.Caching, cache: Rail.Cache
+
   import Rail.Git.Utils.WorkTree
 
   alias Rail.Pipeline.Schemas.Task
@@ -26,32 +28,53 @@ defmodule Rail.Git.Actions.LoadBranchHistory do
   """
   def load_branch_history(%Task{} = task, rounds) do
     %Project{default_branch: base} = Repo.get!(Project, task.project_id)
-    format = @record <> Enum.join(["%H", "%h", "%p", "%s", "%cI"], @field) <> @field
 
     with %{repo: repo, head: head_sha} <- work_tree(task),
-         args = [
-           "log",
-           "--first-parent",
-           "--diff-merges=first-parent",
-           "--numstat",
-           "--format=#{format}",
-           "origin/#{base}..#{head_sha}"
-         ],
-         {log, 0} <- Tools.run("git", args, cd: repo, stderr_to_stdout: true),
-         {stat, 0} <- Tools.run("git", ["diff", "--numstat", "origin/#{base}...#{head_sha}"], cd: repo),
+         {base_sha, 0} <- Tools.run("git", ["rev-parse", "--verify", "--quiet", "origin/#{base}^{commit}"], cd: repo) do
+      read_history(task, repo, base, head_sha, String.trim(base_sha), rounds)
+    else
+      _unreadable -> unreadable(base)
+    end
+  end
+
+  @doc false
+  @decorate cacheable(
+              key: {:branch_history, task.id, task.branch_name, head_sha, base, base_sha, rounds},
+              match: &read?/1,
+              opts: [ttl: to_timeout(hour: 1)]
+            )
+  def read_history(%Task{} = task, repo, base, head_sha, base_sha, rounds) do
+    format = @record <> Enum.join(["%H", "%h", "%p", "%s", "%cI"], @field) <> @field
+
+    args = [
+      "log",
+      "--first-parent",
+      "--diff-merges=first-parent",
+      "--numstat",
+      "--format=#{format}",
+      "#{base_sha}..#{head_sha}"
+    ]
+
+    with {log, 0} <- Tools.run("git", args, cd: repo, stderr_to_stdout: true),
+         {stat, 0} <- Tools.run("git", ["diff", "--numstat", "#{base_sha}...#{head_sha}"], cd: repo),
          {head, 0} <- Tools.run("git", ["rev-parse", "--short", head_sha], cd: repo, stderr_to_stdout: true) do
-      branch = %{repo: repo, base: base, name: task.branch_name}
-      read = Enum.map(rounds, &read_by(repo, base, &1))
+      branch = %{repo: repo, base_sha: base_sha, name: task.branch_name}
+      read = Enum.map(rounds, &read_by(repo, base_sha, &1))
       commits = log |> String.split(@record, trim: true) |> Enum.flat_map(&commit(&1, branch, read))
 
       Map.merge(%{base: base, head: String.trim(head), commits: commits}, numstat(stat))
     else
-      _unreadable -> %{base: base, head: nil, commits: [], files: 0, additions: 0, deletions: 0}
+      # coveralls-ignore-next-line (both ends were just resolved, so only a broken repository fails here)
+      _unreadable -> unreadable(base)
     end
   end
 
-  defp read_by(repo, base, head) do
-    case Tools.run("git", ["rev-list", "origin/#{base}..#{head}"], cd: repo, stderr_to_stdout: true) do
+  defp read?(%{head: head}), do: is_binary(head)
+
+  defp unreadable(base), do: %{base: base, head: nil, commits: [], files: 0, additions: 0, deletions: 0}
+
+  defp read_by(repo, base_sha, head) do
+    case Tools.run("git", ["rev-list", "#{base_sha}..#{head}"], cd: repo, stderr_to_stdout: true) do
       {shas, 0} -> MapSet.new(String.split(shas))
       _gone -> MapSet.new()
     end
@@ -87,10 +110,10 @@ defmodule Rail.Git.Actions.LoadBranchHistory do
     end
   end
 
-  defp main?(%{repo: repo, base: base}, [_first, second | _more]) do
+  defp main?(%{repo: repo, base_sha: base_sha}, [_first, second | _more]) do
     match?(
       {_output, 0},
-      Tools.run("git", ["merge-base", "--is-ancestor", second, "origin/#{base}"],
+      Tools.run("git", ["merge-base", "--is-ancestor", second, base_sha],
         cd: repo,
         stderr_to_stdout: true
       )

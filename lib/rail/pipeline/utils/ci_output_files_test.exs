@@ -55,14 +55,15 @@ defmodule Rail.Pipeline.Utils.CiOutputFilesTest do
     ci.(:android, %{exit_code: -1, ended_reason: :finished}, ["android half way"])
     ci.(:android, %{status: :running, exit_code: nil}, ["android still going"])
 
-    assert [%{path: ^web_path, data: "1 test, 1 failure\nweb lane done", mode: 0o644}] = ci_output_files(task)
+    assert [%{path: ^web_path, data: "1 test, 1 failure\nweb lane done", mode: 0o644}] =
+             Pipeline.read_turn_files(ci_output_files(task))
   end
 
   test "an output over 4 MB keeps its last 4 MB", %{task: task, ci: ci} do
     lines = Enum.concat(List.duplicate(String.duplicate("x", 1_023), 4_200), ["the last line"])
     ci.(:web, %{exit_code: 2}, lines)
 
-    assert [%{data: data}] = ci_output_files(task)
+    assert [%{data: data}] = Pipeline.read_turn_files(ci_output_files(task))
     assert byte_size(data) == 4 * 1_048_576
     assert String.ends_with?(data, "x\nthe last line")
   end

@@ -27,8 +27,7 @@ defmodule Rail.Git.Actions.CheckPush do
 
     with {:ok, _checkout} <- Git.get_or_create_checkout(project, task),
          {:ok, clone} <- Git.ensure_clone(project),
-         {:ok, env} <- Git.credential_env(project),
-         {_fetched, 0} <- fetch(clone, task, branch, env),
+         {_fetched, 0} <- Git.with_credential_env(project, &fetch(clone, task, branch, &1)),
          %{repo: repo, branch: ref} <- work_tree(task),
          {_output, 1} <- git(repo, ["merge-base", "--is-ancestor", "origin/#{branch}", ref]) do
       if held?(task, repo, branch), do: {:error, :history_rewritten}, else: {:error, :pushed_outside_rail}

@@ -34,6 +34,7 @@ defmodule Rail.Tools.Follower do
   import Rail.Tools.Utils.GetFollowerPid
   import Rail.Tools.Utils.NewEventState
   import Rail.Tools.Utils.ParseLine
+  import Rail.Tools.Utils.ReadExecFiles
   import Rail.Tools.Utils.RejectToken
 
   alias Rail.Pipeline
@@ -265,7 +266,8 @@ defmodule Rail.Tools.Follower do
 
   defp follow_runner(%__MODULE__{} = state, conn) do
     Process.monitor(conn)
-    RunnerSocket.follow(conn, state.os_process_id, self(), state.file_offset, state.err_offset, state.exec)
+    exec = read_exec_files(state.exec)
+    RunnerSocket.follow(conn, state.os_process_id, self(), state.file_offset, state.err_offset, exec)
     %{state | conn: conn}
   end
 

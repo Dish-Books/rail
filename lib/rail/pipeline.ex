@@ -191,4 +191,5 @@ defmodule Rail.Pipeline do
 
   defdelegate build_prompt(opts), to: Actions.BuildPrompt
   defdelegate list_turn_files(task), to: Actions.ListTurnFiles
+  defdelegate read_turn_files(files), to: Actions.ReadTurnFiles
 end

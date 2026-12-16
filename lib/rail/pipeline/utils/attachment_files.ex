@@ -6,10 +6,10 @@ defmodule Rail.Pipeline.Utils.AttachmentFiles do
   alias Rail.Pipeline.Schemas.Task
   alias Rail.Pipeline.Schemas.TaskAttachment
   alias Rail.Repo
-  alias Rail.Storage
 
   @doc """
-  The pictures people sent `task`'s agents, as turn files at `attachments/<name>` from Rail's bucket.
+  The pictures people sent `task`'s agents, as turn files at `attachments/<name>` naming their objects in Rail's
+  bucket.
   """
   def attachment_files(%Task{id: task_id, project_id: project_id, scratch_path: scratch_path}) do
     names =
@@ -21,7 +21,10 @@ defmodule Rail.Pipeline.Utils.AttachmentFiles do
       )
 
     for name <- names,
-        {:ok, _content_type, data} <- [Storage.get_object(TaskAttachment.object_key(task_id, name))],
-        do: %{path: Path.join([scratch_path, "attachments", name]), data: data, mode: 0o644}
+        do: %{
+          path: Path.join([scratch_path, "attachments", name]),
+          object: TaskAttachment.object_key(task_id, name),
+          mode: 0o644
+        }
   end
 end

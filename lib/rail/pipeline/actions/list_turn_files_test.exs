@@ -75,7 +75,10 @@ defmodule Rail.Pipeline.Actions.ListTurnFilesTest do
     for name <- [kept, lost],
         do: Repo.insert!(%TaskAttachment{task_id: task.id, project_id: task.project_id, name: name})
 
-    files = for %{path: path, data: data} <- Pipeline.list_turn_files(task), path =~ "/attachments/", do: {path, data}
+    files =
+      for %{path: path, data: data} <- Pipeline.read_turn_files(Pipeline.list_turn_files(task)),
+          path =~ "/attachments/",
+          do: {path, data}
 
     assert files == [{Path.join([task.scratch_path, "attachments", kept]), "PNG"}]
   end
@@ -124,7 +127,7 @@ defmodule Rail.Pipeline.Actions.ListTurnFilesTest do
     |> Repo.update!()
 
     files =
-      for %{path: path, data: data} <- Pipeline.list_turn_files(task),
+      for %{path: path, data: data} <- Pipeline.read_turn_files(Pipeline.list_turn_files(task)),
           String.starts_with?(path, qa <> "/"),
           do: {path, data}
 
@@ -154,7 +157,7 @@ defmodule Rail.Pipeline.Actions.ListTurnFilesTest do
     _logged = Pipeline.append_run_events(run.id, ci_id, ["1 test, 1 failure"])
 
     assert %{data: "1 test, 1 failure", mode: 0o644} =
-             Enum.find(Pipeline.list_turn_files(task), &(&1.path == stream_path))
+             Enum.find(Pipeline.read_turn_files(Pipeline.list_turn_files(task)), &(&1.path == stream_path))
   end
 
   test "a file on Rail's own disk never reaches a turn", %{task: task} do

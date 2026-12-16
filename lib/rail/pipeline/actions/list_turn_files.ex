@@ -13,8 +13,10 @@ defmodule Rail.Pipeline.Actions.ListTurnFiles do
   alias Rail.Pipeline.Schemas.Task
 
   @doc """
-  The files of `task`'s scratch folder an agent turn reads in its pod, as `%{path: path, data: binary, mode: mode}`,
-  written from the rows and objects Rail keeps for the task: Rail's own disk is a cache a deploy wipes.
+  The files of `task`'s scratch folder an agent turn reads in its pod, written from the rows and objects Rail keeps
+  for the task: Rail's own disk is a cache a deploy wipes. Each is `%{path:, mode:}` with its `data`, or with where
+  its bytes are kept, `object:` in Rail's bucket (with a `max_bytes:` cap for some) or `ci_output:` for a CI run, so a
+  launch can carry it without them. `Rail.Pipeline.read_turn_files/1` reads those.
   """
   def list_turn_files(%Task{} = task) do
     Enum.concat([

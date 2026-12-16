@@ -8,6 +8,7 @@ config :phoenix_live_view,
   enable_expensive_runtime_checks: true
 
 config :rail, Oban, testing: :manual
+config :rail, Rail.Cache, adapter: Nebulex.Adapters.Nil
 
 config :rail, Rail.Repo,
   username: "postgres",

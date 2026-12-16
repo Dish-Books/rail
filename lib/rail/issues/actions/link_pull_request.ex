@@ -22,8 +22,8 @@ defmodule Rail.Issues.Actions.LinkPullRequest do
     %Issue{project: %Project{} = project} = issue = Repo.preload(issue, :project)
 
     with true <- Scope.can_access_project?(scope, issue.project_id) || {:error, :not_found},
-         {:ok, token} <- GitHub.installation_token(project.github_installation_id),
-         {:ok, pull_request} <- open(token, project, issue) do
+         {:ok, pull_request} <-
+           GitHub.with_installation_token(project.github_installation_id, &open(&1, project, issue)) do
       attrs =
         if pull_request,
           do: %{pr_number: pull_request["number"], pr_url: pull_request["html_url"], pr_title: pull_request["title"]},

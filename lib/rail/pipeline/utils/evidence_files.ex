@@ -7,12 +7,12 @@ defmodule Rail.Pipeline.Utils.EvidenceFiles do
   alias Rail.Pipeline.Schemas.FindingEvidence
   alias Rail.Pipeline.Schemas.Task
   alias Rail.Repo
-  alias Rail.Storage
 
   @max_bytes 10 * 1_048_576
 
   @doc """
-  The files `task`'s findings attached, as turn files at `qa/evidence/<finding>/<n>-<file>` from Rail's bucket.
+  The files `task`'s findings attached, as turn files at `qa/evidence/<finding>/<n>-<file>` naming their objects in
+  Rail's bucket, each read only up to 10 MB.
   """
   def evidence_files(%Task{id: task_id, scratch_path: scratch_path}) do
     paths =
@@ -23,8 +23,11 @@ defmodule Rail.Pipeline.Utils.EvidenceFiles do
           do: path
 
     for path <- paths,
-        {:ok, _content_type, data} <- [Storage.get_object(FindingEvidence.object_key(task_id, path))],
-        byte_size(data) <= @max_bytes,
-        do: %{path: Path.join([scratch_path, "qa", path]), data: data, mode: 0o644}
+        do: %{
+          path: Path.join([scratch_path, "qa", path]),
+          object: FindingEvidence.object_key(task_id, path),
+          max_bytes: @max_bytes,
+          mode: 0o644
+        }
   end
 end

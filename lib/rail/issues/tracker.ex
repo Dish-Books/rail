@@ -100,11 +100,14 @@ defmodule Rail.Issues.Tracker do
          do: {:ok, RailWeb.Endpoint.url() <> "/issues/#{issue_id}/assets/#{name}"}
   end
 
-  def get_asset(%Issue{id: issue_id}, name) do
-    if Regex.match?(@asset_name, name),
-      do: Storage.get_object("#{issue_id}/#{name}"),
-      else: {:error, :not_found}
+  def get_asset(%Issue{} = issue, name) do
+    case asset_key(issue, name) do
+      key when is_binary(key) -> Storage.get_object(key)
+      nil -> {:error, :not_found}
+    end
   end
+
+  def asset_key(%Issue{id: issue_id}, name), do: if(Regex.match?(@asset_name, name), do: "#{issue_id}/#{name}")
 
   def get_cycles(%Project{id: project_id}) do
     today = Date.utc_today()

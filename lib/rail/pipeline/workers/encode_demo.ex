@@ -180,14 +180,15 @@ defmodule Rail.Pipeline.Workers.EncodeDemo do
   defp link_from_pull_request(%Project{}, %Task{pr_number: nil}, _asset_url, _platform), do: :ok
 
   defp link_from_pull_request(%Project{} = project, %Task{pr_number: number}, asset_url, platform) do
-    with {:ok, token} <- GitHub.installation_token(project.github_installation_id),
-         {:ok, %{"body" => body}} <- GitHub.get_pull_request(token, project.github_repo, number),
-         {:ok, _updated} <-
-           GitHub.update_pull_request(token, project.github_repo, number, %{
-             body: with_demo(body, asset_url, heading(platform))
-           }) do
-      :ok
+    link = fn token ->
+      with {:ok, %{"body" => body}} <- GitHub.get_pull_request(token, project.github_repo, number),
+           do:
+             GitHub.update_pull_request(token, project.github_repo, number, %{
+               body: with_demo(body, asset_url, heading(platform))
+             })
     end
+
+    with {:ok, _updated} <- GitHub.with_installation_token(project.github_installation_id, link), do: :ok
   end
 
   defp with_demo(body, asset_url, heading) do

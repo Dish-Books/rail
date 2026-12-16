@@ -29,12 +29,12 @@ defmodule Rail.Pipeline.Utils.OpenPullRequest do
   def open_pull_request(%Task{} = task, %Run{} = run) do
     %Task{project: %Project{} = project} = task = Repo.preload(task, [:project, issue: :owner_user])
 
-    with {:ok, token} <- GitHub.installation_token(project.github_installation_id),
-         {:ok, %{"number" => number} = pull_request} <- find_or_create(token, task) do
-      attrs = %{pr_number: number, pr_url: pull_request["html_url"], pr_is_draft: pull_request["draft"]}
-      {:ok, task} = task |> Task.changeset(attrs) |> Repo.update()
-      task
-    else
+    case GitHub.with_installation_token(project.github_installation_id, &find_or_create(&1, task)) do
+      {:ok, %{"number" => number} = pull_request} ->
+        attrs = %{pr_number: number, pr_url: pull_request["html_url"], pr_is_draft: pull_request["draft"]}
+        {:ok, task} = task |> Task.changeset(attrs) |> Repo.update()
+        task
+
       {:error, reason} ->
         Pipeline.append_run_events(run.id, nil, ["[rail] Could not open the pull request: #{inspect(reason)}"])
         task

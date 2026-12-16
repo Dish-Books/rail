@@ -105,9 +105,10 @@ defmodule Rail.Pipeline.Actions.MergeTask do
   defp merge(%Scope{}, %Task{} = task), do: merge_as_app(task)
 
   defp merge_as_app(%Task{project: %Project{} = project} = task) do
-    with {:ok, token} <- GitHub.installation_token(project.github_installation_id) do
-      GitHub.merge_pull_request(token, project.github_repo, task.pr_number)
-    end
+    GitHub.with_installation_token(
+      project.github_installation_id,
+      &GitHub.merge_pull_request(&1, project.github_repo, task.pr_number)
+    )
   end
 
   defp merged(%Task{} = task, merge) do
@@ -135,15 +136,20 @@ defmodule Rail.Pipeline.Actions.MergeTask do
   end
 
   defp read_refusal(%Scope{} = scope, %Task{project: %Project{} = project} = task, reason, attempt) do
-    with {:ok, token} <- GitHub.installation_token(project.github_installation_id),
-         {:ok, pull} <- GitHub.get_pull_request(token, project.github_repo, task.pr_number) do
-      case pull do
-        %{"merged" => true} -> merged_elsewhere(task, pull, reason)
-        %{"draft" => true, "node_id" => "" <> node_id} when attempt == :first -> undraft(scope, task, token, node_id)
-        _open -> refused(task, reason)
-      end
-    else
-      _unread -> refused(task, reason)
+    read = fn token ->
+      with {:ok, pull} <- GitHub.get_pull_request(token, project.github_repo, task.pr_number), do: {:ok, token, pull}
+    end
+
+    case GitHub.with_installation_token(project.github_installation_id, read) do
+      {:ok, token, pull} ->
+        case pull do
+          %{"merged" => true} -> merged_elsewhere(task, pull, reason)
+          %{"draft" => true, "node_id" => "" <> node_id} when attempt == :first -> undraft(scope, task, token, node_id)
+          _open -> refused(task, reason)
+        end
+
+      _unread ->
+        refused(task, reason)
     end
   end
 

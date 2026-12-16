@@ -74,6 +74,8 @@ defmodule Rail.MixProject do
       {:mint_web_socket, "~> 1.0"},
       {:mix_audit, "~> 2.1", only: [:dev, :test], runtime: false},
       {:mix_test_watch, "~> 1.4", only: [:dev, :test], runtime: false},
+      {:nebulex, "~> 3.1"},
+      {:nebulex_local, "~> 3.1"},
       {:oban, "~> 2.24"},
       {:oban_web, "~> 2.13"},
       {:opentelemetry_api, "~> 1.5"},

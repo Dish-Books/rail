@@ -56,18 +56,24 @@ defmodule Rail.Pipeline.Actions.HandleCoderabbitCheck do
   defp apply_check(%Project{}, %CoderabbitReview{} = review, _started, %{}), do: {:ok, review}
 
   defp read_comments(%Project{} = project, %CoderabbitReview{} = review) do
-    with {:ok, token} <- GitHub.installation_token(project.github_installation_id),
-         {:ok, reviews} <- GitHub.list_reviews(token, project.github_repo, review.pr_number),
-         {:ok, comments} <- GitHub.list_review_comments(token, project.github_repo, review.pr_number) do
-      submitted = Enum.filter(reviews, &(by_coderabbit?(&1) and since?(&1["submitted_at"], review.inserted_at)))
-      ids = MapSet.new(submitted, & &1["id"])
-      inline = Enum.filter(comments, &MapSet.member?(ids, &1["pull_request_review_id"]))
-      report = if submitted != [], do: report(review, submitted, inline)
+    case GitHub.with_installation_token(project.github_installation_id, &read_review(&1, project, review.pr_number)) do
+      {:ok, reviews, comments} ->
+        submitted = Enum.filter(reviews, &(by_coderabbit?(&1) and since?(&1["submitted_at"], review.inserted_at)))
+        ids = MapSet.new(submitted, & &1["id"])
+        inline = Enum.filter(comments, &MapSet.member?(ids, &1["pull_request_review_id"]))
+        report = if submitted != [], do: report(review, submitted, inline)
 
-      finish_coderabbit_review(review, :done, %{comment_count: length(inline)}, report)
-    else
-      {:error, _unread} -> finish_coderabbit_review(review, :failed, %{}, nil)
+        finish_coderabbit_review(review, :done, %{comment_count: length(inline)}, report)
+
+      {:error, _unread} ->
+        finish_coderabbit_review(review, :failed, %{}, nil)
     end
+  end
+
+  defp read_review(token, %Project{} = project, number) do
+    with {:ok, reviews} <- GitHub.list_reviews(token, project.github_repo, number),
+         {:ok, comments} <- GitHub.list_review_comments(token, project.github_repo, number),
+         do: {:ok, reviews, comments}
   end
 
   defp report(%CoderabbitReview{} = review, submitted, inline) do

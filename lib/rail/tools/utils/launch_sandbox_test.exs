@@ -1,6 +1,8 @@
 defmodule Rail.Tools.Utils.LaunchSandboxTest do
   use Rail.DataCase, async: true
 
+  import Rail.Tools.Utils.ReadExecFiles
+
   alias Rail.Issues.Schemas.Issue
   alias Rail.Pipeline
   alias Rail.Pipeline.Schemas.Task
@@ -125,10 +127,11 @@ defmodule Rail.Tools.Utils.LaunchSandboxTest do
              data |> Base.decode64!() |> Jason.decode!()
   end
 
-  test "an agent turn finds what Rail wrote for it in its scratch folder, and none of what is Rail's alone", %{
-    run: run,
-    scratch_path: scratch_path
-  } do
+  test "an agent turn finds what Rail wrote for it in its scratch folder, and none of what is Rail's alone, with a bucket file named in its launch and read as it is sent",
+       %{
+         run: run,
+         scratch_path: scratch_path
+       } do
     for {path, data} <- [
           {"design/plan-a.html", "the designer's own"},
           {"demo/frames/1.jpg", "Rail's alone"}
@@ -148,9 +151,13 @@ defmodule Rail.Tools.Utils.LaunchSandboxTest do
     assert {:ok, %OsProcess{} = os_process} =
              Tools.start_os_process(run, ["-p", "Build it.", "--append-system-prompt", "Be brief."])
 
-    %{"argv" => argv, "files" => files} = Jason.decode!(Repo.reload!(os_process).launch)
+    %{"argv" => argv, "files" => files} = launch = Jason.decode!(Repo.reload!(os_process).launch)
     [system_prompt] = for {"--append-system-prompt-file", path} <- Enum.zip(argv, tl(argv)), do: path
-    sent = Map.new(files, &{&1["path"], Base.decode64!(&1["data"])})
+    attachment = Path.join(scratch_path, "attachments/a.png")
+    named = "tasks/#{task.id}/attachments/a.png"
+    assert [%{"object" => ^named, "mode" => 0o644} = launched] = Enum.filter(files, &(&1["path"] == attachment))
+    refute Map.has_key?(launched, "data")
+    sent = Map.new(read_exec_files(launch)["files"], &{&1["path"], &1["bytes"]})
 
     assert sent[system_prompt] == "Be brief."
     assert %{"options" => [%{"key" => "plan-a"}]} = Jason.decode!(sent[Path.join(scratch_path, "design/manifest.json")])
@@ -160,12 +167,13 @@ defmodule Rail.Tools.Utils.LaunchSandboxTest do
     refute Map.has_key?(sent, Path.join(scratch_path, "demo/frames/1.jpg"))
   end
 
-  test "a design turn gets a copy of Rail's design kit in its scratch folder, and no other turn does", %{
-    project: project,
-    role: role,
-    run: run,
-    scratch_path: scratch_path
-  } do
+  test "a design turn gets Rail's design kit in its scratch folder, named and not copied into its launch, and no other turn does",
+       %{
+         project: project,
+         role: role,
+         run: run,
+         scratch_path: scratch_path
+       } do
     kit = Path.join(scratch_path, "../kit-source")
     File.mkdir_p!(kit)
     File.write!(Path.join(kit, "tailwind.js"), "tw")
@@ -187,8 +195,14 @@ defmodule Rail.Tools.Utils.LaunchSandboxTest do
     assert {:ok, %OsProcess{} = designing} =
              Tools.start_os_process(Repo.preload(plan_run, [:role, task: :project]), ["-p", "Design it."])
 
-    sent = Map.new(Jason.decode!(Repo.reload!(designing).launch)["files"], &{&1["path"], &1["data"]})
-    assert Base.decode64!(sent[Path.join([scratch_path, "design-kit", "tailwind.js"])]) == "tw"
+    sent = Map.new(Jason.decode!(Repo.reload!(designing).launch)["files"], &{&1["path"], &1})
+
+    assert %{"kit" => "tailwind.js", "mode" => 0o644} =
+             kit_file = sent[Path.join([scratch_path, "design-kit", "tailwind.js"])]
+
+    refute Map.has_key?(kit_file, "data")
+    read = read_exec_files(Jason.decode!(Repo.reload!(designing).launch))["files"]
+    assert %{"bytes" => "tw", "mode" => 0o644} = Enum.find(read, &(&1["path"] =~ "design-kit/tailwind.js"))
 
     assert {:ok, %OsProcess{} = building} = Tools.start_os_process(run, ["-p", "Build it."])
     refute Enum.any?(Jason.decode!(Repo.reload!(building).launch)["files"], &(&1["path"] =~ "design-kit"))

@@ -92,6 +92,31 @@ defmodule Rail.GitHub.ClientTest do
     assert {:error, {:github_api_error, 404, %{"message" => "Not Found"}}} = Client.installation_token(4711)
   end
 
+  test "a call GitHub refuses the token for runs once more on a new token, and other answers come back as they are" do
+    Req.Test.expect(Client, &Req.Test.json(&1, %{"token" => "ghs_revoked"}))
+    Req.Test.expect(Client, &Req.Test.json(&1, %{"token" => "ghs_fresh"}))
+
+    call = fn token ->
+      send(self(), {:called_with, token})
+      if token == "ghs_revoked", do: {:error, {:github_api_error, 401, %{}}}, else: {:ok, token}
+    end
+
+    assert {:ok, "ghs_fresh"} = Client.with_installation_token(4711, call)
+    assert_received {:called_with, "ghs_revoked"}
+    assert_received {:called_with, "ghs_fresh"}
+
+    Req.Test.expect(Client, 2, &Req.Test.json(&1, %{"token" => "ghs_installation"}))
+    forbidden = {:error, {:github_api_error, 403, %{"message" => "Resource not accessible by integration"}}}
+    assert ^forbidden = Client.with_installation_token(4711, fn _token -> forbidden end)
+
+    Req.Test.expect(Client, &Req.Test.json(&1, %{"token" => "ghs_installation"}))
+    invalid = {:error, {:github_api_error, 422, %{}}}
+    assert ^invalid = Client.with_installation_token(4711, fn _token -> invalid end)
+
+    Req.Test.expect(Client, &(&1 |> Plug.Conn.put_status(404) |> Req.Test.json(%{"message" => "Not Found"})))
+    assert {:error, {:github_api_error, 404, _body}} = Client.with_installation_token(4711, fn _token -> flunk() end)
+  end
+
   test "trades a person's refresh token for new tokens, as the app's OAuth client" do
     Req.Test.expect(Client, fn conn ->
       assert {conn.method, conn.host, conn.request_path} == {"POST", "github.com", "/login/oauth/access_token"}

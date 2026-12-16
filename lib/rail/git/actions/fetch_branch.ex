@@ -12,7 +12,7 @@ defmodule Rail.Git.Actions.FetchBranch do
   its local branch of that name at it, so a task's clone starts from what the remote holds.
   """
   def fetch_branch(%Project{} = project, repo_path, branch) when is_binary(repo_path) and is_binary(branch) do
-    with {:ok, env} <- Git.credential_env(project) do
+    Git.with_credential_env(project, fn env ->
       fetched =
         with {_fetched, 0} <-
                Tools.run("git", ["fetch", "origin", "+refs/heads/#{branch}:refs/remotes/origin/#{branch}"],
@@ -35,6 +35,6 @@ defmodule Rail.Git.Actions.FetchBranch do
         # coveralls-ignore-next-line (git itself could not be started)
         {:error, reason} -> {:error, reason}
       end
-    end
+    end)
   end
 end

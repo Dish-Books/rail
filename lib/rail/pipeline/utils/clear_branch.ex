@@ -13,6 +13,7 @@ defmodule Rail.Pipeline.Utils.ClearBranch do
   alias Rail.Pipeline
   alias Rail.Pipeline.Schemas.Run
   alias Rail.Pipeline.Schemas.Task
+  alias Rail.Projects.Schemas.Project
   alias Rail.Repo
   alias Rail.Scope
   alias Rail.Tools
@@ -73,14 +74,15 @@ defmodule Rail.Pipeline.Utils.ClearBranch do
   defp close_pull_request(%Task{pr_number: nil}), do: :ok
 
   defp close_pull_request(%Task{project: project, pr_number: number}) do
-    with {:ok, token} <- GitHub.installation_token(project.github_installation_id),
-         {:ok, %{"state" => "open"}} <- GitHub.get_pull_request(token, project.github_repo, number),
-         {:ok, _closed} <- GitHub.update_pull_request(token, project.github_repo, number, %{state: "closed"}) do
-      :ok
-    else
-      {:ok, _merged_or_closed} -> :ok
+    case GitHub.with_installation_token(project.github_installation_id, &close(&1, project, number)) do
+      {:ok, _closed} -> :ok
       {:error, reason} -> {:error, {:pull_request_not_closed, reason}}
     end
+  end
+
+  defp close(token, %Project{} = project, number) do
+    with {:ok, %{"state" => "open"}} <- GitHub.get_pull_request(token, project.github_repo, number),
+         do: GitHub.update_pull_request(token, project.github_repo, number, %{state: "closed"})
   end
 
   defp delete_branch(%Task{project: project, branch_name: branch}) do

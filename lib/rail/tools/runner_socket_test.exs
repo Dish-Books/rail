@@ -965,6 +965,22 @@ defmodule Rail.Tools.RunnerSocketTest do
       refute Map.has_key?(sent, "files") or Map.has_key?(sent, "stdin")
     end
 
+    test "a file its exec carries as bytes is put as they are", %{state: state} do
+      state = runner_ready(state, [])
+
+      exec = %{
+        "argv" => ["true"],
+        "files" => [%{"path" => "/s/design-kit/tailwind.js", "bytes" => "tw", "mode" => 0o644}]
+      }
+
+      assert {:push, frames, _state} = RunnerSocket.handle_info({:follow, self(), "proc_kit", 0, 0, exec}, state)
+
+      assert [%{"t" => "put", "path" => "/s/design-kit/tailwind.js", "mode" => 0o644, "size" => 2}, %{"t" => "eof"}] =
+               runner_frames(frames)
+
+      assert [{:binary, <<_ch::32, 0::8, 0::64, "tw">>}] = for({:binary, _bytes} = frame <- frames, do: frame)
+    end
+
     test "a command whose files could not be put fails, and one whose Follower went first is not started", %{
       state: state
     } do

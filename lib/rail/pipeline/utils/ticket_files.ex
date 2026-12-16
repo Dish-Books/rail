@@ -16,13 +16,13 @@ defmodule Rail.Pipeline.Utils.TicketFiles do
   @max_bytes 10 * 1_048_576
 
   @doc """
-  The files `task`'s ticket and its comments link from Rail's bucket, as turn files at `ticket-files/<name>`.
+  The files `task`'s ticket and its comments link from Rail's bucket, as turn files at `ticket-files/<name>` that
+  name their object, each read only up to 10 MB.
   """
   def ticket_files(%Task{} = task) do
     for %{issue_id: issue_id, name: name} <- linked_files(task),
-        {:ok, _content_type, data} <- [Issues.get_asset(%Issue{id: issue_id}, name)],
-        byte_size(data) <= @max_bytes,
-        do: %{path: file_path(task, name), data: data, mode: 0o644}
+        key = Issues.asset_key(%Issue{id: issue_id}, name),
+        do: %{path: file_path(task, name), object: key, max_bytes: @max_bytes, mode: 0o644}
   end
 
   @doc """

@@ -30,9 +30,8 @@ defmodule Rail.Learnings.Workers.CollectPullRequest do
   end
 
   defp collect(%Project{} = project, number) do
-    with {:ok, token} <- GitHub.installation_token(project.github_installation_id),
-         {:ok, comments} <- GitHub.list_review_comments(token, project.github_repo, number),
-         {:ok, reviews} <- GitHub.list_reviews(token, project.github_repo, number) do
+    with {:ok, comments, reviews} <-
+           GitHub.with_installation_token(project.github_installation_id, &read_reviews(&1, project, number)) do
       task =
         Repo.one(
           from t in Task,
@@ -66,6 +65,12 @@ defmodule Rail.Learnings.Workers.CollectPullRequest do
 
       :ok
     end
+  end
+
+  defp read_reviews(token, %Project{} = project, number) do
+    with {:ok, comments} <- GitHub.list_review_comments(token, project.github_repo, number),
+         {:ok, reviews} <- GitHub.list_reviews(token, project.github_repo, number),
+         do: {:ok, comments, reviews}
   end
 
   defp people(items) do

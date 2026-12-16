@@ -59,9 +59,8 @@ defmodule Rail.Git.Actions.PushBranch do
          {:ok, _checkout} <- Git.get_or_create_checkout(project, task),
          _synced = Git.sync_checkout(task, fresh: true),
          {:ok, clone_path} <- Git.ensure_clone(project),
-         {:ok, env} <- Git.credential_env(project),
          {:ok, receipt} <- with_clone_lock(clone_path, fn -> take(clone_path, repo, sha, ci_passed?) end),
-         :ok <- git_push(clone_path, ["#{sha}:refs/heads/#{branch}" | receipt], env) do
+         :ok <- Git.with_credential_env(project, &git_push(clone_path, ["#{sha}:refs/heads/#{branch}" | receipt], &1)) do
       %BranchPush{task_id: task.id, project_id: task.project_id}
       |> BranchPush.changeset(%{branch: branch, sha: sha})
       |> Repo.insert!()

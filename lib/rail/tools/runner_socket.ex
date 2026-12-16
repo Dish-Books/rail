@@ -63,7 +63,8 @@ defmodule Rail.Tools.RunnerSocket do
 
   @doc """
   Hands process `id`'s output to `follower`: from `out` and `err` when the runner holds the process, else by starting
-  it from `exec`, a decoded `exec` message without its `t`, `id` and `ch`. With no `exec` and nothing held, the
+  it from `exec`, a decoded `exec` message without its `t`, `id` and `ch`, whose files carry their `bytes` or their
+  `data` in base64. With no `exec` and nothing held, the
   follower is told `{:runner_lost, id}`.
   """
   def follow(conn, id, follower, out, err, exec) when is_pid(conn) do
@@ -998,7 +999,7 @@ defmodule Rail.Tools.RunnerSocket do
 
   defp start_exec(state, follower, id, ch, exec) do
     files =
-      for file <- exec["files"] || [], do: %{path: file["path"], data: Base.decode64!(file["data"]), mode: file["mode"]}
+      for file <- exec["files"] || [], do: %{path: file["path"], data: file_data(file), mode: file["mode"]}
 
     {stdin, exec} =
       case exec["stdin"] do
@@ -1021,6 +1022,9 @@ defmodule Rail.Tools.RunnerSocket do
         {frames, state}
     end
   end
+
+  defp file_data(%{"bytes" => bytes}), do: bytes
+  defp file_data(%{"data" => data}), do: Base.decode64!(data)
 
   defp put(state, waiter, []) do
     settle_transfer(state, waiter, nil)

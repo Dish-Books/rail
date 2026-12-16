@@ -19,8 +19,11 @@ defmodule Rail.Pipeline.Actions.ListApprovals do
   def list_approvals(%Task{} = task) do
     %Task{project: %Project{} = project} = Repo.preload(task, :project)
 
-    with {:ok, token} <- GitHub.installation_token(project.github_installation_id),
-         {:ok, reviews} <- GitHub.list_reviews(token, project.github_repo, task.pr_number) do
+    with {:ok, reviews} <-
+           GitHub.with_installation_token(
+             project.github_installation_id,
+             &GitHub.list_reviews(&1, project.github_repo, task.pr_number)
+           ) do
       latest =
         for %{"user" => %{"login" => "" <> login}, "state" => state, "submitted_at" => "" <> at} <- reviews,
             state in ["APPROVED", "CHANGES_REQUESTED", "DISMISSED"],

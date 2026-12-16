@@ -39,7 +39,7 @@ defmodule Rail.Pipeline.Utils.QaPictureFilesTest do
       end
     end)
 
-    files = Map.new(Pipeline.list_turn_files(task), &{&1.path, &1})
+    files = Map.new(Pipeline.read_turn_files(Pipeline.list_turn_files(task)), &{&1.path, &1})
 
     assert %{data: "jpeg of screens/toolbar/1.jpg", mode: 0o644} = files[at.("screens/toolbar/1.jpg")]
     assert %{data: "jpeg of ios/screens/ios-toolbar/2.jpg"} = files[at.("ios/screens/ios-toolbar/2.jpg")]

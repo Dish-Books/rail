@@ -19,6 +19,7 @@ defmodule Rail.Application do
           {Oban, Application.fetch_env!(:rail, Oban)},
           {Phoenix.PubSub, name: Rail.PubSub, dispatcher: Application.get_env(:rail, :pubsub_dispatcher, Phoenix.PubSub)},
           {Task.Supervisor, name: Rail.TaskSupervisor},
+          Rail.Cache,
           (Rail.goth_enabled?() && {Goth, name: Rail.Goth}) || nil,
           {Registry, keys: :unique, name: Rail.Mcp.PassRegistry},
           Rail.Tools,

@@ -106,7 +106,7 @@ defmodule Rail.Tools.Utils.LaunchSandbox do
        when stage in [:plan, :review_lead] do
     for path <- Path.wildcard(Path.join(Rail.design_kit_dir(), "*")), File.regular?(path) do
       target = Path.join([scratch, "design-kit", Path.basename(path)])
-      %{"path" => target, "data" => Base.encode64(File.read!(path)), "mode" => 0o644}
+      %{"path" => target, "kit" => Path.basename(path), "mode" => 0o644}
     end
   end
 

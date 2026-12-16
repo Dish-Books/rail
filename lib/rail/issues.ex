@@ -55,6 +55,7 @@ defmodule Rail.Issues do
   defdelegate get_project_issue(project, identifier), to: Actions.GetProjectIssue
   defdelegate upload_asset(issue, filename, content_type, data_binary), to: Actions.UploadAsset
   defdelegate get_asset(issue, path), to: Actions.GetAsset
+  defdelegate asset_key(issue, name), to: Actions.AssetKey
   defdelegate comment(scope, issue, attrs), to: Actions.Comment
   defdelegate handle_github_webhook(project, event, payload), to: Actions.HandleGithubWebhook
 end

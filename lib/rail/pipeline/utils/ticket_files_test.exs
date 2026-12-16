@@ -38,7 +38,7 @@ defmodule Rail.Pipeline.Utils.TicketFilesTest do
     put_description.("Rules: [mobile rules.pdf](#{rules.url})\n\n![shot](#{lost.url})")
     Repo.insert!(%Comment{issue_id: issue.id, body: "The home design: [Home](#{home.url}). Same rules: #{rules.url}"})
 
-    assert Enum.sort(ticket_files(task)) ==
+    assert Enum.sort(Pipeline.read_turn_files(ticket_files(task))) ==
              Enum.sort([
                %{path: rules.path, data: "RULES", mode: 0o644},
                %{path: home.path, data: "HOME", mode: 0o644}
@@ -56,7 +56,9 @@ defmodule Rail.Pipeline.Utils.TicketFilesTest do
     put_bucket_object(bucket, big.key, "video/quicktime", :binary.copy("x", 10 * 1_048_576 + 1))
     context.put_description.("[demo](#{big.url})")
 
-    assert ticket_files(task) == []
+    assert [%{path: path, object: key, max_bytes: 10_485_760}] = ticket_files(task)
+    assert {path, key} == {big.path, big.key}
+    assert Pipeline.read_turn_files(ticket_files(task)) == []
     assert format_ticket_files(task) =~ "- #{big.url} is at #{big.path}"
   end
 
@@ -81,6 +83,6 @@ defmodule Rail.Pipeline.Utils.TicketFilesTest do
     put_bucket_object(bucket, spec.key, "application/pdf", "SPEC")
     context.put_description.("From the parent: [spec](#{spec.url})")
 
-    assert [%{path: ^path, data: "SPEC"}] = ticket_files(task)
+    assert [%{path: ^path, data: "SPEC"}] = Pipeline.read_turn_files(ticket_files(task))
   end
 end

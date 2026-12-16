@@ -44,7 +44,8 @@ defmodule Rail.Pipeline.Actions.ListComments do
           join: r in Run,
           on: r.id == e.run_id,
           join: role in assoc(r, :role),
-          where: r.task_id == ^task_id and fragment("? ~ ?", e.line, "^\\[human:[^]\\s]+\\]"),
+          where: r.task_id == ^task_id and like(e.line, "[human%"),
+          where: fragment("? ~ ?", e.line, "^\\[human:[^]\\s]+\\]"),
           order_by: [asc: e.run_id, asc: e.seq],
           select: {e, role}
       )

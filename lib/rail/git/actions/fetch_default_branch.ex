@@ -15,29 +15,32 @@ defmodule Rail.Git.Actions.FetchDefaultBranch do
   task's repository (`Rail.Git.copy_default_branch/2`), or nothing more for `:clone`.
   """
   def fetch_default_branch(%Project{} = project, target) do
-    with {:ok, clone} <- Git.ensure_clone(project),
-         {:ok, env} <- Git.credential_env(project) do
-      fetch = fn ->
-        fetched =
-          Tools.run("git", ["fetch", "origin", project.default_branch],
-            cd: clone,
-            env: env,
-            stderr_to_stdout: true,
-            timeout: @timeout_ms
-          )
+    with {:ok, clone} <- Git.ensure_clone(project) do
+      Git.with_credential_env(project, &fetch(project, clone, target, &1))
+    end
+  end
 
-        if match?({_output, 0}, fetched), do: follow_origin(clone, project.default_branch)
-        fetched
-      end
+  defp fetch(%Project{} = project, clone, target, env) do
+    fetch = fn ->
+      fetched =
+        Tools.run("git", ["fetch", "origin", project.default_branch],
+          cd: clone,
+          env: env,
+          stderr_to_stdout: true,
+          timeout: @timeout_ms
+        )
 
-      case with_clone_lock(clone, fetch) do
-        {_output, 0} -> if target == :clone, do: :ok, else: Git.copy_default_branch(project, target)
-        # coveralls-ignore-next-line (a fetch that runs for five minutes)
-        {:error, :timeout} -> {:error, "The fetch was still running after five minutes, so it was stopped."}
-        {output, code} when is_binary(output) and is_integer(code) -> {:error, String.trim(output)}
-        # coveralls-ignore-next-line (git itself could not be started)
-        {:error, reason} -> {:error, reason}
-      end
+      if match?({_output, 0}, fetched), do: follow_origin(clone, project.default_branch)
+      fetched
+    end
+
+    case with_clone_lock(clone, fetch) do
+      {_output, 0} -> if target == :clone, do: :ok, else: Git.copy_default_branch(project, target)
+      # coveralls-ignore-next-line (a fetch that runs for five minutes)
+      {:error, :timeout} -> {:error, "The fetch was still running after five minutes, so it was stopped."}
+      {output, code} when is_binary(output) and is_integer(code) -> {:error, String.trim(output)}
+      # coveralls-ignore-next-line (git itself could not be started)
+      {:error, reason} -> {:error, reason}
     end
   end
 

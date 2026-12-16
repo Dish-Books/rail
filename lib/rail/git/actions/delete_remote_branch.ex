@@ -17,19 +17,12 @@ defmodule Rail.Git.Actions.DeleteRemoteBranch do
   branch the remote does not have, such as one never pushed, counts as deleted.
   """
   def delete_remote_branch(%Project{id: project_id} = project, branch) when is_binary(branch) do
-    with {:ok, clone_path} <- Git.ensure_clone(project),
-         {:ok, env} <- Git.credential_env(project) do
-      push = fn ->
-        Tools.run("git", ["push", "origin", "--delete", branch],
-          cd: clone_path,
-          env: env,
-          stderr_to_stdout: true,
-          timeout: @timeout_ms
-        )
-      end
+    with {:ok, clone_path} <- Git.ensure_clone(project) do
+      push = &with_clone_lock(clone_path, fn -> push_delete(clone_path, branch, &1) end)
+      pushed = Git.with_credential_env(project, push)
 
       deleted =
-        case with_clone_lock(clone_path, push) do
+        case pushed do
           {_output, 0} ->
             :ok
 
@@ -50,5 +43,14 @@ defmodule Rail.Git.Actions.DeleteRemoteBranch do
 
       deleted
     end
+  end
+
+  defp push_delete(clone_path, branch, env) do
+    Tools.run("git", ["push", "origin", "--delete", branch],
+      cd: clone_path,
+      env: env,
+      stderr_to_stdout: true,
+      timeout: @timeout_ms
+    )
   end
 end

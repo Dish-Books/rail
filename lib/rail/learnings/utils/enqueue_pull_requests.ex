@@ -21,8 +21,8 @@ defmodule Rail.Learnings.Utils.EnqueuePullRequests do
   def enqueue_pull_requests(%Project{} = project, number) when is_integer(number), do: enqueue(project, [number])
 
   def enqueue_pull_requests(%Project{} = project, since) when is_nil(since) or is_struct(since, DateTime) do
-    with {:ok, token} <- GitHub.installation_token(project.github_installation_id),
-         {:ok, numbers} <- merged(token, project, since, 1, []) do
+    with {:ok, numbers} <-
+           GitHub.with_installation_token(project.github_installation_id, &merged(&1, project, since, 1, [])) do
       enqueue(project, numbers)
     end
   end

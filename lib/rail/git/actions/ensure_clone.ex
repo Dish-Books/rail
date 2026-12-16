@@ -24,7 +24,7 @@ defmodule Rail.Git.Actions.EnsureClone do
   defp clone(%Project{github_repo: repo} = project, clone) do
     building = clone <> ".new"
 
-    with {:ok, env} <- Git.credential_env(project) do
+    Git.with_credential_env(project, fn env ->
       File.rm_rf!(building)
       File.mkdir_p!(Path.dirname(clone))
       url = "#{Rail.github_git_url()}/#{repo}.git"
@@ -49,6 +49,6 @@ defmodule Rail.Git.Actions.EnsureClone do
 
           # coveralls-ignore-stop
       end
-    end
+    end)
   end
 end

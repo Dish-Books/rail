@@ -89,6 +89,25 @@ defmodule Rail.Git.Workers.RestoreTaskRepoTest do
     refute File.exists?(repo)
   end
 
+  test "cancels a restore whose branch origin no longer has, and the next read queues none for an hour", %{
+    task: task,
+    repo: repo,
+    job: job
+  } do
+    {:ok, task} = Pipeline.update_task(task, %{pr_number: 7})
+
+    assert {:cancel, reason} = RestoreTaskRepo.perform(job)
+    assert reason =~ "couldn't find remote ref refs/heads/#{task.branch_name}"
+    refute File.exists?(repo)
+
+    {:ok, cancelled} = Oban.insert(RestoreTaskRepo.new(%{task_id: task.id}))
+    Repo.update!(Ecto.Changeset.change(cancelled, state: "cancelled", cancelled_at: DateTime.utc_now()))
+    reject(Tools, :call_sandbox, 3)
+
+    assert Git.branch_fingerprint(task) == nil
+    assert all_enqueued(worker: RestoreTaskRepo) == []
+  end
+
   test "says why the repository could not be made", %{project: project, job: job} do
     File.rm_rf!(Project.clone_path(project))
     File.mkdir_p!(Project.clone_path(project))
