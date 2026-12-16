@@ -6,7 +6,8 @@ defmodule Rail.Tools.Boot do
   A process still alive with nobody following it gets a Follower, which resumes
   from what was already logged. A process that died unfollowed is settled here,
   its unlogged lines written to the run's log first. A process that has a
-  Follower is left to it, alive or not: the Follower sees its own exit.
+  Follower is left to it, alive or not: the Follower sees its own exit. One a
+  Follower settled while this pass ran is left as it is.
 
   Browser sessions are reconciled on the same pass: a task's Chrome outlives
   Rail with its pod, so a tab whose task has moved on is closed here, and one a
@@ -99,11 +100,15 @@ defmodule Rail.Tools.Boot do
 
   defp adopt_single_os_process(os_process, now, timeout_seconds, opts) do
     follower = Registry.lookup(Rail.Tools.FollowerRegistry, os_process.id)
+    status = Repo.one(from p in OsProcess, where: p.id == ^os_process.id, select: p.status)
 
     cond do
       match?([{_pid, _value}], follower) ->
         [{pid, _value}] = follower
         {:already_following, os_process, pid}
+
+      status not in [:starting, :running] ->
+        {:already_settled, os_process}
 
       is_nil(os_process.sandbox_id) ->
         handle_starting_os_process(os_process, now, timeout_seconds)

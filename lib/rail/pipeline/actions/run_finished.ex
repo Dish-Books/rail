@@ -62,7 +62,8 @@ defmodule Rail.Pipeline.Actions.RunFinished do
   Settles the run whose OS process just exited, against `outcome`. A turn that ended on its account's usage limit is
   not settled: the account is marked used up and the run's conversation goes on in a turn of its own, which lands
   on an account with usage left or waits for the earliest reset. A turn that lost its sandbox goes on the same way in
-  a new one, once in a row; lost again straight after, it settles with why, for a person to pick up.
+  a new one, once in a row; lost again straight after, it settles with why, for a person to pick up. A CI run that
+  a newer one on its platform replaced settles nothing, since the newer run decides.
   """
   def run_finished(%OsProcess{} = os_process, outcome \\ %{}, opts \\ []) do
     case {exit_code(outcome, nil), Repo.get(Run, os_process.run_id)} do
@@ -75,9 +76,11 @@ defmodule Rail.Pipeline.Actions.RunFinished do
   defp finish_run(%OsProcess{} = os_process, outcome, opts) do
     case Repo.preload(os_process, [run: [:task, :role]], force: true) do
       %OsProcess{run: %Run{task: %Task{}} = run} = os_process ->
-        if OsProcess.beside_agent?(os_process),
-          do: {:ok, finish_beside(run, os_process, outcome)},
-          else: {:ok, finish_settled(os_process, outcome, opts)}
+        cond do
+          OsProcess.beside_agent?(os_process) -> {:ok, finish_beside(run, os_process, outcome)}
+          superseded_ci?(os_process) -> {:ok, finish_superseded(run, os_process)}
+          true -> {:ok, finish_settled(os_process, outcome, opts)}
+        end
 
       _unresolved ->
         {:error, :invalid_state}
@@ -95,6 +98,27 @@ defmodule Rail.Pipeline.Actions.RunFinished do
     run
     |> setup_beside_finished(exit_code(outcome, %Run{}), error(outcome, %Run{}))
     |> broadcast_pipeline_changed()
+  end
+
+  defp superseded_ci?(%OsProcess{kind: :ci} = os_process) do
+    Repo.exists?(
+      from p in OsProcess,
+        where:
+          p.task_id == ^os_process.task_id and p.kind == :ci and p.platform == ^os_process.platform and
+            p.inserted_at > ^os_process.inserted_at
+    )
+  end
+
+  defp superseded_ci?(%OsProcess{}), do: false
+
+  defp finish_superseded(%Run{} = run, %OsProcess{} = os_process) do
+    os_process |> OsProcess.changeset(%{status: :finished}) |> Repo.update!()
+
+    Pipeline.append_run_events(run.id, nil, [
+      "[rail] An earlier CI run ended after a newer one started, so its result is left to the newer run."
+    ])
+
+    run
   end
 
   defp finish_settled(%OsProcess{run: %Run{} = run} = os_process, %{usage_limit: %{} = limit}, opts)

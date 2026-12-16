@@ -131,6 +131,23 @@ defmodule Rail.Tools.BootTest do
       assert [{:already_following, %OsProcess{id: ^id}, ^following}] = Boot.reconcile()
     end
 
+    test "a process its Follower settles while the pass runs is left as it is", %{process: process, sandbox: sandbox} do
+      %OsProcess{id: id} = settling = process.(sandbox.("settling", %{}), :agent, :running)
+      reject(FollowerSupervisor, :start_follower, 1)
+
+      stub(Registry, :lookup, fn
+        FollowerRegistry, ^id ->
+          Repo.update!(OsProcess.changeset(settling, %{status: :finished, exit_code: 0}))
+          []
+
+        registry, key ->
+          call_original(Registry, :lookup, [registry, key])
+      end)
+
+      assert [{:already_settled, %OsProcess{id: ^id}}] = Boot.reconcile()
+      assert %OsProcess{status: :finished, exit_code: 0} = Repo.reload!(settling)
+    end
+
     test "an agent whose pod went while Rail was away settles from what its Follower logged", %{
       process: process,
       sandbox: sandbox

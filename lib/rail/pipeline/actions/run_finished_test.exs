@@ -1150,6 +1150,34 @@ defmodule Rail.Pipeline.Actions.RunFinishedTest do
              Pipeline.run_finished(os_process, %{exit_code: 0})
   end
 
+  test "CI that ends after a newer CI on its platform started leaves the run to the newer one", %{
+    task: task,
+    exited: exited
+  } do
+    {:ok, _task} = Pipeline.update_task(task, %{stage: :engineer})
+    {run, os_process} = exited.(:engineer, %{review_on_ci_pass: true})
+    os_process = os_process |> OsProcess.changeset(%{kind: :ci}) |> Repo.update!()
+
+    Repo.insert!(%OsProcess{
+      run_id: run.id,
+      task_id: task.id,
+      kind: :ci,
+      stream_path: "/tmp/run_finished/#{run.id}-newer.ndjson",
+      status: :running,
+      started_at: DateTime.utc_now()
+    })
+
+    reject(Git, :push_branch, 3)
+    reject(Pipeline, :start_engineer_run, 1)
+
+    assert {:ok, %Run{status: :running}} = Pipeline.run_finished(os_process, %{exit_code: 124})
+    assert %OsProcess{status: :finished} = Repo.reload!(os_process)
+    assert %Run{status: :running, review_on_ci_pass: true, ci_failure_streak: 0, error: nil} = Repo.reload!(run)
+
+    assert "[rail] An earlier CI run ended after a newer one started" <> _rest =
+             List.last(Pipeline.list_run_events(run)).line
+  end
+
   test "CI that passes while Discard holds the task's lock pushes nothing once its run is gone", %{
     task: task,
     exited: exited

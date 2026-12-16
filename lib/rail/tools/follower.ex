@@ -436,6 +436,9 @@ defmodule Rail.Tools.Follower do
       |> Enum.join("\n")
 
     case Repo.get(OsProcess, state.os_process_id) do
+      %OsProcess{status: status} = settled when status not in [:starting, :running] ->
+        {settled, %{state | pending_events: [], event_state: event_state}}
+
       %OsProcess{} = os_process ->
         {exit_code, error} = settle_exit(state, os_process, event_state, raw_stderr)
         if Map.get(event_state, :authentication_failed, false), do: reject_turn_token(os_process)

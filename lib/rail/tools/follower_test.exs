@@ -431,6 +431,22 @@ defmodule Rail.Tools.FollowerTest do
     refute_received {:os_process_finished, _os_process, _outcome}
   end
 
+  test "a process another Follower already settled is not settled again", %{
+    os_process: %OsProcess{id: id} = os_process,
+    run: run
+  } do
+    settled = Repo.update!(OsProcess.changeset(os_process, %{status: :finished, exit_code: 0, ended_reason: :finished}))
+    {:ok, follower} = FollowerSupervisor.start_follower(%{os_process | run: run}, tail_interval_ms: 20)
+    follower_ref = Process.monitor(follower)
+    assert_receive {:follow, ^follower, ^id, 0, 0, _exec}
+
+    send(follower, {:runner_lost, id})
+    assert_receive {:DOWN, ^follower_ref, :process, ^follower, :normal}, 5_000
+    refute_received {:os_process_finished, _os_process, _outcome}
+    assert %OsProcess{status: :finished, exit_code: 0, ended_reason: :finished} = Repo.reload!(settled)
+    assert %Run{status: :running} = Repo.reload!(run)
+  end
+
   describe "an agent's exit" do
     setup %{os_process: %OsProcess{id: id} = os_process, run: run} do
       {:ok, follower} = FollowerSupervisor.start_follower(%{os_process | run: run}, tail_interval_ms: 20)
