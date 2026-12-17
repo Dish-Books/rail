@@ -85,7 +85,7 @@ defmodule Rail.Mcp.Actions.McpTokenTest do
     assert {:ok, "at_new"} = Mcp.mcp_token(user, server, force: true)
   end
 
-  test "fails when the token cannot be refreshed", %{user: user, server: server} do
+  test "keeps the connection when the server cannot be reached", %{user: user, server: server} do
     %{id: connection_id} =
       Repo.insert!(%McpConnection{
         user_id: user.id,
@@ -95,12 +95,45 @@ defmodule Rail.Mcp.Actions.McpTokenTest do
         expires_at: DateTime.shift(DateTime.utc_now(), minute: -1)
       })
 
+    Req.Test.expect(Mcp, &(&1 |> Plug.Conn.put_status(503) |> Req.Test.json(%{"error" => "unavailable"})))
+
+    assert {:error, {:mcp_oauth_error, 503, _body}} = Mcp.mcp_token(user, server)
+    assert %McpConnection{access_token: "at_old", refresh_token: "rt_1"} = Repo.get!(McpConnection, connection_id)
+  end
+
+  test "deletes the connection when the server refuses its refresh token", %{
+    user: %{id: user_id} = user,
+    server: server
+  } do
+    %{id: connection_id} =
+      Repo.insert!(%McpConnection{
+        user_id: user.id,
+        mcp_server_id: server.id,
+        access_token: "at_old",
+        refresh_token: "rt_1",
+        expires_at: DateTime.shift(DateTime.utc_now(), minute: -1)
+      })
+
+    Phoenix.PubSub.subscribe(Rail.PubSub, "mcp_connections")
+
     Req.Test.expect(Mcp, &(&1 |> Plug.Conn.put_status(400) |> Req.Test.json(%{"error" => "invalid_grant"})))
 
     assert {:error, {:mcp_oauth_error, 400, _body}} = Mcp.mcp_token(user, server)
-    assert %McpConnection{access_token: "at_old"} = Repo.get!(McpConnection, connection_id)
+    refute Repo.get(McpConnection, connection_id)
+    assert_receive {:mcp_connections_changed, ^user_id}
+    assert {:error, :not_connected} = Mcp.mcp_token(user, server)
+  end
 
-    McpConnection |> Repo.get!(connection_id) |> Ecto.Changeset.change(refresh_token: nil) |> Repo.update!()
+  test "deletes an expiring or rejected connection that has no refresh token", %{user: user, server: server} do
+    attrs = %{user_id: user.id, mcp_server_id: server.id, access_token: "at_old"}
+    %{id: expiring_id} = Repo.insert!(struct(McpConnection, Map.put(attrs, :expires_at, DateTime.utc_now())))
+
     assert {:error, :token_expired} = Mcp.mcp_token(user, server)
+    refute Repo.get(McpConnection, expiring_id)
+
+    %{id: rejected_id} = Repo.insert!(struct(McpConnection, attrs))
+
+    assert {:error, :token_expired} = Mcp.mcp_token(user, server, force: true)
+    refute Repo.get(McpConnection, rejected_id)
   end
 end

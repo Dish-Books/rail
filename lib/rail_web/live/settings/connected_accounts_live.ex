@@ -14,6 +14,7 @@ defmodule RailWeb.Settings.ConnectedAccountsLive do
     if connected?(socket) do
       Phoenix.PubSub.subscribe(Rail.PubSub, "users")
       Phoenix.PubSub.subscribe(Rail.PubSub, "mcp_authorizations")
+      Phoenix.PubSub.subscribe(Rail.PubSub, "mcp_connections")
       Phoenix.PubSub.subscribe(Rail.PubSub, "intercom_workspaces")
     end
 
@@ -794,6 +795,11 @@ defmodule RailWeb.Settings.ConnectedAccountsLive do
   end
 
   def handle_info({:mcp_authorizations_changed, _someone_else}, socket), do: {:noreply, socket}
+
+  def handle_info({:mcp_connections_changed, id}, %{assigns: %{current_user: %User{id: id}}} = socket),
+    do: {:noreply, assign(socket, :mcp_connected_ids, mcp_connected_ids(socket.assigns.current_scope))}
+
+  def handle_info({:mcp_connections_changed, _someone_else}, socket), do: {:noreply, socket}
 
   attr :id, :string, required: true
   attr :text, :string, required: true

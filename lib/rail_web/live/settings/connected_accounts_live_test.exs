@@ -4,6 +4,7 @@ defmodule RailWeb.Settings.ConnectedAccountsLiveTest do
   import Phoenix.LiveViewTest
 
   alias Rail.GitHub.Client
+  alias Rail.Mcp.Schemas.McpConnection
   alias Rail.Projects
   alias Rail.Repo
   alias Rail.Scope
@@ -220,7 +221,7 @@ defmodule RailWeb.Settings.ConnectedAccountsLiveTest do
         enabled: false
       })
 
-    Repo.insert!(%Rail.Mcp.Schemas.McpConnection{user_id: user.id, mcp_server_id: linear.id, access_token: "at"})
+    Repo.insert!(%McpConnection{user_id: user.id, mcp_server_id: linear.id, access_token: "at"})
 
     assert {:ok, view, _html} = live(conn, ~p"/settings/connected-accounts")
 
@@ -235,6 +236,39 @@ defmodule RailWeb.Settings.ConnectedAccountsLiveTest do
 
     render_click(view, "disconnect_mcp", %{"id" => "mcs_missing"})
     assert has_element?(view, "#connect-mcp-ca_linear")
+  end
+
+  test "an MCP connection whose refresh token the server refuses shows as not connected", %{
+    authed_conn: conn,
+    user: user
+  } do
+    {:ok, server} =
+      Rail.Mcp.create_server(system_scope(), %{
+        name: "ca_google",
+        url: "https://mcp.google.example.com/mcp",
+        token_endpoint: "https://oauth.google.example.com/token",
+        client_id: "client_1"
+      })
+
+    Repo.insert!(%McpConnection{
+      user_id: user.id,
+      mcp_server_id: server.id,
+      access_token: "at",
+      refresh_token: "rt",
+      expires_at: DateTime.shift(DateTime.utc_now(), minute: -1)
+    })
+
+    assert {:ok, view, _html} = live(conn, ~p"/settings/connected-accounts")
+    assert has_element?(view, "#disconnect-mcp-ca_google")
+
+    send(view.pid, {:mcp_connections_changed, "usr_someone_else"})
+    assert has_element?(view, "#disconnect-mcp-ca_google")
+
+    Req.Test.expect(Rail.Mcp, &(&1 |> Plug.Conn.put_status(400) |> Req.Test.json(%{"error" => "invalid_grant"})))
+    assert {:error, {:mcp_oauth_error, 400, _body}} = Rail.Mcp.mcp_token(user, server)
+
+    assert has_element?(view, "#connect-mcp-ca_google")
+    refute has_element?(view, "#disconnect-mcp-ca_google")
   end
 
   test "renders only connected accounts tab for non-admin user", %{authed_conn: conn} do

@@ -19,21 +19,35 @@ defmodule Rail.Mcp.Actions.McpToken do
   The connection row is locked while it refreshes. Servers rotate refresh
   tokens, so two tool calls refreshing at once would otherwise spend the same
   one and leave the connection holding a dead token.
+
+  A connection only reconnecting can fix, because the server refused its
+  refresh token or it has none left to refresh with, is deleted, and
+  `{:mcp_connections_changed, user_id}` is broadcast on `"mcp_connections"`.
   """
   def mcp_token(_user, %McpServer{auth: :none}, _opts), do: {:ok, nil}
 
   def mcp_token(%{id: user_id}, %McpServer{id: server_id} = server, opts) when is_binary(user_id) do
-    Repo.transaction(fn ->
-      query =
-        from c in McpConnection,
-          where: c.user_id == ^user_id and c.mcp_server_id == ^server_id,
-          lock: "FOR UPDATE"
+    result =
+      Repo.transaction(fn ->
+        query =
+          from c in McpConnection,
+            where: c.user_id == ^user_id and c.mcp_server_id == ^server_id,
+            lock: "FOR UPDATE"
 
-      case Repo.one(query) do
-        %McpConnection{} = connection -> fresh_token(connection, server, Keyword.get(opts, :force, false))
-        nil -> Repo.rollback(:not_connected)
-      end
-    end)
+        case Repo.one(query) do
+          %McpConnection{} = connection -> fresh_token(connection, server, Keyword.get(opts, :force, false))
+          nil -> Repo.rollback(:not_connected)
+        end
+      end)
+
+    case result do
+      {:ok, {:disconnected, reason}} ->
+        Phoenix.PubSub.broadcast(Rail.PubSub, "mcp_connections", {:mcp_connections_changed, user_id})
+        {:error, reason}
+
+      result ->
+        result
+    end
   end
 
   def mcp_token(_user, _server, _opts), do: {:error, :not_connected}
@@ -65,10 +79,18 @@ defmodule Rail.Mcp.Actions.McpToken do
 
         tokens["access_token"]
 
+      {:error, {:mcp_oauth_error, status, _body} = reason} when status in [400, 401] ->
+        disconnect(connection, reason)
+
       {:error, reason} ->
         Repo.rollback(reason)
     end
   end
 
-  defp refresh(_connection, _server), do: Repo.rollback(:token_expired)
+  defp refresh(connection, _server), do: disconnect(connection, :token_expired)
+
+  defp disconnect(connection, reason) do
+    Repo.delete!(connection)
+    {:disconnected, reason}
+  end
 end
