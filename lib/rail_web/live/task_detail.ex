@@ -15,6 +15,7 @@ defmodule RailWeb.Live.TaskDetail do
 
   import RailWeb.Utils.AgentRuns
   import RailWeb.Utils.BuildFixPlanLines
+  import RailWeb.Utils.CalculateDocumentChanges
   import RailWeb.Utils.CalculateDocumentComments
   import RailWeb.Utils.ConsumeImages
   import RailWeb.Utils.CustomStageItem
@@ -29,6 +30,7 @@ defmodule RailWeb.Live.TaskDetail do
   alias Rail.Pipeline
   alias Rail.Pipeline.Schemas.Demo
   alias Rail.Pipeline.Schemas.DiffComment
+  alias Rail.Pipeline.Schemas.DocumentVersion
   alias Rail.Pipeline.Schemas.Finding
   alias Rail.Pipeline.Schemas.FindingComment
   alias Rail.Pipeline.Schemas.FindingEvidence
@@ -94,13 +96,14 @@ defmodule RailWeb.Live.TaskDetail do
 
   def update(%{open_plan: round}, socket) do
     send(self(), {:plan_round, round})
-    socket = socket |> assign(:item, :plan) |> assign(:plan_round, round) |> load()
+    socket = socket |> assign(:item, :plan) |> assign(:plan_round, round) |> assign(:fix_plan_as_of, nil) |> load()
     {:ok, socket}
   end
 
   def update(assigns, socket) do
     socket =
       socket
+      |> forget_as_of(assigns)
       |> open_url_item(assigns)
       |> open_url_file(assigns)
       |> assign(assigns)
@@ -275,6 +278,9 @@ defmodule RailWeb.Live.TaskDetail do
                     run={@custom_item.run}
                     name={@custom_item.name}
                     current_scope={@current_scope}
+                    as_of={@stage_as_of}
+                    as_of_view={@as_of_view}
+                    as_of_target={@myself}
                   />
                 </div>
                 <div
@@ -379,8 +385,34 @@ defmodule RailWeb.Live.TaskDetail do
                   id="fix-plan-pane"
                   class="flex-1 min-w-0 min-h-0 overflow-y-auto px-5 py-5 @3xl:px-8 @3xl:py-6"
                 >
+                  <div :if={@fix_plan_versions} id="fix-plan-as-of">
+                    <.as_of_bar
+                      what="The next round's plan"
+                      comment={@fix_plan_as_of}
+                      reader_id={@current_scope.user.id}
+                      view={@as_of_view}
+                      revision={@fix_plan_versions.revision}
+                      working={@fix_plan_versions.working}
+                      target={@myself}
+                    />
+                    <.fix_plan_sheet
+                      :if={not @fix_plan_versions.show_changes}
+                      sheet={@fix_plan_versions.sheet}
+                      placed={@fix_plan_versions.placed}
+                      project={@task.project}
+                      task_id={@task.id}
+                      target={@myself}
+                    />
+                    <.document_changes
+                      :if={@fix_plan_versions.show_changes}
+                      changes={@fix_plan_versions.changes}
+                      doc={:fix_plan}
+                      placed={@fix_plan_versions.placed}
+                      target={@myself}
+                    />
+                  </div>
                   <div
-                    :if={@fix_plan.plan == nil}
+                    :if={!@fix_plan_versions and @fix_plan.plan == nil}
                     id="fix-plan-empty"
                     class="flex flex-col items-center text-center max-w-md mx-auto py-14"
                   >
@@ -403,7 +435,7 @@ defmodule RailWeb.Live.TaskDetail do
                     </p>
                   </div>
 
-                  <div :if={@fix_plan.plan}>
+                  <div :if={!@fix_plan_versions and @fix_plan.plan}>
                     <div class="flex flex-wrap items-baseline gap-x-3 gap-y-1 mb-5">
                       <h2 class="text-xl font-bold text-slate-900 dark:text-slate-100">Fix plan</h2>
                       <span class="text-sm text-slate-500 dark:text-slate-400">
@@ -571,6 +603,22 @@ defmodule RailWeb.Live.TaskDetail do
   end
 
   @impl true
+  def handle_event("as_of_view", %{"view" => view}, socket) when view in ["read", "after"] do
+    socket = socket |> assign(:as_of_view, view) |> assign_fix_plan_as_of()
+    {:noreply, socket}
+  end
+
+  def handle_event("as_of_latest", _params, socket) do
+    socket =
+      socket
+      |> assign(:fix_plan_as_of, nil)
+      |> assign(:stage_as_of, nil)
+      |> assign(:as_of_view, "read")
+      |> load()
+
+    {:noreply, socket}
+  end
+
   def handle_event("pick_item", %{"item" => "plan"}, socket) do
     item = if waiting_plan?(socket.assigns), do: :fix_plan, else: :plan
     socket = socket |> pick(item) |> assign(:plan_round, nil) |> load()
@@ -589,7 +637,7 @@ defmodule RailWeb.Live.TaskDetail do
 
   def handle_event("pick_round", %{"round" => round}, socket) do
     send(self(), {:plan_round, round})
-    socket = socket |> assign(:item, :plan) |> assign(:plan_round, round) |> load()
+    socket = socket |> assign(:item, :plan) |> assign(:plan_round, round) |> assign(:fix_plan_as_of, nil) |> load()
     {:noreply, socket}
   end
 
@@ -962,6 +1010,11 @@ defmodule RailWeb.Live.TaskDetail do
     end
   end
 
+  defp forget_as_of(%{assigns: %{task: %Task{id: id}}} = socket, %{task: %Task{id: id}}), do: socket
+
+  defp forget_as_of(socket, _assigns),
+    do: socket |> assign(:fix_plan_as_of, nil) |> assign(:stage_as_of, nil) |> assign(:as_of_view, "read")
+
   defp open_url_item(%{assigns: %{task: %Task{id: id}}} = socket, %{task: %Task{id: id}}), do: socket
 
   defp open_url_item(socket, assigns) do
@@ -986,7 +1039,13 @@ defmodule RailWeb.Live.TaskDetail do
 
   defp pick(socket, item) do
     if item != socket.assigns.item, do: send(self(), {:review_item, item})
-    socket |> assign(:item, item) |> assign(:finding_url, {nil, nil})
+
+    socket
+    |> assign(:item, item)
+    |> assign(:finding_url, {nil, nil})
+    |> assign(:fix_plan_as_of, nil)
+    |> assign(:stage_as_of, nil)
+    |> assign(:as_of_view, "read")
   end
 
   defp assign_demo_and_browsers(%{assigns: %{task: task}} = socket) do
@@ -1176,19 +1235,25 @@ defmodule RailWeb.Live.TaskDetail do
     socket |> pick(:findings) |> assign(:selected_key, finding.key) |> assign(:filed_index, 0) |> load()
   end
 
-  defp open_comment(socket, %{kind: :plan, comment: %PlanComment{target: :output, custom_stage: name}}),
-    do: open_stage(socket, name)
+  defp open_comment(socket, %{kind: :plan, comment: %PlanComment{target: :output, custom_stage: name} = comment}),
+    do: socket |> open_stage(name) |> assign(:stage_as_of, versioned(comment))
 
   defp open_comment(socket, %{kind: :message, comment: %{role: %Role{custom_stage: "" <> name}}}),
     do: open_stage(socket, name)
 
-  defp open_comment(socket, %{kind: :plan, comment: %PlanComment{target: :fix_plan}}) do
-    item = if waiting_plan?(socket.assigns), do: :fix_plan, else: :plan
-    socket |> pick(item) |> assign(:plan_round, nil) |> load()
+  defp open_comment(socket, %{kind: :plan, comment: %PlanComment{target: :fix_plan} = comment}) do
+    case versioned(comment) do
+      %PlanComment{} ->
+        socket |> pick(:fix_plan) |> assign(:fix_plan_as_of, comment) |> assign(:plan_round, nil) |> load()
+
+      nil ->
+        item = if waiting_plan?(socket.assigns), do: :fix_plan, else: :plan
+        socket |> pick(item) |> assign(:plan_round, nil) |> load()
+    end
   end
 
-  defp open_comment(socket, %{kind: :plan, comment: %PlanComment{target: target}}) do
-    send(self(), {:open_plan, %{tab: Atom.to_string(target)}})
+  defp open_comment(socket, %{kind: :plan, comment: %PlanComment{target: target} = comment}) do
+    send(self(), {:open_plan, %{tab: Atom.to_string(target), as_of: versioned(comment)}})
     socket
   end
 
@@ -1196,6 +1261,11 @@ defmodule RailWeb.Live.TaskDetail do
     send(self(), {:open_plan, %{agent: Atom.to_string(role.stage)}})
     socket
   end
+
+  defp versioned(%PlanComment{status: status, document_version_id: "" <> _id} = comment) when status in [:queued, :sent],
+    do: comment
+
+  defp versioned(%PlanComment{}), do: nil
 
   defp open_stage(%{assigns: %{task: task}} = socket, name) do
     case custom_stage_item(task.issue, {:custom, name}) do
@@ -1211,9 +1281,10 @@ defmodule RailWeb.Live.TaskDetail do
       if fix_plan, do: FixPlan.calculate_ruling_changes(fix_plan, task, findings), else: %{unsent: [], since_plan: []}
 
     socket =
-      if socket.assigns.item == :fix_plan and (fix_plan == nil or plan_state == :approved),
-        do: pick(socket, :plan),
-        else: socket
+      if socket.assigns.item == :fix_plan and socket.assigns.fix_plan_as_of == nil and
+           (fix_plan == nil or plan_state == :approved),
+         do: pick(socket, :plan),
+         else: socket
 
     socket
     |> assign(:fix_plan, fix_plan)
@@ -1222,7 +1293,29 @@ defmodule RailWeb.Live.TaskDetail do
     |> assign(:revising, revising(fix_plan, plan_state, run, ruling_changes))
     |> assign(:show_approve, approve?(task, plan_state, scope))
     |> assign(:approve_blocked, if(approve?(task, plan_state, scope), do: approve_blocked(task, scope, findings)))
+    |> assign_fix_plan_as_of()
   end
+
+  defp assign_fix_plan_as_of(%{assigns: %{fix_plan_as_of: %PlanComment{} = comment}} = socket) do
+    %{current_scope: scope, as_of_view: view, run: run} = socket.assigns
+    %{shown: shown, after: later} = Pipeline.read_comment_versions(scope, comment)
+    sheet = shown |> DocumentVersion.build_fix_plan() |> FixPlan.build_sheet()
+    lines = build_fix_plan_lines(sheet).lines
+    later_lines = later && later |> DocumentVersion.build_fix_plan() |> FixPlan.build_sheet() |> build_fix_plan_lines()
+    changes = later_lines && calculate_document_changes(lines, later_lines.lines)
+
+    assign(socket, :fix_plan_versions, %{
+      sheet: sheet,
+      placed: calculate_document_comments(lines, [{comment, 1}]).placed,
+      changes: changes,
+      show_changes: view == "after" and changes != nil,
+      working: if(changes == nil and Run.running?(run), do: "The Review lead"),
+      revision:
+        changes && %{agent: "the Review lead", at: later.inserted_at, removed: changes.removed, added: changes.added}
+    })
+  end
+
+  defp assign_fix_plan_as_of(socket), do: assign(socket, :fix_plan_versions, nil)
 
   defp assign_fix_plan_comments(socket) do
     %{fix_plan: fix_plan, plan_state: state, run: run, task: task, current_scope: scope, item: item} = socket.assigns

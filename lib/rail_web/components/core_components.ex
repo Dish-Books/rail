@@ -13,6 +13,7 @@ defmodule RailWeb.CoreComponents do
   defdelegate agent_chat(assigns), to: Components.AgentChat
   defdelegate answer_field(assigns), to: Components.AnswerField
   defdelegate answers_card(assigns), to: Components.AnswersCard
+  defdelegate as_of_bar(assigns), to: Components.AsOfBar
   defdelegate assignee(assigns), to: Components.IssueIcons
   defdelegate browser_picker(assigns), to: Components.BrowserPicker
   defdelegate button(assigns), to: Components.Button
@@ -41,6 +42,7 @@ defmodule RailWeb.CoreComponents do
   defdelegate discard_dialog(assigns), to: Components.DiscardDialog
   defdelegate coderabbit_dialog(assigns), to: Components.CoderabbitDialog
   defdelegate dispatch_banner(assigns), to: Components.DispatchBanner
+  defdelegate document_changes(assigns), to: Components.DocumentChanges
   defdelegate document_comment(assigns), to: Components.DocumentComment
   defdelegate element_preview(assigns), to: Components.ElementPreview
   defdelegate env_file_table(assigns), to: Components.EnvFileTable

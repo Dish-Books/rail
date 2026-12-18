@@ -84,4 +84,21 @@ defmodule RailWeb.Components.SegmentedControlTest do
     assert [_one, _two] = Floki.find(render.(true), "button[disabled]")
     assert Floki.find(render.(false), "button[disabled]") == []
   end
+
+  test "holds off only the options named in disabled_values" do
+    html =
+      (&SegmentedControl.segmented_control/1)
+      |> render_component(
+        id: "picker",
+        options: [{"read", "As it read"}, {"after", "Not revised since"}],
+        disabled_values: ["after"],
+        selected: "read",
+        event: "pick",
+        value_name: "view"
+      )
+      |> Floki.parse_fragment!()
+
+    assert Floki.attribute(html, "#picker-read", "disabled") == []
+    assert Floki.attribute(html, "#picker-after", "disabled") == ["disabled"]
+  end
 end

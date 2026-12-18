@@ -7,6 +7,7 @@ defmodule Rail.Pipeline.Actions.ApproveFixPlanTest do
   alias Rail.Issues.Schemas.Issue
   alias Rail.Issues.Workers.LinkTrackerUrl
   alias Rail.Pipeline
+  alias Rail.Pipeline.Schemas.DocumentVersion
   alias Rail.Pipeline.Schemas.FixPlan
   alias Rail.Pipeline.Schemas.PlanComment
   alias Rail.Pipeline.Schemas.Question
@@ -175,6 +176,26 @@ defmodule Rail.Pipeline.Actions.ApproveFixPlanTest do
 
     assert %{title: "Filter by tag", description: "Filter by tag.\n\n## Design: Chips\n\nChips."} =
              Repo.reload!(task.issue)
+  end
+
+  test "a plan that changes the ticket adds a version of it once approved, and one that leaves the ticket adds none", %{
+    task: %{id: task_id} = task,
+    run: run,
+    ada: ada
+  } do
+    {:ok, _saved} = Pipeline.save_fix_plan(task, %{"plan" => @plan})
+    reject(Tools, :start_os_process, 2)
+    assert {:ok, %Run{}} = Pipeline.approve_fix_plan(ada, run, 2)
+    assert [] = Repo.all(from v in DocumentVersion, where: v.task_id == ^task_id and v.target == :ticket)
+
+    amended = "### Changes to the plan\n\n- Criteria: vendor becomes tag, as Ada asked.\n\n" <> @plan
+    {:ok, _review} = Pipeline.update_task(task, %{stage: :review})
+    put_fix_plan(task, %{round: 2, findings: [%{key: "nil-crash", title: "Nil crashes the page"}]})
+    {:ok, _saved} = Pipeline.save_fix_plan(task, %{"plan" => amended, "title" => "Filter by tag"})
+    assert {:ok, %Run{}} = Pipeline.approve_fix_plan(ada, run, 1)
+
+    assert [%DocumentVersion{target: :ticket, fields: %{"title" => "Filter by tag", "description" => nil}}] =
+             Repo.all(from v in DocumentVersion, where: v.task_id == ^task_id and v.target == :ticket)
   end
 
   test "a ticket with no design section takes the new description as it is", %{task: task, run: run, ada: ada} do

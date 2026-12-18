@@ -5,6 +5,7 @@ defmodule Rail.Pipeline.Actions.SavePlanTest do
   alias Rail.Learnings.Schemas.Learning
   alias Rail.Pipeline
   alias Rail.Pipeline.Schemas.DesignOption
+  alias Rail.Pipeline.Schemas.DocumentVersion
   alias Rail.Pipeline.Schemas.Round
   alias Rail.Pipeline.Schemas.Task
   alias Rail.Repo
@@ -482,6 +483,43 @@ defmodule Rail.Pipeline.Actions.SavePlanTest do
 
       assert {:ok, %Round{record_demo: false}} =
                Pipeline.save_plan(task, %{title: "Usage charts", description: "Show usage.", record_demo: false})
+    end
+  end
+
+  describe "versions" do
+    test "each save that changes the ticket or the plan adds a version of what changed, and one that changes nothing adds none",
+         %{task: %Task{id: task_id} = task} do
+      plan = String.trim(@plan)
+      {:ok, _ticket} = Pipeline.save_plan(task, %{title: "Usage charts", description: "Show usage."})
+      {:ok, _same} = Pipeline.save_plan(task, %{title: " Usage charts ", description: "Show usage.\n"})
+      {:ok, _plan} = Pipeline.save_plan(task, %{plan: plan})
+      {:ok, _same} = Pipeline.save_plan(task, %{plan: plan, title: "Usage charts"})
+      {:ok, _estimate} = Pipeline.save_plan(task, %{estimate: 5})
+
+      assert [
+               %DocumentVersion{
+                 target: :ticket,
+                 text: nil,
+                 fields: %{
+                   "title" => "Usage charts",
+                   "description" => "Show usage.",
+                   "priority" => "high",
+                   "estimate" => 3
+                 }
+               },
+               %DocumentVersion{target: :plan, text: ^plan, fields: nil},
+               %DocumentVersion{target: :ticket, fields: %{"title" => "Usage charts", "estimate" => 5}}
+             ] =
+               Repo.all(
+                 from v in DocumentVersion, where: v.task_id == ^task_id, order_by: [asc: v.inserted_at, asc: v.id]
+               )
+    end
+
+    test "a refused save adds no version", %{task: %Task{id: task_id} = task} do
+      {:ok, _ticket} = Pipeline.save_plan(task, %{title: "Usage charts", description: "Show usage."})
+
+      assert {:error, %Ecto.Changeset{}} = Pipeline.save_plan(task, %{plan: "No heading."})
+      assert [%DocumentVersion{target: :ticket}] = Repo.all(from v in DocumentVersion, where: v.task_id == ^task_id)
     end
   end
 end

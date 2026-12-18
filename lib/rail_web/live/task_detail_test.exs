@@ -2,6 +2,7 @@ defmodule RailWeb.Live.TaskDetailTest do
   use RailWeb.ConnCase, async: true
   use Oban.Testing, repo: Rail.Repo
 
+  import Ecto.Query
   import Phoenix.LiveViewTest
   import Rail.Git.Utils.ParseDiff
 
@@ -12,7 +13,10 @@ defmodule RailWeb.Live.TaskDetailTest do
   alias Rail.Pipeline
   alias Rail.Pipeline.Schemas.Demo
   alias Rail.Pipeline.Schemas.DemoBeat
+  alias Rail.Pipeline.Schemas.DocumentVersion
   alias Rail.Pipeline.Schemas.Finding
+  alias Rail.Pipeline.Schemas.FixPlan
+  alias Rail.Pipeline.Schemas.PlanComment
   alias Rail.Pipeline.Schemas.Question
   alias Rail.Pipeline.Schemas.Round
   alias Rail.Pipeline.Schemas.Run
@@ -2795,6 +2799,96 @@ defmodule RailWeb.Live.TaskDetailTest do
       view |> element("#comment-#{id}") |> render_click()
 
       assert has_element?(view, "#review-pane[data-item=fix_plan] #fix-plan-pane")
+    end
+
+    test "a sent comment on the next round's plan opens it as it read, after approval too, and What changed after " <>
+           "compares only that round's saves",
+         %{conn: conn, task: task, run: run, plan: plan, user: user} do
+      {:ok, _saved} = Pipeline.save_fix_plan(task, %{"plan" => plan})
+      {:ok, _done} = run |> Repo.reload!() |> Pipeline.update_run(%{status: :finished, stage_outcome: :done})
+
+      attrs = %{
+        target: :fix_plan,
+        element_kind: :paragraph,
+        element_label: "view-only-send · paragraph 1",
+        element_occurrence: 1,
+        element_text: "Check the role.",
+        body: "Say which role."
+      }
+
+      {:ok, %{id: id}} = Pipeline.create_plan_comment(user_scope(user: user), Repo.reload!(run), attrs)
+      Repo.update_all(from(c in PlanComment, where: c.id == ^id), set: [status: :sent, updated_at: DateTime.utc_now()])
+
+      {:ok, _other_round} =
+        task
+        |> DocumentVersion.changeset(%{target: :fix_plan, round: 2, fields: %{plan: "Another round."}})
+        |> Repo.insert()
+
+      {:ok, view, _html} = live(conn, ~p"/tasks/#{task.id}?item=comments")
+      view |> element("#comment-#{id}") |> render_click()
+
+      assert has_element?(
+               view,
+               "#review-pane[data-item=fix_plan] #fix-plan-as-of #as-of-bar",
+               "The next round's plan as it read"
+             )
+
+      assert has_element?(view, "#as-of-view-after[disabled]", "Not revised since")
+
+      {:ok, _revised} =
+        Pipeline.save_fix_plan(task, %{"plan" => String.replace(plan, "Check the role.", "Check the role first.")})
+
+      Repo.update_all(from(f in FixPlan, where: f.task_id == ^task.id),
+        set: [approved_at: DateTime.utc_now(), approved_by: "Ada"]
+      )
+
+      _settled = render(view)
+
+      assert has_element?(view, "#review-pane[data-item=fix_plan] #fix-plan-as-of #fix-plan-sheet", "Check the role.")
+      refute has_element?(view, "#fix-plan-as-of", "Check the role first.")
+      assert has_element?(view, "#fix-plan-sheet #document-comment-#{id}[data-sent]", "Say which role.")
+      refute has_element?(view, "#fix-plan-as-of [data-qa='line_comment_add']")
+      refute has_element?(view, "#approve-fix-plan")
+
+      view |> element("#as-of-view-after") |> render_click()
+
+      assert has_element?(view, "#as-of-revision", "Revised by the Review lead")
+      assert has_element?(view, "#as-of-revision", "1 line removed, 1 added")
+      assert has_element?(view, "#what-changed [data-change='removed'] #document-comment-#{id}")
+      assert has_element?(view, "#what-changed [data-change='added']", "Check the role first.")
+      refute has_element?(view, "#what-changed", "Another round.")
+
+      view |> element("#as-of-latest") |> render_click()
+
+      refute has_element?(view, "#fix-plan-as-of")
+      assert has_element?(view, "#review-pane[data-item=plan]")
+    end
+
+    test "an unsent comment on the next round's plan opens the plan as it is now", %{
+      conn: conn,
+      task: task,
+      run: run,
+      plan: plan,
+      user: user
+    } do
+      {:ok, _saved} = Pipeline.save_fix_plan(task, %{"plan" => plan})
+      {:ok, _done} = run |> Repo.reload!() |> Pipeline.update_run(%{status: :finished, stage_outcome: :done})
+
+      attrs = %{
+        target: :fix_plan,
+        element_kind: :paragraph,
+        element_label: "view-only-send · paragraph 1",
+        element_occurrence: 1,
+        element_text: "Check the role.",
+        body: "Say which role."
+      }
+
+      {:ok, %{id: id}} = Pipeline.create_plan_comment(user_scope(user: user), Repo.reload!(run), attrs)
+      {:ok, view, _html} = live(conn, ~p"/tasks/#{task.id}?item=comments")
+      view |> element("#comment-#{id}") |> render_click()
+
+      assert has_element?(view, "#review-pane[data-item=fix_plan] #fix-plan-sheet")
+      refute has_element?(view, "#fix-plan-as-of")
     end
 
     test "the fix_plan item in the URL opens the plan on load, where a line takes a comment for the review agent, " <>

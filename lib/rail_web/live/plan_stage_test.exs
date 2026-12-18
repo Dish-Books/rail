@@ -12,6 +12,7 @@ defmodule RailWeb.Live.PlanStageTest do
   alias Rail.Learnings.Schemas.Learning
   alias Rail.Pipeline
   alias Rail.Pipeline.Schemas.DesignOption
+  alias Rail.Pipeline.Schemas.DocumentVersion
   alias Rail.Pipeline.Schemas.PlanComment
   alias Rail.Pipeline.Schemas.Round
   alias Rail.Repo
@@ -927,5 +928,190 @@ defmodule RailWeb.Live.PlanStageTest do
     view |> element("#plan-plan button[aria-label='Comment on Code line 2']") |> render_click()
     view |> form("#plan-plan [data-qa='document_comment_form']", %{"body" => "Which B?"}) |> render_submit()
     assert has_element?(view, "#plan-plan [data-kind='code'] [data-qa='document_comment']", "Which B?")
+  end
+
+  describe "a sent comment opened from Comments" do
+    setup %{conn: conn, task: task} do
+      {:ok, view, _html} = live(conn, ~p"/tasks/#{task.id}?item=plan")
+      view |> element("#plan-sheet button[aria-label='Comment on Approach, paragraph 1']") |> render_click()
+      view |> form("#plan-sheet [data-qa='document_comment_form']", %{"body" => "All of what?"}) |> render_submit()
+      [%PlanComment{id: id}] = Repo.all(from c in PlanComment, where: c.task_id == ^task.id)
+      Repo.update_all(from(c in PlanComment, where: c.id == ^id), set: [status: :sent, updated_at: DateTime.utc_now()])
+      %{id: id}
+    end
+
+    test "shows the plan as it read under a bar naming who commented and when, with the comment on its line and no +, " <>
+           "then What changed after lists the revision, and Latest goes back to the plan as it is now",
+         %{conn: conn, task: task, id: id} do
+      {:ok, _same} = Pipeline.save_plan(task, %{plan: @plan})
+      {:ok, _revised} = Pipeline.save_plan(task, %{plan: String.replace(@plan, "All of it.", "Half of it.")})
+      {:ok, view, _html} = live(conn, ~p"/tasks/#{task.id}?item=comments")
+
+      view |> element("#comment-#{id}") |> render_click()
+      assert_patch(view)
+
+      assert has_element?(view, "#plan-section-plan:not(.hidden) #as-of-bar", "The plan as it read at")
+      assert has_element?(view, "#as-of-bar", "when you commented. Read-only.")
+      assert has_element?(view, "#plan-plan", "All of it.")
+      refute has_element?(view, "#plan-plan", "Half of it.")
+      assert has_element?(view, "#plan-plan [data-qa='line_comments'] #document-comment-#{id}[data-sent]", "All of what?")
+      assert has_element?(view, "#document-comment-#{id}", "plan_stage")
+      refute has_element?(view, "#plan-section-plan [data-qa='line_comment_add']")
+      refute has_element?(view, "#plan-section-plan [data-qa='plan_card_reviewed']")
+      assert has_element?(view, "#plan-section-ticket [data-qa='line_comment_add']")
+      refute has_element?(view, "#as-of-revision")
+
+      view |> element("#as-of-view-after") |> render_click()
+
+      assert has_element?(view, "#as-of-view-after[aria-pressed='true']", "What changed after")
+      assert has_element?(view, "#as-of-revision", "Revised by Plan")
+      assert has_element?(view, "#as-of-revision", "1 line removed, 1 added")
+      assert has_element?(view, "#what-changed [data-change='removed']", "All of it.")
+      assert has_element?(view, "#what-changed [data-change='removed'] #document-comment-#{id}")
+      assert has_element?(view, "#what-changed [data-change='added']", "Half of it.")
+      refute has_element?(view, "#what-changed [data-change='added'] #document-comment-#{id}")
+      refute has_element?(view, "#plan-plan")
+
+      view |> element("#as-of-latest") |> render_click()
+
+      refute has_element?(view, "#as-of-bar")
+      assert has_element?(view, "#plan-plan", "Half of it.")
+      assert has_element?(view, "#plan-section-plan [data-qa='line_comment_add']")
+      assert has_element?(view, "#plan-section-plan [data-qa='plan_card_reviewed']")
+
+      view |> with_target("#plan-stage") |> render_click("as_of_latest", %{})
+      assert has_element?(view, "#plan-plan", "Half of it.")
+    end
+
+    test "reads Not revised since until the agent saves a change, which fills in What changed after without a reload " <>
+           "while the plan shown stays as it read",
+         %{conn: conn, task: task, id: id} do
+      {:ok, view, _html} = live(conn, ~p"/tasks/#{task.id}?item=comments")
+      view |> element("#comment-#{id}") |> render_click()
+      assert_patch(view)
+
+      assert has_element?(view, "#as-of-view-after[disabled]", "Not revised since")
+      refute has_element?(view, "#as-of-waiting")
+
+      {:ok, _same} = Pipeline.save_plan(task, %{plan: @plan})
+      _settled = render(view)
+      assert has_element?(view, "#as-of-view-after[disabled]", "Not revised since")
+
+      {:ok, _revised} = Pipeline.save_plan(task, %{plan: String.replace(@plan, "All of it.", "Half of it.")})
+      _settled = render(view)
+
+      refute has_element?(view, "#as-of-view-after[disabled]")
+      assert has_element?(view, "#as-of-view-after", "What changed after")
+      assert has_element?(view, "#plan-plan", "All of it.")
+      refute has_element?(view, "#plan-plan", "Half of it.")
+    end
+
+    test "while Plan works and nothing revised the plan, the bar says its next save shows there", %{
+      conn: conn,
+      task: task,
+      run: run,
+      id: id
+    } do
+      {:ok, _working} = Pipeline.update_run(run, %{status: :running, stage_outcome: :in_progress})
+      {:ok, view, _html} = live(conn, ~p"/tasks/#{task.id}?item=comments")
+      view |> element("#comment-#{id}") |> render_click()
+      assert_patch(view)
+
+      assert has_element?(view, "#as-of-waiting", "Plan is working on the comments. Its next save shows here.")
+    end
+
+    test "the reader's own unsent comment, and one left before versions were kept, open the plan as it is now", %{
+      conn: conn,
+      task: task,
+      id: id
+    } do
+      Repo.update_all(from(c in PlanComment, where: c.id == ^id), set: [status: :unsent])
+
+      {:ok, _revised} =
+        Pipeline.save_plan(task, %{plan: String.replace(@plan, "Decision: one module", "Decision: a module")})
+
+      {:ok, view, _html} = live(conn, ~p"/tasks/#{task.id}?item=comments")
+
+      view |> element("#comment-#{id}") |> render_click()
+      assert_patch(view)
+
+      refute has_element?(view, "#as-of-bar")
+      assert has_element?(view, "#plan-plan", "a module changes")
+      assert has_element?(view, "#plan-section-plan [data-qa='line_comment_add']")
+
+      Repo.update_all(from(c in PlanComment, where: c.id == ^id), set: [status: :sent, document_version_id: nil])
+      {:ok, view, _html} = live(conn, ~p"/tasks/#{task.id}?item=comments")
+      view |> element("#comment-#{id}") |> render_click()
+      assert_patch(view)
+
+      refute has_element?(view, "#as-of-bar")
+      assert has_element?(view, "#plan-plan", "a module changes")
+    end
+
+    test "a ticket revised once the plan was approved, by the next round's plan, names the Review lead", %{
+      conn: conn,
+      task: task,
+      user: user
+    } do
+      {:ok, view, _html} = live(conn, ~p"/tasks/#{task.id}?item=plan")
+      view |> element("#plan-ticket button[aria-label='Comment on Criterion 1']") |> render_click()
+      view |> form("#plan-ticket [data-qa='document_comment_form']", %{"body" => "One what?"}) |> render_submit()
+      [%PlanComment{id: id}] = Pipeline.list_plan_comments(Scope.for_user(user), task)
+      Repo.update_all(from(c in PlanComment, where: c.id == ^id), set: [status: :sent, updated_at: DateTime.utc_now()])
+      Repo.update_all(from(r in Round, where: r.task_id == ^task.id), set: [approved_at: DateTime.utc_now()])
+
+      {:ok, _amended} =
+        task
+        |> DocumentVersion.changeset(%{
+          target: :ticket,
+          fields: %{title: "Previews", description: "## Acceptance criteria\n\n- Two\n"}
+        })
+        |> Repo.insert()
+
+      {:ok, view, _html} = live(conn, ~p"/tasks/#{task.id}?item=comments")
+      view |> element("#comment-#{id}") |> render_click()
+      assert_patch(view)
+      view |> element("#as-of-view-after") |> render_click()
+
+      assert has_element?(view, "#as-of-revision", "Revised by the Review lead")
+      assert has_element?(view, "#what-changed [data-change='added']", "Two")
+    end
+
+    test "a ticket comment opens the ticket as it read, and What changed after lists the ticket's revision", %{
+      conn: conn,
+      task: task,
+      user: user
+    } do
+      {:ok, view, _html} = live(conn, ~p"/tasks/#{task.id}?item=plan")
+      view |> element("#plan-ticket button[aria-label='Comment on Criterion 1']") |> render_click()
+      view |> form("#plan-ticket [data-qa='document_comment_form']", %{"body" => "One what?"}) |> render_submit()
+      [%PlanComment{id: id}] = Pipeline.list_plan_comments(Scope.for_user(user), task)
+      Repo.update_all(from(c in PlanComment, where: c.id == ^id), set: [status: :sent, updated_at: DateTime.utc_now()])
+
+      {:ok, _revised} =
+        Pipeline.save_plan(task, %{title: "Previews open", description: "## Acceptance criteria\n\n- One page\n"})
+
+      {:ok, view, _html} = live(conn, ~p"/tasks/#{task.id}?item=comments")
+      view |> element("#comment-#{id}") |> render_click()
+      assert_patch(view)
+
+      assert has_element?(view, "#plan-section-ticket:not(.hidden) #as-of-bar", "The ticket as it read at")
+      assert has_element?(view, "#plan-ticket-title", "Previews")
+      refute has_element?(view, "#plan-ticket", "Previews open")
+      assert has_element?(view, "#plan-ticket [data-qa='line_comments'] #document-comment-#{id}", "One what?")
+      refute has_element?(view, "#plan-section-ticket [data-qa='line_comment_add']")
+      assert has_element?(view, "#plan-section-plan [data-qa='line_comment_add']")
+
+      view |> element("#as-of-view-after") |> render_click()
+
+      assert has_element?(view, "#as-of-revision", "2 lines removed, 2 added")
+      assert has_element?(view, "#what-changed [data-change='removed']", "Previews")
+      assert has_element?(view, "#what-changed [data-change='added']", "Previews open")
+      assert has_element?(view, "#what-changed [data-change='removed'] #document-comment-#{id}", "One what?")
+      refute has_element?(view, "#plan-ticket")
+
+      view |> element("#as-of-view-read") |> render_click()
+      assert has_element?(view, "#plan-ticket")
+    end
   end
 end

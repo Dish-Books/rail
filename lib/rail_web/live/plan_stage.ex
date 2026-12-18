@@ -15,6 +15,7 @@ defmodule RailWeb.Live.PlanStage do
   use RailWeb, :live_component
 
   import RailWeb.Utils.BuildDocumentBlocks
+  import RailWeb.Utils.CalculateDocumentChanges
   import RailWeb.Utils.CalculateDocumentComments
   import RailWeb.Utils.ConsumeImages
   import RailWeb.Utils.RefuseImages
@@ -24,6 +25,7 @@ defmodule RailWeb.Live.PlanStage do
   alias Rail.Issues.Schemas.Issue
   alias Rail.Learnings
   alias Rail.Pipeline
+  alias Rail.Pipeline.Schemas.DocumentVersion
   alias Rail.Pipeline.Schemas.ImplementationPlan
   alias Rail.Pipeline.Schemas.PlanComment
   alias Rail.Pipeline.Schemas.Run
@@ -60,6 +62,7 @@ defmodule RailWeb.Live.PlanStage do
   def update(assigns, socket) do
     socket =
       socket
+      |> assign_as_of_view(assigns)
       |> assign(assigns)
       |> assign_new(:error, fn -> nil end)
       |> assign_new(:commenting, fn -> false end)
@@ -195,6 +198,7 @@ defmodule RailWeb.Live.PlanStage do
               changed={@ticket_comments.lifted}
               draft={line_draft(@line_draft, @uploads.comment_images, @comment_image_error)}
               offered={@ticket_offered}
+              as_of={@ticket_as_of}
               target={@myself}
             />
           </.plan_section>
@@ -253,6 +257,7 @@ defmodule RailWeb.Live.PlanStage do
               changed={@plan_comments.lifted}
               draft={line_draft(@line_draft, @uploads.comment_images, @comment_image_error)}
               offered={@plan_offered}
+              as_of={@plan_as_of}
               target={@myself}
             />
           </.plan_section>
@@ -263,6 +268,18 @@ defmodule RailWeb.Live.PlanStage do
   end
 
   @impl true
+  def handle_event("as_of_view", %{"view" => view}, socket) when view in ["read", "after"] do
+    socket = socket |> assign(:as_of_view, view) |> assign_as_of_tabs()
+    {:noreply, socket}
+  end
+
+  def handle_event("as_of_latest", _params, %{assigns: %{as_of: %PlanComment{target: target}}} = socket) do
+    send(self(), {:open_plan, %{tab: Atom.to_string(target)}})
+    {:noreply, socket}
+  end
+
+  def handle_event("as_of_latest", _params, socket), do: {:noreply, socket}
+
   def handle_event("select_option", %{"key" => key}, socket) do
     socket =
       socket
@@ -446,6 +463,7 @@ defmodule RailWeb.Live.PlanStage do
   attr :changed, :list, required: true
   attr :draft, :map, default: nil
   attr :offered, :boolean, required: true
+  attr :as_of, :map, default: nil, doc: "the comment the ticket is shown as it read for, with its versions' changes"
   attr :target, :any, required: true
 
   defp ticket_pane(%{issue: %Issue{}} = assigns) do
@@ -486,7 +504,14 @@ defmodule RailWeb.Live.PlanStage do
       }
     />
 
-    <div :if={@ticket != nil} id="plan-ticket" data-qa="plan_ticket" class="max-w-3xl select-text">
+    <.as_of_pane :if={@as_of} as_of={@as_of} what="The ticket" doc={:ticket} target={@target} />
+
+    <div
+      :if={@ticket != nil and (@as_of == nil or not @as_of.show_changes)}
+      id="plan-ticket"
+      data-qa="plan_ticket"
+      class="max-w-3xl select-text"
+    >
       <.changed_comments id="ticket-changed-comments" comments={@changed} target={@target} />
 
       <.commentable_line
@@ -990,6 +1015,7 @@ defmodule RailWeb.Live.PlanStage do
   attr :changed, :list, required: true
   attr :draft, :map, default: nil
   attr :offered, :boolean, required: true
+  attr :as_of, :map, default: nil, doc: "the comment the plan is shown as it read for, with its versions' changes"
   attr :target, :any, required: true
 
   defp plan_pane(assigns) do
@@ -1016,8 +1042,10 @@ defmodule RailWeb.Live.PlanStage do
       <span class="min-w-0 wrap-break-word">{@banner}</span>
     </div>
 
+    <.as_of_pane :if={@as_of} as_of={@as_of} what="The plan" doc={:plan} target={@target} />
+
     <div
-      :if={@plan != nil}
+      :if={@plan != nil and (@as_of == nil or not @as_of.show_changes)}
       id="plan-plan"
       data-qa="plan_plan"
       class={["select-text", @sheet == nil && "max-w-3xl"]}
@@ -1057,6 +1085,32 @@ defmodule RailWeb.Live.PlanStage do
         Engineer, Code Reviewer, QA and Demo Presenter work from this plan exactly as approved.
       </p>
     </div>
+    """
+  end
+
+  attr :as_of, :map, required: true
+  attr :what, :string, required: true
+  attr :doc, :atom, required: true
+  attr :target, :any, required: true
+
+  defp as_of_pane(assigns) do
+    ~H"""
+    <.as_of_bar
+      what={@what}
+      comment={@as_of.comment}
+      reader_id={@as_of.reader_id}
+      view={@as_of.view}
+      revision={@as_of.revision}
+      working={@as_of.working}
+      target={@target}
+    />
+    <.document_changes
+      :if={@as_of.show_changes}
+      changes={@as_of.changes}
+      doc={@doc}
+      placed={@as_of.placed}
+      target={@target}
+    />
     """
   end
 
@@ -1214,47 +1268,134 @@ defmodule RailWeb.Live.PlanStage do
   defp load(socket) do
     %{task: task, run: run} = socket.assigns
     rounds = Pipeline.list_rounds(task)
-    round = List.first(rounds)
-    latest = List.last(rounds)
-    ticket = latest && latest.ticket && Map.put(Map.from_struct(latest.ticket), :saved_at, latest.plan_saved_at)
+    socket = assign_documents(socket, rounds)
+    %{ticket: ticket, plan: plan, offerable: offerable} = socket.assigns
     design = Pipeline.read_design(task)
-    plan = if round && round.plan, do: %{content: round.plan, saved_at: round.plan_saved_at, design: round.design}
-    approved = plan != nil and round.approved_at != nil
+    approved = plan != nil and List.first(rounds).approved_at != nil
     running = Run.running?(run)
     can_chat = Run.can_chat?(run)
     amending = approved and task.stage in [:review, :finalize] and Run.can_chat?(socket.assigns[:chat_run])
     picked = design && Enum.find(design.options, &(&1.key == design.picked))
     selected_key = selected_key(design, socket.assigns.selected_key)
-    ticket_lines = ticket_lines(ticket)
-    sheet = sheet(plan, ticket_lines)
     skipped = task.issue.skipped_steps
     tabs = tabs(ticket, design, picked, plan, running, skipped)
 
     socket
     |> assign(:skipped, skipped)
-    |> assign(:ticket, ticket)
-    |> assign_ticket_lines(ticket_lines)
     |> assign(:design, design)
-    |> assign(:plan, plan)
-    |> assign(:sheet, sheet)
     |> assign_rules()
-    |> assign(:plan_lines, plan_lines(plan, sheet))
     |> assign(:approved, approved)
     |> assign(:running, running)
     |> assign(:can_pick, task.stage == :plan and can_chat)
-    |> assign_offered(if(:product in skipped, do: nil, else: ticket), plan, (can_chat and not approved) or amending)
+    |> assign_offered(
+      if(:product in skipped, do: nil, else: offerable.ticket),
+      offerable.plan,
+      (can_chat and not approved) or amending
+    )
     |> assign(:selected_key, selected_key)
     |> assign(:option, shown_option(design, selected_key))
     |> assign(:tabs, tabs)
     |> assign_open_tab(task, tabs, plan)
-    |> assign(:banner, banner(plan, picked, running))
+    |> assign(:banner, banner(offerable.plan, picked, running))
     |> assign(:pick_up, pick_up(run))
     |> assign(:pending_text, pending_text(running, pick_up(run)))
     |> assign(:comment_reason, comment_reason(design, run, approved and not amending))
     |> stop_commenting_unless_allowed()
     |> close_line_draft_unless_offered()
+    |> assign_as_of_changes(rounds)
     |> assign_comments()
   end
+
+  defp assign_documents(socket, rounds) do
+    %{as_of: as_of, current_scope: scope} = socket.assigns
+    versions = as_of && Pipeline.read_comment_versions(scope, as_of)
+    docs = documents(versions, rounds)
+
+    socket
+    |> assign(:as_of_versions, versions)
+    |> assign(:ticket, docs.ticket)
+    |> assign_ticket_lines(docs.ticket_lines)
+    |> assign(:criteria, criteria_lines(docs.live_ticket_lines))
+    |> assign(:plan, docs.plan)
+    |> assign(:sheet, docs.sheet)
+    |> assign(:plan_lines, plan_lines(docs.plan, docs.sheet))
+    |> assign(:live_lines, %{ticket: all_ticket_lines(docs.live_ticket_lines), plan: docs.live_plan_lines})
+    |> assign(:offerable, %{ticket: docs.offerable_ticket, plan: docs.offerable_plan})
+  end
+
+  defp documents(versions, rounds) do
+    round = List.first(rounds)
+    latest = List.last(rounds)
+    live_ticket = latest && latest.ticket && Map.put(Map.from_struct(latest.ticket), :saved_at, latest.plan_saved_at)
+    live_plan = if round && round.plan, do: %{content: round.plan, saved_at: round.plan_saved_at, design: round.design}
+    as_of_doc = versions && versions.shown.target
+    ticket = shown_ticket(versions) || live_ticket
+    plan = shown_plan(versions, round) || live_plan
+    live_ticket_lines = ticket_lines(live_ticket)
+    sheet = sheet(plan, live_ticket_lines)
+    live_sheet = if as_of_doc == :plan, do: sheet(live_plan, live_ticket_lines), else: sheet
+
+    %{
+      ticket: ticket,
+      plan: plan,
+      sheet: sheet,
+      ticket_lines: if(as_of_doc == :ticket, do: ticket_lines(ticket), else: live_ticket_lines),
+      live_ticket_lines: live_ticket_lines,
+      live_plan_lines: plan_lines(live_plan, live_sheet),
+      offerable_ticket: if(as_of_doc != :ticket, do: ticket),
+      offerable_plan: if(as_of_doc != :plan, do: plan)
+    }
+  end
+
+  defp assign_as_of_view(socket, %{as_of: as_of}) do
+    if as_of == socket.assigns[:as_of],
+      do: assign_new(socket, :as_of_view, fn -> "read" end),
+      else: assign(socket, :as_of_view, "read")
+  end
+
+  defp assign_as_of_view(socket, _assigns), do: assign_new(socket, :as_of_view, fn -> "read" end)
+
+  defp shown_ticket(%{shown: %DocumentVersion{target: :ticket} = shown}),
+    do: shown |> DocumentVersion.build_ticket() |> Map.from_struct() |> Map.put(:saved_at, shown.inserted_at)
+
+  defp shown_ticket(_versions), do: nil
+
+  defp shown_plan(%{shown: %DocumentVersion{target: :plan} = shown}, round),
+    do: %{content: shown.text, saved_at: shown.inserted_at, design: round.design}
+
+  defp shown_plan(_versions, _round), do: nil
+
+  defp assign_as_of_changes(
+         %{assigns: %{as_of_versions: %{shown: shown, after: %DocumentVersion{} = later}}} = socket,
+         rounds
+       ) do
+    shown_lines = if shown.target == :ticket, do: socket.assigns.ticket_line_list, else: socket.assigns.plan_lines
+    changes = calculate_document_changes(shown_lines, version_lines(later, socket))
+    first = List.first(rounds)
+
+    agent =
+      if shown.target == :ticket and match?(%{approved_at: %DateTime{}}, first) and
+           DateTime.after?(later.inserted_at, first.approved_at),
+         do: "the Review lead",
+         else: "Plan"
+
+    socket
+    |> assign(:as_of_changes, changes)
+    |> assign(:as_of_revision, %{agent: agent, at: later.inserted_at, removed: changes.removed, added: changes.added})
+  end
+
+  defp assign_as_of_changes(socket, _rounds), do: socket |> assign(:as_of_changes, nil) |> assign(:as_of_revision, nil)
+
+  defp version_lines(%DocumentVersion{target: :ticket} = version, _socket),
+    do: version |> DocumentVersion.build_ticket() |> Map.from_struct() |> ticket_lines() |> all_ticket_lines()
+
+  defp version_lines(%DocumentVersion{target: :plan, text: text}, socket) do
+    plan = %{content: text}
+    plan_lines(plan, sheet(plan, socket.assigns.ticket_lines))
+  end
+
+  defp all_ticket_lines(nil), do: []
+  defp all_ticket_lines(lines), do: [lines.title, lines.priority, lines.estimate | lines.description]
 
   defp assign_earlier(%{assigns: %{task: %Task{issue: issue} = task}} = socket) do
     stages = Issue.calculate_stages(issue)
@@ -1299,7 +1440,7 @@ defmodule RailWeb.Live.PlanStage do
   end
 
   defp assign_comments(socket) do
-    %{current_scope: scope, task: task, design: design} = socket.assigns
+    %{current_scope: scope, task: task, design: design, as_of: as_of, as_of_versions: versions} = socket.assigns
     comments = Pipeline.list_plan_comments(scope, task)
     numbered = Enum.with_index(comments, 1)
     picked = design && design.picked
@@ -1309,17 +1450,47 @@ defmodule RailWeb.Live.PlanStage do
           comment.target == :design and comment.option_key == picked,
           do: %{id: comment.id, number: number, selector: comment.selector}
 
-    ticket_lines = socket.assigns.ticket_line_list
-    ticket = calculate_document_comments(ticket_lines, Enum.filter(numbered, &(elem(&1, 0).target == :ticket)))
-    plan = calculate_document_comments(socket.assigns.plan_lines, Enum.filter(numbered, &(elem(&1, 0).target == :plan)))
+    %{ticket: live_ticket_lines, plan: live_plan_lines} = socket.assigns.live_lines
+    live_ticket = calculate_document_comments(live_ticket_lines, Enum.filter(numbered, &(elem(&1, 0).target == :ticket)))
+    live_plan = calculate_document_comments(live_plan_lines, Enum.filter(numbered, &(elem(&1, 0).target == :plan)))
+
+    {ticket, plan} =
+      case versions && versions.shown.target do
+        :ticket -> {calculate_document_comments(socket.assigns.ticket_line_list, [{as_of, 1}]), live_plan}
+        :plan -> {live_ticket, calculate_document_comments(socket.assigns.plan_lines, [{as_of, 1}])}
+        nil -> {live_ticket, live_plan}
+      end
 
     socket
     |> assign(:comments, comments)
     |> assign(:markers, markers)
     |> assign(:ticket_comments, ticket)
     |> assign(:plan_comments, plan)
-    |> report_changed(Enum.map(ticket.lifted ++ plan.lifted, &elem(&1, 0).id))
+    |> assign_as_of_tabs()
+    |> report_changed(Enum.map(live_ticket.lifted ++ live_plan.lifted, &elem(&1, 0).id))
   end
+
+  defp assign_as_of_tabs(%{assigns: %{as_of_versions: %{shown: %DocumentVersion{target: target}}}} = socket) do
+    %{as_of: comment, as_of_view: view, as_of_changes: changes, run: run, current_scope: scope} = socket.assigns
+    placed = if target == :ticket, do: socket.assigns.ticket_comments, else: socket.assigns.plan_comments
+
+    as_of = %{
+      comment: comment,
+      reader_id: scope.user.id,
+      view: view,
+      show_changes: view == "after" and changes != nil,
+      changes: changes,
+      placed: placed.placed,
+      revision: socket.assigns.as_of_revision,
+      working: if(Run.running?(run), do: "Plan")
+    }
+
+    socket
+    |> assign(:ticket_as_of, if(target == :ticket, do: as_of))
+    |> assign(:plan_as_of, if(target == :plan, do: as_of))
+  end
+
+  defp assign_as_of_tabs(socket), do: socket |> assign(:ticket_as_of, nil) |> assign(:plan_as_of, nil)
 
   defp report_changed(%{assigns: %{reported_changed: ids}} = socket, ids), do: socket
 
@@ -1342,14 +1513,10 @@ defmodule RailWeb.Live.PlanStage do
 
   defp close_line_draft_unless_offered(socket), do: socket
 
-  defp assign_ticket_lines(socket, nil),
-    do: socket |> assign(:ticket_lines, nil) |> assign(:ticket_line_list, []) |> assign(:criteria, [])
-
   defp assign_ticket_lines(socket, lines) do
     socket
     |> assign(:ticket_lines, lines)
-    |> assign(:ticket_line_list, [lines.title, lines.priority, lines.estimate | lines.description])
-    |> assign(:criteria, criteria_lines(lines))
+    |> assign(:ticket_line_list, all_ticket_lines(lines))
   end
 
   defp ticket_lines(nil), do: nil
@@ -1382,6 +1549,7 @@ defmodule RailWeb.Live.PlanStage do
     do: build_plan_sheet(plan.content, ticket_lines |> criteria_lines() |> Enum.map(& &1.number))
 
   defp assign_reviewed(%{assigns: %{sheet: nil}} = socket), do: assign(socket, :reviewed, nil)
+  defp assign_reviewed(%{assigns: %{plan_as_of: %{}}} = socket), do: assign(socket, :reviewed, nil)
   defp assign_reviewed(%{assigns: %{child_of: %{}}} = socket), do: assign(socket, :reviewed, nil)
 
   defp assign_reviewed(%{assigns: %{current_scope: scope, task: task}} = socket),

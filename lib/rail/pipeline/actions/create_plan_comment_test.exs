@@ -6,6 +6,7 @@ defmodule Rail.Pipeline.Actions.CreatePlanCommentTest do
   alias Rail.Issues.Schemas.IssueStage
   alias Rail.Pipeline
   alias Rail.Pipeline.Schemas.DesignOption
+  alias Rail.Pipeline.Schemas.DocumentVersion
   alias Rail.Pipeline.Schemas.PlanComment
   alias Rail.Pipeline.Schemas.PlanCommentCapture
   alias Rail.Pipeline.Schemas.Run
@@ -225,6 +226,61 @@ defmodule Rail.Pipeline.Actions.CreatePlanCommentTest do
              Pipeline.create_plan_comment(ada, run, plan)
   end
 
+  test "a ticket or plan comment is left on its document's latest version, and a design comment on none", %{
+    task: %{id: task_id} = task,
+    run: run,
+    ada: ada,
+    attrs: attrs
+  } do
+    line = %{element_kind: :paragraph, element_label: "Paragraph 1", element_occurrence: 1, body: "Say which pages."}
+    {:ok, _ticket} = Pipeline.save_plan(task, %{title: "Recordings", description: "Recordings open blank."})
+    {:ok, _plan} = Pipeline.save_plan(task, %{plan: @plan})
+    {:ok, _ticket} = Pipeline.save_plan(task, %{description: "Recordings open blank on Safari."})
+
+    [%{id: plan_version}] = Repo.all(from v in DocumentVersion, where: v.task_id == ^task_id and v.target == :plan)
+
+    %{id: ticket_version} =
+      Repo.one(
+        from v in DocumentVersion, where: v.task_id == ^task_id and v.target == :ticket, order_by: [desc: v.id], limit: 1
+      )
+
+    assert {:ok, %PlanComment{document_version_id: ^ticket_version}} =
+             Pipeline.create_plan_comment(
+               ada,
+               run,
+               Map.merge(line, %{target: :ticket, element_text: "Recordings open blank on Safari."})
+             )
+
+    assert {:ok, %PlanComment{document_version_id: ^plan_version}} =
+             Pipeline.create_plan_comment(
+               ada,
+               run,
+               Map.merge(line, %{target: :plan, element_text: "One module decides."})
+             )
+
+    Repo.update_all(from(o in DesignOption, where: o.key == "waiting-lanes"), set: [picked_at: DateTime.utc_now()])
+    assert {:ok, %PlanComment{target: :design, document_version_id: nil}} = Pipeline.create_plan_comment(ada, run, attrs)
+  end
+
+  test "a comment on a document saved before versions were kept is left on no version", %{
+    task: %{id: task_id} = task,
+    run: run,
+    ada: ada
+  } do
+    {:ok, _ticket} = Pipeline.save_plan(task, %{title: "Recordings", description: "Recordings open blank."})
+    Repo.delete_all(from v in DocumentVersion, where: v.task_id == ^task_id)
+
+    assert {:ok, %PlanComment{target: :ticket, document_version_id: nil}} =
+             Pipeline.create_plan_comment(ada, run, %{
+               target: :ticket,
+               element_kind: :title,
+               element_label: "Title",
+               element_occurrence: 1,
+               element_text: "Recordings",
+               body: "Say what settles."
+             })
+  end
+
   test "ticket and plan comments save while Plan can take a message, two on one line, and not once it cannot", %{
     task: task,
     role: role,
@@ -278,8 +334,19 @@ defmodule Rail.Pipeline.Actions.CreatePlanCommentTest do
 
     put_fix_plan(task, %{round: 1, plan: "Guard nil.", version: 1})
 
-    assert {:ok, %PlanComment{target: :fix_plan, status: :unsent, element_label: "Fix finding nil-crash, paragraph 1"}} =
-             Pipeline.create_plan_comment(ada, run, attrs)
+    %{id: round_1} =
+      task |> DocumentVersion.changeset(%{target: :fix_plan, round: 1, fields: %{plan: "Guard nil."}}) |> Repo.insert!()
+
+    {:ok, _other_round} =
+      task |> DocumentVersion.changeset(%{target: :fix_plan, round: 2, fields: %{plan: "Later."}}) |> Repo.insert()
+
+    assert {:ok,
+            %PlanComment{
+              target: :fix_plan,
+              status: :unsent,
+              element_label: "Fix finding nil-crash, paragraph 1",
+              document_version_id: ^round_1
+            }} = Pipeline.create_plan_comment(ada, run, attrs)
 
     put_fix_plan(task, %{round: 1, plan: "Guard nil.", version: 1, approved_by: "ada", approved_at: DateTime.utc_now()})
 
@@ -326,7 +393,18 @@ defmodule Rail.Pipeline.Actions.CreatePlanCommentTest do
     {:ok, _saved} = Pipeline.save_stage_output(task, %{markdown: "sweet_xml 0.7.5 is AGPL-3.0."})
     assert {:error, :no_output} = Pipeline.create_plan_comment(ada, plan_run, attrs)
 
-    assert {:ok, %PlanComment{target: :output, status: :unsent, custom_stage: "License check"}} =
+    {:ok, _other_stage} =
+      task |> DocumentVersion.changeset(%{target: :output, custom_stage: "Threat model", text: "Later."}) |> Repo.insert()
+
+    %{id: output_version} = Repo.get_by!(DocumentVersion, task_id: task.id, custom_stage: "License check")
+
+    assert {:ok,
+            %PlanComment{
+              target: :output,
+              status: :unsent,
+              custom_stage: "License check",
+              document_version_id: ^output_version
+            }} =
              Pipeline.create_plan_comment(ada, run, attrs)
 
     assert %{element_label: ["can't be blank"]} =

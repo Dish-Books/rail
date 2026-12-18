@@ -4,6 +4,7 @@ defmodule Rail.Pipeline.Actions.SaveStageOutputTest do
   alias Rail.Issues
   alias Rail.Issues.Schemas.IssueStage
   alias Rail.Pipeline
+  alias Rail.Pipeline.Schemas.DocumentVersion
   alias Rail.Pipeline.Schemas.Task
 
   setup %{project: project} do
@@ -51,5 +52,23 @@ defmodule Rail.Pipeline.Actions.SaveStageOutputTest do
     {:ok, renamed} = Pipeline.update_task(reviewing, %{stage: :custom, custom_stage: "Gone from the file"})
     assert {:error, {:invalid_stage, :custom}} = Pipeline.save_stage_output(renamed, %{markdown: "Late."})
     assert [] = Pipeline.read_stage_outputs(task)
+  end
+
+  test "each save that changes the file adds a version of the stage's output, and a save of the same file adds none", %{
+    task: %Task{id: task_id} = task
+  } do
+    {:ok, _saved} = Pipeline.save_stage_output(task, %{markdown: "All MIT."})
+    {:ok, _saved} = Pipeline.save_stage_output(task, %{markdown: "  All MIT.\n"})
+    {:ok, _saved} = Pipeline.save_stage_output(task, %{markdown: "One is AGPL."})
+
+    assert [
+             %DocumentVersion{target: :output, custom_stage: "License check", round: nil, text: "All MIT."},
+             %DocumentVersion{target: :output, custom_stage: "License check", text: "One is AGPL."}
+           ] = Repo.all(from v in DocumentVersion, where: v.task_id == ^task_id, order_by: [asc: v.inserted_at])
+  end
+
+  test "a refused save adds no version", %{task: %Task{id: task_id} = task} do
+    assert {:error, :empty_output} = Pipeline.save_stage_output(task, %{markdown: " "})
+    assert [] = Repo.all(from v in DocumentVersion, where: v.task_id == ^task_id)
   end
 end

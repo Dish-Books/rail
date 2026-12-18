@@ -7,6 +7,7 @@ defmodule Rail.Pipeline.Actions.SavePlan do
 
   import Ecto.Changeset
   import Rail.Pipeline.Utils.BroadcastPipelineChanged
+  import Rail.Pipeline.Utils.WriteDocumentVersion
 
   alias Rail.Issues.Schemas.Issue
   alias Rail.Learnings
@@ -17,6 +18,7 @@ defmodule Rail.Pipeline.Actions.SavePlan do
   alias Rail.Repo
 
   @ticket ["title", "description", "priority", "estimate"]
+  @ticket_fields [:title, :description, :priority, :estimate]
 
   @doc """
   Saves `attrs` on `task`'s round: the ticket's `title`, `description`, `priority` and `estimate`, the `plan`, the
@@ -41,7 +43,7 @@ defmodule Rail.Pipeline.Actions.SavePlan do
          ticket = Map.merge(kept(round, issue), Map.take(given, @ticket)),
          attrs =
            given |> Map.take(["plan", "record_demo"]) |> Map.put("ticket", ticket) |> Map.merge(design),
-         {:ok, saved} <- round |> Round.plan_changeset(attrs) |> check_rules(task) |> Repo.insert_or_update() do
+         {:ok, saved} <- save(task, round, round |> Round.plan_changeset(attrs) |> check_rules(task)) do
       Pipeline.broadcast_output_saved(task)
       broadcast_pipeline_changed(task)
       {:ok, saved}
@@ -51,6 +53,24 @@ defmodule Rail.Pipeline.Actions.SavePlan do
       {:error, changeset} -> {:error, changeset}
     end
   end
+
+  defp save(%Task{} = task, %Round{} = round, changeset) do
+    Repo.transaction(fn ->
+      case Repo.insert_or_update(changeset) do
+        {:ok, saved} ->
+          ticket = ticket_fields(saved.ticket)
+          :ok = write_document_version(task, ticket_fields(round.ticket), ticket, %{target: :ticket, fields: ticket})
+          :ok = write_document_version(task, round.plan, saved.plan, %{target: :plan, text: saved.plan})
+          saved
+
+        {:error, changeset} ->
+          Repo.rollback(changeset)
+      end
+    end)
+  end
+
+  defp ticket_fields(nil), do: nil
+  defp ticket_fields(%Round.Ticket{} = ticket), do: Map.take(ticket, @ticket_fields)
 
   defp check_steps(%Issue{} = issue, given) do
     cond do

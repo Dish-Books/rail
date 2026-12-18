@@ -12,6 +12,47 @@ defmodule RailWeb.Components.DocumentComment do
   attr :remove, :string, default: "remove_plan_comment", doc: "the event its Remove sends"
   attr :target, :any, required: true
 
+  def document_comment(%{comment: %{status: status}} = assigns) when status in [:queued, :sent] do
+    ~H"""
+    <div
+      id={"document-comment-#{@comment.id}"}
+      data-qa="document_comment"
+      data-sent="true"
+      class="max-w-[760px] rounded-r-lg border border-l-2 border-slate-200 dark:border-slate-700 border-l-indigo-500 dark:border-l-indigo-400 bg-white dark:bg-slate-900 px-3 py-1.5"
+    >
+      <div class="flex flex-wrap items-center gap-x-2 gap-y-1 min-h-5 min-w-0">
+        <span
+          data-qa="document_comment_author"
+          class="inline-flex items-center gap-1 min-w-0 text-[11px] font-semibold text-slate-500 dark:text-slate-400"
+        >
+          <.icon name="pi-user" class="size-3 shrink-0" />
+          <span class="truncate">{@comment.user.name || @comment.user.login}</span>
+        </span>
+        <.local_time
+          id={"document-comment-#{@comment.id}-at"}
+          at={@comment.inserted_at}
+          class="text-[11px] text-slate-500 dark:text-slate-400 shrink-0"
+        />
+        <span class="inline-flex items-center rounded px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wider shrink-0 ring-1 ring-inset ring-slate-300 dark:ring-slate-600 text-slate-600 dark:text-slate-300">
+          Sent
+        </span>
+      </div>
+      <p
+        :if={@comment.body not in [nil, ""]}
+        phx-no-format
+        class="mt-0.5 text-[13px] leading-[21px] text-slate-800 dark:text-slate-100 whitespace-pre-wrap wrap-anywhere"
+      >{@comment.body}</p>
+      <.comment_images
+        :if={@comment.images != []}
+        id={"document-comment-#{@comment.id}-images"}
+        task_id={@comment.task_id}
+        images={@comment.images}
+        class="mt-1.5"
+      />
+    </div>
+    """
+  end
+
   def document_comment(%{lifted: true} = assigns) do
     ~H"""
     <div

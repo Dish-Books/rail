@@ -4,6 +4,9 @@ defmodule Rail.Pipeline.Actions.SaveStageOutput do
   person approving it reads it, and every later stage is given it.
   """
 
+  import Ecto.Query
+  import Rail.Pipeline.Utils.WriteDocumentVersion
+
   alias Rail.Issues.Schemas.IssueStage
   alias Rail.Pipeline
   alias Rail.Pipeline.Schemas.StageOutput
@@ -19,18 +22,31 @@ defmodule Rail.Pipeline.Actions.SaveStageOutput do
 
     with {:ok, position} <- position(task),
          trimmed when trimmed != "" <- String.trim(markdown) do
-      {:ok, _saved} =
-        Repo.insert(
-          %StageOutput{
-            project_id: task.project_id,
-            task_id: task.id,
-            position: position,
-            name: task.custom_stage,
-            markdown: trimmed
-          },
-          on_conflict: {:replace, [:name, :markdown, :updated_at]},
-          conflict_target: [:task_id, :position]
-        )
+      {:ok, :ok} =
+        Repo.transaction(fn ->
+          before =
+            Repo.one(
+              from o in StageOutput,
+                where: o.task_id == ^task.id and o.project_id == ^task.project_id and o.position == ^position,
+                lock: "FOR UPDATE",
+                select: o.markdown
+            )
+
+          {:ok, _saved} =
+            Repo.insert(
+              %StageOutput{
+                project_id: task.project_id,
+                task_id: task.id,
+                position: position,
+                name: task.custom_stage,
+                markdown: trimmed
+              },
+              on_conflict: {:replace, [:name, :markdown, :updated_at]},
+              conflict_target: [:task_id, :position]
+            )
+
+          write_document_version(task, before, trimmed, %{target: :output, custom_stage: task.custom_stage, text: trimmed})
+        end)
 
       Pipeline.broadcast_output_saved(task)
       {:ok, trimmed}

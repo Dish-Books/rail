@@ -11,6 +11,7 @@ defmodule Rail.Pipeline.Schemas.PlanComment do
 
   import Rail.Pipeline.Utils.CommentImages
 
+  alias Rail.Pipeline.Schemas.DocumentVersion
   alias Rail.Pipeline.Schemas.PlanCommentCapture
   alias Rail.Pipeline.Schemas.Task
   alias Rail.Users.Schemas.User
@@ -66,6 +67,7 @@ defmodule Rail.Pipeline.Schemas.PlanComment do
 
     belongs_to :task, Task
     belongs_to :user, User
+    belongs_to :document_version, DocumentVersion
 
     timestamps()
   end
