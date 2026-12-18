@@ -336,7 +336,7 @@ defmodule Rail.Tools.Actions.StartOsProcessTest do
       run: run
     } do
       %{id: unlimited_id} = ready_backend.(model, [{"Session", 2.0, at.(4)}, {"Weekly", 95.0, at.(100)}], %{})
-      _session_roomy = ready_backend.(model, [{"Session", 100.0, at.(3)}, {"Weekly", 50.0, at.(72)}], %{})
+      _session_roomy = ready_backend.(model, [{"Session", 100.0, at.(3)}, {"Weekly", 50.0, at.(120)}], %{})
 
       assert {:ok, %OsProcess{backend_id: ^unlimited_id}} = Tools.start_os_process(run, ["2"])
     end
@@ -370,6 +370,37 @@ defmodule Rail.Tools.Actions.StartOsProcessTest do
         |> Enum.map(fn {:ok, {:ok, %OsProcess{backend_id: backend_id}}} -> backend_id end)
 
       assert %{^first_id => 2, ^second_id => 2} = Enum.frequencies(placed)
+    end
+
+    test "turns started together all go to an account whose little left is lost tomorrow, not one with the week ahead",
+         %{
+           ready_backend: ready_backend,
+           at: at,
+           model: model,
+           run: run
+         } do
+      _week_ahead = ready_backend.(model, [{"Weekly", 79.0, at.(150)}], %{})
+      %{id: expiring_id} = ready_backend.(model, [{"Weekly", 24.0, at.(35)}], %{})
+
+      runs =
+        for _turn <- 1..3 do
+          {:ok, other} =
+            Pipeline.create_run(%{
+              task_id: run.task_id,
+              role_id: run.role_id,
+              status: :starting,
+              started_at: DateTime.utc_now()
+            })
+
+          other
+        end
+
+      placed =
+        [run | runs]
+        |> Elixir.Task.async_stream(&Tools.start_os_process(&1, ["2"]), max_concurrency: 4)
+        |> Enum.map(fn {:ok, {:ok, %OsProcess{backend_id: backend_id}}} -> backend_id end)
+
+      assert %{^expiring_id => 4} = Enum.frequencies(placed)
     end
 
     test "an account with a window used up is skipped, and picked again once that window's reset has passed", %{

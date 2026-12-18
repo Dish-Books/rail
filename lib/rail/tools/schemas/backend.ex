@@ -114,10 +114,12 @@ defmodule Rail.Tools.Schemas.Backend do
   usage its last probe stored.
 
   Each of the weekly and model's weekly windows is measured as its percent left
-  over the fraction of its length still to run, so a window about to reset
-  stands higher than one that must last for days. The 5-hour window the probe
-  reads is left out, since not every account has one, and it counts only once a
-  turn has hit it, as used up until it resets. The account stands at its
+  over the square of the fraction of its length still to run. What a window has
+  left is lost at its reset, so one about to reset stands well above one with
+  more left that must last for days, and takes several turns at once before
+  they spread. The 5-hour window the probe reads is left out, since not every
+  account has one, and it counts only once a turn has hit it, as used up until
+  it resets. The account stands at its
   tightest window, and at 0 while any window is used up. Returns its
   `standing`, its `tightest` window, the windows `used_up` and when the last of
   those `resets_at`. A window whose reset has passed counts as fresh.
@@ -225,7 +227,8 @@ defmodule Rail.Tools.Schemas.Backend do
         %{kind: kind, label: display, remaining_percent: 100.0, resets_at: nil, measure: 100.0}
       else
         percent = percent |> max(0) |> min(100) |> Kernel./(1)
-        %{kind: kind, label: display, remaining_percent: percent, resets_at: resets_at, measure: percent / min(left, 1.0)}
+        left = min(left, 1.0)
+        %{kind: kind, label: display, remaining_percent: percent, resets_at: resets_at, measure: percent / (left * left)}
       end
     end
   end

@@ -177,7 +177,7 @@ defmodule Rail.Tools.Schemas.BackendTest do
       now: now
     } do
       session_spent = account.([{"Session", 0.0, 4}, {"5-Hour", 2.0, 4}, {"Weekly", 95.0, 100}])
-      roomy = account.([{"Session", 100.0, 3}, {"Weekly", 50.0, 72}])
+      roomy = account.([{"Session", 100.0, 3}, {"Weekly", 50.0, 120}])
 
       assert %{used_up: [], tightest: %{kind: :weekly}} =
                spent_standing = Backend.calculate_standing(session_spent, "claude-opus-5-5", now)
