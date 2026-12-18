@@ -1,18 +1,22 @@
 defmodule RailWeb.Components.CommentList do
   @moduledoc """
-  The task page's Comments item: how many comments the reader sees and their order, then a row for each with who
-  left it, when, what it was on, a Not sent or Resolved tag and its words. A row opens where it was left, which its
-  label names.
+  The task page's Comments item: how many comments the reader sees, how many are new, and their order, then a row for
+  each with who left it, when, what it was on, its tags and words, and a Read toggle on a teammate's comment.
   """
   use RailWeb, :html
 
-  attr :comments, :list, required: true, doc: "entries from `Rail.Pipeline.list_comments/2`, in the order shown"
+  attr :comments, :list,
+    required: true,
+    doc: "entries from `Rail.Pipeline.list_comments/2`, each with `unread`, in the order shown"
+
   attr :order, :string, required: true, doc: ~s("newest" or "oldest")
   attr :screen_keys, :any, required: true, doc: "the keys of the screen states that have a shot now"
   attr :reader_id, :string, required: true
   attr :target, :any, required: true
 
   def comment_list(assigns) do
+    assigns = assign(assigns, :unread, Enum.count(assigns.comments, & &1.unread))
+
     ~H"""
     <div id="comments-pane" data-qa="comments_pane" class="flex-1 min-w-0 min-h-0 flex flex-col">
       <div
@@ -23,16 +27,36 @@ defmodule RailWeb.Components.CommentList do
         <span data-qa="comments_count" class="text-xs text-slate-500 dark:text-slate-400">
           {length(@comments)}
         </span>
-        <.segmented_control
-          id="comment-order"
-          options={[{"newest", "Newest first"}, {"oldest", "Oldest first"}]}
-          selected={@order}
-          event="order_comments"
-          value_name="order"
-          target={@target}
-          aria-label="Order"
-          class="ml-auto"
-        />
+        <span
+          :if={@unread > 0}
+          data-qa="comments_unread"
+          class="text-xs font-semibold text-blue-700 dark:text-blue-300"
+        >
+          · {@unread} new
+        </span>
+        <div class="ml-auto flex items-center gap-3">
+          <button
+            :if={@unread > 0}
+            type="button"
+            id="mark-comments-read"
+            data-qa="mark_comments_read"
+            phx-click="mark_comments_read"
+            phx-target={@target}
+            data-no-repeat
+            class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-semibold text-slate-700 dark:text-slate-200 ring-1 ring-inset ring-slate-300 dark:ring-slate-600 hover:bg-slate-100 dark:hover:bg-slate-700 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-500"
+          >
+            <.icon name="pi-checks" class="size-3.5" />Mark all read
+          </button>
+          <.segmented_control
+            id="comment-order"
+            options={[{"newest", "Newest first"}, {"oldest", "Oldest first"}]}
+            selected={@order}
+            event="order_comments"
+            value_name="order"
+            target={@target}
+            aria-label="Order"
+          />
+        </div>
       </div>
 
       <div
@@ -53,7 +77,7 @@ defmodule RailWeb.Components.CommentList do
 
       <div :if={@comments != []} class="flex-1 min-h-0 overflow-y-auto px-4 py-3">
         <ol id="comment-list" class="max-w-[1100px] space-y-1">
-          <li :for={entry <- @comments}>
+          <li :for={entry <- @comments} class="flex items-start gap-2">
             <button
               type="button"
               id={"comment-#{entry.id}"}
@@ -63,16 +87,23 @@ defmodule RailWeb.Components.CommentList do
               phx-value-id={entry.id}
               phx-target={@target}
               class={[
-                "group w-full text-left flex items-start gap-3 px-4 py-3 rounded-lg border-l-2 cursor-pointer hover:bg-slate-100 dark:hover:bg-slate-800/60 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-500",
-                if(unsent?(entry), do: "border-l-amber-500", else: "border-l-transparent")
+                "group flex-1 min-w-0 text-left flex items-start gap-3 px-4 py-3 rounded-lg border-l-2 cursor-pointer hover:bg-slate-100 dark:hover:bg-slate-800/60 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-500",
+                unsent?(entry) && "border-l-amber-500",
+                !unsent?(entry) && entry.unread &&
+                  "border-l-blue-500 bg-blue-50/60 dark:bg-blue-950/20",
+                !unsent?(entry) && !entry.unread && "border-l-transparent"
               ]}
             >
-              <span class="sr-only">{opens(entry, @screen_keys)}:</span>
+              <span class="sr-only">{if entry.unread, do: "New. "}{opens(entry, @screen_keys)}:</span>
               <span class="block min-w-0 flex-1">
                 <span class="flex items-center gap-x-2.5 gap-y-1 min-w-0 flex-wrap">
                   <span
+                    id={"comment-#{entry.id}-author"}
                     data-qa="comment_author"
-                    class="text-[13px] font-semibold text-slate-900 dark:text-slate-100 min-w-0 max-w-[20rem] truncate"
+                    class={[
+                      "text-[13px] text-slate-900 dark:text-slate-100 min-w-0 max-w-[20rem] truncate",
+                      if(entry.unread, do: "font-bold", else: "font-semibold")
+                    ]}
                   >
                     {author(entry, @reader_id)}
                   </span>
@@ -86,6 +117,13 @@ defmodule RailWeb.Components.CommentList do
                     <span class="inline-flex items-center gap-1.5 min-w-0 text-[12px]">
                       <.place entry={entry} />
                     </span>
+                  </span>
+                  <span
+                    :if={entry.unread}
+                    data-qa="comment_new"
+                    class="inline-flex items-center rounded px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wider shrink-0 bg-blue-100 dark:bg-blue-900/60 text-blue-800 dark:text-blue-200 ring-1 ring-inset ring-blue-300 dark:ring-blue-700"
+                  >
+                    New
                   </span>
                   <span
                     :if={unsent?(entry)}
@@ -129,6 +167,22 @@ defmodule RailWeb.Components.CommentList do
                 {opens(entry, @screen_keys)}<.icon name="pi-arrow-up-right" class="size-3.5" />
               </span>
             </button>
+            <div :if={not own?(entry, @reader_id)} class="shrink-0 mt-2.5">
+              <.reviewed_toggle
+                id={"comment-#{entry.id}-read"}
+                label="Read"
+                reviewed={not entry.unread}
+                aria-describedby={"comment-#{entry.id}-author"}
+                phx-click="toggle_comment_read"
+                phx-value-id={entry.id}
+                phx-value-read={to_string(entry.unread)}
+                phx-target={@target}
+                data-qa="comment_read"
+              />
+            </div>
+            <div :if={own?(entry, @reader_id)} class="shrink-0 mt-2.5 invisible" aria-hidden="true">
+              <.reviewed_toggle reviewed={false} label="Read" tabindex="-1" />
+            </div>
           </li>
         </ol>
       </div>
@@ -224,6 +278,9 @@ defmodule RailWeb.Components.CommentList do
   defp author(%{user: %{id: id}}, id), do: "You"
   defp author(%{user: %{} = user}, _reader_id), do: user.name || user.login
   defp author(%{user: nil}, _reader_id), do: "Someone"
+
+  defp own?(%{user: %{id: id}}, id), do: true
+  defp own?(_entry, _reader_id), do: false
 
   defp opens(%{kind: :message}, _screen_keys), do: "Open the conversation"
   defp opens(%{kind: :diff}, _screen_keys), do: "Open in Diff"

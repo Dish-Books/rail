@@ -180,4 +180,28 @@ defmodule Rail.Pipeline.Actions.ListCommentsTest do
 
     assert Pipeline.list_comments(ada, task) == []
   end
+
+  test "a teammate's comment is unread to the reader until they mark it, and their own sent or unsent never is",
+       %{task: task, plan_run: plan_run, ada: %{user: %{id: ada_id}} = ada, grace: %{user: %{id: grace_id}} = grace} do
+    diff = %{path: "lib/a.ex", line_kind: :added, line: 1, line_text: "x", filter: :branch, body: "Mine."}
+    {:ok, %{id: unsent_id}} = Pipeline.create_diff_comment(ada, task, diff)
+    [%{id: own_id}] = Pipeline.append_run_events(plan_run.id, nil, ["[human:#{ada_id}] Sent by me."])
+    [%{id: theirs_id}] = Pipeline.append_run_events(plan_run.id, nil, ["[human:#{grace_id}] Sent by Grace."])
+    [%{id: gone_id}] = Pipeline.append_run_events(plan_run.id, nil, ["[human:usr_gone] From someone gone."])
+
+    assert [
+             %{id: ^unsent_id, unread: false},
+             %{id: ^own_id, unread: false},
+             %{id: ^theirs_id, unread: true},
+             %{id: ^gone_id, unread: true}
+           ] = Pipeline.list_comments(ada, task)
+
+    {:ok, 1} = Pipeline.set_comments_read(ada, task, [theirs_id], true)
+
+    assert [%{unread: false}, %{unread: false}, %{id: ^theirs_id, unread: false}, %{id: ^gone_id, unread: true}] =
+             Pipeline.list_comments(ada, task)
+
+    assert [%{id: ^own_id, unread: true}, %{id: ^theirs_id, unread: false}, %{id: ^gone_id, unread: true}] =
+             Pipeline.list_comments(grace, task)
+  end
 end

@@ -1,10 +1,12 @@
 defmodule RailWeb.Components.ReviewedToggle do
   @moduledoc """
-  The Reviewed button a diff file and a plan card share, pressed once the reader has marked it.
+  The Reviewed button a diff file and a plan card share, and the Read one on a comment, pressed once the reader has
+  marked it.
   """
   use RailWeb, :html
 
   attr :reviewed, :boolean, required: true
+  attr :label, :string, default: "Reviewed"
   attr :rest, :global
 
   def reviewed_toggle(assigns) do
@@ -27,7 +29,7 @@ defmodule RailWeb.Components.ReviewedToggle do
       ]}>
         <.icon :if={@reviewed} name="pi-check" class="size-3" />
       </span>
-      Reviewed
+      {@label}
     </button>
     """
   end

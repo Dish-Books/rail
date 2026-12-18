@@ -23,6 +23,7 @@ defmodule RailWeb.Components.CommentListTest do
         kind: :message,
         id: "rev_message",
         at: at,
+        unread: true,
         user: tom,
         comment: %{body: "Check the tray.", role: %Role{name: "Review lead", stage: :review_lead}, run_id: "run_1"}
       },
@@ -30,6 +31,7 @@ defmodule RailWeb.Components.CommentListTest do
         kind: :diff,
         id: "dcm_1",
         at: at,
+        unread: false,
         user: ada,
         comment: %DiffComment{id: "dcm_1", path: "lib/tray.ex", line: 88, body: "Use the button.", status: :resolved}
       },
@@ -37,6 +39,7 @@ defmodule RailWeb.Components.CommentListTest do
         kind: :screen,
         id: "scm_1",
         at: at,
+        unread: false,
         user: ada,
         comment: %ScreenComment{id: "scm_1", key: "tray", label: "Tray", body: "Fold it.", status: :unsent}
       },
@@ -44,6 +47,7 @@ defmodule RailWeb.Components.CommentListTest do
         kind: :screen,
         id: "scm_2",
         at: at,
+        unread: true,
         user: tom,
         comment: %ScreenComment{id: "scm_2", key: "empty", label: "Empty tray", body: "Hide Send.", status: :sent}
       },
@@ -51,6 +55,7 @@ defmodule RailWeb.Components.CommentListTest do
         kind: :finding,
         id: "fcm_1",
         at: at,
+        unread: false,
         user: tom,
         comment: %FindingComment{
           id: "fcm_1",
@@ -64,14 +69,16 @@ defmodule RailWeb.Components.CommentListTest do
         kind: :plan,
         id: "pcm_ticket",
         at: at,
+        unread: false,
         user: tom,
         comment: %{plan | target: :ticket, element_label: "Item 4", body: "Add the negative case."}
       },
-      %{kind: :plan, id: "pcm_plan", at: at, user: tom, comment: %{plan | body: "Once a turn?"}},
+      %{kind: :plan, id: "pcm_plan", at: at, unread: false, user: tom, comment: %{plan | body: "Once a turn?"}},
       %{
         kind: :plan,
         id: "pcm_fix",
         at: at,
+        unread: false,
         user: tom,
         comment: %{plan | target: :fix_plan, element_label: "Decision 2", body: "Batch them.", status: :queued}
       },
@@ -79,6 +86,7 @@ defmodule RailWeb.Components.CommentListTest do
         kind: :plan,
         id: "pcm_design",
         at: at,
+        unread: false,
         user: tom,
         comment: %PlanComment{
           target: :design,
@@ -93,6 +101,7 @@ defmodule RailWeb.Components.CommentListTest do
         kind: :plan,
         id: "pcm_blank",
         at: at,
+        unread: false,
         user: tom,
         comment: %PlanComment{
           target: :design,
@@ -107,6 +116,7 @@ defmodule RailWeb.Components.CommentListTest do
         kind: :message,
         id: "rev_gone",
         at: at,
+        unread: false,
         user: nil,
         comment: %{body: "Hi.", role: %Role{name: "Plan"}, run_id: "r"}
       }
@@ -138,7 +148,7 @@ defmodule RailWeb.Components.CommentListTest do
     assert opens.("scm_2") == "Open Screens"
     assert opens.("fcm_1") == "Open the finding"
     assert opens.("pcm_ticket") == "Open in Plan"
-    assert named.("scm_2") == "Open Screens:"
+    assert named.("scm_2") == "New. Open Screens:"
     assert named.("dcm_1") == "Open in Diff:"
 
     assert Floki.text(Floki.find(doc, "#comment-scm_2 [data-qa=comment_shot_gone]")) =~ "No shot of this screen now"
@@ -193,10 +203,11 @@ defmodule RailWeb.Components.CommentListTest do
             kind: :plan,
             id: "pcm_license",
             at: at,
+            unread: false,
             user: nil,
             comment: %{output | custom_stage: "License check"}
           },
-          %{kind: :plan, id: "pcm_older", at: at, user: nil, comment: output}
+          %{kind: :plan, id: "pcm_older", at: at, unread: false, user: nil, comment: output}
         ],
         order: "newest",
         screen_keys: [],
@@ -240,6 +251,57 @@ defmodule RailWeb.Components.CommentListTest do
     assert count.(pictures.("scm_1", ["a.png"])) == "1 picture"
     assert count.(pictures.("scm_1", ["a.png", "b.png"])) == "2 pictures"
     assert count.(entries) == ""
+  end
+
+  test "a teammate's unread comment reads New with an unpressed Read, the toolbar counts the new and offers Mark all " <>
+         "read, and the reader's own comment has no Read",
+       %{entries: entries} do
+    html =
+      render_component(&CommentList.comment_list/1,
+        comments: entries,
+        order: "newest",
+        screen_keys: ["tray"],
+        reader_id: "usr_ada",
+        target: nil
+      )
+
+    doc = Floki.parse_fragment!(html)
+    named = fn id -> doc |> Floki.find("#comment-#{id} .sr-only") |> Floki.text() |> String.trim() end
+
+    assert doc |> Floki.find("[data-qa=comments_unread]") |> Floki.text() |> String.split() == ["·", "2", "new"]
+    assert doc |> Floki.find("#mark-comments-read") |> Floki.text() |> String.trim() == "Mark all read"
+    assert doc |> Floki.find("[data-qa=comment_new]") |> length() == 2
+    assert doc |> Floki.find("#comment-rev_message [data-qa=comment_new]") |> Floki.text() |> String.trim() == "New"
+    assert named.("rev_message") == "New. Open the conversation:"
+    assert Floki.attribute(doc, "#comment-rev_message-read", "aria-pressed") == ["false"]
+    assert Floki.attribute(doc, "#comment-rev_message-read", "phx-value-read") == ["true"]
+    assert doc |> Floki.find("#comment-rev_message-read") |> Floki.text() |> String.trim() == "Read"
+    assert Floki.attribute(doc, "#comment-rev_message-read", "aria-describedby") == ["comment-rev_message-author"]
+    assert doc |> Floki.find("#comment-rev_message-author") |> Floki.text() |> String.trim() == "tom"
+    assert Floki.attribute(doc, "#comment-fcm_1-read", "aria-pressed") == ["true"]
+    assert Floki.attribute(doc, "#comment-fcm_1-read", "phx-value-read") == ["false"]
+    assert Floki.find(doc, "#comment-fcm_1 [data-qa=comment_new]") == []
+    assert Floki.attribute(doc, "#comment-rev_gone-read", "aria-pressed") == ["true"]
+    assert Floki.find(doc, "#comment-dcm_1-read") == []
+    assert Floki.find(doc, "#comment-scm_1-read") == []
+  end
+
+  test "with nothing unread there is no new count, no New and no Mark all read", %{entries: entries} do
+    html =
+      render_component(&CommentList.comment_list/1,
+        comments: Enum.map(entries, &%{&1 | unread: false}),
+        order: "newest",
+        screen_keys: ["tray"],
+        reader_id: "usr_ada",
+        target: nil
+      )
+
+    doc = Floki.parse_fragment!(html)
+
+    assert Floki.find(doc, "[data-qa=comments_unread]") == []
+    assert Floki.find(doc, "#mark-comments-read") == []
+    assert Floki.find(doc, "[data-qa=comment_new]") == []
+    assert doc |> Floki.find("[data-qa=comment_read]") |> length() == 9
   end
 
   test "with no comments it says there are none yet" do

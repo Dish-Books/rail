@@ -7,6 +7,7 @@ defmodule Rail.Pipeline.Actions.ListComments do
   import Ecto.Query
 
   alias Rail.Pipeline
+  alias Rail.Pipeline.Schemas.CommentRead
   alias Rail.Pipeline.Schemas.PlanComment
   alias Rail.Pipeline.Schemas.Question
   alias Rail.Pipeline.Schemas.Run
@@ -20,10 +21,15 @@ defmodule Rail.Pipeline.Actions.ListComments do
   @pick ~r/\AI picked [^\n]+ \([a-z0-9-]+\)\.\z/
 
   @doc """
-  Returns `%{kind:, id:, at:, user:, comment:}` for each comment on `task` the scope user sees, oldest first. A
-  message's `comment` is `%{body:, role:, run_id:}` and its `user` nil once its sender is gone.
+  Returns `%{kind:, id:, at:, user:, comment:, unread:}` for each comment on `task` the scope user sees, oldest first.
+  `unread` is true for another person's comment the reader has not marked read, and a message's `user` is nil once gone.
   """
-  def list_comments(%Scope{user: %{id: _user_id}} = scope, %Task{} = task) do
+  def list_comments(%Scope{user: %{id: user_id}} = scope, %Task{id: task_id} = task) do
+    read =
+      from(r in CommentRead, where: r.task_id == ^task_id and r.user_id == ^user_id, select: r.comment_id)
+      |> Repo.all()
+      |> MapSet.new()
+
     entries =
       Enum.map(Pipeline.list_diff_comments(scope, task), &entry(:diff, &1)) ++
         Enum.map(Pipeline.list_plan_comments(scope, task, sent: true), &entry(:plan, &1)) ++
@@ -31,7 +37,9 @@ defmodule Rail.Pipeline.Actions.ListComments do
         Enum.map(Pipeline.list_finding_comments(scope, task, sent: true), &entry(:finding, &1)) ++
         messages(scope, task)
 
-    Enum.sort_by(entries, &{DateTime.to_unix(&1.at, :microsecond), &1.id})
+    entries
+    |> Enum.map(&Map.put(&1, :unread, not match?(%{id: ^user_id}, &1.user) and not MapSet.member?(read, &1.id)))
+    |> Enum.sort_by(&{DateTime.to_unix(&1.at, :microsecond), &1.id})
   end
 
   defp entry(kind, comment),
