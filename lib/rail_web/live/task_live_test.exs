@@ -8425,6 +8425,52 @@ defmodule RailWeb.TaskLiveTest do
       view |> element("#comment-#{comment_id}") |> render_click()
       assert has_element?(view, "#review-item-comments[aria-current='true']")
     end
+
+    test "a sent comment on the file opens it as it read, What changed after lists the stage's next save, and Latest " <>
+           "goes back to the file as it is now",
+         %{conn: conn, scope: scope, task: task, run: run} do
+      {:ok, _saved} = Pipeline.save_stage_output(task, %{markdown: "12 keys have no German entry."})
+
+      {:ok, %{id: id}} =
+        Pipeline.create_plan_comment(scope, run, %{
+          target: :output,
+          body: "Say which screens.",
+          element_kind: :paragraph,
+          element_label: "Paragraph 1",
+          element_occurrence: 1,
+          element_text: "12 keys have no German entry."
+        })
+
+      Repo.update_all(from(c in PlanComment, where: c.id == ^id), set: [status: :sent, updated_at: DateTime.utc_now()])
+      {:ok, view, _html} = live(conn, ~p"/tasks/#{task.id}?item=comments")
+      view |> element("#comment-#{id}") |> render_click()
+
+      assert has_element?(view, "#as-of-bar", "Missing strings as it read at")
+      assert has_element?(view, "#as-of-view-after[disabled]", "Not revised since")
+      refute has_element?(view, "#custom-stage-saved")
+
+      {:ok, _same} = Pipeline.save_stage_output(task, %{markdown: "12 keys have no German entry."})
+      {:ok, _revised} = Pipeline.save_stage_output(task, %{markdown: "12 keys have no German entry, on 3 screens."})
+      _settled = render(view)
+
+      assert has_element?(view, "#custom-stage-output", "12 keys have no German entry.")
+      refute has_element?(view, "#custom-stage-output", "on 3 screens")
+      assert has_element?(view, "#custom-stage-output #document-comment-#{id}[data-sent]", "Say which screens.")
+      refute has_element?(view, "#custom-stage-output [data-qa='line_comment_add']")
+
+      view |> element("#as-of-view-after") |> render_click()
+
+      assert has_element?(view, "#as-of-revision", "Revised by Missing strings")
+      assert has_element?(view, "#what-changed [data-change='removed'] #document-comment-#{id}")
+      assert has_element?(view, "#what-changed [data-change='added']", "on 3 screens")
+      refute has_element?(view, "#custom-stage-output")
+
+      view |> element("#as-of-latest") |> render_click()
+
+      refute has_element?(view, "#as-of-bar")
+      assert has_element?(view, "#custom-stage-output", "on 3 screens")
+      assert has_element?(view, "#custom-stage-saved")
+    end
   end
 
   describe "the Comments item" do

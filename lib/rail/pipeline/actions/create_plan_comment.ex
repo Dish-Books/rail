@@ -6,10 +6,12 @@ defmodule Rail.Pipeline.Actions.CreatePlanComment do
   that stage, and any comment only while the run can take a message, as typing in its chat can.
   """
 
+  import Ecto.Query
   import Rail.Pipeline.Utils.BroadcastPlanComments
   import Rail.Pipeline.Utils.CommentImages
 
   alias Rail.Pipeline
+  alias Rail.Pipeline.Schemas.DocumentVersion
   alias Rail.Pipeline.Schemas.FixPlan
   alias Rail.Pipeline.Schemas.PlanComment
   alias Rail.Pipeline.Schemas.Round
@@ -39,13 +41,39 @@ defmodule Rail.Pipeline.Actions.CreatePlanComment do
          stage = if(Ecto.Changeset.get_field(changeset, :target) == :output, do: task.custom_stage),
          {:ok, changeset} <- put_comment_images(changeset, task, images),
          {:ok, comment} <-
-           changeset |> Ecto.Changeset.change(task_id: run.task_id, custom_stage: stage) |> Repo.insert() do
+           changeset
+           |> Ecto.Changeset.change(
+             task_id: run.task_id,
+             custom_stage: stage,
+             document_version_id: version_id(task, changeset)
+           )
+           |> Repo.insert() do
       broadcast_plan_comments(run.task_id, user_id)
       {:ok, comment}
     else
       nil -> {:error, :not_found}
       {:error, reason} -> {:error, reason}
     end
+  end
+
+  defp version_id(%Task{} = task, changeset) do
+    case Ecto.Changeset.get_field(changeset, :target) do
+      :design -> nil
+      :fix_plan -> latest_version(task, :fix_plan, dynamic([v], v.round == ^Pipeline.read_fix_plan(task).round))
+      :output -> latest_version(task, :output, dynamic([v], v.custom_stage == ^task.custom_stage))
+      target -> latest_version(task, target, dynamic(true))
+    end
+  end
+
+  defp latest_version(%Task{id: task_id, project_id: project_id}, target, where) do
+    Repo.one(
+      from v in DocumentVersion,
+        where: v.task_id == ^task_id and v.project_id == ^project_id and v.target == ^target,
+        where: ^where,
+        order_by: [desc: v.inserted_at, desc: v.id],
+        limit: 1,
+        select: v.id
+    )
   end
 
   defp validate_target(%Task{} = task, %Ecto.Changeset{valid?: true} = changeset) do

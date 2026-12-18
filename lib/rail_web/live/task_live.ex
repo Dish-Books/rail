@@ -134,6 +134,7 @@ defmodule RailWeb.TaskLive do
       |> assign(:show_back_to_plan, false)
       |> assign(:viewer_owns, false)
       |> assign(:plan_tab, nil)
+      |> assign(:plan_as_of, nil)
 
     if connected?(socket) do
       Phoenix.PubSub.subscribe(Rail.PubSub, "pipeline")
@@ -168,6 +169,7 @@ defmodule RailWeb.TaskLive do
           socket
           |> assign(:url_id, task_id)
           |> assign(:task_id, task_id)
+          |> assign(:plan_as_of, nil)
           |> assign(:child, params["child"])
           |> assign(:item, params["item"])
           |> assign(:agent, params["agent"])
@@ -284,6 +286,7 @@ defmodule RailWeb.TaskLive do
               status={@header_status}
               child_of={@child_of}
               tab={@plan_tab}
+              as_of={@plan_as_of}
             />
           </:plan>
           <:conversation>
@@ -535,7 +538,7 @@ defmodule RailWeb.TaskLive do
   end
 
   def handle_info({:open_plan, opts}, socket) do
-    socket = assign(socket, :plan_tab, opts[:tab])
+    socket = socket |> assign(:plan_tab, opts[:tab]) |> assign(:plan_as_of, opts[:as_of])
 
     socket =
       if opts[:agent],
@@ -548,14 +551,15 @@ defmodule RailWeb.TaskLive do
 
   def handle_info({:plan_round, round}, socket) do
     path = task_path(socket, item: "plan", round: round, agent: socket.assigns.agent)
-    socket = socket |> assign(:plan_tab, nil) |> push_patch(to: path, replace: true)
+    as_of = if round == "1", do: socket.assigns.plan_as_of
+    socket = socket |> assign(:plan_tab, nil) |> assign(:plan_as_of, as_of) |> push_patch(to: path, replace: true)
     {:noreply, socket}
   end
 
   def handle_info({:review_item, item}, socket) do
     agent = if item in [:plan, :fix_plan], do: socket.assigns.agent
     path = task_path(socket, item: to_string(item), agent: agent)
-    socket = socket |> assign(:plan_tab, nil) |> push_patch(to: path, replace: true)
+    socket = socket |> assign(:plan_tab, nil) |> assign(:plan_as_of, nil) |> push_patch(to: path, replace: true)
     {:noreply, socket}
   end
 

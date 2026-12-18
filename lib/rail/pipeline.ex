@@ -172,6 +172,7 @@ defmodule Rail.Pipeline do
   defdelegate delete_plan_comment(scope, comment), to: Actions.DeletePlanComment
   defdelegate update_plan_comment(scope, comment, attrs), to: Actions.UpdatePlanComment
   defdelegate list_comments(scope, task), to: Actions.ListComments
+  defdelegate read_comment_versions(scope, comment), to: Actions.ReadCommentVersions
   defdelegate send_plan_comments(scope, run), to: Actions.SendPlanComments
   defdelegate stop_and_send_message(scope, run, opts \\ []), to: Actions.StopAndSendMessage
   defdelegate stop_run(scope, run, opts \\ []), to: Actions.StopRun

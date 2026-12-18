@@ -15,6 +15,7 @@ defmodule Rail.Pipeline.Actions.ApproveFixPlan do
   import Rail.Pipeline.Utils.BroadcastPlanComments
   import Rail.Pipeline.Utils.MergeBaseSection
   import Rail.Pipeline.Utils.PublishDesign
+  import Rail.Pipeline.Utils.WriteDocumentVersion
   import Rail.Pipeline.Utils.WriteFixPlan
 
   alias Rail.Issues
@@ -99,6 +100,8 @@ defmodule Rail.Pipeline.Actions.ApproveFixPlan do
       |> amend(fix_plan)
       |> Repo.update()
 
+    ticket = ticket_fields(approved.ticket)
+    :ok = write_document_version(task, ticket_fields(round.ticket), ticket, %{target: :ticket, fields: ticket})
     :ok = publish(task, approved, fix_plan)
 
     {:ok, task} = task |> Task.changeset(%{marked_ready_at: nil, marked_ready_by_id: nil}) |> Repo.update()
@@ -109,6 +112,9 @@ defmodule Rail.Pipeline.Actions.ApproveFixPlan do
     :ok = write_fix_plan(task, %{fix_plan | approved_by: name, approved_at: DateTime.utc_now()})
     task
   end
+
+  defp ticket_fields(nil), do: nil
+  defp ticket_fields(%Round.Ticket{} = ticket), do: Map.take(ticket, [:title, :description, :priority, :estimate])
 
   defp amend(changeset, %FixPlan{title: nil, description: nil}), do: changeset
 

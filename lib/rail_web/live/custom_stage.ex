@@ -7,6 +7,7 @@ defmodule RailWeb.Live.CustomStage do
   use RailWeb, :live_component
 
   import RailWeb.Utils.BuildDocumentBlocks
+  import RailWeb.Utils.CalculateDocumentChanges
   import RailWeb.Utils.CalculateDocumentComments
   import RailWeb.Utils.ConsumeImages
   import RailWeb.Utils.RefuseImages
@@ -60,7 +61,7 @@ defmodule RailWeb.Live.CustomStage do
       </p>
 
       <div
-        :if={@output == nil}
+        :if={@output == nil and @as_of_versions == nil}
         id="custom-stage-no-output"
         data-qa="custom_stage_no_output"
         class="flex flex-col items-center text-center max-w-[16rem] mx-auto py-14"
@@ -85,16 +86,39 @@ defmodule RailWeb.Live.CustomStage do
         </p>
       </div>
 
+      <.as_of_bar
+        :if={@as_of_versions}
+        what={@name}
+        comment={@as_of}
+        reader_id={@current_scope.user.id}
+        view={@as_of_view}
+        revision={@revision}
+        working={@working}
+        target={@as_of_target}
+      />
+
+      <.document_changes
+        :if={@show_changes}
+        changes={@as_of_changes}
+        doc={:output}
+        placed={@comments.placed}
+        target={@myself}
+      />
+
       <article
-        :if={@output}
+        :if={(@output || @as_of_versions) && !@show_changes}
         id="custom-stage-output"
         data-qa="custom_stage_output"
         class="max-w-3xl select-text"
       >
-        <p id="custom-stage-saved" class="text-xs text-slate-500 dark:text-slate-400">
+        <p
+          :if={!@as_of_versions}
+          id="custom-stage-saved"
+          class="text-xs text-slate-500 dark:text-slate-400"
+        >
           Saved {Calendar.strftime(@output.saved_at, "%b %-d, %H:%M")} UTC · {@recipients}
         </p>
-        <div class="mt-3">
+        <div class={[!@as_of_versions && "mt-3"]}>
           <.changed_comments
             id="output-changed-comments"
             comments={@comments.lifted}
@@ -226,14 +250,18 @@ defmodule RailWeb.Live.CustomStage do
   end
 
   defp load(socket) do
-    %{task: task, run: run, name: name} = socket.assigns
+    %{task: task, run: run, name: name, as_of: as_of, as_of_view: view, current_scope: scope} = socket.assigns
+    versions = as_of && Pipeline.read_comment_versions(scope, as_of)
     output = Enum.find(Pipeline.read_stage_outputs(task), &(&1.name == name))
     approved = run.stage_outcome == :done
-    offered = output != nil and not approved and Task.works_stage?(task, run.role) and Run.can_chat?(run)
+
+    offered =
+      versions == nil and output != nil and not approved and Task.works_stage?(task, run.role) and Run.can_chat?(run)
 
     socket
     |> assign(:output, output)
-    |> assign(:lines, if(output, do: build_document_blocks(output.markdown), else: []))
+    |> assign_as_of(versions, view)
+    |> assign(:lines, (versions && build_document_blocks(versions.shown.text)) || lines(output))
     |> assign(:finished, Run.state(run) == :stopped)
     |> assign(
       :recipients,
@@ -243,6 +271,33 @@ defmodule RailWeb.Live.CustomStage do
     |> close_box_unless(offered)
     |> assign_comments()
   end
+
+  defp assign_as_of(socket, %{shown: shown, after: later} = versions, view) do
+    %{name: name, run: run} = socket.assigns
+    changes = later && calculate_document_changes(build_document_blocks(shown.text), build_document_blocks(later.text))
+
+    socket
+    |> assign(:as_of_versions, versions)
+    |> assign(:as_of_changes, changes)
+    |> assign(:show_changes, view == "after" and changes != nil)
+    |> assign(:working, if(changes == nil and Run.running?(run), do: name))
+    |> assign(:revision, changes && %{agent: name, at: later.inserted_at, removed: changes.removed, added: changes.added})
+  end
+
+  defp assign_as_of(socket, nil, _view) do
+    socket
+    |> assign(:as_of_versions, nil)
+    |> assign(:as_of_changes, nil)
+    |> assign(:show_changes, false)
+    |> assign(:working, nil)
+    |> assign(:revision, nil)
+  end
+
+  defp lines(nil), do: []
+  defp lines(output), do: build_document_blocks(output.markdown)
+
+  defp assign_comments(%{assigns: %{as_of_versions: %{}, as_of: comment, lines: lines}} = socket),
+    do: socket |> assign(:all_comments, []) |> assign(:comments, calculate_document_comments(lines, [{comment, 1}]))
 
   defp assign_comments(%{assigns: %{current_scope: scope, task: task}} = socket) do
     comments = Pipeline.list_plan_comments(scope, task)

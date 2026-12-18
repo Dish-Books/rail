@@ -104,7 +104,8 @@ defmodule RailWeb.Components.CommentableLine do
         id={"line-#{@doc}-#{@line.key}"}
         class={[
           "group/line relative flex font-mono text-[12.5px] leading-[22px]",
-          @offered && "hover:bg-slate-200/60 dark:hover:bg-slate-800"
+          @offered && "hover:bg-slate-200/60 dark:hover:bg-slate-800",
+          @pinned && "bg-indigo-500/10 ring-1 ring-inset ring-indigo-400/40"
         ]}
       >
         <.add
@@ -162,7 +163,8 @@ defmodule RailWeb.Components.CommentableLine do
         class={[
           "group/line relative grid text-[14px] text-slate-700 dark:text-slate-300",
           @line.header? && "font-semibold text-[12px] text-slate-500 dark:text-slate-400",
-          @offered && "hover:bg-slate-100 dark:hover:bg-slate-800/60"
+          @offered && "hover:bg-slate-100 dark:hover:bg-slate-800/60",
+          @pinned && "bg-indigo-500/10 ring-1 ring-inset ring-indigo-400/40"
         ]}
       >
         <.add :if={@offered} line={@line} doc={@doc} target={@target} class="-left-8 top-1.5" />
@@ -201,7 +203,8 @@ defmodule RailWeb.Components.CommentableLine do
         id={"line-#{@doc}-#{@line.key}"}
         class={[
           "group/line relative rounded-md -mx-2 px-2 py-0.5",
-          @offered && "hover:bg-slate-100 dark:hover:bg-slate-800/50"
+          @offered && "hover:bg-slate-100 dark:hover:bg-slate-800/50",
+          @pinned && "bg-indigo-500/10 ring-1 ring-inset ring-indigo-400/40"
         ]}
       >
         <.add :if={@offered} line={@line} doc={@doc} target={@target} class="-left-6 top-1" />
@@ -343,8 +346,11 @@ defmodule RailWeb.Components.CommentableLine do
   end
 
   defp assign_under(assigns) do
+    comments = Map.get(assigns.placed, assigns.line && assigns.line.key, [])
+
     assigns
-    |> assign(:comments, Map.get(assigns.placed, assigns.line && assigns.line.key, []))
+    |> assign(:comments, comments)
+    |> assign(:pinned, Enum.any?(comments, fn {comment, _number} -> Map.get(comment, :status) in [:queued, :sent] end))
     |> assign(:open, open(assigns.draft, assigns.doc, [assigns.line]))
   end
 

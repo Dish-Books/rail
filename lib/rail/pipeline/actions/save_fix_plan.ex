@@ -13,6 +13,7 @@ defmodule Rail.Pipeline.Actions.SaveFixPlan do
 
   import Ecto.Changeset
   import Ecto.Query
+  import Rail.Pipeline.Utils.WriteDocumentVersion
   import Rail.Pipeline.Utils.WriteFixPlan
 
   alias Rail.Issues.Schemas.Issue
@@ -41,7 +42,19 @@ defmodule Rail.Pipeline.Actions.SaveFixPlan do
          :ok <- something(fix_plan, task, attrs),
          {:ok, saved} <- fix_plan |> FixPlan.save_changeset(attrs) |> apply_action(:update) do
       saved = %{saved | base_conflicts: base_conflicts(task)}
-      write_fix_plan(task, saved)
+      sheet = sheet_fields(saved)
+
+      {:ok, :ok} =
+        Repo.transaction(fn ->
+          :ok = write_fix_plan(task, saved)
+
+          write_document_version(task, sheet_fields(fix_plan), sheet, %{
+            target: :fix_plan,
+            round: saved.round,
+            fields: sheet
+          })
+        end)
+
       Pipeline.broadcast_output_saved(task)
       {:ok, saved}
     else
@@ -50,6 +63,15 @@ defmodule Rail.Pipeline.Actions.SaveFixPlan do
       true -> {:error, {:step_off, :demo}}
       _none_due -> {:error, :no_fix_plan}
     end
+  end
+
+  defp sheet_fields(%FixPlan{plan: nil}), do: nil
+
+  defp sheet_fields(%FixPlan{} = fix_plan) do
+    fix_plan
+    |> Map.take([:plan, :covered_keys, :covered_titles, :covered_comments])
+    |> Map.put(:findings, Enum.map(fix_plan.findings, &Map.from_struct/1))
+    |> Map.put(:comments, Enum.map(fix_plan.comments, &Map.from_struct/1))
   end
 
   defp base_conflicts(%Task{} = task) do

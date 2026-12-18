@@ -65,4 +65,49 @@ defmodule RailWeb.Components.DocumentCommentTest do
     assert Floki.text(html) =~ "Priority as you commented on it"
     assert Floki.attribute(html, "[data-qa='document_comment_remove']", "phx-value-id") == ["pcm_1"]
   end
+
+  test "a sent card names its author and when it was left, is Sent, and offers no number, Edit or Remove", %{
+    comment: comment
+  } do
+    sent = %{
+      comment
+      | status: :sent,
+        task_id: "tsk_1",
+        images: ["shot.png"],
+        inserted_at: ~U[2026-12-15 16:07:00Z],
+        user: %{name: nil, login: "ada"}
+    }
+
+    html =
+      (&DocumentComment.document_comment/1)
+      |> render_component(comment: sent, number: 1, lifted: true, target: nil)
+      |> Floki.parse_fragment!()
+
+    assert [card] = Floki.find(html, "#document-comment-pcm_1[data-sent='true']")
+    assert Floki.text(Floki.find(card, "[data-qa='document_comment_author']")) =~ "ada"
+    assert Floki.text(card) =~ "Sent"
+    assert Floki.text(card) =~ "This blocks the release notes."
+    assert Floki.attribute(card, "#document-comment-pcm_1-at", "datetime") == ["2026-12-15T16:07:00Z"]
+    assert [_picture] = Floki.find(card, "#document-comment-pcm_1-images img")
+    assert Floki.find(card, "[data-qa='document_comment_number'], [data-qa='document_comment_remove']") == []
+    refute Floki.text(card) =~ "Not sent"
+  end
+
+  test "a queued card with pictures alone draws no empty body", %{comment: comment} do
+    queued = %{
+      comment
+      | status: :queued,
+        body: "",
+        inserted_at: ~U[2026-12-15 16:07:00Z],
+        user: %{name: "Ada", login: "ada"}
+    }
+
+    html =
+      (&DocumentComment.document_comment/1)
+      |> render_component(comment: queued, number: 1, target: nil)
+      |> Floki.parse_fragment!()
+
+    assert Floki.text(Floki.find(html, "[data-qa='document_comment_author']")) =~ "Ada"
+    assert Floki.find(html, "p") == []
+  end
 end

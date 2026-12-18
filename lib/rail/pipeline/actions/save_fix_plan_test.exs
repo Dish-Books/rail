@@ -3,6 +3,7 @@ defmodule Rail.Pipeline.Actions.SaveFixPlanTest do
 
   alias Rail.Issues
   alias Rail.Pipeline
+  alias Rail.Pipeline.Schemas.DocumentVersion
   alias Rail.Pipeline.Schemas.Finding
   alias Rail.Pipeline.Schemas.FixPlan
   alias Rail.Roles
@@ -36,6 +37,37 @@ defmodule Rail.Pipeline.Actions.SaveFixPlanTest do
     assert {:ok, %FixPlan{version: 2}} = Pipeline.save_fix_plan(task, %{"plan" => revised})
     assert_received {:output_saved, ^task_id}
     assert %FixPlan{version: 2, plan: ^revised} = Pipeline.read_fix_plan(task)
+  end
+
+  test "each save that changes what the plan's sheet is built from adds a version for its round, and one that does not adds none",
+       %{task: %{id: task_id} = task} do
+    revised = String.replace(@plan, "Guard nil.", "Guard nil at the caller.")
+    {:ok, _first} = Pipeline.save_fix_plan(task, %{"plan" => @plan})
+    {:ok, _demo} = Pipeline.save_fix_plan(task, %{"plan" => @plan, "record_demo" => true})
+    {:ok, _revised} = Pipeline.save_fix_plan(task, %{"plan" => revised})
+
+    assert [
+             %DocumentVersion{
+               target: :fix_plan,
+               round: 1,
+               fields: %{
+                 "plan" => @plan,
+                 "covered_keys" => ["nil-crash"],
+                 "covered_comments" => 1,
+                 "findings" => [%{"key" => "nil-crash"}],
+                 "comments" => [%{"number" => 1, "text" => "Keep it."}]
+               }
+             } = first,
+             %DocumentVersion{target: :fix_plan, round: 1, fields: %{"plan" => ^revised}}
+           ] = Repo.all(from v in DocumentVersion, where: v.task_id == ^task_id, order_by: [asc: v.inserted_at])
+
+    assert %FixPlan{
+             round: 1,
+             plan: @plan,
+             covered_titles: %{"nil-crash" => "Nil crashes"},
+             comments: [%{place: "a.ex:3"}]
+           } =
+             DocumentVersion.build_fix_plan(first)
   end
 
   test "after a Send that changed rulings, a revised plan covering the new snapshot is approvable", %{task: task} do
