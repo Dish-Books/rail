@@ -29,7 +29,9 @@ defmodule Rail.Tools.Actions.BuildCommand do
     {"submodule.recurse", "false"},
     {"diff.submodule", "short"},
     {"remote.origin.uploadpack", "git-upload-pack"},
-    {"remote.origin.receivepack", "git-receive-pack"}
+    {"remote.origin.receivepack", "git-receive-pack"},
+    {"http.lowSpeedLimit", "1000"},
+    {"http.lowSpeedTime", "60"}
   ]
 
   @git_env %{

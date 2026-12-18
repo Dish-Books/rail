@@ -11,15 +11,20 @@ defmodule Rail.Git.Actions.EnsureClone do
 
   @doc """
   Returns `{:ok, clone_path}` for `project`'s clone on Rail's disk, cloning it from GitHub with the project's GitHub
-  App token first when it is missing, or `{:error, reason}` when it could not be cloned.
+  App token first when it is missing, or `{:error, reason}` when it could not be cloned. A clone already there is
+  given at once, without waiting on a fetch or push that holds it.
   """
   def ensure_clone(%Project{} = project) do
     clone = Project.clone_path(project)
 
-    with_clone_lock(clone, fn ->
-      if File.exists?(Path.join(clone, ".git")), do: {:ok, clone}, else: clone(project, clone)
-    end)
+    if cloned?(clone) do
+      {:ok, clone}
+    else
+      with_clone_lock(clone, fn -> if cloned?(clone), do: {:ok, clone}, else: clone(project, clone) end)
+    end
   end
+
+  defp cloned?(clone), do: File.exists?(Path.join(clone, ".git"))
 
   defp clone(%Project{github_repo: repo} = project, clone) do
     building = clone <> ".new"

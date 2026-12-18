@@ -1,6 +1,8 @@
 defmodule Rail.Git.Actions.EnsureCloneTest do
   use Rail.DataCase, async: true
 
+  import Rail.Git.Utils.WithCloneLock
+
   alias Rail.Git
   alias Rail.GitHub.Client
   alias Rail.Projects.Schemas.Project
@@ -37,13 +39,27 @@ defmodule Rail.Git.Actions.EnsureCloneTest do
     refute File.exists?(clone <> ".new")
   end
 
-  test "gives a clone already there as it is, asking GitHub nothing", %{project: project, origin: origin} do
+  test "gives a clone already there as it is, asking GitHub nothing, even while a fetch holds it", %{
+    project: project,
+    origin: origin
+  } do
     create_temp_git_repo(dir: origin)
     Req.Test.expect(Client, &Req.Test.json(&1, %{"token" => "ghs_token"}))
     clone = Project.clone_path(project)
     assert {:ok, ^clone} = Git.ensure_clone(project)
 
+    test = self()
+
+    hold = fn ->
+      send(test, :held)
+      receive do: (:release -> :ok)
+    end
+
+    holder = spawn_link(fn -> with_clone_lock(clone, hold) end)
+    assert_receive :held
+
     assert {:ok, ^clone} = Git.ensure_clone(project)
+    send(holder, :release)
   end
 
   test "says what git said when the clone fails, and leaves nothing half made", %{project: project} do

@@ -10,6 +10,7 @@ defmodule Rail.Tools.Actions.BuildCommandTest do
     assert String.ends_with?(git, "/git")
     assert env["GIT_DIR"] == "/srv/rail/repo.git"
     assert env["GIT_CONFIG_PARAMETERS"] =~ "'core.hooksPath'='/dev/null'"
+    assert env["GIT_CONFIG_PARAMETERS"] =~ "'http.lowSpeedLimit'='1000' 'http.lowSpeedTime'='60'"
     assert env["GIT_OPTIONAL_LOCKS"] == "0"
     assert env["PATH"] =~ "/"
   end
