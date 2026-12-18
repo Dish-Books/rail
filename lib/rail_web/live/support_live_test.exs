@@ -253,6 +253,7 @@ defmodule RailWeb.SupportLiveTest do
 
     assert has_element?(view, "#support-no-draft", "No draft yet. The agent has not read this conversation.")
     assert has_element?(view, "#support-chat-empty")
+    refute has_element?(view, "#support-tickets")
   end
 
   test "filters patch the queue, and an empty one says what is connected", %{conn: conn} do
@@ -266,6 +267,11 @@ defmodule RailWeb.SupportLiveTest do
 
     {:ok, view, _html} = live(conn, ~p"/support?filter=drafting")
     assert has_element?(view, "#support-queue-empty", "The agent is not drafting anything.")
+
+    send(view.pid, {:issue_created, "iss_new"})
+    send(view.pid, {:triage_changed, "tth_new"})
+    assert has_element?(view, "#support-no-conversation")
+    refute :sys.get_state(view.pid).socket.assigns.reload_scheduled
   end
 
   test "with no workspace connected the queue says who adds one", %{conn: conn} do
@@ -385,7 +391,8 @@ defmodule RailWeb.SupportLiveTest do
     pass: pass,
     result: result,
     user: user,
-    link: link
+    link: link,
+    tracked: tracked
   } do
     pass.(result)
     link.(user)
@@ -413,7 +420,13 @@ defmodule RailWeb.SupportLiveTest do
 
     view |> element("#mark-done-button") |> render_click()
     assert has_element?(view, "#support-done", "Marked done by Dana Whitfield")
-    assert has_element?(view, "#support-done", "A new message from the customer brings it back to Waiting.")
+
+    assert has_element?(
+             view,
+             "#support-done",
+             "A new message from the customer, or #{tracked.identifier} reaching Done or Canceled, brings it back to Waiting."
+           )
+
     assert has_element?(view, "#support-filter-done", "Done · 1")
   end
 
@@ -1010,5 +1023,177 @@ defmodule RailWeb.SupportLiveTest do
 
     render_hook(view, "open_image", %{"message_id" => "smg_gone", "index" => "0"})
     refute has_element?(view, "#support-image-view")
+  end
+
+  test "the conversation's tickets show under its title, opening the ticket for a dev and plain for Support only", %{
+    conn: conn,
+    conversation: conversation,
+    project: project,
+    pass: pass,
+    result: result,
+    tracked: tracked,
+    user: user
+  } do
+    pass.(result)
+
+    {:ok, created} =
+      Issues.create_issue(system_scope(), project, %{
+        origin: :triage,
+        title: "The allergen sheet lists sesame",
+        support_conversation_id: conversation.id
+      })
+
+    {:ok, view, _html} = live(conn, ~p"/support/#{conversation.id}")
+
+    assert has_element?(view, "#support-tickets", "Tickets")
+
+    assert has_element?(
+             view,
+             ~s(a#support-ticket-#{tracked.identifier}[href="/issues/#{tracked.identifier}"][title="#{tracked.title}"]),
+             "A recipe scales from an event's covers"
+           )
+
+    assert has_element?(view, "#support-ticket-#{tracked.identifier}", "· Todo")
+    assert has_element?(view, "#support-ticket-#{tracked.identifier} .pi-circle")
+    assert has_element?(view, "a#support-ticket-#{created.identifier}", "The allergen sheet lists sesame")
+    assert view |> element("#support-tickets") |> render() =~ ~r/#{tracked.identifier}.*#{created.identifier}/s
+
+    {:ok, support_only} = Users.update_user(system_scope(), user, %{roles: [:support]})
+    {:ok, view, _html} = live(log_in_user(build_conn(), support_only), ~p"/support/#{conversation.id}")
+
+    assert has_element?(view, "span#support-ticket-#{tracked.identifier}", "A recipe scales from an event's covers")
+    assert has_element?(view, "span#support-ticket-#{created.identifier}", "· Todo")
+    refute has_element?(view, "#support-tickets a")
+  end
+
+  test "an open page follows its tickets' statuses and new tickets, and not another ticket's", %{
+    conn: conn,
+    conversation: conversation,
+    project: project,
+    pass: pass,
+    result: result,
+    tracked: tracked
+  } do
+    pass.(result)
+    {:ok, unrelated} = Issues.create_issue(system_scope(), project, %{origin: :form, title: "Unrelated"})
+    {:ok, view, _html} = live(conn, ~p"/support/#{conversation.id}")
+    assert has_element?(view, "#support-ticket-#{tracked.identifier}", "· Todo")
+
+    {:ok, _review} =
+      Issues.set_issue_status(system_scope(), unrelated, %{id: "in_review", name: "In Review", state: :in_review})
+
+    render(view)
+    refute :sys.get_state(view.pid).socket.assigns.reload_scheduled
+
+    {:ok, _review} =
+      Issues.set_issue_status(system_scope(), tracked, %{id: "in_review", name: "In Review", state: :in_review})
+
+    render(view)
+    assert :sys.get_state(view.pid).socket.assigns.reload_scheduled
+    send(view.pid, :reload)
+    assert has_element?(view, "#support-ticket-#{tracked.identifier}", "· In Review")
+    assert has_element?(view, "#support-ticket-#{tracked.identifier} .pi-circle-half-tilt-fill")
+
+    send(view.pid, {:triage_changed, "tth_forwarded"})
+    assert :sys.get_state(view.pid).socket.assigns.reload_scheduled
+  end
+
+  test "a ticket that finished brings the conversation back to Waiting, and the draft says which", %{
+    conn: conn,
+    conversation: conversation,
+    project: project,
+    pass: pass,
+    result: result,
+    tracked: tracked,
+    user: user
+  } do
+    pass.(result)
+
+    {:ok, created} =
+      Issues.create_issue(system_scope(), project, %{
+        origin: :triage,
+        title: "The allergen sheet lists sesame",
+        support_conversation_id: conversation.id
+      })
+
+    {:ok, _done} = Support.mark_support_done(Scope.for_user(user), conversation)
+    {:ok, view, _html} = live(conn, ~p"/support/#{conversation.id}")
+    assert has_element?(view, "#support-filter-done", "Done · 1")
+
+    {:ok, _canceled} =
+      Issues.set_issue_status(system_scope(), tracked, %{id: "canceled", name: "Canceled", state: :canceled})
+
+    render(view)
+    assert :sys.get_state(view.pid).socket.assigns.reload_scheduled
+    send(view.pid, :reload)
+
+    assert has_element?(view, "#support-filter-done", "Done · 0")
+    assert has_element?(view, "#support-filter-drafting", "Drafting · 1")
+    assert has_element?(view, "#support-reopened .pi-x-circle-fill")
+
+    assert has_element?(
+             view,
+             "#support-reopened",
+             "#{tracked.identifier} is canceled. The conversation is back in Waiting for a follow-up."
+           )
+
+    assert has_element?(view, "#support-ticket-#{tracked.identifier}", "· Canceled")
+
+    {:ok, _done} = Issues.set_issue_status(system_scope(), created, %{id: "done", name: "Done", state: :done})
+    send(view.pid, :reload)
+
+    assert has_element?(view, "#support-reopened .pi-check-circle-fill")
+
+    assert has_element?(
+             view,
+             "#support-reopened",
+             "#{tracked.identifier} is canceled and #{created.identifier} is done."
+           )
+  end
+
+  test "a Done conversation names the open tickets that would bring it back", %{
+    conn: conn,
+    conversation: conversation,
+    project: project,
+    pass: pass,
+    result: result,
+    tracked: tracked,
+    user: user
+  } do
+    pass.(result)
+    scope = Scope.for_user(user)
+    {:ok, _done} = Support.mark_support_done(scope, conversation)
+    {:ok, view, _html} = live(conn, ~p"/support/#{conversation.id}?filter=done")
+
+    assert has_element?(
+             view,
+             "#support-done",
+             "A new message from the customer, or #{tracked.identifier} reaching Done or Canceled, brings it back to Waiting."
+           )
+
+    {:ok, created} =
+      Issues.create_issue(system_scope(), project, %{
+        origin: :triage,
+        title: "The allergen sheet lists sesame",
+        support_conversation_id: conversation.id
+      })
+
+    render(view)
+    assert :sys.get_state(view.pid).socket.assigns.reload_scheduled
+    send(view.pid, :reload)
+
+    assert has_element?(
+             view,
+             "#support-done",
+             "A new message from the customer, or #{tracked.identifier} or #{created.identifier} reaching Done or Canceled, brings it back to Waiting."
+           )
+
+    {:ok, _done} = Issues.set_issue_status(system_scope(), tracked, %{id: "done", name: "Done", state: :done})
+    {:ok, _done} = Issues.set_issue_status(system_scope(), created, %{id: "done", name: "Done", state: :done})
+    Repo.update_all(Conversation, set: [drafting_since: nil])
+    {:ok, _done} = Support.mark_support_done(scope, conversation)
+    send(view.pid, :reload)
+
+    assert has_element?(view, "#support-done", "A new message from the customer brings it back to Waiting.")
   end
 end

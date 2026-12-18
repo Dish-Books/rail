@@ -175,6 +175,21 @@ defmodule Rail.Issues.Actions.SetIssueStatusTest do
     assert [_once] = all_enqueued(worker: IssueFinished, args: %{issue_id: child_id})
   end
 
+  test "Canceled records when, without a completed time, and a move to Todo clears it", %{
+    child: %{id: child_id} = child
+  } do
+    assert {:ok, %Issue{id: ^child_id, state: :canceled, canceled_at: %DateTime{}, completed_at: nil} = canceled} =
+             Issues.set_issue_status(system_scope(), child, %{id: "canceled", name: "Canceled", state: :canceled})
+
+    assert %Issue{canceled_at: %DateTime{}, completed_at: nil} = Repo.get!(Issue, child_id)
+
+    assert {:ok, %Issue{state: :todo, canceled_at: nil, completed_at: nil}} =
+             Issues.set_issue_status(system_scope(), canceled, %{id: "todo", name: "Todo", state: :todo})
+
+    assert {:ok, %Issue{state: :done, canceled_at: nil, completed_at: %DateTime{}}} =
+             Issues.set_issue_status(system_scope(), child, %{id: "done", name: "Done", state: :done})
+  end
+
   test "an issue moved to In Progress or In Review joins the running cycle from none, an upcoming or an ended one",
        %{local_project: project} do
     :ok = Issues.close_cycle_day(~D[2026-11-10])

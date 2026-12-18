@@ -1,11 +1,14 @@
 defmodule Rail.Support.Schemas.ConversationTest do
   use Rail.DataCase, async: true
 
+  alias Rail.Issues.Schemas.Issue
   alias Rail.Learnings.Schemas.LearningProposal
   alias Rail.Support.Schemas.ChatMessage
   alias Rail.Support.Schemas.Conversation
   alias Rail.Support.Schemas.Item
   alias Rail.Support.Schemas.Message
+  alias Rail.Triage.Schemas.Item, as: TriageItem
+  alias Rail.Triage.Schemas.Thread
 
   test "the import starts a closed conversation Done and anything else Waiting" do
     assert :done = Conversation.calculate_first_status("closed")
@@ -157,5 +160,161 @@ defmodule Rail.Support.Schemas.ConversationTest do
              %ChatMessage{changes: "Proposed a rule"},
              %ChatMessage{changes: "Proposed a rule"}
            ] = Conversation.calculate_chat_lines(conversation)
+  end
+
+  test "its tickets come from every link, once each, oldest first, and only in its own project" do
+    created = %Issue{id: "iss_b", project_id: "prj_1", identifier: "RAIL-41", inserted_at: ~U[2026-12-02 10:00:00Z]}
+    tracked = %Issue{id: "iss_c", project_id: "prj_1", identifier: "RAIL-12", inserted_at: ~U[2026-12-01 10:00:00Z]}
+    same_time = %Issue{id: "iss_a", project_id: "prj_1", identifier: "RAIL-40", inserted_at: ~U[2026-12-02 10:00:00Z]}
+    followed = %Issue{id: "iss_d", project_id: "prj_1", identifier: "RAIL-9", inserted_at: ~U[2026-12-03 10:00:00Z]}
+    unsent = %Issue{id: "iss_e", project_id: "prj_1", identifier: "RAIL-8", inserted_at: ~U[2026-12-03 10:00:00Z]}
+    ignored = %Issue{id: "iss_f", project_id: "prj_1", identifier: "RAIL-7", inserted_at: ~U[2026-12-03 10:00:00Z]}
+    elsewhere = %Issue{id: "iss_g", project_id: "prj_2", identifier: "OPS-1", inserted_at: ~U[2026-12-03 10:00:00Z]}
+    sent_at = ~U[2026-12-03 11:00:00Z]
+
+    conversation = %Conversation{
+      project_id: "prj_1",
+      created_issues: [created],
+      items: [%Item{existing_issue: tracked}, %Item{existing_issue: nil}, %Item{existing_issue: elsewhere}],
+      forwarded_threads: [
+        %Thread{
+          items: [
+            %TriageItem{created_issue: created},
+            %TriageItem{created_issue: same_time},
+            %TriageItem{existing_issue: followed, sent_at: sent_at},
+            %TriageItem{existing_issue: unsent},
+            %TriageItem{existing_issue: ignored, sent_at: sent_at, ignored: true},
+            %TriageItem{existing_issue: tracked, sent_at: sent_at}
+          ]
+        }
+      ]
+    }
+
+    assert [%Issue{id: "iss_c"}, %Issue{id: "iss_a"}, %Issue{id: "iss_b"}, %Issue{id: "iss_d"}] =
+             Conversation.calculate_issues(conversation)
+
+    assert [] =
+             Conversation.calculate_issues(%Conversation{
+               project_id: "prj_1",
+               created_issues: [],
+               items: [],
+               forwarded_threads: []
+             })
+  end
+
+  test "a ticket finished after the latest teammate message is finished since the last reply" do
+    done = %Issue{
+      id: "iss_1",
+      project_id: "prj_1",
+      state: :done,
+      completed_at: ~U[2026-12-05 10:00:00Z],
+      inserted_at: ~U[2026-12-01 10:00:00Z]
+    }
+
+    canceled = %Issue{
+      id: "iss_2",
+      project_id: "prj_1",
+      state: :canceled,
+      canceled_at: ~U[2026-12-05 11:00:00Z],
+      inserted_at: ~U[2026-12-01 11:00:00Z]
+    }
+
+    open = %Issue{id: "iss_3", project_id: "prj_1", state: :in_review, inserted_at: ~U[2026-12-01 12:00:00Z]}
+
+    canceled_before_the_change = %Issue{
+      id: "iss_4",
+      project_id: "prj_1",
+      state: :canceled,
+      inserted_at: ~U[2026-12-01 13:00:00Z]
+    }
+
+    conversation = %Conversation{
+      project_id: "prj_1",
+      created_issues: [done, canceled, open, canceled_before_the_change],
+      items: [],
+      forwarded_threads: [],
+      messages: [
+        %Message{kind: :customer, posted_at: ~U[2026-12-01 09:00:00Z]},
+        %Message{kind: :teammate, posted_at: ~U[2026-12-04 09:00:00Z]},
+        %Message{kind: :customer, posted_at: ~U[2026-12-06 09:00:00Z]}
+      ]
+    }
+
+    assert [%Issue{id: "iss_1"}, %Issue{id: "iss_2"}] = Conversation.calculate_finished_issues(conversation)
+    assert [%Issue{id: "iss_3"}] = Conversation.calculate_open_issues(conversation)
+
+    replied_since = %{
+      conversation
+      | messages: [%Message{kind: :teammate, posted_at: ~U[2026-12-05 10:30:00Z]} | conversation.messages]
+    }
+
+    assert [%Issue{id: "iss_2"}] = Conversation.calculate_finished_issues(replied_since)
+
+    replied_after_both = %{
+      conversation
+      | messages: [%Message{kind: :teammate, posted_at: ~U[2026-12-05 12:00:00Z]} | conversation.messages]
+    }
+
+    assert [] = Conversation.calculate_finished_issues(replied_after_both)
+  end
+
+  test "with no teammate message, a ticket counts as finished since the first message" do
+    done = %Issue{
+      id: "iss_1",
+      project_id: "prj_1",
+      state: :done,
+      completed_at: ~U[2026-12-05 10:00:00Z],
+      inserted_at: ~U[2026-12-01 10:00:00Z]
+    }
+
+    conversation = %Conversation{
+      project_id: "prj_1",
+      created_issues: [done],
+      items: [],
+      forwarded_threads: [],
+      messages: [
+        %Message{kind: :customer, posted_at: ~U[2026-12-06 09:00:00Z]},
+        %Message{kind: :bot, posted_at: ~U[2026-12-01 09:00:00Z]}
+      ]
+    }
+
+    assert [%Issue{id: "iss_1"}] = Conversation.calculate_finished_issues(conversation)
+
+    assert [] =
+             Conversation.calculate_finished_issues(%{
+               conversation
+               | messages: [%Message{kind: :customer, posted_at: ~U[2026-12-05 11:00:00Z]}]
+             })
+
+    assert [] = Conversation.calculate_finished_issues(%{conversation | messages: []})
+  end
+
+  test "a reopen moves a Done conversation to Waiting, and a posted reply starts a new round" do
+    sent = %Conversation{
+      status: :done,
+      done_at: ~U[2026-12-05 10:00:00Z],
+      done_by_id: "usr_1",
+      reply_text: "Passed on.",
+      reply_posted_at: ~U[2026-12-04 10:00:00Z],
+      reply_posted_by_id: "usr_1",
+      send_error: "Could not forward."
+    }
+
+    assert %Ecto.Changeset{
+             changes: %{
+               status: :waiting,
+               done_at: nil,
+               done_by_id: nil,
+               reply_text: nil,
+               reply_posted_at: nil,
+               reply_posted_by_id: nil,
+               send_error: nil
+             }
+           } = Conversation.reopen_changeset(sent)
+
+    unchanged = %{}
+
+    assert %Ecto.Changeset{changes: ^unchanged} =
+             Conversation.reopen_changeset(%Conversation{status: :waiting, reply_text: "A draft"})
   end
 end

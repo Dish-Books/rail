@@ -4,6 +4,7 @@ defmodule RailWeb.Components.SupportConversation do
   """
   use RailWeb, :html
 
+  alias Rail.Issues.Schemas.Issue
   alias Rail.Support.Schemas.Conversation
   alias Rail.Support.Schemas.IntercomWorkspace
   alias Rail.Support.Schemas.Message
@@ -36,6 +37,7 @@ defmodule RailWeb.Components.SupportConversation do
   }
 
   attr :conversation, Conversation, required: true
+  attr :issues_link, :boolean, required: true
 
   def support_conversation(assigns) do
     conversation = assigns.conversation
@@ -44,6 +46,7 @@ defmodule RailWeb.Components.SupportConversation do
       assigns
       |> assign(:inbox_url, IntercomWorkspace.inbox_url(conversation.intercom_workspace, conversation.external_id))
       |> assign(:count, length(conversation.messages))
+      |> assign(:issues, Conversation.calculate_issues(conversation))
       |> assign(
         :entries,
         Enum.map(conversation.messages, fn message ->
@@ -88,6 +91,10 @@ defmodule RailWeb.Components.SupportConversation do
         >
           {Conversation.title_or_preview(@conversation)}
         </h2>
+        <div :if={@issues != []} id="support-tickets" class="mt-3 flex flex-wrap items-center gap-2">
+          <span class="mr-1 text-[11px] font-extrabold uppercase tracking-wider text-slate-500">Tickets</span>
+          <.ticket_chip :for={issue <- @issues} issue={issue} link={@issues_link} />
+        </div>
       </div>
 
       <div
@@ -163,6 +170,53 @@ defmodule RailWeb.Components.SupportConversation do
         </div>
       </div>
     </section>
+    """
+  end
+
+  attr :issue, Issue, required: true
+  attr :link, :boolean, required: true
+
+  defp ticket_chip(%{link: true} = assigns) do
+    ~H"""
+    <.link
+      navigate={~p"/issues/#{@issue.identifier}"}
+      id={"support-ticket-#{@issue.identifier}"}
+      title={@issue.title}
+      class="inline-flex items-center gap-1.5 min-w-0 max-w-full rounded-md border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/50 px-2 py-1 text-[12px] hover:border-slate-400 dark:hover:border-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800 focus-visible:outline-2 focus-visible:outline-blue-500"
+    >
+      <.ticket_chip_body issue={@issue} />
+    </.link>
+    """
+  end
+
+  defp ticket_chip(assigns) do
+    ~H"""
+    <span
+      id={"support-ticket-#{@issue.identifier}"}
+      title={@issue.title}
+      class="inline-flex items-center gap-1.5 min-w-0 max-w-full rounded-md border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/50 px-2 py-1 text-[12px]"
+    >
+      <.ticket_chip_body issue={@issue} />
+    </span>
+    """
+  end
+
+  defp ticket_chip_body(assigns) do
+    ~H"""
+    <span class="shrink-0 flex" aria-hidden="true"><.status_icon state={
+      Issue.calculate_shown_state(@issue)
+    } /></span>
+    <span class="shrink-0 font-mono font-semibold text-slate-700 dark:text-slate-300">{@issue.identifier}</span>
+    <span class={[
+      "truncate min-w-0 max-w-[340px] max-xl:max-w-[200px]",
+      if(Issue.finished_state?(@issue.state),
+        do: "text-slate-500 dark:text-slate-400",
+        else: "text-slate-800 dark:text-slate-200"
+      )
+    ]}>
+      {@issue.title}
+    </span>
+    <span class="shrink-0 text-slate-500 dark:text-slate-400">· {Issue.state_label(@issue.state)}</span>
     """
   end
 end

@@ -45,6 +45,7 @@ defmodule Rail.Issues.Schemas.Issue do
     field :branch_name, :string
     field :url, :string
     field :completed_at, :utc_datetime_usec
+    field :canceled_at, :utc_datetime_usec
 
     field :archived_at, :utc_datetime
     field :number, :integer
@@ -99,6 +100,7 @@ defmodule Rail.Issues.Schemas.Issue do
   @cast_fields [
     :archived_at,
     :branch_name,
+    :canceled_at,
     :completed_at,
     :description,
     :estimate,
@@ -144,6 +146,8 @@ defmodule Rail.Issues.Schemas.Issue do
     issue
     |> change()
     |> force_change(:state, state)
+    |> put_change(:completed_at, nil)
+    |> put_change(:canceled_at, nil)
     |> announce_change()
   end
 

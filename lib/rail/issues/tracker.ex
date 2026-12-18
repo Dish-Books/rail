@@ -180,6 +180,7 @@ defmodule Rail.Issues.Tracker do
   end
 
   defp status_attrs(state) do
-    %{state: state, completed_at: if(state == :done, do: DateTime.utc_now())}
+    now = DateTime.utc_now()
+    %{state: state, completed_at: if(state == :done, do: now), canceled_at: if(state == :canceled, do: now)}
   end
 end
