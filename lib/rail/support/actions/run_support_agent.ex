@@ -347,6 +347,7 @@ defmodule Rail.Support.Actions.RunSupportAgent do
       Repo.exists?(
         from m in Message, where: m.conversation_id == ^id and m.kind == :customer and m.inserted_at > ^started_at
       ) or
+      (is_struct(conversation.reply_posted_at, DateTime) and is_nil(now.reply_posted_at)) or
       Enum.any?(
         Conversation.calculate_issues(now),
         &(Issue.finished_state?(&1.state) and &1.id not in finished_at_start)

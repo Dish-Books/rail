@@ -70,9 +70,9 @@ defmodule Rail.Support.Actions.SendSupportReply do
         |> Ecto.Changeset.change(
           reply_posted_at: DateTime.utc_now(),
           reply_posted_by_id: user.id,
-          send_started_at: nil,
           send_error: nil
         )
+        |> Ecto.Changeset.force_change(:send_started_at, nil)
         |> Repo.update!()
 
       {:ok, conversation, reply}

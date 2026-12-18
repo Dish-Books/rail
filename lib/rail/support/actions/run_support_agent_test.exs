@@ -1023,5 +1023,35 @@ defmodule Rail.Support.Actions.RunSupportAgentTest do
       assert :ok = Support.run_support_agent(conversation)
       assert %Conversation{drafting_since: %DateTime{}} = Repo.get!(Conversation, conversation_id)
     end
+
+    test "a ticket Done when the pass loaded, whose reopen clears the posted reply during the pass", %{
+      project: project,
+      conversation: %{id: conversation_id} = conversation,
+      result_path: result_path
+    } do
+      {:ok, %{id: issue_id}} =
+        Issues.create_issue(system_scope(), project, %{
+          origin: :triage,
+          title: "Tahini shows sesame",
+          support_conversation_id: conversation_id
+        })
+
+      Repo.update_all(from(i in Issue, where: i.id == ^issue_id), set: [state: :done, completed_at: DateTime.utc_now()])
+
+      Repo.update_all(from(c in Conversation, where: c.id == ^conversation_id),
+        set: [reply_text: "Sent reply", reply_posted_at: DateTime.utc_now()]
+      )
+
+      expect(Tools, :run_agent, fn _role, _argv, _opts ->
+        :ok = Support.handle_issue_finished(Repo.get!(Issue, issue_id))
+        File.write!(result_path, Jason.encode!(%{"message" => "Kept it.", "reply" => "Sent reply", "items" => []}))
+        {:ok, ""}
+      end)
+
+      assert :ok = Support.run_support_agent(conversation)
+
+      assert %Conversation{reply_text: nil, reply_posted_at: nil, drafting_since: %DateTime{}} =
+               Repo.get!(Conversation, conversation_id)
+    end
   end
 end
