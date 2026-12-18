@@ -479,6 +479,11 @@ defmodule RailWeb.TaskLive do
     {:noreply, reload_review_comments(socket, task_id)}
   end
 
+  def handle_info({:comment_reads_changed, task_id}, socket) do
+    if socket.assigns.task_id == task_id, do: reload_comments(socket)
+    {:noreply, socket}
+  end
+
   def handle_info({:screen_comments_changed, task_id}, socket) do
     {:noreply, reload_review_comments(socket, task_id)}
   end
@@ -852,6 +857,7 @@ defmodule RailWeb.TaskLive do
   defp reload_review_comments(socket, task_id) do
     with %{task_id: ^task_id, task: %Task{}} <- socket.assigns do
       send_update(TaskDetail, id: "task-detail", reload: true)
+      send_update(TaskDetail, id: "task-detail", reload_comments: true)
       send_update(RunConversation, id: "run-conversation", reload_review_comments: true)
     end
 
@@ -859,8 +865,8 @@ defmodule RailWeb.TaskLive do
   end
 
   defp reload_comments(socket) do
-    if match?(%{open_item: :comments, task: %Task{}}, socket.assigns),
-      do: send_update(TaskDetail, id: "task-detail", reload: true)
+    if match?(%{task: %Task{}}, socket.assigns),
+      do: send_update(TaskDetail, id: "task-detail", reload_comments: true)
   end
 
   defp reload_stage(socket) do
@@ -1369,11 +1375,13 @@ defmodule RailWeb.TaskLive do
       if watched, do: Phoenix.PubSub.unsubscribe(Rail.PubSub, "plan_comments:#{watched}:#{user_id}")
       if watched, do: Phoenix.PubSub.unsubscribe(Rail.PubSub, "screen_comments:#{watched}:#{user_id}")
       if watched, do: Phoenix.PubSub.unsubscribe(Rail.PubSub, "finding_comments:#{watched}:#{user_id}")
+      if watched, do: Phoenix.PubSub.unsubscribe(Rail.PubSub, "comment_reads:#{watched}:#{user_id}")
       Phoenix.PubSub.subscribe(Rail.PubSub, "diff_comments:#{task_id}")
       Phoenix.PubSub.subscribe(Rail.PubSub, "diff_comments:#{task_id}:#{user_id}")
       Phoenix.PubSub.subscribe(Rail.PubSub, "plan_comments:#{task_id}:#{user_id}")
       Phoenix.PubSub.subscribe(Rail.PubSub, "screen_comments:#{task_id}:#{user_id}")
       Phoenix.PubSub.subscribe(Rail.PubSub, "finding_comments:#{task_id}:#{user_id}")
+      Phoenix.PubSub.subscribe(Rail.PubSub, "comment_reads:#{task_id}:#{user_id}")
     end
 
     assign(socket, :watched_comments_task_id, if(connected?(socket), do: task_id, else: watched))

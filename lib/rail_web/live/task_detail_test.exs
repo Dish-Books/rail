@@ -1826,9 +1826,42 @@ defmodule RailWeb.Live.TaskDetailTest do
       {:ok, view, _html} = live(conn, ~p"/tasks/#{task.id}?item=comments")
 
       assert has_element?(view, "#review-item-comments[aria-current=true][title='Comments: Every comment on the task']")
+      refute has_element?(view, "#review-item-comments [data-qa=review_item_badge]")
       assert has_element?(view, "[data-qa=comments_count]", "0")
+      refute has_element?(view, "[data-qa=comments_unread]")
+      refute has_element?(view, "#mark-comments-read")
       assert has_element?(view, "#comments-empty", "No comments yet")
       refute has_element?(view, "#comment-list")
+    end
+
+    test "a teammate's two sent diff comments and typed message count 3 on Comments whichever item is open, and " <>
+           "read New there",
+         %{conn: conn, task: task, run: run, grace: grace} do
+      {:ok, _pass} = Pipeline.save_review(task)
+      teammate = user_scope(user: grace)
+      diff = %{path: "lib/a.ex", line_kind: :added, line: 3, line_text: "x = 1", filter: :branch, body: "Name it."}
+      {:ok, %{id: first}} = Pipeline.create_diff_comment(teammate, task, diff)
+      {:ok, %{id: second}} = Pipeline.create_diff_comment(teammate, task, %{diff | line: 4, body: "And this."})
+      expect(Tools, :start_os_process, fn spawned, _argv -> {:ok, %OsProcess{run: spawned}} end)
+      {:ok, _started} = Pipeline.start_fix_round(teammate, run)
+      [%{id: typed}] = Pipeline.append_run_events(run.id, nil, ["[human:#{grace.id}] Keep the numbering."])
+      {:ok, view, _html} = live(conn, ~p"/tasks/#{task.id}")
+
+      assert has_element?(view, "#review-pane[data-item=findings]")
+      assert has_element?(view, "#review-item-comments[title='Comments: 3 unread'] [data-qa=review_item_badge]", "3")
+
+      view |> element("#review-item-issue") |> render_click()
+
+      assert has_element?(view, "#review-pane[data-item=issue]")
+      assert has_element?(view, "#review-item-comments [data-qa=review_item_badge]", "3")
+
+      view |> element("#review-item-comments") |> render_click()
+
+      assert has_element?(view, "[data-qa=comments_unread]", "3 new")
+      assert has_element?(view, "#comment-#{first} [data-qa=comment_new]", "New")
+      assert has_element?(view, "#comment-#{second} [data-qa=comment_new]", "New")
+      assert has_element?(view, "#comment-#{typed} [data-qa=comment_new]", "New")
+      assert has_element?(view, "#comment-#{typed}-read[aria-pressed=false]", "Read")
     end
 
     test "lists the newest comment first with You on the reader's own, and Oldest first puts the oldest at the top", %{

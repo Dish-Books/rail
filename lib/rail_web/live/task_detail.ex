@@ -8,8 +8,9 @@ defmodule RailWeb.Live.TaskDetail do
   for the conversation's tray. Diff is the branch, or one commit of it, which a finding's commits open. Screens is
   each screen state's one shot, opened over the page to step through and comment on, Demo plays the latest
   recording with its walkthrough and says when the branch has moved past it, and Browser watches QA's browser.
-  Comments lists every comment on the task, and each opens where it was left. Learnings is the curator's proposals
-  for the task, each approved or rejected beside its conversation.
+  Comments lists every comment on the task, counts on its item those the reader has not marked read, and each opens
+  where it was left. Learnings is the curator's proposals for the task, each approved or rejected beside its
+  conversation.
   """
   use RailWeb, :live_component
 
@@ -81,6 +82,11 @@ defmodule RailWeb.Live.TaskDetail do
   end
 
   def update(%{reload: true}, socket), do: {:ok, load(socket)}
+
+  def update(%{reload_comments: true}, socket) do
+    socket = socket |> load_comments() |> assign_items()
+    {:ok, socket}
+  end
 
   def update(%{reload_learnings: true}, socket) do
     socket = socket |> assign_proposals() |> assign_items()
@@ -759,6 +765,22 @@ defmodule RailWeb.Live.TaskDetail do
     end
   end
 
+  def handle_event("toggle_comment_read", %{"id" => id, "read" => read}, socket) do
+    %{comments: comments, current_scope: %{user: %{id: user_id}} = scope, task: task} = socket.assigns
+
+    if Enum.any?(comments, &(&1.id == id and not match?(%{id: ^user_id}, &1.user))),
+      do: {:ok, _set} = Pipeline.set_comments_read(scope, task, [id], read == "true")
+
+    {:noreply, socket}
+  end
+
+  def handle_event("mark_comments_read", _params, socket) do
+    %{comments: comments, current_scope: scope, task: task} = socket.assigns
+    ids = for %{unread: true, id: id} <- comments, do: id
+    {:ok, _set} = Pipeline.set_comments_read(scope, task, ids, true)
+    {:noreply, socket}
+  end
+
   def handle_event("add_platform", %{"platform" => platform}, socket) when platform in ["web", "ios", "android"] do
     {:ok, _task} =
       Pipeline.add_task_platform(socket.assigns.current_scope, socket.assigns.task, String.to_existing_atom(platform))
@@ -1046,11 +1068,11 @@ defmodule RailWeb.Live.TaskDetail do
     |> assign_demo_and_browsers()
     |> assign_proposals()
     |> assign_custom_stage()
+    |> assign_comments()
     |> assign_items()
     |> assign_selected(selected, findings)
     |> assign(:commentable, task.stage in [:review, :finalize, :merged] and is_nil(task.cleaned_up_at))
     |> assign_finding_comments()
-    |> assign_comments()
     |> reopen_finding_draft()
     |> sync_finding_url()
     |> watch()
@@ -1097,8 +1119,17 @@ defmodule RailWeb.Live.TaskDetail do
 
   defp sync_finding_url(socket), do: socket
 
-  defp assign_comments(%{assigns: %{task: task, item: item, current_scope: scope}} = socket),
-    do: assign(socket, :comments, if(item == :comments, do: Pipeline.list_comments(scope, task), else: []))
+  defp assign_comments(%{assigns: %{task: %Task{id: task_id}, item: item} = assigns} = socket) do
+    if item == :comments or assigns[:comments_task_id] != task_id,
+      do: load_comments(socket),
+      else: socket
+  end
+
+  defp load_comments(%{assigns: %{task: task, current_scope: scope}} = socket) do
+    socket
+    |> assign(:comments, Pipeline.list_comments(scope, task))
+    |> assign(:comments_task_id, task.id)
+  end
 
   defp assign_custom_stage(%{assigns: %{task: task, item: item, current_scope: scope}} = socket) do
     open =
@@ -1566,6 +1597,7 @@ defmodule RailWeb.Live.TaskDetail do
   defp waiting_plan?(_assigns), do: false
 
   defp page_items(assigns) do
+    unread = Enum.count(assigns.comments, & &1.unread)
     sequence = Issue.calculate_stages(assigns.task.issue)
     {before_plan, after_plan} = if :plan in sequence, do: Enum.split_while(sequence, &(&1 != :plan)), else: {[], sequence}
 
@@ -1615,8 +1647,8 @@ defmodule RailWeb.Live.TaskDetail do
           label: "Comments",
           icon: "pi-chats",
           picked_icon: "pi-chats-fill",
-          state: "Every comment on the task",
-          badge: nil,
+          state: if(unread > 0, do: "#{unread} unread", else: "Every comment on the task"),
+          badge: if(unread > 0, do: unread),
           dot: nil,
           mark: nil
         },

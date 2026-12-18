@@ -18,6 +18,7 @@ defmodule RailWeb.TaskLiveTest do
   alias Rail.Issues.Schemas.IssueStage
   alias Rail.Learnings
   alias Rail.Pipeline
+  alias Rail.Pipeline.Schemas.CommentRead
   alias Rail.Pipeline.Schemas.DesignOption
   alias Rail.Pipeline.Schemas.DiffComment
   alias Rail.Pipeline.Schemas.Finding
@@ -1782,6 +1783,7 @@ defmodule RailWeb.TaskLiveTest do
       action_ref = Process.monitor(action)
 
       assert has_element?(view, "#confirm-discard[disabled]", "Going back…")
+      _settled = render(view)
       Process.exit(view.pid, :kill)
       send(action, :go)
 
@@ -8506,6 +8508,124 @@ defmodule RailWeb.TaskLiveTest do
 
       assert has_element?(view, "#comment-#{id} [data-qa=comment_body]", "Fold it.")
       assert has_element?(view, "#comment-#{id} [data-qa=comment_author]", "Grace")
+    end
+
+    test "with Findings open, a message a teammate types raises the Comments count without a reload", %{
+      conn: conn,
+      task: task,
+      lead_run: lead_run,
+      grace: grace
+    } do
+      {:ok, working} = Pipeline.update_run(lead_run, %{status: :running, stage_outcome: :in_progress})
+      {:ok, view, _html} = live(conn, ~p"/tasks/#{task.id}?item=findings")
+
+      assert has_element?(view, "#review-pane[data-item=findings]")
+      refute has_element?(view, "#review-item-comments [data-qa=review_item_badge]")
+
+      {:ok, :queued, _run} = Pipeline.send_message(grace, working, "Check the tray.")
+      _settled = render(view)
+
+      assert has_element?(view, "#review-item-comments[title='Comments: 1 unread'] [data-qa=review_item_badge]", "1")
+      assert has_element?(view, "#review-pane[data-item=findings]")
+    end
+
+    test "with Findings open, a teammate's Review Send of a screen comment raises the Comments count without a reload",
+         %{conn: conn, task: task, lead_run: lead_run, grace: grace} do
+      Req.Test.stub(ObjectStorage, &Plug.Conn.send_resp(&1, 200, ""))
+
+      {:ok, _shot} =
+        Pipeline.save_screen(task, %{key: "tray", label: "Tray", file: "screens/tray/1.jpg", picture: "jpeg"})
+
+      {:ok, _pass} = Pipeline.save_review(task)
+      {:ok, _comment} = Pipeline.create_screen_comment(grace, task, %{"key" => "tray", "body" => "Fold it."})
+      {:ok, view, _html} = live(conn, ~p"/tasks/#{task.id}?item=findings")
+      refute has_element?(view, "#review-item-comments [data-qa=review_item_badge]")
+
+      {:ok, _resumed} = Pipeline.start_fix_round(grace, lead_run)
+      _settled = render(view)
+
+      assert has_element?(view, "#review-item-comments [data-qa=review_item_badge]", "1")
+    end
+
+    test "Read marks a teammate's comment read and back in this tab and the reader's other one, it lasts a reload, " <>
+           "opening a comment leaves it new, and the reader's own message has no Read",
+         %{conn: conn, task: task, lead_run: lead_run, grace: grace, scope: scope} do
+      [%{id: first}] = Pipeline.append_run_events(lead_run.id, nil, ["[human:#{grace.user.id}] One."])
+      [%{id: second}] = Pipeline.append_run_events(lead_run.id, nil, ["[human:#{grace.user.id}] Two."])
+      [%{id: own}] = Pipeline.append_run_events(lead_run.id, nil, ["[human:#{scope.user.id}] Mine."])
+      {:ok, view, _html} = live(conn, ~p"/tasks/#{task.id}?item=comments")
+      {:ok, other, _html} = live(conn, ~p"/tasks/#{task.id}?item=findings")
+
+      assert has_element?(view, "#review-item-comments [data-qa=review_item_badge]", "2")
+      assert has_element?(view, "#comment-#{own}")
+      refute has_element?(view, "#comment-#{own} [data-qa=comment_new]")
+      refute has_element?(view, "#comment-#{own}-read")
+
+      view |> with_target("#task-detail") |> render_click("toggle_comment_read", %{"id" => own, "read" => "true"})
+      assert Repo.aggregate(CommentRead, :count) == 0
+
+      view |> element("#comment-#{first}-read") |> render_click()
+      _settled = render(view)
+      _settled = render(other)
+
+      assert has_element?(view, "#review-item-comments[title='Comments: 1 unread'] [data-qa=review_item_badge]", "1")
+      assert has_element?(view, "#comment-#{first}-read[aria-pressed=true]")
+      refute has_element?(view, "#comment-#{first} [data-qa=comment_new]")
+      assert has_element?(view, "#comment-#{second} [data-qa=comment_new]")
+      assert has_element?(other, "#review-item-comments [data-qa=review_item_badge]", "1")
+
+      {:ok, view, _html} = live(conn, ~p"/tasks/#{task.id}?item=comments")
+
+      assert has_element?(view, "#comment-#{first}-read[aria-pressed=true]")
+      assert has_element?(view, "#comment-#{second}-read[aria-pressed=false]")
+
+      view |> element("#comment-#{first}-read") |> render_click()
+      _settled = render(view)
+      _settled = render(other)
+
+      assert has_element?(view, "#review-item-comments [data-qa=review_item_badge]", "2")
+      assert has_element?(view, "#comment-#{first} [data-qa=comment_new]")
+      assert has_element?(other, "#review-item-comments [data-qa=review_item_badge]", "2")
+
+      view |> element("#comment-#{second}") |> render_click()
+
+      assert_patch(view, ~p"/tasks/#{task.id}?item=plan&agent=review_lead")
+      assert has_element?(view, "#review-pane[data-item=plan]")
+      assert has_element?(view, "#review-item-comments [data-qa=review_item_badge]", "2")
+    end
+
+    test "Mark all read clears the count, every New and the button, and leaves a comment the page never showed unread",
+         %{conn: conn, task: task, lead_run: lead_run, grace: grace} do
+      [%{id: first}] = Pipeline.append_run_events(lead_run.id, nil, ["[human:#{grace.user.id}] One."])
+      [%{id: second}] = Pipeline.append_run_events(lead_run.id, nil, ["[human:#{grace.user.id}] Two."])
+      {:ok, view, _html} = live(conn, ~p"/tasks/#{task.id}?item=comments")
+
+      assert has_element?(view, "[data-qa=comments_unread]", "2 new")
+
+      view |> element("#mark-comments-read") |> render_click()
+      _settled = render(view)
+
+      refute has_element?(view, "#review-item-comments [data-qa=review_item_badge]")
+      refute has_element?(view, "[data-qa=comment_new]")
+      refute has_element?(view, "[data-qa=comments_unread]")
+      refute has_element?(view, "#mark-comments-read")
+      assert has_element?(view, "#comment-#{first}-read[aria-pressed=true]")
+      assert has_element?(view, "#comment-#{second}-read[aria-pressed=true]")
+
+      [%{id: shown}] = Pipeline.append_run_events(lead_run.id, nil, ["[human:#{grace.user.id}] Three."])
+      _settled = render(view)
+      assert has_element?(view, "#comment-#{shown} [data-qa=comment_new]")
+
+      %RunEvent{id: unseen} =
+        Repo.insert!(RunEvent.changeset(%RunEvent{}, %{run_id: lead_run.id, line: "[human:#{grace.user.id}] Four."}))
+
+      view |> element("#mark-comments-read") |> render_click()
+      _settled = render(view)
+
+      assert has_element?(view, "#comment-#{shown}-read[aria-pressed=true]")
+      assert has_element?(view, "#comment-#{unseen} [data-qa=comment_new]")
+      assert has_element?(view, "#review-item-comments [data-qa=review_item_badge]", "1")
+      assert has_element?(view, "[data-qa=comments_unread]", "1 new")
     end
 
     test "clicking a ticket comment opens the Plan item on the Ticket tab, not the Plan tab, and the URL keeps round 1",
