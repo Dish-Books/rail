@@ -267,6 +267,25 @@ defmodule Rail.Support.Actions.SendSupportReplyTest do
 
     assert {:ok, %Conversation{reply_posted_at: %DateTime{}, send_started_at: nil}} =
              Support.send_support_reply(scope, conversation)
+
+    assert %Conversation{reply_posted_at: %DateTime{}, send_started_at: nil} = Repo.get!(Conversation, conversation_id)
+  end
+
+  test "a new round's reply sends right after the last Send", %{
+    conversation: %{id: conversation_id} = conversation,
+    scope: scope
+  } do
+    Req.Test.expect(Rail.Intercom, 2, &Req.Test.json(&1, %{"type" => "conversation"}))
+
+    assert {:ok, %Conversation{reply_posted_at: %DateTime{}}} = Support.send_support_reply(scope, conversation)
+    assert %Conversation{send_started_at: nil} = Repo.get!(Conversation, conversation_id)
+
+    Repo.update_all(from(c in Conversation, where: c.id == ^conversation_id),
+      set: [reply_text: "Good news: it's fixed.", reply_posted_at: nil, reply_posted_by_id: nil]
+    )
+
+    assert {:ok, %Conversation{reply_posted_at: %DateTime{}, reply_text: "Good news: it's fixed."}} =
+             Support.send_support_reply(scope, conversation)
   end
 
   test "a forward that fails after the reply posted keeps the reply, and the retry forwards without posting again", %{

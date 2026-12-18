@@ -103,6 +103,8 @@ defmodule Rail.Support.Actions.RunSupportAgent do
   defp load(conversation) do
     Repo.preload(conversation, [
       :intercom_workspace,
+      :created_issues,
+      forwarded_threads: [items: [:created_issue, :existing_issue]],
       project: :triage_user,
       messages: from(m in Message, order_by: [asc: m.posted_at, asc: m.id]),
       items: from(i in Item, order_by: [asc: i.position, asc: i.id], preload: :existing_issue),
@@ -183,7 +185,13 @@ defmodule Rail.Support.Actions.RunSupportAgent do
       current_items = Repo.all(from i in Item, where: i.conversation_id == ^conversation.id)
       closed = for item <- current_items, is_struct(item.forwarded_at, DateTime), do: item.key
       before = Map.new(current_items, &{&1.key, &1})
-      reply = if is_struct(current.reply_posted_at, DateTime), do: current.reply_text, else: result["reply"]
+
+      reply =
+        cond do
+          is_struct(current.reply_posted_at, DateTime) -> current.reply_text
+          is_struct(conversation.reply_posted_at, DateTime) -> nil
+          true -> result["reply"]
+        end
 
       kept =
         for {attrs, position} <- Enum.with_index(items, 1), is_map(attrs), attrs["key"] not in closed do
@@ -319,16 +327,31 @@ defmodule Rail.Support.Actions.RunSupportAgent do
           if(retrying, do: [], else: [drafting_since: nil, drafted_at: started_at])
     )
 
-    arrived? =
-      Repo.exists?(
-        from m in ChatMessage, where: m.conversation_id == ^id and m.author == :person and m.inserted_at > ^started_at
-      ) or
-        Repo.exists?(
-          from m in Message, where: m.conversation_id == ^id and m.kind == :customer and m.inserted_at > ^started_at
-        )
+    if is_nil(error) and not retrying and arrived?(conversation, started_at),
+      do: {:ok, _conversation} = request_support_draft(conversation)
 
-    if arrived? and is_nil(error) and not retrying, do: {:ok, _conversation} = request_support_draft(conversation)
     Phoenix.PubSub.broadcast(Rail.PubSub, "support", {:support_changed, id})
+  end
+
+  defp arrived?(%Conversation{id: id} = conversation, started_at) do
+    finished_at_start =
+      for %Issue{} = issue <- Conversation.calculate_issues(conversation),
+          Issue.finished_state?(issue.state),
+          do: issue.id
+
+    now = Conversation |> Repo.get!(id) |> Repo.preload(Conversation.issue_preloads())
+
+    Repo.exists?(
+      from m in ChatMessage, where: m.conversation_id == ^id and m.author == :person and m.inserted_at > ^started_at
+    ) or
+      Repo.exists?(
+        from m in Message, where: m.conversation_id == ^id and m.kind == :customer and m.inserted_at > ^started_at
+      ) or
+      (is_struct(conversation.reply_posted_at, DateTime) and is_nil(now.reply_posted_at)) or
+      Enum.any?(
+        Conversation.calculate_issues(now),
+        &(Issue.finished_state?(&1.state) and &1.id not in finished_at_start)
+      )
   end
 
   defp error_message({:exit, code, output}) do
@@ -349,6 +372,8 @@ defmodule Rail.Support.Actions.RunSupportAgent do
   defp error_message(reason), do: "The agent failed: #{inspect(reason)}"
 
   defp draft(%Conversation{} = conversation) do
+    finished = conversation |> Conversation.calculate_finished_issues() |> MapSet.new(& &1.id)
+
     %{
       reply: conversation.reply_text,
       reply_posted: is_struct(conversation.reply_posted_at, DateTime),
@@ -379,6 +404,15 @@ defmodule Rail.Support.Actions.RunSupportAgent do
             rule: proposal.learning.rule,
             why: proposal.learning.why,
             kind: proposal.learning.kind
+          }
+        end),
+      tickets:
+        Enum.map(Conversation.calculate_issues(conversation), fn %Issue{} = issue ->
+          %{
+            identifier: issue.identifier,
+            title: issue.title,
+            status: Issue.state_label(issue.state),
+            finished_since_last_reply: MapSet.member?(finished, issue.id)
           }
         end)
     }
@@ -480,7 +514,8 @@ defmodule Rail.Support.Actions.RunSupportAgent do
     - When draft.json has `reply_posted` true, the customer already has that reply. Return it unchanged as `reply`, change only the list, and tell the teammate in `message` that a new reply needs a new message from the customer.
     - When the customer asks how to do something the product already does, the reply gives the steps, in the words the product's screens use.
     - For anything going to the team, the reply says in general terms that it has been passed on to the dev team. Never promise a fix, a release or a date, and never name a ticket or its identifier.
-    - `message` is for the teammate, in two to five short sentences: what you found and what you changed. For every item that already has a ticket, name the ticket's identifier, its title and its current status. The teammate has no other way to see tickets.
+    - `message` is for the teammate, in two to five short sentences: what you found and what you changed. For every item that already has a ticket, name the ticket's identifier, its title and its current status.
+    - draft.json's `tickets` are the tickets this conversation's requests went to, with their status. When one has `finished_since_last_reply` true, the reply tells the customer, in general terms, what became of what they reported: fixed when its status is Done, not going to be done for now when it is Canceled. When the customer has not written since the teammate's last message, that is all the reply says, and it is the one reply that answers no new message. Never name a ticket or its identifier, and say nothing about tickets that are not finished.
     - `items` is every bug and request the conversation raises that the product team should see, each under the same `key` across passes. Items draft.json marks forwarded are closed: never restate them, and anything new about one is a new item with a new key.
     - `kind` is `bug` or `feature_request`. A bug's `verdict` is `confirmed`, `not_reproduced` or `already_fixed`; a request's is `built`, `partly_built` or `not_built`.
     - `existing_issue` is the identifier of the ticket that already covers the item, or null. When one does, leave `issue` null: it is never forwarded.

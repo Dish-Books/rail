@@ -13,6 +13,7 @@ defmodule Rail.Issues.Actions.HandleGithubWebhookTest do
   alias Rail.Pipeline.Schemas.Task
   alias Rail.Pipeline.Workers.AdvanceSplit
   alias Rail.Projects
+  alias Rail.Support.Schemas.Conversation
 
   setup do
     key = "Prm#{System.unique_integer([:positive])}"
@@ -59,6 +60,32 @@ defmodule Rail.Issues.Actions.HandleGithubWebhookTest do
     assert_receive {:issue_changed, ^issue_id}
     assert [_once] = all_enqueued(worker: IssueFinished, args: %{issue_id: issue_id})
     assert %Task{stage: :finalize, cleaned_up_at: nil} = Repo.get!(Task, task_id)
+  end
+
+  test "a merged pull request brings the support conversation its issue came from back to Waiting", %{
+    project: project,
+    closed: closed
+  } do
+    %Conversation{id: conversation_id} = support_conversation(project)
+
+    Repo.update_all(from(c in Conversation, where: c.id == ^conversation_id),
+      set: [status: :done, done_at: DateTime.utc_now()]
+    )
+
+    {:ok, issue} =
+      Issues.create_issue(system_scope(), project, %{
+        origin: :triage,
+        title: "Recipe costs follow the supplier price",
+        support_conversation_id: conversation_id
+      })
+
+    {:ok, task} = Pipeline.create_task(issue, :plan)
+    {:ok, _task} = Pipeline.update_task(task, %{stage: :finalize, pr_number: 44})
+
+    assert :ok = Issues.handle_github_webhook(project, "pull_request", closed.(true, 44, "elsewhere", "main"))
+
+    assert %Conversation{status: :waiting, done_at: nil, drafting_since: %DateTime{}} =
+             Repo.get!(Conversation, conversation_id)
   end
 
   test "a merge delivered twice for a cleaned-up task finishes the issue once", %{

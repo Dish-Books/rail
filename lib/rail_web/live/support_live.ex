@@ -35,6 +35,8 @@ defmodule RailWeb.SupportLive do
       Phoenix.PubSub.subscribe(Rail.PubSub, "support")
       Phoenix.PubSub.subscribe(Rail.PubSub, "intercom_workspaces")
       Phoenix.PubSub.subscribe(Rail.PubSub, "users")
+      Phoenix.PubSub.subscribe(Rail.PubSub, "issues")
+      Phoenix.PubSub.subscribe(Rail.PubSub, "triage")
     end
 
     socket =
@@ -102,7 +104,10 @@ defmodule RailWeb.SupportLive do
           id={"support-column-#{@conversation.id}"}
           class="flex-1 min-w-[380px] flex flex-col min-h-0 border-r border-slate-200 dark:border-slate-700"
         >
-          <.support_conversation conversation={@conversation} />
+          <.support_conversation
+            conversation={@conversation}
+            issues_link={Users.can?(@current_scope, :issues, :view)}
+          />
           <p
             :if={@send_error}
             id="support-send-failed"
@@ -303,6 +308,18 @@ defmodule RailWeb.SupportLive do
 
   def handle_info({:support_changed, _conversation_id}, socket), do: {:noreply, schedule_reload(socket)}
   def handle_info({:intercom_workspace_changed, _workspace_id}, socket), do: {:noreply, schedule_reload(socket)}
+
+  def handle_info({:issue_changed, id}, %{assigns: %{conversation: %Conversation{} = conversation}} = socket) do
+    if Enum.any?(Conversation.calculate_issues(conversation), &(&1.id == id)),
+      do: {:noreply, schedule_reload(socket)},
+      else: {:noreply, socket}
+  end
+
+  def handle_info({:issue_created, _id}, %{assigns: %{conversation: %Conversation{}}} = socket),
+    do: {:noreply, schedule_reload(socket)}
+
+  def handle_info({:triage_changed, _thread_id}, %{assigns: %{conversation: %Conversation{}}} = socket),
+    do: {:noreply, schedule_reload(socket)}
 
   def handle_info(:reload, socket) do
     socket = socket |> assign(:reload_scheduled, false) |> load()

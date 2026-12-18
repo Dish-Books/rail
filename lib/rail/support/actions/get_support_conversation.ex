@@ -24,6 +24,8 @@ defmodule Rail.Support.Actions.GetSupportConversation do
       :intercom_workspace,
       :reply_posted_by,
       :done_by,
+      :created_issues,
+      forwarded_threads: [items: [:created_issue, :existing_issue]],
       messages: ^from(m in Message, order_by: [asc: m.posted_at, asc: m.id]),
       items: ^from(i in Item, order_by: [asc: i.position, asc: i.id], preload: :existing_issue),
       chat_messages: ^from(c in ChatMessage, order_by: [asc: c.inserted_at, asc: c.id], preload: :user),

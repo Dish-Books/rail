@@ -20,6 +20,8 @@ defmodule RailWeb.Components.SupportDraft do
     to_forward = Conversation.to_forward(conversation)
     done = conversation.status == :done
     no_draft = is_nil(conversation.drafted_at) and not drafting
+    finished = Conversation.calculate_finished_issues(conversation)
+    any_done = Enum.any?(finished, &(&1.state == :done))
 
     assigns =
       assigns
@@ -35,6 +37,11 @@ defmodule RailWeb.Components.SupportDraft do
       |> assign(:send_disabled, drafting or (not posted and (not assigns.linked or blank?(conversation.reply_text))))
       |> assign(:forwarded_count, forwarded_count(conversation))
       |> assign(:hint, hint(conversation, assigns.linked, assigns.author_name, length(to_forward)))
+      |> assign(:show_finished, finished != [])
+      |> assign(:finished_line, finished_line(finished))
+      |> assign(:finished_icon, if(any_done, do: "pi-check-circle-fill", else: "pi-x-circle-fill"))
+      |> assign(:finished_icon_color, if(any_done, do: "text-indigo-500", else: "text-slate-400"))
+      |> assign(:reopen_line, reopen_line(Conversation.calculate_open_issues(conversation)))
 
     ~H"""
     <div
@@ -52,7 +59,7 @@ defmodule RailWeb.Components.SupportDraft do
           <.local_time id="done-at" at={@conversation.done_at} />.
         </span>
         <span :if={!@conversation.done_by}>Closed in Intercom before it was imported.</span>
-        <span>A new message from the customer brings it back to Waiting.</span>
+        <span>{@reopen_line}</span>
       </p>
     </div>
 
@@ -102,6 +109,17 @@ defmodule RailWeb.Components.SupportDraft do
       id="support-draft"
       class="border-t-2 border-slate-300 dark:border-slate-600 bg-slate-50 dark:bg-slate-800/40 px-4 pt-3 pb-3 space-y-3"
     >
+      <p
+        :if={@show_finished}
+        id="support-reopened"
+        class="flex items-center gap-2 text-[12.5px] text-slate-600 dark:text-slate-300"
+      >
+        <.icon name={@finished_icon} class={["size-3.5 shrink-0", @finished_icon_color]} />
+        <span class="min-w-0 break-words">
+          <b class="font-semibold text-slate-900 dark:text-slate-100">{@finished_line}</b>
+          The conversation is back in Waiting for a follow-up.
+        </span>
+      </p>
       <div :if={@conversation.items != []} id="support-forward-list">
         <p class="text-[11px] font-extrabold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-1">
           Forward to dev · {length(@to_forward)}
@@ -267,6 +285,20 @@ defmodule RailWeb.Components.SupportDraft do
       true -> "Posts in Intercom as #{author_name}, then forwards #{count} to triage."
     end
   end
+
+  defp finished_line([]), do: nil
+
+  defp finished_line(issues),
+    do: join(Enum.map(issues, &"#{&1.identifier} is #{String.downcase(Issue.state_label(&1.state))}"), "and") <> "."
+
+  defp reopen_line([]), do: "A new message from the customer brings it back to Waiting."
+
+  defp reopen_line(issues),
+    do:
+      "A new message from the customer, or #{join(Enum.map(issues, & &1.identifier), "or")} reaching Done or Canceled, brings it back to Waiting."
+
+  defp join([only], _word), do: only
+  defp join(parts, word), do: Enum.join(Enum.drop(parts, -1), ", ") <> " #{word} " <> List.last(parts)
 
   defp forwarded_count(%Conversation{reply_posted_at: %DateTime{} = posted_at, items: items}),
     do: Enum.count(items, &(is_struct(&1.forwarded_at, DateTime) and DateTime.compare(&1.forwarded_at, posted_at) != :lt))

@@ -532,6 +532,81 @@ defmodule Rail.Support.Actions.RunSupportAgentTest do
             }} = Support.get_support_conversation(system_scope(), conversation_id)
   end
 
+  test "draft.json lists the conversation's tickets, marking one finished since the teammate's last message", %{
+    project: project,
+    conversation: %{id: conversation_id} = conversation,
+    result_path: result_path
+  } do
+    {:ok, %Issue{identifier: open_identifier}} =
+      Issues.create_issue(system_scope(), project, %{
+        origin: :triage,
+        title: "Exports to Excel",
+        support_conversation_id: conversation_id
+      })
+
+    {:ok, %Issue{identifier: done_identifier} = fixed} =
+      Issues.create_issue(system_scope(), project, %{
+        origin: :triage,
+        title: "Tahini shows sesame",
+        support_conversation_id: conversation_id
+      })
+
+    {:ok, _done} = Issues.set_issue_status(system_scope(), fixed, %{id: "done", name: "Done", state: :done})
+
+    expect(Tools, :run_agent, fn _role, _argv, _opts ->
+      assert %{
+               "tickets" => [
+                 %{
+                   "identifier" => ^open_identifier,
+                   "title" => "Exports to Excel",
+                   "status" => "Todo",
+                   "finished_since_last_reply" => false
+                 },
+                 %{
+                   "identifier" => ^done_identifier,
+                   "title" => "Tahini shows sesame",
+                   "status" => "Done",
+                   "finished_since_last_reply" => true
+                 }
+               ]
+             } =
+               conversation |> Conversation.scratch_path() |> Path.join("draft.json") |> File.read!() |> Jason.decode!()
+
+      File.write!(result_path, Jason.encode!(%{"message" => "Fixed.", "reply" => "It's fixed.", "items" => []}))
+      {:ok, ""}
+    end)
+
+    assert :ok = Support.run_support_agent(conversation)
+  end
+
+  test "a pass that began on a posted reply saves no reply once a finished ticket started a new round", %{
+    project: project,
+    conversation: %{id: conversation_id} = conversation,
+    result_path: result_path
+  } do
+    {:ok, issue} =
+      Issues.create_issue(system_scope(), project, %{
+        origin: :triage,
+        title: "Tahini shows sesame",
+        support_conversation_id: conversation_id
+      })
+
+    Repo.update_all(from(c in Conversation, where: c.id == ^conversation_id),
+      set: [reply_text: "Sent reply", reply_posted_at: DateTime.utc_now()]
+    )
+
+    expect(Tools, :run_agent, fn _role, _argv, _opts ->
+      {:ok, _done} = Issues.set_issue_status(system_scope(), issue, %{id: "done", name: "Done", state: :done})
+      File.write!(result_path, Jason.encode!(%{"message" => "Kept it.", "reply" => "Sent reply", "items" => []}))
+      {:ok, ""}
+    end)
+
+    assert :ok = Support.run_support_agent(conversation)
+
+    assert %Conversation{reply_text: nil, reply_posted_at: nil, drafting_since: %DateTime{}} =
+             Repo.get!(Conversation, conversation_id)
+  end
+
   test "a rule the teammate taught becomes a pending Triage proposal under the turn's chat line", %{
     project: %{id: project_id},
     conversation: %{id: conversation_id} = conversation,
@@ -905,6 +980,78 @@ defmodule Rail.Support.Actions.RunSupportAgentTest do
 
       assert {:ok, %Conversation{drafting_since: %DateTime{}}} =
                Support.get_support_conversation(system_scope(), conversation_id)
+    end
+
+    test "a ticket of the conversation reaching Done, though not one already finished when the pass began", %{
+      project: project,
+      conversation: %{id: conversation_id} = conversation,
+      result_path: result_path
+    } do
+      {:ok, already} =
+        Issues.create_issue(system_scope(), project, %{
+          origin: :triage,
+          title: "Exports to Excel",
+          support_conversation_id: conversation_id
+        })
+
+      {:ok, _canceled} =
+        Issues.set_issue_status(system_scope(), already, %{id: "canceled", name: "Canceled", state: :canceled})
+
+      {:ok, issue} =
+        Issues.create_issue(system_scope(), project, %{
+          origin: :triage,
+          title: "Tahini shows sesame",
+          support_conversation_id: conversation_id
+        })
+
+      expect(Tools, :run_agent, fn _role, _argv, _opts ->
+        File.write!(result_path, Jason.encode!(%{"message" => "Done.", "reply" => "Hi", "items" => []}))
+        {:ok, ""}
+      end)
+
+      assert :ok = Support.run_support_agent(conversation)
+      assert %Conversation{drafting_since: nil} = Repo.get!(Conversation, conversation_id)
+
+      {:ok, _drafting} = Support.draft_support_reply(system_scope(), conversation)
+
+      expect(Tools, :run_agent, fn _role, _argv, _opts ->
+        {:ok, _done} = Issues.set_issue_status(system_scope(), issue, %{id: "done", name: "Done", state: :done})
+        File.write!(result_path, Jason.encode!(%{"message" => "Done.", "reply" => "Hi", "items" => []}))
+        {:ok, ""}
+      end)
+
+      assert :ok = Support.run_support_agent(conversation)
+      assert %Conversation{drafting_since: %DateTime{}} = Repo.get!(Conversation, conversation_id)
+    end
+
+    test "a ticket Done when the pass loaded, whose reopen clears the posted reply during the pass", %{
+      project: project,
+      conversation: %{id: conversation_id} = conversation,
+      result_path: result_path
+    } do
+      {:ok, %{id: issue_id}} =
+        Issues.create_issue(system_scope(), project, %{
+          origin: :triage,
+          title: "Tahini shows sesame",
+          support_conversation_id: conversation_id
+        })
+
+      Repo.update_all(from(i in Issue, where: i.id == ^issue_id), set: [state: :done, completed_at: DateTime.utc_now()])
+
+      Repo.update_all(from(c in Conversation, where: c.id == ^conversation_id),
+        set: [reply_text: "Sent reply", reply_posted_at: DateTime.utc_now()]
+      )
+
+      expect(Tools, :run_agent, fn _role, _argv, _opts ->
+        :ok = Support.handle_issue_finished(Repo.get!(Issue, issue_id))
+        File.write!(result_path, Jason.encode!(%{"message" => "Kept it.", "reply" => "Sent reply", "items" => []}))
+        {:ok, ""}
+      end)
+
+      assert :ok = Support.run_support_agent(conversation)
+
+      assert %Conversation{reply_text: nil, reply_posted_at: nil, drafting_since: %DateTime{}} =
+               Repo.get!(Conversation, conversation_id)
     end
   end
 end

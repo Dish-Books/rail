@@ -10,11 +10,13 @@ defmodule Rail.Issues.Utils.WriteIssueStatus do
   alias Rail.Learnings
   alias Rail.Pipeline
   alias Rail.Repo
+  alias Rail.Support
 
   @doc """
-  Writes the fields `calculate_attrs` returns for the locked row, tells Learnings and the pipeline when the write
-  finishes the issue, and broadcasts `{:issue_changed, issue_id}` on `"issues"` and `{:attention_changed, issue_id}` on
-  `"attention"`. An issue that starts joins the cycle running today in the same write. Returns the row as it now reads.
+  Writes the fields `calculate_attrs` returns for the locked row, broadcasts `{:issue_changed, issue_id}` on `"issues"`
+  and `{:attention_changed, issue_id}` on `"attention"`, and tells Learnings, the pipeline and Support when the write
+  finishes the issue. An issue that starts joins the cycle running today in the same write. Returns the row as it now
+  reads.
   """
   def write_issue_status(%Issue{id: id, project_id: project_id}, calculate_attrs) when is_function(calculate_attrs, 1) do
     written =
@@ -30,13 +32,16 @@ defmodule Rail.Issues.Utils.WriteIssueStatus do
       end)
 
     with {:ok, {was, issue}} <- written do
-      if not Issue.finished_state?(was.state) and Issue.finished_state?(issue.state) do
+      finished = not Issue.finished_state?(was.state) and Issue.finished_state?(issue.state)
+
+      if finished do
         {:ok, _job} = Learnings.handle_issue_finished(issue)
         Pipeline.handle_issue_finished(issue)
       end
 
       Phoenix.PubSub.broadcast(Rail.PubSub, "issues", {:issue_changed, id})
       Phoenix.PubSub.broadcast(Rail.PubSub, "attention", {:attention_changed, id})
+      if finished, do: Support.handle_issue_finished(issue)
       {:ok, issue}
     end
   end

@@ -5,12 +5,15 @@ defmodule Rail.Support.Schemas.Conversation do
   """
   use Rail.Schema
 
+  alias Rail.Issues.Schemas.Issue
   alias Rail.Learnings.Schemas.LearningProposal
   alias Rail.Projects.Schemas.Project
   alias Rail.Support.Schemas.ChatMessage
   alias Rail.Support.Schemas.IntercomWorkspace
   alias Rail.Support.Schemas.Item
   alias Rail.Support.Schemas.Message
+  alias Rail.Triage.Schemas.Item, as: TriageItem
+  alias Rail.Triage.Schemas.Thread
   alias Rail.Users.Schemas.User
 
   @statuses [:waiting, :done]
@@ -43,6 +46,8 @@ defmodule Rail.Support.Schemas.Conversation do
     has_many :items, Item
     has_many :chat_messages, ChatMessage
     has_many :learning_proposals, LearningProposal, foreign_key: :support_conversation_id
+    has_many :created_issues, Issue, foreign_key: :support_conversation_id
+    has_many :forwarded_threads, Thread, foreign_key: :support_conversation_id
 
     timestamps()
   end
@@ -80,6 +85,66 @@ defmodule Rail.Support.Schemas.Conversation do
   def reopened?(%__MODULE__{}, _last_customer_at), do: false
 
   def drafting?(%__MODULE__{drafting_since: since}), do: is_struct(since, DateTime)
+
+  @doc """
+  Back to Waiting because a ticket finished: a posted reply starts a new round, as a customer's new message does.
+  """
+  def reopen_changeset(%__MODULE__{} = conversation) do
+    new_round =
+      if is_struct(conversation.reply_posted_at, DateTime),
+        do: [reply_text: nil, reply_posted_at: nil, reply_posted_by_id: nil, send_error: nil],
+        else: []
+
+    change(conversation, [status: :waiting, done_at: nil, done_by_id: nil] ++ new_round)
+  end
+
+  @doc """
+  The preloads `calculate_issues/1` needs.
+  """
+  def issue_preloads do
+    [:created_issues, items: :existing_issue, forwarded_threads: [items: [:created_issue, :existing_issue]]]
+  end
+
+  @doc """
+  Its tickets, oldest first: created from it, tracked by one of its items, or followed up from its forwarded threads.
+  Needs `issue_preloads/0` preloaded.
+  """
+  def calculate_issues(%__MODULE__{project_id: project_id} = conversation) do
+    triage_items = Enum.flat_map(conversation.forwarded_threads, & &1.items)
+
+    [
+      conversation.created_issues,
+      Enum.map(conversation.items, & &1.existing_issue),
+      Enum.map(triage_items, & &1.created_issue),
+      for(%TriageItem{ignored: false, sent_at: %DateTime{}, existing_issue: issue} <- triage_items, do: issue)
+    ]
+    |> Enum.concat()
+    |> Enum.filter(&match?(%Issue{project_id: ^project_id}, &1))
+    |> Enum.uniq_by(& &1.id)
+    |> Enum.sort_by(&{&1.inserted_at, &1.id}, fn {at_a, id_a}, {at_b, id_b} ->
+      DateTime.before?(at_a, at_b) or (at_a == at_b and id_a <= id_b)
+    end)
+  end
+
+  @doc """
+  Its tickets that reached Done or Canceled after the latest teammate message, or after the first message when no
+  teammate wrote. Needs the messages and `issue_preloads/0` preloaded.
+  """
+  def calculate_finished_issues(%__MODULE__{messages: messages} = conversation) do
+    replies = for %Message{kind: :teammate, posted_at: at} <- messages, do: at
+    first = messages |> Enum.map(& &1.posted_at) |> Enum.min(DateTime, fn -> nil end)
+
+    case Enum.max(replies, DateTime, fn -> first end) do
+      %DateTime{} = since -> conversation |> calculate_issues() |> Enum.filter(&finished_after?(&1, since))
+      nil -> []
+    end
+  end
+
+  @doc """
+  Its tickets not yet Done or Canceled. Needs `issue_preloads/0` preloaded.
+  """
+  def calculate_open_issues(%__MODULE__{} = conversation),
+    do: conversation |> calculate_issues() |> Enum.reject(&Issue.finished_state?(&1.state))
 
   @doc """
   The items Send forwards: not already tracked and not forwarded yet. Needs the items preloaded.
@@ -142,6 +207,10 @@ defmodule Rail.Support.Schemas.Conversation do
   def scratch_path(%__MODULE__{id: id, project_id: project_id}) do
     Path.join([Rail.scratch_root(), project_id, "support", id])
   end
+
+  defp finished_after?(%Issue{state: :done, completed_at: %DateTime{} = at}, since), do: DateTime.after?(at, since)
+  defp finished_after?(%Issue{state: :canceled, canceled_at: %DateTime{} = at}, since), do: DateTime.after?(at, since)
+  defp finished_after?(%Issue{}, _since), do: false
 
   defp transcript_entry(%Message{} = message) do
     files = Enum.map(message.attachments, &"[#{&1.name}](#{&1.url})")
